@@ -81,27 +81,29 @@ pub fn upgrade(
                 path: Some(path),
             }));
         }
-        Some(1) => from_format1(stores, dir, machines, &text, prom, io_prom),
-        Some(2) => from_format2(stores, dir, machines, &text, prom, io_prom),
-        Some(3) => from_format3(stores, dir, machines, &text, prom, io_prom),
-        Some(4..) => {
-            return from_current(stores, dir, machines, &text, prom, io_prom).map_err(|error| {
-                format!(
-                    "cannot upgrade {}: {error}; its machine.toml is unchanged",
-                    dir.display()
-                )
-                .into()
-            });
-        }
+        Some(1) => from_format1(stores, dir, machines, &text, prom, io_prom).map(Some),
+        Some(2) => from_format2(stores, dir, machines, &text, prom, io_prom).map(Some),
+        Some(3) => from_format3(stores, dir, machines, &text, prom, io_prom).map(Some),
+        Some(4..) => from_current(stores, dir, machines, &text, prom, io_prom),
         _ => return Err(format!("{} has an unsupported format", path.display()).into()),
     };
-    result.map(Some).map_err(|error| {
-        format!(
-            "cannot upgrade the format {} machine {}: {error}; its machine.toml is unchanged",
-            format.unwrap_or_default(),
-            dir.display()
-        )
-        .into()
+    result.map_err(|error| {
+        let message = match format {
+            Some(old @ 1..=3) => format!(
+                "cannot upgrade the format {} machine {}: {error}; its machine.toml is unchanged",
+                old,
+                dir.display()
+            ),
+            _ => format!(
+                "cannot upgrade {}: {error}; its machine.toml is unchanged",
+                dir.display()
+            ),
+        };
+        if Kinded::kind_of(error.as_ref()) == Some(Kind::MissingFirmware) {
+            Kinded::new(Kind::MissingFirmware, message).into()
+        } else {
+            message.into()
+        }
     })
 }
 
@@ -333,9 +335,13 @@ fn add_replaceable(
     if missing.is_empty() {
         return Ok(None);
     }
+    let missing_prom = missing.iter().any(|item| item.is_prom());
+    if missing_prom && prom.is_none() {
+        refuse_another_prom(file, build)?;
+    }
     let proms = (prom, io_prom);
     crate::stores::add(stores, dir, build, &missing, "state.pipe-flash", proms)?;
-    if let Some(prom) = prom.filter(|_| missing.iter().any(|item| item.is_prom())) {
+    if let Some(prom) = prom.filter(|_| missing_prom) {
         file.firmware = FirmwareRecord::of(build, prom, io_prom);
     }
     Ok(Some(
@@ -350,6 +356,27 @@ fn add_replaceable(
             })
             .collect(),
     ))
+}
+
+/// Refuse to download a PROM for a machine that was made with a different one.
+fn refuse_another_prom(file: &MachineFile, build: &Build) -> Result<()> {
+    let record = file.firmware.as_ref().and_then(|f| f.boot_prom.as_ref());
+    let Some(made_with) = record else {
+        return Ok(());
+    };
+    let manifest = crate::assets::manifest()?;
+    let download = manifest.get(&made_with.kind);
+    if download.is_ok_and(|prom| prom.sha256 != made_with.sha256) {
+        return Err(Kinded::new(
+            Kind::MissingFirmware,
+            format!(
+                "{} was made with its own {}; supply --prom FILE",
+                build.product, made_with.kind
+            ),
+        )
+        .into());
+    }
+    Ok(())
 }
 
 /// Store each format 3 graphics value as the pipes it now is.

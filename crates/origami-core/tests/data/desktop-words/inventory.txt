@@ -2187,6 +2187,7 @@
 "{} has an unsupported format"
 "{} is not {} bytes; move it aside to upgrade"
 "{} lacks {}.raw that the machine needs; recreate the machine"
+"{} was made with its own {}; supply --prom FILE"
 "{}.raw holds the flash of that InfiniteReality pipe"
 "{}.raw is the PROM the machine starts from"
 

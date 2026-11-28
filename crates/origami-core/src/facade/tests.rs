@@ -3662,6 +3662,67 @@ fn r3000_indigo(root: &Path) -> (Core, String) {
 }
 
 #[test]
+fn upgrade_asks_for_a_missing_user_supplied_indigo_prom() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = FakeEngine::second("qemu", |machines| {
+        let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+        let build = machines
+            .builds
+            .iter_mut()
+            .find(|b| b.id == "indigo.1")
+            .unwrap();
+        // The QEMU adapter adds the kept PROM store to the raw description.
+        let mut prom = origami_machine::describe::Store::new("boot-prom", 524288, "boot-prom");
+        prom.read_only = true;
+        build.stores.push(prom);
+    });
+    let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("indigo-prom.bin");
+    let bytes = vec![7; 524288];
+    std::fs::write(&prom, &bytes).unwrap();
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: "indigo.1".into(),
+            engine: Some("qemu".into()),
+            boot_prom: Some(prom),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let dir = Path::new(&key);
+    let saved = origami_machine::read_machine(dir).unwrap();
+    let record = saved.firmware.unwrap().boot_prom.unwrap();
+    assert_eq!(record.kind, "ip20-prom");
+    assert_eq!(record.sha256, origami_machine::sha256_hex(&bytes));
+    let config = dir.join("machine.toml");
+    let before = std::fs::read(&config).unwrap();
+    let kept = dir.join("state/boot-prom.raw");
+    std::fs::remove_file(&kept).unwrap();
+
+    let error = core.upgrade_machine(&key).unwrap_err();
+    assert_eq!(error.fix, ErrorFix::ChooseFirmware);
+    assert_eq!(
+        error.message,
+        "indigo can't be upgraded: it has no firmware files."
+    );
+    let detail = error.detail.unwrap();
+    assert!(
+        detail.contains("indigo was made with its own ip20-prom; supply --prom FILE"),
+        "{detail}"
+    );
+    assert!(
+        detail.ends_with("its machine.toml is unchanged"),
+        "{detail}"
+    );
+    assert_eq!(std::fs::read(&config).unwrap(), before);
+    assert!(!kept.exists());
+}
+
+#[test]
 fn an_indigo_is_not_offered_and_an_existing_one_still_runs() {
     let root = tempfile::tempdir().unwrap();
     let (core, key) = r3000_indigo(root.path());
