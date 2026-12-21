@@ -13,7 +13,7 @@ import uniffi.origami_ffi.OrigamiShownState
 
 class ScreenMachineViewTest {
     @Test fun frameAndConsoleCountersDoNotInvalidateTheScreenView() {
-        val head = OrigamiHeadView(0u, 64u, 48u, 1uL, true)
+        val head = OrigamiHeadView(0u, 64u, 48u, 1uL, true, true)
         val console = OrigamiConsoleView(true, null, 12uL)
         val initial = OrigamiMachineView(
             key = "machine", name = "Machine", product = "fake", engine = "fake", hasDisplay = true,

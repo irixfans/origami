@@ -1059,6 +1059,16 @@ impl FrameSource for Shown {
         Shown::heads(self)
     }
 
+    fn shown_head(&self) -> usize {
+        match &self.backend {
+            Backend::V4(viewer) => viewer.shown_head() as usize,
+            Backend::V3 { .. } => Shown::heads(self)
+                .iter()
+                .position(|h| h.active)
+                .unwrap_or(0),
+        }
+    }
+
     fn take_frame(&self, head: usize, pixels: &mut Vec<u8>) -> Option<Frame> {
         let display = match &self.backend {
             Backend::V3 { display, .. } => display,

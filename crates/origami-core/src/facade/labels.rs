@@ -310,6 +310,7 @@ mod tests {
                 height: 1024,
                 seq: 47,
                 active: true,
+                shown: true,
             }],
             console: ConsoleView {
                 connected: true,

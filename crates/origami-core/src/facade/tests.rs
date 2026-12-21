@@ -312,6 +312,36 @@ fn a_frame_source_is_available_before_its_first_head() {
 }
 
 #[test]
+fn the_head_the_source_picks_is_the_one_marked_shown() {
+    // An Onyx2's blank head 0 has a picture too; its desktop is head 1.
+    struct Onyx2;
+    impl origami_engine::FrameSource for Onyx2 {
+        fn heads(&self) -> Vec<origami_engine::HeadInfo> {
+            let head = |seq| origami_engine::HeadInfo {
+                width: 1280,
+                height: 1024,
+                seq,
+                active: true,
+            };
+            vec![head(1), head(2)]
+        }
+        fn shown_head(&self) -> usize {
+            1
+        }
+        fn take_frame(&self, _: usize, _: &mut Vec<u8>) -> Option<origami_engine::Frame> {
+            None
+        }
+    }
+
+    let f = fixture();
+    let (machine, _) = f.started("onyx2");
+    machine.inner.run.lock().unwrap().frames = Some(Arc::new(Onyx2));
+    let shown = |heads: Vec<HeadView>| heads.iter().map(|h| h.shown).collect::<Vec<_>>();
+    assert_eq!(shown(machine.heads()), [false, true]);
+    assert_eq!(shown(machine.view().heads), [false, true]);
+}
+
+#[test]
 fn a_live_picture_clears_the_cached_no_picture_state_before_the_tab_poll() {
     struct DelayedPicture(AtomicU32);
     impl origami_engine::FrameSource for DelayedPicture {

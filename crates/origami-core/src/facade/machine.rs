@@ -79,6 +79,24 @@ pub enum StopKind {
     Force,
 }
 
+/// The source's heads, with the one to show marked.
+fn head_views(frames: &dyn FrameSource) -> Vec<HeadView> {
+    let shown = frames.shown_head();
+    frames
+        .heads()
+        .iter()
+        .enumerate()
+        .map(|(index, head)| HeadView {
+            index: index as u32,
+            width: head.width,
+            height: head.height,
+            seq: head.seq,
+            active: head.active,
+            shown: index == shown,
+        })
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeadView {
     pub index: u32,
@@ -86,6 +104,8 @@ pub struct HeadView {
     pub height: u32,
     pub seq: u64,
     pub active: bool,
+    /// The head an app shows and sends its input to; exactly one head has it.
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1967,20 +1987,7 @@ impl MachineInner {
 
     fn heads(&self) -> Vec<HeadView> {
         let frames = self.run.lock().unwrap().frames.clone();
-        frames.map_or_else(Vec::new, |frames| {
-            frames
-                .heads()
-                .iter()
-                .enumerate()
-                .map(|(index, head)| HeadView {
-                    index: index as u32,
-                    width: head.width,
-                    height: head.height,
-                    seq: head.seq,
-                    active: head.active,
-                })
-                .collect()
-        })
+        frames.map_or_else(Vec::new, |frames| head_views(&*frames))
     }
 
     fn track(&self, events: &[InputEvent]) {
@@ -2115,20 +2122,9 @@ impl MachineInner {
             let model = self.model.lock().unwrap();
             (model.product.clone(), model.has_display())
         };
-        let heads = frames.as_ref().map_or_else(Vec::new, |frames| {
-            frames
-                .heads()
-                .into_iter()
-                .enumerate()
-                .map(|(index, head)| HeadView {
-                    index: index as u32,
-                    width: head.width,
-                    height: head.height,
-                    seq: head.seq,
-                    active: head.active,
-                })
-                .collect()
-        });
+        let heads = frames
+            .as_ref()
+            .map_or_else(Vec::new, |frames| head_views(&**frames));
         let resets = session.as_ref().map_or(0, |session| session.resets())
             + self.asked_resets.load(Ordering::Acquire);
         let blank =

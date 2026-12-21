@@ -465,6 +465,8 @@ pub struct OrigamiHeadView {
     pub height: u32,
     pub seq: u64,
     pub active: bool,
+    /// The head to show and send input to; exactly one head has it.
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -566,6 +568,7 @@ impl From<f::MachineView> for OrigamiMachineView {
                     height: h.height,
                     seq: h.seq,
                     active: h.active,
+                    shown: h.shown,
                 })
                 .collect(),
             console: OrigamiConsoleView {

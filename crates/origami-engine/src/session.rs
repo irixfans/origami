@@ -66,6 +66,12 @@ pub trait FrameSource: Send + Sync {
         None
     }
 
+    /// The head that carries the desktop or console, which a view shows and
+    /// steers. A machine can announce blank heads first.
+    fn shown_head(&self) -> usize {
+        self.heads().iter().position(|h| h.active).unwrap_or(0)
+    }
+
     fn lit(&self, _head: usize) -> Option<bool> {
         None
     }

@@ -391,7 +391,7 @@ pub fn status_bar(
         picture: view
             .heads
             .iter()
-            .find(|h| h.active)
+            .find(|h| h.shown && h.active)
             .map(|h| format!("{} × {}", h.width, h.height)),
         pointer,
     })
@@ -450,6 +450,7 @@ mod tests {
                 height: 1024,
                 seq: 1,
                 active,
+                shown: true,
             }],
             console: ConsoleView {
                 connected: true,
@@ -459,6 +460,22 @@ mod tests {
             host_audio_muted: false,
             operation: None,
         }
+    }
+
+    #[test]
+    fn the_picture_size_is_the_shown_heads_not_the_first_active_ones() {
+        let head = |index, width, shown| HeadView {
+            index,
+            width,
+            height: 1024,
+            seq: 1,
+            active: true,
+            shown,
+        };
+        let mut view = view(MachineState::Running, true);
+        view.heads = vec![head(0, 640, false), head(1, 1280, true)];
+        let bar = status_bar(&view, false, false, Platform::Linux).unwrap();
+        assert_eq!(bar.picture.as_deref(), Some("1280 × 1024"));
     }
 
     #[test]
