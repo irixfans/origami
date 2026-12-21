@@ -173,6 +173,8 @@ pub struct MachineUi {
     pub last: RefCell<Option<ImportedUpdate>>,
     pub shown_slot: Cell<Option<usize>>,
     pub size: Cell<(u32, u32)>,
+    /// The head the core says to show; input goes to it.
+    pub head: Cell<u32>,
     pub seq: Cell<u64>,
     pub last_frame: Cell<Instant>,
     pub fallback: RefCell<Vec<u8>>,
@@ -408,6 +410,7 @@ impl MachineUi {
             last: RefCell::new(None),
             shown_slot: Cell::new(None),
             size: Cell::new((0, 0)),
+            head: Cell::new(0),
             seq: Cell::new(0),
             last_frame: Cell::new(Instant::now()),
             fallback: RefCell::new(Vec::new()),
@@ -726,7 +729,7 @@ impl MachineUi {
                 State::Running
             }
             MachineState::Running => {
-                let active = v.heads.first().is_some_and(|h| h.active);
+                let active = v.heads.iter().any(|h| h.shown && h.active);
                 if active && self.size.get() != (0, 0) {
                     State::Running
                 } else if active {
@@ -879,7 +882,7 @@ impl MachineUi {
     pub fn stages_done(&self) -> [bool; 2] {
         let view = self.machine.view();
         let up = matches!(view.state, MachineState::Running | MachineState::Paused);
-        [up, view.heads.iter().any(|h| h.active)]
+        [up, view.heads.iter().any(|h| h.shown && h.active)]
     }
 
     /// The last line on the machine's console, without control codes, once it has said anything.

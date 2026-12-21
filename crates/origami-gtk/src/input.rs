@@ -141,7 +141,7 @@ pub fn wire(app: &Rc<App>, m: &Rc<MachineUi>) {
                 if let Some((px, py)) = to_head(&m, x, y) {
                     m.pointer_at.set((px, py));
                     m.send(InputEvent::PointerAt {
-                        head: 0,
+                        head: m.head.get(),
                         x: px,
                         y: py,
                     });
@@ -179,7 +179,7 @@ pub fn wire(app: &Rc<App>, m: &Rc<MachineUi>) {
                 if m.pointer.get() == PointerMode::Follow {
                     if let Some((px, py)) = to_head(&m, x, y) {
                         m.send(InputEvent::PointerAt {
-                            head: 0,
+                            head: m.head.get(),
                             x: px,
                             y: py,
                         });
@@ -253,7 +253,7 @@ fn track_chord(m: &MachineUi, keyval: gdk::Key, down: bool) {
     m.ctrl_alt.set((ctrl, alt));
 }
 
-/// Map a point in the screen widget to a pixel of head 0, accounting for the
+/// Map a point in the screen widget to a pixel of the shown head, accounting for the
 /// letterbox and the view scale.
 pub fn to_head(m: &MachineUi, x: f64, y: f64) -> Option<(i32, i32)> {
     Some(m.layout()?.guest_at(m.size.get(), x, y))

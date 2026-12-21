@@ -3380,7 +3380,86 @@ def crash_report():
     check("the backtrace shows the crash and every thread", "<signal handler called>" in trace and "origami_gtk::main" in trace and trace.count("\nThread ") > 1, trace[-2000:])
 
 
-SCENARIOS = {"crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+def onyx2_head():
+    """An Onyx2's IRIX desktop need not be on head 0 (a blank head can come first): the app shows the head
+    the core names and the guest's pointer follows the host's there. Needs an IRIX disk, so it is skipped
+    unless ONYX2_DISK names one. ONYX2_PRESET picks the preset (default onyx2-rack-infinite-reality),
+    ONYX2_CREATE adds `origami create` options such as --graphics-pipes 2, and ONYX2_HEAD, if set, is the
+    head the desktop must be shown from."""
+    disk = os.environ.get("ONYX2_DISK")
+    if mode != "x11" or not disk:
+        skip("onyx2-head", "needs XTest and ONYX2_DISK, a bootable Onyx2 IRIX disk")
+        return
+    want_head = os.environ.get("ONYX2_HEAD")
+    os.makedirs(lib, exist_ok=True)
+    d = os.path.join(lib, "onyx2")
+    r = sh(origami, "create", d, "--preset", os.environ.get("ONYX2_PRESET", "onyx2-rack-infinite-reality"), *os.environ.get("ONYX2_CREATE", "").split())
+    r = r if r.returncode else sh(origami, "drive", "attach", "-m", d, "--type", "disk", "--target", "1", "--overlay", disk)
+    if r.returncode != 0:
+        raise SystemExit("creating the machine failed: " + r.stderr)
+    a = App()
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open onyx2")
+        a.req("invoke machine.start onyx2")
+        # The maintenance menu is on the serial line: the console window takes the key.
+        serial = os.path.join(d, "logs", "serial.log")
+        if not a.wait("the PROM menu", lambda: os.path.exists(serial) and b"Option? " in open(serial, "rb").read(), 900, 2):
+            raise SystemExit("the PROM menu never appeared (see %s)" % os.path.join(d, "logs", "runner.log"))
+        a.req("invoke window.console onyx2")
+        win = a.wait("console window", lambda: (window_ids("Console") or [None])[-1], 15, 0.3)
+        sh("xdotool", "windowfocus", "--sync", win)
+        key("1", "Return")
+        time.sleep(1)
+        sh("wmctrl", "-ic", win)
+        a.req("surface screen onyx2")
+        heads = []
+
+        def greeter():
+            m = a.machine("onyx2")
+            if m and m.get("heads") not in heads[-1:]:
+                heads.append(m.get("heads"))
+            if not m or m["size"][0] == 0 or m["idle_ms"] < 4000:
+                return None
+            c = a.req("compare greeter onyx2")
+            # The words "Login name" are not always read; the guest account's name is.
+            return c if c.get("colours", 0) > 20 and re.search("Login|guest", ocr(ppm_to_png(c["ppm"], "greeter"))) else None
+        c = a.wait("the IRIX greeter", greeter, 1500, 10)
+        check("the IRIX greeter is on the screen", c is not None, heads[-3:])
+        if not c:
+            return
+        m = a.machine("onyx2")
+        print("heads over the boot: %s" % json.dumps(heads), flush=True)
+        if want_head is not None:
+            check("the app shows head %s, the one with the desktop" % want_head, str(m.get("head")) == want_head, [m.get("head"), m.get("heads")])
+        check("the picture equals QMP's screendump (0 pixels differ)", c["differing_pixels"] == 0, c)
+        bar = a.state()["chrome"]["bottom_bar"]
+        check("the bottom bar gives the desktop's size", bar["size"] == "%d × %d" % (c["width"], c["height"]), bar)
+        shot("onyx2-greeter")
+        # The guest draws its own pointer: it appears where the host's pointer is and leaves where it was.
+        ox, oy = picture_origin(m)
+        k = m["picture"]["device"][2] / c["width"] / m["scale_factor"]
+        w = c["width"]
+
+        def place(gx, gy):
+            for dx in (0, 6, 0):
+                sh("xdotool", "mousemove", str(int(ox + (gx + dx) * k)), str(int(oy + gy * k)))
+                time.sleep(0.2)
+            time.sleep(2)
+            return read_ppm(a.req("compare arrow onyx2")["ppm"])[2]
+
+        def changed(p, q, gx, gy):
+            return sum(1 for y in range(max(0, gy - 48), gy + 48) for x in range(max(0, gx - 48), min(w, gx + 48)) if p[(y * w + x) * 3:(y * w + x) * 3 + 3] != q[(y * w + x) * 3:(y * w + x) * 3 + 3])
+        before, (ax, ay) = place(150, 120), (150, 120)
+        for gx, gy in ((1100, 900), (160, 880)):
+            after = place(gx, gy)
+            check("the guest's pointer leaves %d,%d and arrives at %d,%d" % (ax, ay, gx, gy), changed(before, after, ax, ay) > 15 and changed(before, after, gx, gy) > 15, [changed(before, after, ax, ay), changed(before, after, gx, gy)])
+            before, (ax, ay) = after, (gx, gy)
+    finally:
+        a.stop()
+
+
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

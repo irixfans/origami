@@ -272,6 +272,8 @@ fn describe(m: &MachineUi) -> Value {
         "pointer": format!("{:?}", m.pointer.get()).to_lowercase(),
         "cpu_panel": json!({"visible": m.cpu.root.is_visible(), "rows": m.cpu.shown(), "legend": m.cpu.legend(), "note": m.cpu.note(), "title": crate::cpu_panel::TITLE}),
         "pointer_at": [m.pointer_at.get().0, m.pointer_at.get().1],
+        "head": m.head.get(),
+        "heads": m.machine.heads().iter().map(|h| json!({"index": h.index, "size": [h.width, h.height], "active": h.active, "shown": h.shown})).collect::<Vec<_>>(),
         "scale_factor": m.scale_factor(),
         "picture": m.layout().map(|l| json!({"rect": [l.alloc().0, l.alloc().1, l.alloc().2, l.alloc().3], "device": [l.dev.0, l.dev.1, l.dev.2, l.dev.3], "shift": [l.shift.0, l.shift.1], "step": l.step, "nearest": l.nearest})),
         "console": m.console.borrow().as_ref().map(|c| c.probe()),
@@ -419,7 +421,7 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             let Some(m) = machine(app, a1) else {
                 return json!({"error": "no machine"});
             };
-            match m.machine.cursor(0, u32::MAX).ok().flatten() {
+            match m.machine.cursor(m.head.get() as usize, u32::MAX).ok().flatten() {
                 Some(c) => {
                     json!({"on": c.on, "x": c.x, "y": c.y, "hot": [c.hot_x, c.hot_y], "size": [c.width, c.height]})
                 }

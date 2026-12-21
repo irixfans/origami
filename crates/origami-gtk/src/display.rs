@@ -42,13 +42,15 @@ pub fn pump(app: &Rc<App>, m: &Rc<MachineUi>) {
     m.wake_pending
         .store(false, std::sync::atomic::Ordering::Release);
     let heads = m.machine.heads();
-    if !heads.first().is_some_and(|h| h.active) {
+    let head = heads.iter().find(|h| h.shown).map_or(0, |h| h.index);
+    m.head.set(head);
+    if !heads.iter().any(|h| h.shown && h.active) {
         m.size.set((0, 0));
         m.apply_state();
         return;
     }
     let mut pixels = m.pixels.borrow_mut();
-    let frame = match m.machine.take_frame(0, &mut pixels) {
+    let frame = match m.machine.take_frame(head as usize, &mut pixels) {
         Ok(f) => f,
         Err(e) => {
             m.status.set_label(&format!("Display error: {e}"));

@@ -42,6 +42,9 @@ Xvfb, wtype under cage, a virtual pointer under sway):
   (`hinv`, read back by OCR of the emulator's screendump), follow and capture,
   key release at focus loss, and idle cost.
 - `pointer`: the same up to the picture, then only the pointer checks.
+- `onyx2-head`: an Onyx2 booted to the IRIX greeter (`ONYX2_DISK`, a bootable disk; skipped without it;
+  `ONYX2_PRESET`, `ONYX2_CREATE`, `ONYX2_HEAD`): the picture is the desktop's head, equals the QMP
+  `screendump`, and the guest's pointer follows the host's.
 - `hidpi`: two machines of one product opened by real library clicks; the picture's
   scale step, filter and pointer mapping under `GDK_SCALE=2` (`XVFB_SCREEN`,
   `HIDPI_WINDOW`) or a scaled sway output (`SWAY_OUTPUT`).
