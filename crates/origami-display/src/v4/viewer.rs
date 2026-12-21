@@ -342,16 +342,21 @@ impl Viewer {
         st.link.connect_error = Some(why);
     }
 
-    /// The head keys and buttons go to: the first one with a picture.
-    fn first_head(&self) -> u32 {
+    /// The head shown and steered, and the one keys and buttons go to. A multi-head
+    /// machine can announce blank heads before its desktop, so a head the pointer can be
+    /// placed on beats one it cannot; otherwise the first with a size.
+    pub fn shown_head(&self) -> u32 {
         let st = lock(&self.state);
-        st.heads
-            .iter()
-            .position(|h| {
-                h.info
-                    .as_ref()
-                    .is_some_and(|i| i.flags & wire::HEAD_PRESENT != 0)
-            })
+        let find = |want: &dyn Fn(&wire::Head) -> bool| {
+            st.heads
+                .iter()
+                .position(|h| h.info.as_ref().is_some_and(want))
+        };
+        let present = |i: &wire::Head| i.flags & wire::HEAD_PRESENT != 0;
+        let sized = |i: &wire::Head| present(i) && i.width > 0 && i.height > 0;
+        find(&|i| sized(i) && i.pointer_mode != wire::POINTER_RELATIVE)
+            .or_else(|| find(&sized))
+            .or_else(|| find(&present))
             .unwrap_or(0) as u32
     }
 
@@ -1208,7 +1213,7 @@ impl Viewer {
 
     /// Send typed input as one report.
     pub fn send_input(&self, events: &[InputEvent]) -> Result<()> {
-        let head = self.first_head();
+        let head = self.shown_head();
         let handle = lock(&self.session).clone();
         // Follow the shown head while its size is known.
         let shown = head;
@@ -1487,6 +1492,103 @@ mod tests {
         release["greeting"].send(()).unwrap();
         read_hello(&mut peer);
         ends(&rx, "stopped before the greeting");
+        thread.join().unwrap();
+    }
+
+    fn head_of(head: u32, size: (u32, u32), pointer_mode: u32) -> HeadView {
+        HeadView {
+            info: Some(wire::Head {
+                head,
+                flags: wire::HEAD_PRESENT,
+                mode_serial: 1,
+                source_index: 0,
+                width: size.0,
+                height: size.1,
+                refresh_mhz: 60000,
+                fourcc: wire::FOURCC_XR24,
+                stride: size.0 * 4,
+                slot_region: vec![],
+                pointer_mode,
+                credit: 1,
+                label: "sgi".into(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// The head lists an Onyx2 announces: a blank relative head, then the one with the desktop.
+    #[test]
+    fn the_shown_head_is_the_one_the_guest_can_be_steered_on() {
+        let blank = |n| head_of(n, (1280, 1024), wire::POINTER_RELATIVE);
+        let steered = |n| head_of(n, (1280, 1024), wire::POINTER_STEERED);
+        let shown = |heads: Vec<HeadView>| {
+            let v = Viewer::new();
+            lock(&v.state).heads = heads;
+            v.shown_head()
+        };
+        // The rack's two channels.
+        assert_eq!(shown(vec![blank(0), steered(1)]), 1);
+        // The deskside's eight: six with no mode, a blank one, then the desktop.
+        let mut deskside: Vec<_> = (0..6)
+            .map(|n| head_of(n, (0, 0), wire::POINTER_RELATIVE))
+            .collect();
+        deskside.extend([blank(6), steered(7)]);
+        assert_eq!(shown(deskside), 7);
+        // Nothing to tell them apart by: the first with a picture.
+        assert_eq!(shown(vec![blank(0), blank(1)]), 0);
+        assert_eq!(
+            shown(vec![head_of(0, (0, 0), wire::POINTER_RELATIVE), blank(1)]),
+            1
+        );
+        assert_eq!(shown(vec![]), 0);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keys_and_the_pointer_go_to_the_shown_head() {
+        use std::io::Read;
+        let viewer = Arc::new(Viewer::new());
+        let (mut peer, rx, thread) = start(&viewer, &Arc::default());
+        crate::v4::session::tests::answer_hello(&mut peer);
+        for h in [
+            head_of(0, (1280, 1024), wire::POINTER_RELATIVE),
+            head_of(1, (1280, 1024), wire::POINTER_STEERED),
+        ] {
+            crate::v4::transport::send_all(&peer, &h.info.unwrap().encode(), None).unwrap();
+        }
+        let t0 = std::time::Instant::now();
+        while viewer.heads().len() < 2 {
+            assert!(t0.elapsed() < BOUND, "the heads never arrived");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        viewer
+            .send_input(&[
+                InputEvent::Key {
+                    key: origami_engine::Key::A,
+                    down: true,
+                },
+                InputEvent::PointerAt {
+                    head: 1,
+                    x: 10,
+                    y: 20,
+                },
+            ])
+            .unwrap();
+        peer.set_read_timeout(Some(BOUND)).unwrap();
+        let mut got = vec![];
+        while got.len() < 2 {
+            let mut header = [0u8; 8];
+            peer.read_exact(&mut header).unwrap();
+            let h = wire::Header::parse(&header).unwrap();
+            let mut body = vec![0; h.len as usize - 8];
+            peer.read_exact(&mut body).unwrap();
+            if h.ty == wire::ty::KEY || h.ty == wire::ty::ABS {
+                got.push((h.ty, u32::from_le_bytes(body[..4].try_into().unwrap())));
+            }
+        }
+        assert_eq!(got, [(wire::ty::KEY, 1), (wire::ty::ABS, 1)]);
+        viewer.close();
+        ends(&rx, "closed");
         thread.join().unwrap();
     }
 
