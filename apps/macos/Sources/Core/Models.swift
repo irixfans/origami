@@ -191,7 +191,7 @@ final class MachineModel: ObservableObject, Identifiable {
         coreView = view
         if muted != view.hostAudioMuted { muted = view.hostAudioMuted }
         session?.setHead(from: view)
-        let head = view.heads.first
+        let head = view.heads.first { $0.shown }
         let active = head?.active ?? false
         if hasPicture != active { hasPicture = active }
         if active, let head, picture?.width != Int(head.width) || picture?.height != Int(head.height) {
@@ -480,7 +480,7 @@ final class MachineModel: ObservableObject, Identifiable {
         DispatchQueue.global(qos: .userInitiated).async {
             var failure: Error?
             do {
-                try s.machine.screendump(head: 0, path: ppm.path)
+                try s.machine.screendump(head: s.headIndex, path: ppm.path)
                 try Screenshot.writePNG(fromPPM: ppm, to: url)
             } catch let e { failure = e }
             try? FileManager.default.removeItem(at: ppm)

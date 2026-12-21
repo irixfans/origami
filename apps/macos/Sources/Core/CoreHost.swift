@@ -55,6 +55,8 @@ struct HeadInfo: Equatable {
     var width: Int, height: Int
     var active: Bool
     var seq: UInt64
+    /// Which of the machine's heads this is: the one the core says to show.
+    var index: UInt32 = 0
 }
 
 /// One opened machine: the control-plane object and its frame-plane handle.
@@ -111,9 +113,10 @@ final class MachineSession: @unchecked Sendable {
     /// The head as of the last refresh, so input mapping never calls the core.
     private(set) var cachedHead: HeadInfo?
     func setHead(from view: OrigamiMachineView) {
-        cachedHead = view.heads.first.map { HeadInfo(width: Int($0.width), height: Int($0.height), active: $0.active, seq: $0.seq) }
+        cachedHead = view.heads.first { $0.shown }.map { HeadInfo(width: Int($0.width), height: Int($0.height), active: $0.active, seq: $0.seq, index: $0.index) }
     }
     var head: HeadInfo? { cachedHead }
+    var headIndex: UInt32 { cachedHead?.index ?? 0 }
 
     // MARK: input (the frame plane's batch call: no serialisation, never blocks)
 
@@ -122,19 +125,19 @@ final class MachineSession: @unchecked Sendable {
         origami_input_send(handle, &e, 1)
     }
     func key(_ code: UInt32, down: Bool) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_KEY), code: code, down: down ? 1 : 0, head: 0, x: 0, y: 0))
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_KEY), code: code, down: down ? 1 : 0, head: headIndex, x: 0, y: 0))
     }
     func pointerAt(x: Int32, y: Int32) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_AT), code: 0, down: 0, head: 0, x: x, y: y))
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_AT), code: 0, down: 0, head: headIndex, x: x, y: y))
     }
     func pointerMove(dx: Int32, dy: Int32) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_MOVE), code: 0, down: 0, head: 0, x: dx, y: dy))
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_MOVE), code: 0, down: 0, head: headIndex, x: dx, y: dy))
     }
     func button(_ code: UInt32, down: Bool) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_BUTTON), code: code, down: down ? 1 : 0, head: 0, x: 0, y: 0))
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_BUTTON), code: code, down: down ? 1 : 0, head: headIndex, x: 0, y: 0))
     }
     func wheel(_ notches: Int32) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_WHEEL), code: 0, down: 0, head: 0, x: notches, y: 0))
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_WHEEL), code: 0, down: 0, head: headIndex, x: notches, y: 0))
     }
     /// Lift every key and button the guest believes is down.
     @discardableResult
@@ -146,7 +149,7 @@ final class MachineSession: @unchecked Sendable {
 
     // MARK: copy path (tests and the Diagnostics counters; drawing goes through the view)
 
-    /// The changed rows of head 0 copied out, or nil when nothing changed.
+    /// The changed rows of the shown head copied out, or nil when nothing changed.
     func takeCopy(into pixels: inout [UInt8]) -> (frame: origami_frame, runs: [origami_run])? {
         guard let h = head else { return nil }
         let need = h.width * h.height * 4
@@ -155,7 +158,7 @@ final class MachineSession: @unchecked Sendable {
         var out = origami_frame()
         out.size = UInt32(MemoryLayout<origami_frame>.size)
         let pixelCap = pixels.count, runCap = runs.count
-        let status = origami_frame_take(handle, 0, &pixels, pixelCap, &runs, runCap, &out)
+        let status = origami_frame_take(handle, headIndex, &pixels, pixelCap, &runs, runCap, &out)
         guard status == ORIGAMI_OK, out.kind == UInt32(ORIGAMI_FRAME_ROWS) else { return nil }
         return (out, Array(runs.prefix(Int(out.run_count))))
     }

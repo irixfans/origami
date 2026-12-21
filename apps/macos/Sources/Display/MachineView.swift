@@ -194,7 +194,7 @@ final class MachineView: NSView {
         surface.kind = UInt32(ORIGAMI_SURFACE_CA_METAL_LAYER)
         surface.window = Unmanaged.passUnretained(metalLayer).toOpaque()
         var out: OpaquePointer?
-        let status = origami_view_attach(session.handle, 0, &surface, size.w, size.h, Double(metalLayer.contentsScale), &out)
+        let status = origami_view_attach(session.handle, session.headIndex, &surface, size.w, size.h, Double(metalLayer.contentsScale), &out)
         guard status == ORIGAMI_OK, let out else { lastError = "attach: \(Self.coreError(status))"; return false }
         coreView = out
         origami_view_set_scale_mode(out, UInt32(ORIGAMI_SCALE_FIT))

@@ -969,7 +969,7 @@ func runSelfTest(library: String, out: String) {
             let ppm = "\(out)/qemu-screendump.ppm"
             try? FileManager.default.removeItem(atPath: ppm)
             var err = ""
-            do { try session.machine.screendump(head: 0, path: ppm) } catch { err = "core screendump: \(error)" }
+            do { try session.machine.screendump(head: session.headIndex, path: ppm) } catch { err = "core screendump: \(error)" }
             check("qemu-screendump", FileManager.default.fileExists(atPath: ppm), ["error": err])
             if let pic = readPPM(ppm), let rb = view.readback() {
                 // The view may be drawn at the backing scale: every readback pixel must equal
