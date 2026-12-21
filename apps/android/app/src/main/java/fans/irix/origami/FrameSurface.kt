@@ -269,6 +269,7 @@ class FrameSurface(
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         val surface = holder.surface
         val input = guestInput
+        val head = input?.guestHead ?: 0
         val dimensions = listOf(width, height, input?.guestWidth ?: 0, input?.guestHeight ?: 0)
         val reset = if (picture != null && dimensions.all { it > 0 } && pictureDimensions != dimensions) {
             pictureDimensions = dimensions
@@ -291,7 +292,7 @@ class FrameSurface(
             if (viewHandle == 0L) {
                 recovery.resized()
                 viewGeneration = current
-                viewHandle = NativeDisplay.attach(machine, 0, surface, width, height, 1.0)
+                viewHandle = NativeDisplay.attach(machine, head, surface, width, height, 1.0)
                 if (viewHandle != 0L && !registerWake(current)) {
                     NativeDisplay.detach(viewHandle)
                     viewHandle = 0L

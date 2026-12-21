@@ -2302,7 +2302,7 @@ class MainActivity : ComponentActivity() {
         }
         val machineView by remember(active) { screenMachineUiState { currentScreenView(active) } }
         val tab = active.machine.stage(OrigamiPlatform.ANDROID)
-        val head = machineView.heads.firstOrNull { it.active }
+        val head = machineView.heads.firstOrNull { it.shown && it.active }
         val saving = machineView.shown == OrigamiShownState.SAVING
         val pointer = preferences.touchModeFor(touchOverride(active.key))
         val mouseMode = mouseOverride(active.key) ?: preferences.mouseMode
@@ -2364,6 +2364,7 @@ class MainActivity : ComponentActivity() {
                     onPointerModeChange = { setTouchOverride(active.key, it) },
                     guestWidth = head?.width?.toInt() ?: 0,
                     guestHeight = head?.height?.toInt() ?: 0,
+                    guestHead = head?.index?.toInt() ?: 0,
                     fullScreen = fullScreen,
                     onFullScreenChange = { fullScreen = it },
                     onBack = { backFromGuest(expanded) },

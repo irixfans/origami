@@ -80,6 +80,7 @@ internal fun GuestScreen(
     onPointerModeChange: (AndroidTouchMode) -> Unit,
     guestWidth: Int,
     guestHeight: Int,
+    guestHead: Int = 0,
     fullScreen: Boolean,
     onFullScreenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -132,6 +133,7 @@ internal fun GuestScreen(
         input.mouseMode = mouseMode
         input.guestWidth = guestWidth
         input.guestHeight = guestHeight
+        input.guestHead = guestHead
     }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }

@@ -355,6 +355,8 @@ class GuestInput(
         }
     internal var pointerCaptured: Boolean = false
         private set
+    /** The head the core shows; pointer positions are in its pixels. */
+    var guestHead: Int = 0
     var guestWidth: Int = 0
         set(value) {
             if (field != value) { field = value; (view as? FrameSurface)?.syncPicture() }
@@ -696,7 +698,7 @@ class GuestInput(
                 kotlin.math.abs(span - multiStartSpan) <= slop
             val commands = if (pointerMode == AndroidTouchMode.TRACKPAD) touchGestures.secondFingerUp()
                 else if (tap && directTapPoints.size == 2) picturePosition(picture, x, y)?.let { point -> listOf(
-                    GuestInputCommand.Pointer(OrigamiPointer.At(0u, point.first, point.second)),
+                    GuestInputCommand.Pointer(OrigamiPointer.At(guestHead.toUInt(), point.first, point.second)),
                     GuestInputCommand.Pointer(OrigamiPointer.Button(OrigamiPointerButton.RIGHT, true)),
                     GuestInputCommand.Pointer(OrigamiPointer.Button(OrigamiPointerButton.RIGHT, false)),
                 ) } ?: emptyList() else emptyList()
@@ -1018,7 +1020,7 @@ class GuestInput(
     private fun sendAbsolutePointer(x: Float, y: Float): Boolean {
         val target = view ?: return false
         val point = picturePosition(target, x, y) ?: return false
-        dispatch { controller.pointer(OrigamiPointer.At(0u, point.first, point.second)) }
+        dispatch { controller.pointer(OrigamiPointer.At(guestHead.toUInt(), point.first, point.second)) }
         return true
     }
 
