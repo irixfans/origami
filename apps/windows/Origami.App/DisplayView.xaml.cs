@@ -24,7 +24,7 @@ public sealed partial class DisplayView : UserControl
     string _key = "";
     IFrames? _frames;
     IntPtr _hwnd, _view, _op;
-    int _headW, _headH;
+    int _head, _headW, _headH;
     DispatcherQueue? _ui;
     Thread? _waiter;
     volatile bool _stop;
@@ -120,7 +120,8 @@ public sealed partial class DisplayView : UserControl
         if (Attached && _key == key) return true;
         Detach();
         _core = core; _key = key; _ui = DispatcherQueue;
-        var d = core.Display(key, 0);
+        _head = core.ShownHead(key);
+        var d = core.Display(key, _head);
         if (!d.Active) { LastError = "no active display yet"; return false; }
         _headW = d.Width; _headH = d.Height;
         EnsureWindow();
@@ -138,7 +139,7 @@ public sealed partial class DisplayView : UserControl
         Win32.GetClientRect(_hwnd, out var rc);
         var s = new Frame.Surface { Kind = Frame.SurfaceWin32Hwnd, Window = _hwnd };
         s.Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Frame.Surface>();
-        CoreViewStatus = ForceFallback ? Frame.ErrNoGpu : Frame.origami_view_attach(_frames.MachineHandle, 0, ref s, (uint)Math.Max(1, rc.Right), (uint)Math.Max(1, rc.Bottom), scale, out _view);
+        CoreViewStatus = ForceFallback ? Frame.ErrNoGpu : Frame.origami_view_attach(_frames.MachineHandle, (uint)_head, ref s, (uint)Math.Max(1, rc.Right), (uint)Math.Max(1, rc.Bottom), scale, out _view);
         if (CoreViewStatus == Frame.Ok) { Renderer = "core view"; Frame.origami_view_set_scale_mode(_view, Frame.ScaleFit); }
         else if (CoreViewStatus != Frame.ErrNoGpu)
         {
@@ -302,7 +303,7 @@ public sealed partial class DisplayView : UserControl
                 var o = new Frame.FrameOut { Size = (uint)sizeof(Frame.FrameOut) };
                 int st;
                 fixed (byte* px = _pixels) fixed (Frame.Run* rn = _runs)
-                    st = Frame.origami_frame_take(_frames.MachineHandle, 0, px, (nuint)_pixels.Length, rn, (nuint)_runs.Length, ref o);
+                    st = Frame.origami_frame_take(_frames.MachineHandle, (uint)_head, px, (nuint)_pixels.Length, rn, (nuint)_runs.Length, ref o);
                 if (st == Frame.ErrBufferTooSmall)
                 {
                     _pixels = new byte[Math.Max((long)o.BytesUsed, _pixels.Length)];

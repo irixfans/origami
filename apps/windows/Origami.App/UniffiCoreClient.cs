@@ -662,6 +662,8 @@ public sealed class UniffiCoreClient : ICoreClient
         return OrigamiFfiMethods.OrigamiCommandEnabled(when, s);
     }
 
+    public int ShownHead(string key) => (int)(TryView(key)?.Heads.FirstOrDefault(h => h.Shown)?.Index ?? 0);
+
     public DisplayInfo Display(string key, int head)
     {
         var h = TryView(key)?.Heads.FirstOrDefault(x => x.Index == head);
@@ -719,7 +721,7 @@ public sealed class UniffiCoreClient : ICoreClient
                     if (ord >= 0) m.SendKey((OrigamiKey)ord, e.Down);
                     break;
                 case InputKind.PointerMove: m.SendPointer(new OrigamiPointer.Move(e.A, e.B)); break;
-                case InputKind.PointerAt: m.SendPointer(new OrigamiPointer.At(0, e.A, e.B)); break;
+                case InputKind.PointerAt: m.SendPointer(new OrigamiPointer.At((uint)ShownHead(key), e.A, e.B)); break;
                 case InputKind.Button:
                     m.SendPointer(new OrigamiPointer.Button((OrigamiPointerButton)e.A, e.Down)); break;
                 case InputKind.Wheel: m.SendPointer(new OrigamiPointer.Wheel(e.A)); break;

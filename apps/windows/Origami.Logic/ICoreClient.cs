@@ -132,6 +132,8 @@ public interface ICoreClient : IDisposable
     bool CommandEnabled(string id, MachineState? state);
 
     DisplayInfo Display(string key, int head);
+    /// <summary>The head the core says to show and send input to, 0 until it lists heads.</summary>
+    int ShownHead(string key);
     MachineDiag Diagnostics(string key);
     /// <summary>The machine's Diagnostics group, worded by the core and the same in every app. Reads the machine's folder, never the engine.</summary>
     MachineReport DiagnosticsReport(string key, MachineState state, long updates, long shown);
