@@ -21,6 +21,8 @@ const POLL: Duration = Duration::from_micros(500);
 const HOLD: Duration = Duration::from_millis(150);
 /// The most counts one PS/2 packet carries.
 const STEP_MAX: i32 = 127;
+/// How often a pointer walking to another head is pushed on.
+const WALK: Duration = Duration::from_millis(15);
 
 /// The pixels `n` counts move under the X server's default acceleration
 /// (2/1, threshold 4), per axis. IRIX 6.5.30 on a VPro measured exactly this.
@@ -48,6 +50,25 @@ pub struct Cursor {
     pub y: i32,
 }
 
+/// Where the guest draws its cursor, seen from the head the host pointer is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    Here(Cursor),
+    /// On another head: to the left of this one, or to the right.
+    Left(Cursor),
+    Right(Cursor),
+}
+
+/// A pointer on its way over the edge of one X screen to the next.
+#[derive(Debug)]
+struct Walk {
+    at: Cursor,
+    moved: Instant,
+    pushed: Option<Instant>,
+    /// How many ways have been tried: across, then up, then down.
+    tried: usize,
+}
+
 #[derive(Debug)]
 struct Flight {
     d: [i32; 2],
@@ -70,6 +91,7 @@ pub struct Follow {
     target: Option<[i32; 2]>,
     seen: Option<Cursor>,
     flight: Option<Flight>,
+    walk: Option<Walk>,
     /// Pixels per modelled pixel on each axis, for a guest that accelerates
     /// otherwise.
     scale: [f64; 2],
@@ -88,6 +110,7 @@ impl Default for Follow {
             target: None,
             seen: None,
             flight: None,
+            walk: None,
             scale: [1.0; 2],
             close: [false; 2],
             size: [i32::MAX; 2],
@@ -113,6 +136,8 @@ impl Follow {
     pub fn cancel(&mut self) -> Vec<Vec<u8>> {
         self.target = None;
         self.flight = None;
+        self.walk = None;
+        self.seen = None;
         self.held_since = None;
         self.held.drain(..).collect()
     }
@@ -123,6 +148,9 @@ impl Follow {
     }
 
     fn moving(&self) -> bool {
+        if let Some(w) = &self.walk {
+            return w.tried < 3;
+        }
         if self.flight.is_some() {
             return true;
         }
@@ -146,8 +174,42 @@ impl Follow {
         None
     }
 
+    /// Push the pointer toward the head the host pointer is on. IRIX sets its
+    /// screens left to right, and up and down when asked to stack them.
+    pub fn walk(&mut self, now: Instant, cursor: Cursor, right: bool) -> Step {
+        self.flight = None;
+        let w = self.walk.get_or_insert(Walk {
+            at: cursor,
+            moved: now,
+            pushed: None,
+            tried: 0,
+        });
+        if (w.at.x, w.at.y) != (cursor.x, cursor.y) {
+            w.at = cursor;
+            w.moved = now;
+        } else if now - w.moved >= LOST {
+            w.tried = (w.tried + 1).min(3);
+            w.moved = now;
+        }
+        let across = if right { STEP_MAX } else { -STEP_MAX };
+        let mut step = Step::default();
+        match [(across, 0), (0, -STEP_MAX), (0, STEP_MAX)].get(w.tried) {
+            Some(&d) if w.pushed.is_none_or(|p| now - p >= WALK) => {
+                w.pushed = Some(now);
+                step.packet = Some(d);
+            }
+            Some(_) => {}
+            None => {
+                self.held_since = None;
+                step.release = self.held.drain(..).collect();
+            }
+        }
+        step
+    }
+
     /// Read the guest's cursor and say what to send.
     pub fn poll(&mut self, now: Instant, cursor: Cursor) -> Step {
+        self.walk = None;
         self.seen = Some(cursor);
         let c = [cursor.x, cursor.y];
         if let Some(f) = &mut self.flight {
@@ -235,7 +297,7 @@ pub enum Item {
     Stop(Vec<u8>),
 }
 
-type Source = Box<dyn Fn() -> Option<Cursor> + Send + Sync>;
+type Source = Box<dyn Fn(u32) -> Option<Seen> + Send + Sync>;
 type Sink = Box<dyn Fn(&[u8]) -> io::Result<()> + Send + Sync>;
 
 struct LinkState {
@@ -278,18 +340,24 @@ impl Link {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Where the guest last drew its cursor, once it has drawn one.
+    /// Where the guest last drew its cursor on the head the host pointer is
+    /// on, once it has drawn one there.
     pub fn cursor(&self) -> Option<Cursor> {
-        (self.cursor)()
+        let head = self.lock().head;
+        match (self.cursor)(head) {
+            Some(Seen::Here(c)) => Some(c),
+            _ => None,
+        }
     }
 
     /// Send `items` for `head` as one report, behind anything still held.
     pub fn send(&self, head: u32, items: Vec<Item>) -> io::Result<()> {
         let mut st = self.lock();
-        st.head = head;
         let mut out = Vec::new();
-        let cursor = self.cursor();
-        if cursor.is_none() {
+        let cursor = (self.cursor)(head);
+        // What was clicked on the head just left belongs there.
+        let left = std::mem::replace(&mut st.head, head) != head;
+        if cursor.is_none() || left {
             reports(st.follow.cancel(), &mut out);
         }
         let mut tail = Vec::new();
@@ -334,8 +402,11 @@ impl Link {
                 st = self.cv.wait(st).unwrap_or_else(|e| e.into_inner());
                 continue;
             }
-            let step = match self.cursor() {
-                Some(c) => st.follow.poll(Instant::now(), c),
+            let now = Instant::now();
+            let step = match (self.cursor)(st.head) {
+                Some(Seen::Here(c)) => st.follow.poll(now, c),
+                Some(Seen::Left(c)) => st.follow.walk(now, c, true),
+                Some(Seen::Right(c)) => st.follow.walk(now, c, false),
                 None => Step {
                     packet: None,
                     release: st.follow.cancel(),
@@ -663,6 +734,77 @@ mod tests {
             .is_some());
     }
 
+    /// Two 1280-pixel screens side by side, or one above the other, with the
+    /// guest's cursor starting on the first.
+    fn cross(stacked: bool) -> (Option<(i32, i32)>, Vec<Vec<u8>>) {
+        let t0 = Instant::now();
+        let mut g = Guest::new(300, 500);
+        let edge = g.size;
+        g.size = if stacked {
+            (edge.0, edge.1 * 2)
+        } else {
+            (edge.0 * 2, edge.1)
+        };
+        if stacked {
+            // The first screen is the lower one.
+            g.y += edge.1;
+        }
+        let mut f = Follow::default();
+        f.aim(100, 200, 1280, 1024);
+        assert_eq!(f.hold(b"down".to_vec(), true, t0), None);
+        let mut released = vec![];
+        for k in 0..4000u64 {
+            let now = t0 + Duration::from_micros(500 * k);
+            g.run(now);
+            let c = g.cursor();
+            let first = if stacked { c.y >= edge.1 } else { c.x < edge.0 };
+            let step = if first {
+                assert_eq!(released, Vec::<Vec<u8>>::new(), "clicked on the way");
+                f.walk(now, c, true)
+            } else {
+                let x = if stacked { c.x } else { c.x - edge.0 };
+                f.poll(now, Cursor { x, ..c })
+            };
+            released.extend(step.release);
+            if let Some((dx, dy)) = step.packet {
+                g.queue.push_back((now, dx, dy));
+            }
+        }
+        let on = if stacked {
+            (g.x, g.y)
+        } else {
+            (g.x - 1280, g.y)
+        };
+        ((!f.busy()).then_some(on), released)
+    }
+
+    #[test]
+    fn a_pointer_on_another_head_is_walked_over_and_the_click_waits() {
+        for stacked in [false, true] {
+            let (at, released) = cross(stacked);
+            assert_eq!(at, Some((100, 200)), "stacked {stacked}");
+            assert_eq!(released, vec![b"down".to_vec()]);
+        }
+    }
+
+    #[test]
+    fn a_head_the_pointer_cannot_reach_is_given_up_on() {
+        let t0 = Instant::now();
+        let mut f = Follow::default();
+        f.aim(100, 200, 1280, 1024);
+        assert_eq!(f.hold(b"down".to_vec(), true, t0), None);
+        let still = Cursor { seq: 0, x: 0, y: 0 };
+        let mut last = Step::default();
+        for k in 0..2000u64 {
+            let step = f.walk(t0 + Duration::from_millis(k), still, false);
+            if !step.release.is_empty() {
+                last = step;
+            }
+        }
+        assert_eq!(last.release, vec![b"down".to_vec()]);
+        assert!(!f.busy());
+    }
+
     /// A link over a cursor and a byte log the test controls.
     type Shared<T> = std::sync::Arc<Mutex<T>>;
 
@@ -676,7 +818,7 @@ mod tests {
         let log = Arc::new(Mutex::new(Vec::new()));
         let (c, l) = (cursor.clone(), log.clone());
         let link = Link::new(
-            Box::new(move || *c.lock().unwrap()),
+            Box::new(move |_| c.lock().unwrap().map(Seen::Here)),
             Box::new(move |m| {
                 l.lock().unwrap().extend_from_slice(m);
                 Ok(())

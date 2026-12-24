@@ -2,7 +2,7 @@
 //! wake-ups and input. One thread runs [`Viewer::run`]; any thread may take
 //! frames and send input. A GPU frame carries its lease as `ImportedUpdate::hold`.
 
-use super::follow::{Cursor, Item, Link};
+use super::follow::{Cursor, Item, Link, Seen};
 use super::gpu_buffers::{self, KindOffer};
 use super::regions::{GpuPlane, Mapping, StateView};
 use super::session::{
@@ -141,8 +141,10 @@ pub struct Viewer {
     /// How the last connection ended, for the next `HELLO` on Windows.
     prev: Mutex<Option<Previous>>,
     follow: Mutex<Option<Arc<Link>>>,
-    /// The head being steered, read by the follow thread.
-    shown: Arc<AtomicU32>,
+    /// The head the host pointer was last on; input that names none goes there.
+    pointed: AtomicU32,
+    /// How many heads there are, read by the follow thread.
+    steered: Arc<AtomicU32>,
     /// macOS: how class 5 slots' Mach ports reach this viewer.
     mach: Mutex<Option<MachStart>>,
     /// A test's hook, called by name at the points `pause` marks.
@@ -179,7 +181,8 @@ impl Viewer {
             hello,
             prev: Mutex::new(None),
             follow: Mutex::new(None),
-            shown: Arc::new(AtomicU32::new(0)),
+            pointed: AtomicU32::new(u32::MAX),
+            steered: Arc::new(AtomicU32::new(0)),
             mach: Mutex::new(None),
             #[cfg(test)]
             pauses: Mutex::new(None),
@@ -684,8 +687,8 @@ impl Viewer {
     }
 
     /// Follow the pointer here when the producer publishes the guest's cursor
-    /// for steering. Steers the shown head; one the producer marks
-    /// non-steerable publishes cursor kind 0, so it is not followed.
+    /// for steering. The producer publishes cursor kind 0 for a head that
+    /// shows no cursor, so at most one says where the pointer is.
     fn start_follow(
         &self,
         session: &Session,
@@ -702,14 +705,18 @@ impl Viewer {
             .get(4..8)
             .map_or(32, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
         let view = session.state.clone();
-        let shown = self.shown.clone();
+        let count = self.steered.clone();
         let sink = handle.clone();
         let link = Arc::new(Link::new(
-            Box::new(move || {
-                let head = shown.load(Ordering::Relaxed) as usize;
-                let (seq, kind, x, y) = view.steer(block + head * stride)?;
-                // Kind 0: no cursor, or a head the producer does not steer.
-                (kind != 0).then_some(Cursor { seq, x, y })
+            Box::new(move |head| {
+                let on = |h: u32| {
+                    let (seq, kind, x, y) = view.steer(block + h as usize * stride)?;
+                    (kind != 0).then_some(Cursor { seq, x, y })
+                };
+                let count = count.load(Ordering::Relaxed);
+                let left = || (0..head).rev().find_map(on).map(Seen::Left);
+                let right = || (head + 1..count).find_map(on).map(Seen::Right);
+                on(head).map(Seen::Here).or_else(left).or_else(right)
             }),
             Box::new(move |m| sink.send(m)),
         ));
@@ -1213,12 +1220,18 @@ impl Viewer {
 
     /// Send typed input as one report.
     pub fn send_input(&self, events: &[InputEvent]) -> Result<()> {
-        let head = self.shown_head();
         let handle = lock(&self.session).clone();
-        // Follow the shown head while its size is known.
-        let shown = head;
-        self.shown.store(shown, Ordering::Relaxed);
-        let size = handle.as_ref().and_then(|_| self.head_size(head as usize));
+        for e in events {
+            if let InputEvent::PointerAt { head, .. } = e {
+                self.pointed.store(*head, Ordering::Relaxed);
+            }
+        }
+        // Everything goes to the head the pointer is on, once it is on one.
+        let head = match self.pointed.load(Ordering::Relaxed) {
+            h if self.head_size(h as usize).is_some() => h,
+            _ => self.shown_head(),
+        };
+        let (steered, left, wide) = self.steered_from(head);
         let mut items = Vec::with_capacity(events.len());
         for e in coalesce(events) {
             match e {
@@ -1241,8 +1254,14 @@ impl Viewer {
                     } else {
                         vec![]
                     };
-                    match size {
-                        Some((w, h)) if head == shown => items.push(Item::At { x, y, w, h, abs }),
+                    match handle.as_ref().and(self.head_size(head as usize)) {
+                        Some((_, h)) => items.push(Item::At {
+                            x: x + left,
+                            y,
+                            w: wide,
+                            h,
+                            abs,
+                        }),
                         _ => items.push(Item::Stop(abs)),
                     }
                 }
@@ -1270,7 +1289,7 @@ impl Viewer {
             h.send(&wire::input_claim(true))?;
         }
         if let Some(link) = lock(&self.follow).clone() {
-            return Ok(link.send(head, items)?);
+            return Ok(link.send(steered, items)?);
         }
         let mut out: Vec<u8> = items
             .into_iter()
@@ -1294,6 +1313,23 @@ impl Viewer {
     pub fn followed_cursor(&self) -> Option<(u32, i32, i32)> {
         let c = lock(&self.follow).as_ref()?.cursor()?;
         Some((c.seq, c.x, c.y))
+    }
+
+    /// The head whose cursor says where the pointer is on `head`, with how far
+    /// right of it `head` starts and ends. One screen can span a pipe's video
+    /// channels, and only the first of them is steered.
+    fn steered_from(&self, head: u32) -> (u32, i32, i32) {
+        let st = lock(&self.state);
+        let info = |h: u32| st.heads.get(h as usize).and_then(|h| h.info.as_ref());
+        let count = st.heads.len() as u32;
+        self.steered.store(count, Ordering::Relaxed);
+        let width = |h: u32| info(h).map_or(0, |i| i.width as i32);
+        let first = (0..=head.min(count))
+            .rev()
+            .find(|h| info(*h).is_some_and(|i| i.pointer_mode != wire::POINTER_RELATIVE))
+            .unwrap_or(head);
+        let left = (first..head).map(width).sum();
+        (first, left, left + width(head))
     }
 
     fn head_size(&self, head: usize) -> Option<(i32, i32)> {
@@ -1541,6 +1577,22 @@ mod tests {
             1
         );
         assert_eq!(shown(vec![]), 0);
+    }
+
+    /// Two Onyx2 pipes of two channels each, and one screen across a pair.
+    #[test]
+    fn a_pipes_second_channel_is_the_right_of_its_first() {
+        let v = Viewer::new();
+        lock(&v.state).heads = vec![
+            head_of(0, (1280, 1024), wire::POINTER_STEERED),
+            head_of(1, (1280, 1024), wire::POINTER_RELATIVE),
+            head_of(2, (1024, 768), wire::POINTER_STEERED),
+            head_of(3, (1024, 768), wire::POINTER_RELATIVE),
+        ];
+        assert_eq!(v.steered_from(0), (0, 0, 1280));
+        assert_eq!(v.steered_from(1), (0, 1280, 2560));
+        assert_eq!(v.steered_from(2), (2, 0, 1024));
+        assert_eq!(v.steered_from(3), (2, 1024, 2048));
     }
 
     #[cfg(target_os = "linux")]
