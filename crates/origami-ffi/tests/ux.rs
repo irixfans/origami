@@ -315,3 +315,25 @@ fn the_command_table_is_readable_without_a_core() {
         .collect();
     assert_eq!(table, from_core);
 }
+
+#[test]
+fn a_machine_is_renamed_and_cloned_through_the_dialogs_words() {
+    let lab = Lab::new(None);
+    let key = lab.core.list_machines().unwrap().remove(0).key;
+    let key = lab.core.rename_machine(key, "studio".into()).unwrap();
+    assert!(!lab.core.can_rename(key.clone(), "studio".into()));
+    let dialog = lab.core.clone_dialog(key.clone()).unwrap();
+    assert_eq!(
+        (dialog.title.as_str(), dialog.name.as_str()),
+        ("Clone studio", "studio copy")
+    );
+    assert_eq!(lab.core.clone_problem(dialog.name.clone()), None);
+    let clone = lab.core.clone_machine(key, dialog.name).unwrap();
+    assert_eq!(clone.wait(None), OrigamiOperationState::Succeeded);
+    let cloned = clone.result_machine().unwrap();
+    assert_eq!(clone.notice(), None);
+    assert_eq!(
+        lab.core.rename_problem(cloned, "studio".into()).unwrap(),
+        "A machine named studio already exists. Choose another name."
+    );
+}

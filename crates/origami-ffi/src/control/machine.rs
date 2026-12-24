@@ -1442,6 +1442,11 @@ impl OrigamiOperation {
         self.0.fraction()
     }
 
+    /// What succeeded work wants the person told, such as what a clone left out.
+    pub fn notice(&self) -> Option<String> {
+        self.0.notice()
+    }
+
     /// The machine a finished create or start produced.
     pub fn result_machine(&self) -> Option<String> {
         self.0.result_machine()

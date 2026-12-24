@@ -657,6 +657,27 @@ impl OrigamiInstallFlow {
     }
 }
 
+/// What the dialog that asks for a machine's new name shows.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiNameDialog {
+    pub title: String,
+    pub confirm: String,
+    /// What the name field starts with.
+    pub name: String,
+    pub note: Option<String>,
+}
+
+impl From<f::NameDialog> for OrigamiNameDialog {
+    fn from(d: f::NameDialog) -> Self {
+        Self {
+            title: d.title,
+            confirm: d.confirm,
+            name: d.name,
+            note: d.note,
+        }
+    }
+}
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiRemoved {
     /// The library entry that was moved: what a toast names.
@@ -692,6 +713,48 @@ impl OrigamiCore {
             io_prom.as_deref().map(std::path::Path::new),
         )?;
         Ok(crate::control::report_lines(report))
+    }
+
+    /// The Rename dialog for a stopped machine. `Busy` while it runs.
+    pub fn rename_dialog(&self, key: String) -> Result<OrigamiNameDialog, CoreError> {
+        Ok(self.core.rename_dialog(&key)?.into())
+    }
+
+    /// The Clone dialog for a stopped machine. `Busy` while it runs.
+    pub fn clone_dialog(&self, key: String) -> Result<OrigamiNameDialog, CoreError> {
+        Ok(self.core.clone_dialog(&key)?.into())
+    }
+
+    /// Why `name` cannot be the machine's new name, as typed.
+    pub fn rename_problem(&self, key: String, name: String) -> Option<String> {
+        self.core.rename_problem(&key, &name)
+    }
+
+    /// Whether the rename dialog's button goes ahead with `name`, as typed.
+    pub fn can_rename(&self, key: String, name: String) -> bool {
+        self.core.can_rename(&key, &name)
+    }
+
+    /// Why `name` cannot be the name of a clone, as typed.
+    pub fn clone_problem(&self, name: String) -> Option<String> {
+        self.core.clone_problem(&name)
+    }
+
+    /// Rename a stopped machine; its new key.
+    pub fn rename_machine(&self, key: String, name: String) -> Result<String, CoreError> {
+        Ok(self.core.rename_machine(&key, &name)?)
+    }
+
+    /// Clone a stopped machine. Cancellable; the finished operation's
+    /// `result_machine` is the clone's key.
+    pub fn clone_machine(
+        &self,
+        key: String,
+        name: String,
+    ) -> Result<std::sync::Arc<OrigamiOperation>, CoreError> {
+        Ok(std::sync::Arc::new(OrigamiOperation(
+            self.core.clone_machine(&key, &name)?,
+        )))
     }
 
     /// What `remove_machine` would move and leave, for the alert that asks
