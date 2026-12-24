@@ -8,7 +8,7 @@
 //! shared memory and the picture is a memory texture.
 
 use crate::app::{App, Msg};
-use crate::machine::MachineUi;
+use crate::machine::{HeadView, MachineUi};
 use crate::vk;
 use adw::prelude::*;
 use gtk::{gdk, glib};
@@ -42,15 +42,31 @@ pub fn pump(app: &Rc<App>, m: &Rc<MachineUi>) {
     m.wake_pending
         .store(false, std::sync::atomic::Ordering::Release);
     let heads = m.machine.heads();
+    let active = |head: u32| heads.get(head as usize).is_some_and(|h| h.active);
+    m.lit_heads.set(heads.iter().filter(|h| h.active).count());
     let head = heads.iter().find(|h| h.shown).map_or(0, |h| h.index);
-    m.head.set(head);
-    if !heads.iter().any(|h| h.shown && h.active) {
+    let before = m.head.replace(head);
+    if before != head {
+        // Each head counts its own pictures.
+        m.seq.set(0);
+        let _ = m.machine.set_visible(before, false);
+        let _ = m.machine.set_visible(head, m.on_screen());
+    }
+    if active(head) {
+        pump_view(app, m);
+    } else {
         m.size.set((0, 0));
         m.apply_state();
-        return;
     }
+    let windows = m.monitors.borrow().clone();
+    for w in windows.iter().filter(|w| active(w.view.head.get())) {
+        pump_view(app, &w.view);
+    }
+}
+
+fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
     let mut pixels = m.pixels.borrow_mut();
-    let frame = match m.machine.take_frame(head as usize, &mut pixels) {
+    let frame = match m.machine.take_frame(m.head.get() as usize, &mut pixels) {
         Ok(f) => f,
         Err(e) => {
             m.status.set_label(&format!("Display error: {e}"));
@@ -100,7 +116,7 @@ pub fn pump(app: &Rc<App>, m: &Rc<MachineUi>) {
 }
 
 /// Show `tex` as the picture, before the machine sends another.
-pub fn restore(m: &MachineUi, tex: &gtk::gdk::Texture) {
+pub fn restore(m: &HeadView, tex: &gtk::gdk::Texture) {
     // The copying path updates changed rows into this buffer, so it holds the whole restored picture.
     let mut down = gdk::TextureDownloader::new(tex);
     down.set_format(gdk::MemoryFormat::B8g8r8x8);
@@ -112,7 +128,7 @@ pub fn restore(m: &MachineUi, tex: &gtk::gdk::Texture) {
     shown(m, tex.width() as u32, tex.height() as u32, m.seq.get());
 }
 
-fn shown(m: &MachineUi, w: u32, h: u32, seq: u64) {
+fn shown(m: &HeadView, w: u32, h: u32, seq: u64) {
     let before = m.size.replace((w, h));
     if before == (0, 0) {
         m.run.set(m.machine.run_serial());
@@ -124,7 +140,7 @@ fn shown(m: &MachineUi, w: u32, h: u32, seq: u64) {
     m.seq.set(seq);
     m.last_frame.set(Instant::now());
     m.stats.borrow_mut().presents += 1;
-    if !m.root.is_mapped() {
+    if !m.on_screen() {
         m.stats.borrow_mut().presents_while_hidden += 1;
     }
     m.stats
@@ -134,7 +150,7 @@ fn shown(m: &MachineUi, w: u32, h: u32, seq: u64) {
     m.status.set_visible(false);
 }
 
-fn present_imported(app: &Rc<App>, m: &Rc<MachineUi>, f: &ImportedUpdate) {
+fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate) {
     let Some(live) = &app.dev else { return };
     if app.gpu_loss.borrow().broken.is_some() {
         return;
@@ -199,7 +215,7 @@ fn present_imported(app: &Rc<App>, m: &Rc<MachineUi>, f: &ImportedUpdate) {
     worker()
         .send(Job {
             pending: p,
-            dir: m.dir.clone(),
+            key: m.machine.key().into(),
             tx: app.tx.clone(),
         })
         .ok();
@@ -207,7 +223,7 @@ fn present_imported(app: &Rc<App>, m: &Rc<MachineUi>, f: &ImportedUpdate) {
 
 struct Job {
     pending: vk::Pending,
-    dir: std::path::PathBuf,
+    key: Arc<str>,
     tx: async_channel::Sender<Msg>,
 }
 
@@ -220,7 +236,7 @@ fn worker() -> &'static std::sync::mpsc::Sender<Job> {
             .spawn(move || {
                 for mut j in rx {
                     let r = j.pending.wait();
-                    let _ = j.tx.send_blocking(Msg::CopyDone(j.dir, j.pending, r));
+                    let _ = j.tx.send_blocking(Msg::CopyDone(j.key, j.pending, r));
                 }
             })
             .expect("spawn gpu wait thread");
@@ -230,7 +246,16 @@ fn worker() -> &'static std::sync::mpsc::Sender<Job> {
 
 /// A queued copy has finished on the GPU: show it, unless a newer picture is
 /// already on screen or the images were replaced meanwhile.
-pub fn copy_done(app: &Rc<App>, m: &Rc<MachineUi>, p: vk::Pending, r: Result<(), String>) {
+pub fn copy_done(app: &Rc<App>, m: &MachineUi, p: vk::Pending, r: Result<(), String>) {
+    let of = |v: &Rc<HeadView>| {
+        v.scanout
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.id == p.scanout)
+    };
+    let Some(m) = &m.views().into_iter().find(of) else {
+        return;
+    };
     let mut guard = m.scanout.borrow_mut();
     let Some(so) = guard.as_mut().filter(|s| s.id == p.scanout) else {
         return;
@@ -254,7 +279,7 @@ pub fn copy_done(app: &Rc<App>, m: &Rc<MachineUi>, p: vk::Pending, r: Result<(),
     show_ready(app, m, ready, w, h, p.seq);
 }
 
-fn show_ready(app: &Rc<App>, m: &Rc<MachineUi>, r: vk::Ready, w: u32, h: u32, seq: u64) {
+fn show_ready(app: &Rc<App>, m: &Rc<HeadView>, r: vk::Ready, w: u32, h: u32, seq: u64) {
     let (free, keep) = (r.free.clone(), r.fd.clone());
     let display = m.picture.display();
     // SAFETY: the fd stays open (`keep`) until GTK drops the texture, and the
@@ -304,7 +329,7 @@ pub struct GpuLoss {
 
 /// The GPU lost its device or could not draw a lent picture: open a new one and reconnect. Past
 /// the limit, or if none opens, the cause stays on the view.
-fn gpu_trouble(app: &Rc<App>, m: &Rc<MachineUi>, why: &str) {
+fn gpu_trouble(app: &Rc<App>, m: &Rc<HeadView>, why: &str) {
     let Some(live) = &app.dev else { return };
     m.last.borrow_mut().take();
     let old = m.scanout.borrow_mut().take();

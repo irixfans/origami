@@ -36,7 +36,7 @@ pub enum Msg {
     Event(Event),
     Auto(automation::Request),
     /// A GPU copy into a scanout image finished (or failed).
-    CopyDone(PathBuf, vk::Pending, Result<(), String>),
+    CopyDone(Arc<str>, vk::Pending, Result<(), String>),
 }
 
 struct Forward(async_channel::Sender<Msg>);
@@ -478,7 +478,11 @@ pub fn ensure(app: &Rc<App>, entry: &Entry) -> Option<Rc<MachineUi>> {
     // The core drops it when the run ends, so it is the picture of the run now going.
     if let Some(tex) = Some(&m)
         .filter(|m| m.state.get().is_up())
-        .and_then(|m| m.machine.take_kept_picture(0))
+        .and_then(|m| {
+            let heads = m.machine.heads();
+            let shown = heads.iter().find(|h| h.shown);
+            m.machine.take_kept_picture(shown.map_or(0, |h| h.index))
+        })
         .and_then(|b| b.downcast::<gtk::gdk::Texture>().ok())
     {
         m.mark_sized();
@@ -601,10 +605,11 @@ fn handle(app: &Rc<App>, msg: Msg) {
             if let Some(m) = by_key(app, &key) {
                 m.stats.borrow_mut().wakes += 1;
                 let t0 = std::time::Instant::now();
-                let before = m.state.get();
+                let seen = || (m.state.get(), m.head.get(), m.lit_heads.get());
+                let before = seen();
                 display::pump(app, &m);
                 m.apply_state();
-                if m.state.get() != before {
+                if seen() != before {
                     window::refresh(app);
                 }
                 display::push_capped(
@@ -641,8 +646,8 @@ fn handle(app: &Rc<App>, msg: Msg) {
             }
         },
         Msg::Auto(req) => automation::handle(app, req),
-        Msg::CopyDone(dir, p, r) => {
-            if let Some(m) = app.machines.borrow().iter().find(|m| m.dir == dir).cloned() {
+        Msg::CopyDone(key, p, r) => {
+            if let Some(m) = by_key(app, &key) {
                 display::copy_done(app, &m, p, r);
             }
         }

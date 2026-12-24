@@ -5,7 +5,8 @@ use crate::alerts;
 use crate::app::{self, App};
 use crate::commands::{self, Command, Group};
 use crate::library::Entry;
-use crate::machine::{MachineUi, State};
+use crate::machine::{HeadView, MachineUi, State};
+use crate::monitor;
 use crate::prefs::PointerMode;
 use crate::view_scale::ViewScale;
 use crate::{input, settings, style};
@@ -14,10 +15,10 @@ use gtk::{gio, glib};
 use origami_core::facade::console_panel_title;
 use origami_core::facade::{
     classify_drop, details_with_versions, drop_caption, empty_state, in_own_window,
-    library_line_for, machine_card, row_in_own_window, show_in_label, showing, state_label,
-    status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole, CoreError, DropKind,
-    EmptyKind, ErrorKind, Platform, RunProblem, ShownState, StopKind, Surface, ToastKind, Tone,
-    UiString, WindowId, WorkspaceRow,
+    library_line_for, machine_card, monitors, row_in_own_window, show_in_label, showing,
+    state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole, CoreError,
+    DropKind, EmptyKind, ErrorKind, Monitor, Platform, RunProblem, ShownState, StopKind, Surface,
+    ToastKind, Tone, UiString, WindowId, WorkspaceRow,
 };
 use origami_core::Change;
 use origami_engine::Control;
@@ -60,6 +61,9 @@ pub struct Win {
     pub pause_btn: gtk::Button,
     pub console_btn: gtk::ToggleButton,
     console_items: gio::Menu,
+    monitor_items: gio::Menu,
+    /// The monitors `monitor_items` lists.
+    monitors: RefCell<Vec<Monitor>>,
     console_words: RefCell<(String, String)>,
     /// The pointer toggle, and whether the window is setting it itself.
     pub pointer_btn: gtk::ToggleButton,
@@ -117,7 +121,11 @@ pub fn library(app: &App) -> Option<Rc<Win>> {
 
 /// The main menu: what the header bar has no room for, then the machine, view and
 /// window commands, then the app's.
-fn menu_model(commands: &[Command], console_items: &gio::Menu) -> gio::Menu {
+fn menu_model(
+    commands: &[Command],
+    console_items: &gio::Menu,
+    monitor_items: &gio::Menu,
+) -> gio::Menu {
     let title = |id: &str| {
         commands
             .iter()
@@ -172,6 +180,9 @@ fn menu_model(commands: &[Command], console_items: &gio::Menu) -> gio::Menu {
                 }
                 sub.append_section(None, &p);
             }
+        }
+        if group == Group::View {
+            sub.append_section(None, monitor_items);
         }
         by_group.append_submenu(Some(name), &sub);
     }
@@ -349,6 +360,7 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         .build();
     console_btn.update_property(&[gtk::accessible::Property::Label(UiString::Console.text())]);
     let console_items = gio::Menu::new();
+    let monitor_items = gio::Menu::new();
     let settings_btn = gtk::Button::builder()
         .icon_name("emblem-system-symbolic")
         .tooltip_text(tip("machine.settings").unwrap_or_default())
@@ -356,7 +368,7 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         .build();
     let menu_btn = gtk::MenuButton::builder()
         .icon_name("open-menu-symbolic")
-        .menu_model(&menu_model(&app.commands, &console_items))
+        .menu_model(&menu_model(&app.commands, &console_items, &monitor_items))
         .primary(true)
         .tooltip_text(UiString::OpenTheMainMenu.text())
         .build();
@@ -497,6 +509,8 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         pause_btn,
         console_btn,
         console_items,
+        monitor_items,
+        monitors: RefCell::default(),
         console_words: RefCell::default(),
         pointer_btn: pointer_btn.clone(),
         syncing,
@@ -908,7 +922,7 @@ fn wire_digits(app: &Rc<App>, w: &Rc<Win>) {
             return glib::Propagation::Proceed;
         };
         // A guest that has the mouse owns every key.
-        if app.machines.borrow().iter().any(|m| m.captured.get()) {
+        if any_captured(&app) {
             return glib::Propagation::Proceed;
         }
         let layout = ctrl
@@ -1007,15 +1021,9 @@ fn move_page(m: &MachineUi, to: &Win) {
 
 /// A machine the app may keep running without a window: let go of its pointer and keys.
 fn forget(app: &Rc<App>, m: &Rc<MachineUi>) {
+    monitor::close_all(m);
     if m.state.get().is_up() {
-        let tex = m
-            .picture
-            .paintable()
-            .and_then(|p| p.downcast::<crate::crisp::Crisp>().ok())
-            .and_then(|c| c.texture());
-        if let Some(tex) = tex {
-            m.machine.keep_picture(m.run.get(), 0, Box::new(tex));
-        }
+        monitor::keep_picture(m);
     }
     input::release_all(app, m);
     if let Some(id) = m.hook.take() {
@@ -1399,6 +1407,12 @@ fn register_actions(app: &Rc<App>, w: &Rc<Win>) {
         });
         w.win.add_action(&act);
     }
+    let (app, weak) = (app.clone(), Rc::downgrade(w));
+    monitor::add_action(&w.win, move |head| {
+        if let Some(m) = weak.upgrade().and_then(|w| current(&app, &w)) {
+            monitor::present(&app, &m, head);
+        }
+    });
 }
 
 /// Run a command by its identifier. The menus, shortcuts, buttons and the
@@ -1451,7 +1465,7 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
         ("machine.mute", Some(m)) => app::set_muted(app, &m, true),
         ("machine.unmute", Some(m)) => app::set_muted(app, &m, false),
         ("machine.release-keys", Some(m)) => input::release_all(app, &m),
-        ("machine.screenshot", Some(m)) => screenshot(w, &m),
+        ("machine.screenshot", Some(m)) => screenshot(&w.win, &w.toasts, &m, &m.view),
         ("machine.capture-mouse", Some(m)) => {
             m.pointer.set(PointerMode::Capture);
             let on = !m.captured.get();
@@ -1662,34 +1676,37 @@ fn remove_machine(app: &Rc<App>, w: &Rc<Win>, entry: Entry) {
 }
 
 /// Save the picture on screen as a PNG in the user's Pictures folder, named
-/// "<machine> <yyyy-mm-dd at HH.mm.ss>.png", and offer to show it.
-fn screenshot(w: &Rc<Win>, m: &MachineUi) {
+/// "<machine> <yyyy-mm-dd at HH.mm.ss>.png", and offer to show it. A machine
+/// with several monitors names the one in `view` too.
+pub fn screenshot(
+    win: &adw::ApplicationWindow,
+    toasts: &adw::ToastOverlay,
+    m: &MachineUi,
+    view: &HeadView,
+) {
+    let all = monitors(&m.machine.view());
+    let monitor = all.into_iter().find(|x| x.head == view.head.get());
+    let name = monitor.map_or_else(|| m.name.clone(), |x| x.title);
     let dir = dirs::picture_dir().unwrap_or_else(|| PathBuf::from("."));
     let stamp = glib::DateTime::now_local()
         .ok()
         .and_then(|d| d.format("%Y-%m-%d at %H.%M.%S").ok())
         .map(|s| s.to_string())
         .unwrap_or_default();
-    let path = dir.join(format!("{} {stamp}.png", m.name));
-    let saved = m
-        .picture
-        .paintable()
-        .and_then(|p| p.downcast::<crate::crisp::Crisp>().ok())
-        .and_then(|c| c.texture())
-        .map(|t| t.save_to_png(&path));
+    let path = dir.join(format!("{name} {stamp}.png"));
+    let saved = view.texture().map(|t| t.save_to_png(&path));
     match saved {
         Some(Ok(())) => {
-            let weak = Rc::downgrade(w);
-            let win = w.win.clone();
+            let win = win.downgrade();
             let t = core_toast(&ToastKind::ScreenshotSaved, Platform::Linux);
             let toast = new_toast(&t.text);
             toast.set_button_label(t.action.as_deref());
             toast.connect_button_clicked(move |_| {
-                if weak.upgrade().is_some() {
+                if let Some(win) = win.upgrade() {
                     show_in_files(&win, path.clone());
                 }
             });
-            w.toasts.add_toast(toast);
+            toasts.add_toast(toast);
         }
         Some(Err(e)) => *m.error.borrow_mut() = Some(CoreError::new(ErrorKind::Io, e.to_string())),
         None => {
@@ -1824,10 +1841,16 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     }
 }
 
+fn any_captured(app: &App) -> bool {
+    let machines = app.machines.borrow();
+    let mut views = machines.iter().flat_map(|m| m.views());
+    views.any(|v| v.captured.get())
+}
+
 /// Which accelerators are live. While input is captured the guest owns every
 /// key, so none are.
 pub fn sync_accels(app: &Rc<App>) {
-    let captured = app.machines.borrow().iter().any(|m| m.captured.get());
+    let captured = any_captured(app);
     for c in &app.commands {
         let accels: Vec<&str> = if captured && c.id != "machine.capture-mouse" {
             vec![]
@@ -1897,11 +1920,18 @@ pub fn refresh(app: &Rc<App>) {
         if m.captured.get() && m.console_alone() {
             input::release_all(app, &m);
         }
+        monitor::sync(&m);
     }
     for w in app.windows.borrow().iter() {
         let m = current(app, w);
         let carded = w.card_for.borrow().clone();
         sync_console(app, w, m.as_ref());
+        let list = m.as_ref().map(|m| monitors(&m.machine.view()));
+        let list = list.unwrap_or_default();
+        if *w.monitors.borrow() != list {
+            monitor::fill_menu(&w.monitor_items, &list);
+            *w.monitors.borrow_mut() = list;
+        }
         match (&m, &carded) {
             (Some(m), None) => {
                 let label = m.label();

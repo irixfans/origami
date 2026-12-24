@@ -8,7 +8,7 @@
 
 use crate::app::App;
 use crate::keys;
-use crate::machine::MachineUi;
+use crate::machine::HeadView;
 use crate::pointer_lock::PointerLock;
 use crate::prefs::PointerMode;
 use adw::prelude::*;
@@ -17,7 +17,7 @@ use origami_engine::{InputEvent, Key, PointerButton};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-impl MachineUi {
+impl HeadView {
     pub fn send(&self, ev: InputEvent) {
         self.inputs.set(self.inputs.get() + 1);
         let _ = self.machine.send_input(&[ev]);
@@ -31,14 +31,14 @@ impl MachineUi {
 }
 
 /// Release every held key in the guest, and end capture.
-pub fn release_all(app: &Rc<App>, m: &Rc<MachineUi>) {
+pub fn release_all(app: &Rc<App>, m: &Rc<HeadView>) {
     // The core knows which keys and buttons it has sent down.
     let _ = m.machine.release_all_keys();
     m.ctrl_alt.set((false, false));
     set_captured(app, m, false);
 }
 
-pub fn set_captured(app: &Rc<App>, m: &Rc<MachineUi>, on: bool) {
+pub fn set_captured(app: &Rc<App>, m: &Rc<HeadView>, on: bool) {
     if m.captured.replace(on) == on {
         return;
     }
@@ -86,7 +86,7 @@ pub fn set_captured(app: &Rc<App>, m: &Rc<MachineUi>, on: bool) {
     }
 }
 
-pub fn wire(app: &Rc<App>, m: &Rc<MachineUi>) {
+pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
     let by_evdev: Rc<HashMap<u32, Key>> = Rc::new(
         keys::ALL
             .iter()
@@ -219,7 +219,7 @@ pub fn wire(app: &Rc<App>, m: &Rc<MachineUi>) {
 }
 
 /// Send relative motion, carrying what is less than one count to the next event.
-fn send_motion(m: &MachineUi, dx: f64, dy: f64) {
+fn send_motion(m: &HeadView, dx: f64, dy: f64) {
     let (fx, fy) = m.frac.get();
     let (tx, ty) = (dx + fx, dy + fy);
     let (ix, iy) = (tx.trunc(), ty.trunc());
@@ -243,7 +243,7 @@ fn button_of(n: u32) -> Option<PointerButton> {
     }
 }
 
-fn track_chord(m: &MachineUi, keyval: gdk::Key, down: bool) {
+fn track_chord(m: &HeadView, keyval: gdk::Key, down: bool) {
     let (mut ctrl, mut alt) = m.ctrl_alt.get();
     match keyval {
         gdk::Key::Control_L | gdk::Key::Control_R => ctrl = down,
@@ -255,6 +255,6 @@ fn track_chord(m: &MachineUi, keyval: gdk::Key, down: bool) {
 
 /// Map a point in the screen widget to a pixel of the shown head, accounting for the
 /// letterbox and the view scale.
-pub fn to_head(m: &MachineUi, x: f64, y: f64) -> Option<(i32, i32)> {
+pub fn to_head(m: &HeadView, x: f64, y: f64) -> Option<(i32, i32)> {
     Some(m.layout()?.guest_at(m.size.get(), x, y))
 }

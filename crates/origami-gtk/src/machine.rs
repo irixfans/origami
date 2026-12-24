@@ -99,11 +99,64 @@ pub struct FrameStats {
     pub presents: u64,
 }
 
-pub struct MachineUi {
-    pub dir: PathBuf,
-    pub name: String,
-    pub entry: RefCell<Entry>,
+/// One head of a machine on screen: its picture, and the input it takes.
+pub struct HeadView {
     pub machine: Machine,
+    pub name: String,
+    /// What is on screen whenever this view is: the machine's page, or a monitor's window.
+    page: glib::WeakRef<gtk::Widget>,
+    pub screen: gtk::Overlay,
+    pub letterbox: crate::granite::Granite,
+    pub picture: gtk::Picture,
+    offload: gtk::GraphicsOffload,
+    /// A run's picture has appeared and the window has not been sized for it yet.
+    first_fit: Cell<bool>,
+    /// The window was sized for this run's picture; cleared when the run ends.
+    sized: Cell<bool>,
+    /// The run whose picture is on screen, for `Machine::keep_picture`.
+    pub run: Cell<u64>,
+    /// The guest pixel last sent as the pointer's place, for tests.
+    pub pointer_at: Cell<(i32, i32)>,
+    place: Cell<Place>,
+    pub status: gtk::Label,
+
+    // display
+    pub scanout: RefCell<Option<vk::Scanout>>,
+    pub last: RefCell<Option<ImportedUpdate>>,
+    pub shown_slot: Cell<Option<usize>>,
+    pub size: Cell<(u32, u32)>,
+    pub head: Cell<u32>,
+    pub seq: Cell<u64>,
+    pub last_frame: Cell<Instant>,
+    pub fallback: RefCell<Vec<u8>>,
+    pub pixels: RefCell<Vec<u8>>,
+    pub stats: RefCell<FrameStats>,
+    pub retry_pending: Cell<bool>,
+
+    // input
+    /// The machine's pointer mode, which all its views share.
+    pub pointer: Rc<Cell<PointerMode>>,
+    pub captured: Cell<bool>,
+    pub last_pos: Cell<Option<(f64, f64)>>,
+    /// The window system's lock on the pointer while captured.
+    pub lock: RefCell<Option<crate::pointer_lock::PointerLock>>,
+    /// Motion smaller than a count, carried to the next event.
+    pub frac: Cell<(f64, f64)>,
+    /// Relative counts sent since the app started, for tests.
+    pub motion_total: Cell<(i64, i64)>,
+    pub ctrl_alt: Cell<(bool, bool)>,
+    pub inputs: Cell<u64>,
+}
+
+pub struct MachineUi {
+    /// The head the core says to show, on the machine's page.
+    pub view: Rc<HeadView>,
+    /// The windows of the machine's other monitors.
+    pub monitors: RefCell<Vec<Rc<crate::monitor::Window>>>,
+    /// How many heads have a picture, which the Monitors menu follows.
+    pub lit_heads: Cell<usize>,
+    pub dir: PathBuf,
+    pub entry: RefCell<Entry>,
     pub state: Cell<State>,
     pub started_at: Cell<Option<Instant>>,
     /// The start or stop in flight, to read its failure when it ends.
@@ -142,22 +195,9 @@ pub struct MachineUi {
     /// The two stages the page shows: the emulator is up, and the screen has a picture.
     stages: [(gtk::Image, gtk::Label); 2],
     cube: RefCell<Option<crate::cube::Cube>>,
-    pub screen: gtk::Overlay,
     pub stage: gtk::Paned,
     console_slot: gtk::Box,
     panel_slot: gtk::Box,
-    pub picture: gtk::Picture,
-    offload: gtk::GraphicsOffload,
-    /// A run's picture has appeared and the window has not been sized for it yet.
-    first_fit: Cell<bool>,
-    /// The window was sized for this run's picture; cleared when the run ends.
-    sized: Cell<bool>,
-    /// The run whose picture is on screen, for `Machine::keep_picture`.
-    pub run: Cell<u64>,
-    /// The guest pixel last sent as the pointer's place, for tests.
-    pub pointer_at: Cell<(i32, i32)>,
-    place: Cell<Place>,
-    pub status: gtk::Label,
     /// Over the picture: the No picture card, or Resume over a dimmed picture.
     pub veil: gtk::Box,
     pub cpu: crate::cpu_panel::Panel,
@@ -168,42 +208,31 @@ pub struct MachineUi {
     /// The state the hero card was last built for.
     pub hero_state: Cell<Option<ShownState>>,
 
-    // display
-    pub scanout: RefCell<Option<vk::Scanout>>,
-    pub last: RefCell<Option<ImportedUpdate>>,
-    pub shown_slot: Cell<Option<usize>>,
-    pub size: Cell<(u32, u32)>,
-    /// The head the core says to show; input goes to it.
-    pub head: Cell<u32>,
-    pub seq: Cell<u64>,
-    pub last_frame: Cell<Instant>,
-    pub fallback: RefCell<Vec<u8>>,
-    pub pixels: RefCell<Vec<u8>>,
-    pub stats: RefCell<FrameStats>,
-    pub retry_pending: Cell<bool>,
-
-    // input
-    pub pointer: Cell<PointerMode>,
-    pub captured: Cell<bool>,
-    pub last_pos: Cell<Option<(f64, f64)>>,
-    /// The window system's lock on the pointer while captured.
-    pub lock: RefCell<Option<crate::pointer_lock::PointerLock>>,
-    /// Motion smaller than a count, carried to the next event.
-    pub frac: Cell<(f64, f64)>,
-    /// Relative counts sent since the app started, for tests.
-    pub motion_total: Cell<(i64, i64)>,
-    pub ctrl_alt: Cell<(bool, bool)>,
-    pub inputs: Cell<u64>,
     /// A control call is in flight on a worker; no second one starts until it ends.
     pub busy: Cell<bool>,
     pub console: RefCell<Option<crate::console::Open>>,
 }
 
+impl std::ops::Deref for MachineUi {
+    type Target = Rc<HeadView>;
+
+    fn deref(&self) -> &Rc<HeadView> {
+        &self.view
+    }
+}
+
 /// A window size from the monitor, chrome (window minus picture view), guest and scale factor.
 type WindowFor = dyn Fn((i32, i32), (i32, i32), (u32, u32), f64) -> Option<(i32, i32)>;
 
-impl MachineUi {
-    pub fn new(app: &Rc<App>, entry: Entry, machine: Machine) -> Rc<MachineUi> {
+impl HeadView {
+    /// A view of `head`; `label` names it to a screen reader.
+    pub fn new(
+        machine: &Machine,
+        name: &str,
+        head: u32,
+        pointer: Rc<Cell<PointerMode>>,
+        label: &str,
+    ) -> Rc<HeadView> {
         let picture = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Fill)
             .can_shrink(true)
@@ -220,11 +249,6 @@ impl MachineUi {
             .valign(gtk::Align::Center)
             .visible(false)
             .build();
-        let veil = gtk::Box::builder()
-            .halign(gtk::Align::Fill)
-            .valign(gtk::Align::Fill)
-            .visible(false)
-            .build();
         // The offload paints black over its whole area, so it is placed on the
         // picture's rectangle (see `view_scale`) and the letterbox stays granite.
         let screen = gtk::Overlay::builder()
@@ -235,164 +259,15 @@ impl MachineUi {
             .build();
         let letterbox = crate::granite::Granite::new(crate::granite::neutral());
         letterbox.append(&screen);
-        screen.add_overlay(&offload);
-        screen.add_overlay(&veil);
-        screen.add_overlay(&status);
-        let cpu = crate::cpu_panel::Panel::new();
-        screen.update_property(&[gtk::accessible::Property::Label(&format!(
-            "{} screen",
-            entry.name
-        ))]);
-
-        let hero = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        let starting_line = gtk::Label::builder()
-            .css_classes(["dim-label", "monospace"])
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .build();
-        let starting = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(14)
-            .halign(gtk::Align::Center)
-            .valign(gtk::Align::Center)
-            .hexpand(true)
-            .vexpand(true)
-            .css_classes(["plate"])
-            .build();
-        let surround = gtk::Box::builder().css_classes(["start-surround"]).build();
-        surround.append(&starting);
-        // The machine's own picture stands in for the cube where there is no GPU for it.
-        let spinner: gtk::Widget = match entry.art.and_then(|id| crate::art::framed(id, "card")) {
-            Some(still) => still.upcast(),
-            None => gtk::Spinner::builder()
-                .spinning(true)
-                .width_request(48)
-                .height_request(48)
-                .css_classes(["on-dark"])
-                .build()
-                .upcast(),
-        };
-        let heading = gtk::Label::builder()
-            .label(UiString::StartingUpTheSystem.text())
-            .css_classes(["title-2"])
-            .build();
-        let stage = |icon: &str, title: &str, name: &str| {
-            let image = gtk::Image::from_icon_name(icon);
-            image.add_css_class("on-dark");
-            let word = gtk::Label::builder()
-                .label(title)
-                .css_classes(["caption", "on-dark"])
-                .build();
-            let chip = gtk::Box::builder().spacing(6).build();
-            chip.set_widget_name(name);
-            chip.append(&image);
-            chip.append(&word);
-            (chip, image, word)
-        };
-        let (emulator, emulator_icon, emulator_word) = stage(
-            "content-loading-symbolic",
-            "Emulator",
-            "start.stage.emulator",
-        );
-        let (screen_chip, screen_icon, screen_word) =
-            stage("content-loading-symbolic", "Screen", "start.stage.screen");
-        let stage_row = gtk::Box::builder()
-            .spacing(24)
-            .halign(gtk::Align::Center)
-            .build();
-        stage_row.append(&emulator);
-        stage_row.append(&screen_chip);
-        starting.append(&spinner);
-        starting.append(&heading);
-        starting.append(&stage_row);
-        starting.append(&starting_line);
-        for w in [&heading, &starting_line] {
-            w.add_css_class("on-dark");
-        }
-        let root = gtk::Stack::builder().hexpand(true).vexpand(true).build();
-        root.add_named(
-            &gtk::ScrolledWindow::builder()
-                .child(&hero)
-                .hscrollbar_policy(gtk::PolicyType::Never)
-                .build(),
-            Some("hero"),
-        );
-        root.add_named(&surround, Some("starting"));
-        // The CPU panel sits under the picture, not over it: a native view
-        // cannot be drawn over on every platform.
         letterbox.set_vexpand(true);
-        let with_panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        with_panel.append(&letterbox);
-        with_panel.append(&cpu.root);
-        let term = crate::console::View::new(app.cfg.automation.is_some());
-        let console_stage = crate::console::stage(&term, &machine, &entry.name);
-        console_stage.area.set_content_height(80);
-        let panel_slot = gtk::Box::builder().visible(false).build();
-        let console_slot = gtk::Box::builder().hexpand(true).vexpand(true).build();
-        let stage = gtk::Paned::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .start_child(&with_panel)
-            .end_child(&panel_slot)
-            .resize_end_child(false)
-            .shrink_end_child(false)
-            .hexpand(true)
-            .vexpand(true)
-            .build();
-        root.add_named(&stage, Some("screen"));
-        console_slot.append(&console_stage.area);
-        root.add_named(&console_slot, Some("console"));
-        root.set_transition_duration(150);
-        // The page fading out stays on top and would take a press meant for the one coming in.
-        let only_incoming = |r: &gtk::Stack| {
-            let (running, now) = (r.is_transition_running(), r.visible_child());
-            let mut c = r.first_child();
-            while let Some(w) = c {
-                w.set_can_target(!running || Some(&w) == now.as_ref());
-                c = w.next_sibling();
-            }
-        };
-        root.connect_transition_running_notify(only_incoming);
-        root.connect_visible_child_notify(only_incoming);
-
-        let (pointer, panel) = {
-            let prefs = app.prefs.borrow();
-            (prefs.pointer_for(&entry.dir), prefs.panel_for(&entry.dir))
-        };
-        let view = machine.stage(Platform::Linux);
-        let m = Rc::new(MachineUi {
-            dir: entry.dir.clone(),
-            name: entry.name.clone(),
-            entry: RefCell::new(entry),
-            machine,
-            state: Cell::new(State::Stopped),
-            started_at: Cell::new(None),
-            op: RefCell::new(None),
-            stop_requested: Cell::new(false),
-            start_failed: Cell::new(false),
-            left_running: Cell::new(false),
-            wake_pending: Arc::new(AtomicBool::new(false)),
-            hook: Cell::new(None),
-            console_notify: RefCell::new(None),
-            term,
-            console_stage,
-            stage_view: RefCell::new(view),
-            shown_surface: Cell::new(None),
-            panel: Cell::new(panel.shown),
-            panel_height: Cell::new(panel.height),
-            placed: Cell::new(false),
-            save_pending: Cell::new(false),
-            error: RefCell::new(None),
-            media: RefCell::new(std::collections::HashMap::new()),
-            root,
-            hero,
-            starting_line,
-            starting: starting.clone(),
-            spinner: spinner.clone(),
-            stages: [(emulator_icon, emulator_word), (screen_icon, screen_word)],
-            cube: RefCell::new(None),
+        screen.add_overlay(&offload);
+        screen.update_property(&[gtk::accessible::Property::Label(label)]);
+        let v = Rc::new(HeadView {
+            machine: machine.clone(),
+            name: name.into(),
+            page: glib::WeakRef::new(),
             screen,
-            stage,
-            console_slot,
-            panel_slot,
+            letterbox,
             picture,
             offload,
             first_fit: Cell::new(false),
@@ -401,23 +276,18 @@ impl MachineUi {
             pointer_at: Cell::new((-1, -1)),
             place: Cell::new(Place::default()),
             status,
-            veil,
-            cpu,
-            crash_told: Cell::new(false),
-            disk_full_told: Cell::new(false),
-            hero_state: Cell::new(None),
             scanout: RefCell::new(None),
             last: RefCell::new(None),
             shown_slot: Cell::new(None),
             size: Cell::new((0, 0)),
-            head: Cell::new(0),
+            head: Cell::new(head),
             seq: Cell::new(0),
             last_frame: Cell::new(Instant::now()),
             fallback: RefCell::new(Vec::new()),
             pixels: RefCell::new(Vec::new()),
             stats: RefCell::new(FrameStats::default()),
             retry_pending: Cell::new(false),
-            pointer: Cell::new(pointer),
+            pointer,
             captured: Cell::new(false),
             last_pos: Cell::new(None),
             lock: RefCell::new(None),
@@ -425,24 +295,24 @@ impl MachineUi {
             motion_total: Cell::new((0, 0)),
             ctrl_alt: Cell::new((false, false)),
             inputs: Cell::new(0),
-            busy: Cell::new(false),
-            console: RefCell::new(None),
         });
-        m.place_picture();
-        m
+        v.place_picture();
+        v
     }
 
-    /// Whether the install guide runs on this machine.
-    pub fn installing(&self) -> bool {
-        crate::install::guide_running(self.machine.key())
+    /// Say which widget is on screen whenever this view is.
+    pub fn set_page(&self, page: &impl IsA<gtk::Widget>) {
+        self.page.set(Some(page.upcast_ref()));
     }
 
-    pub fn shown(&self) -> ShownState {
-        self.state.get().shown(self.installing())
+    pub fn on_screen(&self) -> bool {
+        self.page.upgrade().is_some_and(|p| p.is_mapped())
     }
 
-    pub fn label(&self) -> StateLabel {
-        state_label(self.shown())
+    /// The picture as it is now, for a screenshot or the next view of this head.
+    pub fn texture(&self) -> Option<gdk::Texture> {
+        let shown = self.picture.paintable()?;
+        shown.downcast::<Crisp>().ok()?.texture()
     }
 
     /// The picture's rectangle in the screen widget, once there is a picture, on whole window
@@ -693,6 +563,204 @@ impl MachineUi {
                 }
             });
         });
+    }
+}
+
+impl MachineUi {
+    pub fn new(app: &Rc<App>, entry: Entry, machine: Machine) -> Rc<MachineUi> {
+        let (pointer, panel) = {
+            let prefs = app.prefs.borrow();
+            (prefs.pointer_for(&entry.dir), prefs.panel_for(&entry.dir))
+        };
+        let view = HeadView::new(
+            &machine,
+            &entry.name,
+            0,
+            Rc::new(Cell::new(pointer)),
+            &format!("{} screen", entry.name),
+        );
+        let veil = gtk::Box::builder()
+            .halign(gtk::Align::Fill)
+            .valign(gtk::Align::Fill)
+            .visible(false)
+            .build();
+        view.screen.add_overlay(&veil);
+        view.screen.add_overlay(&view.status);
+        let cpu = crate::cpu_panel::Panel::new();
+
+        let hero = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let starting_line = gtk::Label::builder()
+            .css_classes(["dim-label", "monospace"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        let starting = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(14)
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::Center)
+            .hexpand(true)
+            .vexpand(true)
+            .css_classes(["plate"])
+            .build();
+        let surround = gtk::Box::builder().css_classes(["start-surround"]).build();
+        surround.append(&starting);
+        // The machine's own picture stands in for the cube where there is no GPU for it.
+        let spinner: gtk::Widget = match entry.art.and_then(|id| crate::art::framed(id, "card")) {
+            Some(still) => still.upcast(),
+            None => gtk::Spinner::builder()
+                .spinning(true)
+                .width_request(48)
+                .height_request(48)
+                .css_classes(["on-dark"])
+                .build()
+                .upcast(),
+        };
+        let heading = gtk::Label::builder()
+            .label(UiString::StartingUpTheSystem.text())
+            .css_classes(["title-2"])
+            .build();
+        let stage = |icon: &str, title: &str, name: &str| {
+            let image = gtk::Image::from_icon_name(icon);
+            image.add_css_class("on-dark");
+            let word = gtk::Label::builder()
+                .label(title)
+                .css_classes(["caption", "on-dark"])
+                .build();
+            let chip = gtk::Box::builder().spacing(6).build();
+            chip.set_widget_name(name);
+            chip.append(&image);
+            chip.append(&word);
+            (chip, image, word)
+        };
+        let (emulator, emulator_icon, emulator_word) = stage(
+            "content-loading-symbolic",
+            "Emulator",
+            "start.stage.emulator",
+        );
+        let (screen_chip, screen_icon, screen_word) =
+            stage("content-loading-symbolic", "Screen", "start.stage.screen");
+        let stage_row = gtk::Box::builder()
+            .spacing(24)
+            .halign(gtk::Align::Center)
+            .build();
+        stage_row.append(&emulator);
+        stage_row.append(&screen_chip);
+        starting.append(&spinner);
+        starting.append(&heading);
+        starting.append(&stage_row);
+        starting.append(&starting_line);
+        for w in [&heading, &starting_line] {
+            w.add_css_class("on-dark");
+        }
+        let root = gtk::Stack::builder().hexpand(true).vexpand(true).build();
+        root.add_named(
+            &gtk::ScrolledWindow::builder()
+                .child(&hero)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .build(),
+            Some("hero"),
+        );
+        root.add_named(&surround, Some("starting"));
+        // The CPU panel sits under the picture, not over it: a native view
+        // cannot be drawn over on every platform.
+        let with_panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        with_panel.append(&view.letterbox);
+        with_panel.append(&cpu.root);
+        let term = crate::console::View::new(app.cfg.automation.is_some());
+        let console_stage = crate::console::stage(&term, &machine, &entry.name);
+        console_stage.area.set_content_height(80);
+        let panel_slot = gtk::Box::builder().visible(false).build();
+        let console_slot = gtk::Box::builder().hexpand(true).vexpand(true).build();
+        let stage = gtk::Paned::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .start_child(&with_panel)
+            .end_child(&panel_slot)
+            .resize_end_child(false)
+            .shrink_end_child(false)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        root.add_named(&stage, Some("screen"));
+        console_slot.append(&console_stage.area);
+        root.add_named(&console_slot, Some("console"));
+        root.set_transition_duration(150);
+        // The page fading out stays on top and would take a press meant for the one coming in.
+        let only_incoming = |r: &gtk::Stack| {
+            let (running, now) = (r.is_transition_running(), r.visible_child());
+            let mut c = r.first_child();
+            while let Some(w) = c {
+                w.set_can_target(!running || Some(&w) == now.as_ref());
+                c = w.next_sibling();
+            }
+        };
+        root.connect_transition_running_notify(only_incoming);
+        root.connect_visible_child_notify(only_incoming);
+
+        view.set_page(&root);
+        let stage_view = machine.stage(Platform::Linux);
+        Rc::new(MachineUi {
+            view,
+            monitors: RefCell::new(vec![]),
+            lit_heads: Cell::new(0),
+            dir: entry.dir.clone(),
+            entry: RefCell::new(entry),
+            state: Cell::new(State::Stopped),
+            started_at: Cell::new(None),
+            op: RefCell::new(None),
+            stop_requested: Cell::new(false),
+            start_failed: Cell::new(false),
+            left_running: Cell::new(false),
+            wake_pending: Arc::new(AtomicBool::new(false)),
+            hook: Cell::new(None),
+            console_notify: RefCell::new(None),
+            term,
+            console_stage,
+            stage_view: RefCell::new(stage_view),
+            shown_surface: Cell::new(None),
+            panel: Cell::new(panel.shown),
+            panel_height: Cell::new(panel.height),
+            placed: Cell::new(false),
+            save_pending: Cell::new(false),
+            error: RefCell::new(None),
+            media: RefCell::new(std::collections::HashMap::new()),
+            root,
+            hero,
+            starting_line,
+            starting: starting.clone(),
+            spinner: spinner.clone(),
+            stages: [(emulator_icon, emulator_word), (screen_icon, screen_word)],
+            cube: RefCell::new(None),
+            stage,
+            console_slot,
+            panel_slot,
+            veil,
+            cpu,
+            crash_told: Cell::new(false),
+            disk_full_told: Cell::new(false),
+            hero_state: Cell::new(None),
+            busy: Cell::new(false),
+            console: RefCell::new(None),
+        })
+    }
+
+    /// Every view of the machine: its page's, then its monitor windows'.
+    pub fn views(&self) -> Vec<Rc<HeadView>> {
+        let mut views = vec![self.view.clone()];
+        views.extend(self.monitors.borrow().iter().map(|w| w.view.clone()));
+        views
+    }
+
+    /// Whether the install guide runs on this machine.
+    pub fn installing(&self) -> bool {
+        crate::install::guide_running(self.machine.key())
+    }
+
+    pub fn shown(&self) -> ShownState {
+        self.state.get().shown(self.installing())
+    }
+
+    pub fn label(&self) -> StateLabel {
+        state_label(self.shown())
     }
 
     /// The state the core reports right now.

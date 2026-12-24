@@ -30,6 +30,7 @@ mod keys;
 mod library;
 mod machine;
 mod modules;
+mod monitor;
 mod pointer_lock;
 mod prefs;
 mod prefs_dialog;

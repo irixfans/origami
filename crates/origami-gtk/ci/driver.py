@@ -303,13 +303,13 @@ def align_picture(want, dw, dh, s, sw, ox, oy, rx=24, ry=90):
     return max(near, key=lambda d: (score(d, fine), -abs(d[0]) - abs(d[1])))
 
 
-def picture_origin(m):
+def picture_origin(m, win=None):
     """Where the machine's picture starts on the display, as far as the window's own coordinates say."""
     f = m["scale_factor"]
     d, s = m["picture"]["device"], m["picture"]["shift"]
     ox, oy = round(m["screen_bounds"][0] * f + d[0] + s[0]), round(m["screen_bounds"][1] * f + d[1] + s[1])
     if mode == "x11":
-        info = sh("xwininfo", "-id", app_window()).stdout
+        info = sh("xwininfo", "-id", win or app_window()).stdout
         ox, oy = (v + int(re.search(r"Absolute upper-left %s:\s+(-?\d+)" % k, info)[1]) for v, k in ((ox, "X"), (oy, "Y")))
     return ox, oy
 
@@ -3385,7 +3385,8 @@ def onyx2_head():
     the core names and the guest's pointer follows the host's there. Needs an IRIX disk, so it is skipped
     unless ONYX2_DISK names one. ONYX2_PRESET picks the preset (default onyx2-rack-infinite-reality),
     ONYX2_CREATE adds `origami create` options such as --graphics-pipes 2, and ONYX2_HEAD, if set, is the
-    head the desktop must be shown from."""
+    head the desktop must be shown from. ONYX2_SECOND=1 says there is a second X screen, which is then
+    found, opened in its own window, and the pointer taken there and back."""
     disk = os.environ.get("ONYX2_DISK")
     if mode != "x11" or not disk:
         skip("onyx2-head", "needs XTest and ONYX2_DISK, a bootable Onyx2 IRIX disk")
@@ -3434,7 +3435,8 @@ def onyx2_head():
             check("the app shows head %s, the one with the desktop" % want_head, str(m.get("head")) == want_head, [m.get("head"), m.get("heads")])
         check("the picture equals QMP's screendump (0 pixels differ)", c["differing_pixels"] == 0, c)
         bar = a.state()["chrome"]["bottom_bar"]
-        check("the bottom bar gives the desktop's size", bar["size"] == "%d × %d" % (c["width"], c["height"]), bar)
+        several = "Monitor %d · " % (m["head"] + 1) if sum(h["active"] for h in m["heads"]) > 1 else ""
+        check("the bottom bar gives the desktop's size", bar["size"] == several + "%d × %d" % (c["width"], c["height"]), bar)
         shot("onyx2-greeter")
         # The guest draws its own pointer: it appears where the host's pointer is and leaves where it was.
         ox, oy = picture_origin(m)
@@ -3455,6 +3457,57 @@ def onyx2_head():
             after = place(gx, gy)
             check("the guest's pointer leaves %d,%d and arrives at %d,%d" % (ax, ay, gx, gy), changed(before, after, ax, ay) > 15 and changed(before, after, gx, gy) > 15, [changed(before, after, ax, ay), changed(before, after, gx, gy)])
             before, (ax, ay) = after, (gx, gy)
+        if not os.environ.get("ONYX2_SECOND"):
+            return
+
+        def monitor():
+            return next((v for v in a.machine("onyx2")["monitors"] if v["head"] == second and v["picture"]), None)
+        # A pipe's second video channel is black unless a screen spans it; an X screen with no windows is one plain colour.
+        for second in (h["index"] for h in m["heads"] if h["active"] and h["index"] != m["head"]):
+            a.req("monitor %d" % second)
+            v = a.wait("the picture of monitor %d" % (second + 1), monitor, 30, 0.5)
+            win2 = window_ids("Monitor %d" % (second + 1))[-1]
+            c2 = a.req("compare second onyx2 %d" % second)
+            print("head %d: %s" % (second, json.dumps(c2)), flush=True)
+            if v and "ppm" in c2 and any(read_ppm(c2["ppm"])[2]):
+                break
+            sh("wmctrl", "-ic", win2)
+            a.wait("the window to close", lambda: not a.machine("onyx2")["monitors"], 10, 0.3)
+        else:
+            check("a second head has a picture", False, m["heads"])
+            return
+        check("the second monitor opens in a window named for it", v["title"] == "onyx2 – Monitor %d" % (second + 1), v)
+        check("its picture equals the engine's screendump of that head", c2.get("differing_pixels") == 0, c2)
+
+        def go(view, win, gx, gy):
+            x, y = picture_origin(view, win)
+            s = view["picture"]["device"][2] / view["size"][0] / view["scale_factor"]
+            sh("xdotool", "windowactivate", "--sync", win)
+            for dx in (0, 6, 0):
+                sh("xdotool", "mousemove", str(int(x + (gx + dx) * s)), str(int(y + gy * s)))
+                time.sleep(0.2)
+            time.sleep(4)
+
+        def head(n, tag):
+            return read_ppm(a.req("compare %s onyx2 %s" % (tag, n))["ppm"])[2]
+        main = app_window()
+        first = m["head"]
+        w2 = v["size"][0]
+
+        def near(p, q, wide, gx, gy):
+            return sum(p[(y * wide + x) * 3:(y * wide + x) * 3 + 3] != q[(y * wide + x) * 3:(y * wide + x) * 3 + 3] for y in range(gy - 48, gy + 48) for x in range(gx - 48, gx + 48))
+        for lap in (1, 2):
+            go(a.machine("onyx2"), main, 160, 880)
+            on, off2 = head(first, "on"), head(second, "off2")
+            go(monitor(), win2, 700, 500)
+            off, on2 = head(first, "off"), head(second, "on2")
+            shot("onyx2-second-%d" % lap)
+            check("lap %d: the guest's pointer leaves the first monitor and arrives on the second" % lap, near(on, off, w, 160, 880) > 15 and near(off2, on2, w2, 700, 500) > 15, [near(on, off, w, 160, 880), near(off2, on2, w2, 700, 500)])
+        go(a.machine("onyx2"), main, 160, 880)
+        back = head(first, "back")
+        check("the pointer comes back to the first monitor", near(off, back, w, 160, 880) > 15, near(off, back, w, 160, 880))
+        sh("wmctrl", "-ic", win2)
+        check("closing the second monitor's window leaves the machine running", a.wait("the window to close", lambda: not a.machine("onyx2")["monitors"], 10, 0.3) is not None and a.machine("onyx2")["state"] == "Running", a.machine("onyx2")["state"])
     finally:
         a.stop()
 

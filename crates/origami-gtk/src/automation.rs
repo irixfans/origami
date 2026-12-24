@@ -19,11 +19,12 @@
 //!   audit WIDGET                  a dialog's labels, the cut ones and its page, field and step names
 //!   widget WIDGET                 whether a control is shown and usable, and a check's state
 //!   change memory N | cpus N | network MODE | forward NAME HOST GUEST | share NAME DIR
-//!   compare NAME [MACHINE]        the picture shown, against QMP screendump
+//!   monitor HEAD                  as View, Monitors would choose it
+//!   compare NAME [MACHINE [HEAD]] the picture shown, against the engine's screendump
 //!   quit                          stop every machine and exit
 
 use crate::app::{self, App, Msg};
-use crate::machine::MachineUi;
+use crate::machine::{HeadView, MachineUi};
 use crate::window;
 use adw::prelude::*;
 use origami_core::facade::Surface;
@@ -273,6 +274,13 @@ fn describe(m: &MachineUi) -> Value {
         "cpu_panel": json!({"visible": m.cpu.root.is_visible(), "rows": m.cpu.shown(), "legend": m.cpu.legend(), "note": m.cpu.note(), "title": crate::cpu_panel::TITLE}),
         "pointer_at": [m.pointer_at.get().0, m.pointer_at.get().1],
         "head": m.head.get(),
+        "monitors": m.monitors.borrow().iter().map(|w| json!({
+            "head": w.view.head.get(), "title": w.win.title().map(|t| t.to_string()), "size": [w.view.size.get().0, w.view.size.get().1],
+            "pointer_at": [w.view.pointer_at.get().0, w.view.pointer_at.get().1], "captured": w.view.captured.get(), "full_screen": w.win.is_fullscreen(),
+            "scale_factor": w.view.scale_factor(), "inputs": w.view.inputs.get(),
+            "picture": w.view.layout().map(|l| json!({"device": [l.dev.0, l.dev.1, l.dev.2, l.dev.3], "shift": [l.shift.0, l.shift.1]})),
+            "screen_bounds": screen_bounds(&w.view),
+        })).collect::<Vec<_>>(),
         "heads": m.machine.heads().iter().map(|h| json!({"index": h.index, "size": [h.width, h.height], "active": h.active, "shown": h.shown})).collect::<Vec<_>>(),
         "scale_factor": m.scale_factor(),
         "picture": m.layout().map(|l| json!({"rect": [l.alloc().0, l.alloc().1, l.alloc().2, l.alloc().3], "device": [l.dev.0, l.dev.1, l.dev.2, l.dev.3], "shift": [l.shift.0, l.shift.1], "step": l.step, "nearest": l.nearest})),
@@ -287,8 +295,14 @@ fn describe(m: &MachineUi) -> Value {
         "toggle": m.stage_view.borrow().toggle,
         "cards": cards.iter().filter_map(|c| c.parent()).map(|c| size(&c)).collect::<Vec<_>>(),
         "presents_while_hidden": m.stats.borrow().presents_while_hidden,
-        "screen_bounds": m.screen.root().and_then(|r| m.screen.compute_bounds(r.upcast_ref::<gtk::Widget>())).map(|b| json!([b.x(), b.y(), b.width(), b.height()])),
+        "screen_bounds": screen_bounds(m),
     })
+}
+
+fn screen_bounds(v: &HeadView) -> Option<Value> {
+    let root = v.screen.root()?;
+    let b = v.screen.compute_bounds(root.upcast_ref::<gtk::Widget>())?;
+    Some(json!([b.x(), b.y(), b.width(), b.height()]))
 }
 
 fn run(app: &Rc<App>, line: &str) -> Value {
@@ -421,7 +435,12 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             let Some(m) = machine(app, a1) else {
                 return json!({"error": "no machine"});
             };
-            match m.machine.cursor(m.head.get() as usize, u32::MAX).ok().flatten() {
+            match m
+                .machine
+                .cursor(m.head.get() as usize, u32::MAX)
+                .ok()
+                .flatten()
+            {
                 Some(c) => {
                     json!({"on": c.on, "x": c.x, "y": c.y, "hot": [c.hot_x, c.hot_y], "size": [c.width, c.height]})
                 }
@@ -435,19 +454,33 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             let Some(m) = machine(app, a2) else {
                 return json!({"event": "compare", "error": "no machine"});
             };
+            let head = it.next().and_then(|h| h.parse().ok());
+            let of = |v: &Rc<HeadView>| head.is_none_or(|h: u32| v.head.get() == h);
+            let Some(v) = m.views().into_iter().find(of) else {
+                return json!({"event": "compare", "error": "no view of that head"});
+            };
+            let (dir, m) = (&m.dir, v);
             let (w, h) = m.size.get();
             let Some(slot) = m.shown_slot.get().filter(|_| m.scanout.borrow().is_some()) else {
                 // The copying path: compare the fallback buffer.
                 let full = m.fallback.borrow().clone();
-                return compare_pixels(&m, name, w, h, &full, None, 0);
+                return compare_pixels(dir, &m, name, (w, h), &full, None, 0);
             };
             let mut so = m.scanout.borrow_mut();
             let so = so.as_mut().unwrap();
             let modifier = so.slots[slot].modifier;
             match so.readback(slot) {
-                Ok(px) => compare_pixels(&m, name, w, h, &px, Some(slot), modifier),
+                Ok(px) => compare_pixels(dir, &m, name, (w, h), &px, Some(slot), modifier),
                 Err(e) => json!({"event": "compare", "error": e}),
             }
+        }
+        "monitor" => {
+            let (Some(m), Some(head)) = (machine(app, None), a1.and_then(|h| h.parse().ok()))
+            else {
+                return json!({"error": "monitor HEAD"});
+            };
+            crate::monitor::present(app, &m, head);
+            json!({"ok": true})
         }
         "stats" => {
             let ms: Vec<Value> = app
@@ -895,19 +928,16 @@ fn run(app: &Rc<App>, line: &str) -> Value {
 }
 
 fn compare_pixels(
-    m: &Rc<MachineUi>,
+    dir: &Path,
+    m: &HeadView,
     name: &str,
-    w: u32,
-    h: u32,
+    (w, h): (u32, u32),
     bgra: &[u8],
     slot: Option<usize>,
     modifier: u64,
 ) -> Value {
-    let Ok(record) = origami_machine::control::read(&m.dir) else {
-        return json!({"event": "compare", "error": "no run record"});
-    };
-    let out = m.dir.join(format!("{name}.ppm"));
-    let (qw, qh, want) = match screendump(&record, &out) {
+    let out = dir.join(format!("{name}.ppm"));
+    let (qw, qh, want) = match screendump(m, &out) {
         Ok(v) => v,
         Err(e) => return json!({"event": "compare", "error": e}),
     };
@@ -927,35 +957,11 @@ fn compare_pixels(
            "modifier": format!("{modifier:#x}"), "ppm": out.display().to_string(), "seq": m.seq.get()})
 }
 
-/// QEMU's own idea of the screen: a QMP `screendump` as PPM.
-fn screendump(
-    record: &origami_machine::control::Record,
-    to: &Path,
-) -> Result<(u32, u32, Vec<u8>), String> {
-    let stream = origami_qemu::control::raw_qmp(record, Duration::from_secs(30))
-        .map_err(|e| format!("QMP: {e}"))?;
-    let mut reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
-    let mut out = stream;
-    let mut line = String::new();
-    reader.read_line(&mut line).map_err(|e| e.to_string())?;
-    let mut send = |cmd: &str| -> Result<(), String> {
-        writeln!(out, "{cmd}").map_err(|e| e.to_string())?;
-        loop {
-            line.clear();
-            reader.read_line(&mut line).map_err(|e| e.to_string())?;
-            if line.contains("\"return\"") {
-                return Ok(());
-            }
-            if line.contains("\"error\"") {
-                return Err(format!("{cmd}: {line}"));
-            }
-        }
-    };
-    send(r#"{"execute":"qmp_capabilities"}"#)?;
-    send(&format!(
-        r#"{{"execute":"screendump","arguments":{{"filename":"{}","format":"ppm"}}}}"#,
-        to.display()
-    ))?;
+/// The engine's own idea of a head: a `screendump` as PPM.
+fn screendump(v: &HeadView, to: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    v.machine
+        .screendump(v.head.get() as usize, to)
+        .map_err(|e| e.to_string())?;
     let mut ppm = Vec::new();
     std::fs::File::open(to)
         .and_then(|mut f| f.read_to_end(&mut ppm))
