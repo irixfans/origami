@@ -114,13 +114,13 @@ public sealed partial class DisplayView : UserControl
     /// <summary>--force-fallback keeps the D3D12 presenter under test where the core's own renderer works; the self-test clears it for the core-view rows.</summary>
     public bool ForceFallback { get; set; } = Array.IndexOf(Environment.GetCommandLineArgs(), "--force-fallback") >= 0;
 
-    /// <summary>Returns false while the machine has no picture yet; call again on the next display event.</summary>
-    public bool Attach(ICoreClient core, string key)
+    /// <summary>Returns false while the head has no picture yet; call again on the next display event.</summary>
+    public bool Attach(ICoreClient core, string key, int head)
     {
-        if (Attached && _key == key) return true;
+        if (Attached && _key == key && _head == head) return true;
         Detach();
         _core = core; _key = key; _ui = DispatcherQueue;
-        _head = core.ShownHead(key);
+        _head = head;
         var d = core.Display(key, _head);
         if (!d.Active) { LastError = "no active display yet"; return false; }
         _headW = d.Width; _headH = d.Height;
@@ -166,7 +166,7 @@ public sealed partial class DisplayView : UserControl
                 if (Win32.WaitForSingleObject(wake, 200) != 0) continue; // WAIT_OBJECT_0 only
                 Interlocked.Increment(ref Wakes);
                 // Low, so a slow draw cannot starve XAML's layout: at normal priority a resize waited as long as the guest drew.
-                if (Interlocked.Exchange(ref _pumpQueued, 1) == 0 && !_ui!.TryEnqueue(DispatcherQueuePriority.Low, Pump)) _pumpQueued = 0;
+                if (Interlocked.Exchange(ref _pumpQueued, 1) == 0 && !_ui!.TryEnqueue(DispatcherQueuePriority.Low, PumpMachine)) _pumpQueued = 0;
             }
         }) { IsBackground = true, Name = "frame-wake" };
         _waiter.Start();
@@ -275,6 +275,13 @@ public sealed partial class DisplayView : UserControl
     }
 
     // ---- presenting ------------------------------------------------------------------------
+
+    /// <summary>A machine's views share its wake event, and only one of their threads gets each signal: it draws them all.</summary>
+    void PumpMachine()
+    {
+        _pumpQueued = 0;
+        foreach (var v in Views.Values.Where(v => v._key == _key).ToList()) v.Pump();
+    }
 
     void Pump()
     {
@@ -424,6 +431,7 @@ public sealed partial class DisplayView : UserControl
     /// <summary>The pane the picture lays out in, in DIPs.</summary>
     public (double W, double H) PaneSize => (Surround.ActualWidth, Surround.ActualHeight);
     public double DeviceScale => XamlRoot?.RasterizationScale ?? 1.0;
+    public int Head => _head;
     public int HeadWidth => _headW;
     public int HeadHeight => _headH;
     public void FocusDisplay() { if (_hwnd != IntPtr.Zero) Win32.SetFocus(_hwnd); }
@@ -511,7 +519,7 @@ public sealed partial class DisplayView : UserControl
             ev = _ptr.OnMove(x, y, 0, 0, 0, 0, rc.Right / 2, rc.Bottom / 2); // the warp target is this integer centre
             if (ev != null) Win32.SetCursorPos(_centerScreenX, _centerScreenY);
         }
-        else ev = _ptr.OnMove(x, y, rc.Right, rc.Bottom, _headW, _headH, 0, 0);
+        else ev = _ptr.OnMove(x, y, rc.Right, rc.Bottom, _headW, _headH, 0, 0, _head);
         if (ev != null) _core!.SendInput(_key, ev.Value);
     }
 

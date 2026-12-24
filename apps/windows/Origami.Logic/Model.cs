@@ -33,6 +33,9 @@ public sealed record MachineStatus(MachineState State, string Reason, string? La
 /// <summary>One head's picture as the core reports it. Seq moves when the picture does.</summary>
 public sealed record DisplayInfo(bool Active, int Width, int Height, ulong Seq);
 
+/// <summary>One screen of a machine that has several, in the core's words. The machine's own page shows the <paramref name="Shown"/> one.</summary>
+public sealed record MonitorInfo(int Head, string Name, string Title, bool Shown);
+
 public enum MachineEventKind { StateChanged, DisplayChanged, ConsoleOutput, OperationChanged, LibraryChanged }
 
 public sealed record MachineEvent(string Key, MachineEventKind Kind);
@@ -40,11 +43,11 @@ public sealed record MachineEvent(string Key, MachineEventKind Kind);
 public enum InputKind { Key, PointerMove, PointerAt, Button, Wheel }
 
 /// <summary>One input event; a key's code is evdev, mapped to the core's key by <see cref="GuestKeys"/>.</summary>
-public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, bool Down = false)
+public readonly record struct InputEvent(InputKind Kind, int A = 0, int B = 0, bool Down = false, int Head = 0)
 {
     public static InputEvent Key(int evdev, bool down) => new(InputKind.Key, evdev, 0, down);
     public static InputEvent Move(int dx, int dy) => new(InputKind.PointerMove, dx, dy);
-    public static InputEvent At(int x, int y) => new(InputKind.PointerAt, x, y);
+    public static InputEvent At(int x, int y, int head = 0) => new(InputKind.PointerAt, x, y, false, head);
     /// <summary>Button 0 left, 1 middle, 2 right.</summary>
     public static InputEvent Button(int b, bool down) => new(InputKind.Button, b, 0, down);
     public static InputEvent Wheel(int notches) => new(InputKind.Wheel, notches);

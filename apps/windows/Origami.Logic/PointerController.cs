@@ -20,7 +20,7 @@ public sealed class PointerController
 
     /// <summary>Host pointer moved to (px,py) in panel DIPs.</summary>
     public InputEvent? OnMove(double px, double py, double panelW, double panelH, int headW, int headH,
-                              double centerX, double centerY)
+                              double centerX, double centerY, int head = 0)
     {
         if (Captured)
         {
@@ -29,7 +29,7 @@ public sealed class PointerController
         }
         if (Mode != PointerMode.Follow) return null;
         var p = ToHead(px, py, panelW, panelH, headW, headH);
-        return p is null ? null : InputEvent.At(p.Value.X, p.Value.Y);
+        return p is null ? null : InputEvent.At(p.Value.X, p.Value.Y, head);
     }
 
     /// <summary>In capture mode the first click only captures: <paramref name="captureNow"/> tells the view to grab.</summary>

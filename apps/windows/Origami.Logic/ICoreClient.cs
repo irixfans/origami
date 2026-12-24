@@ -5,7 +5,7 @@ public interface IFrames : IDisposable
 {
     /// <summary>The core's <c>origami_machine*</c>, as an integer.</summary>
     IntPtr MachineHandle { get; }
-    /// <summary>An auto-reset event signalled while a new frame waits; wait on it, never close it.</summary>
+    /// <summary>An auto-reset event signalled while a new frame waits, one for all of a machine's views; wait on it, never close it.</summary>
     IntPtr WakeHandle { get; }
 }
 
@@ -134,6 +134,8 @@ public interface ICoreClient : IDisposable
     DisplayInfo Display(string key, int head);
     /// <summary>The head the core says to show and send input to, 0 until it lists heads.</summary>
     int ShownHead(string key);
+    /// <summary>The machine's screens to choose from; empty unless it has several.</summary>
+    IReadOnlyList<MonitorInfo> Monitors(string key);
     MachineDiag Diagnostics(string key);
     /// <summary>The machine's Diagnostics group, worded by the core and the same in every app. Reads the machine's folder, never the engine.</summary>
     MachineReport DiagnosticsReport(string key, MachineState state, long updates, long shown);

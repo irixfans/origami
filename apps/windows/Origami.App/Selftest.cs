@@ -200,7 +200,7 @@ public static class Selftest
         var more = w.SecondaryCommandNamesForTest;
         Check("command bar: Start, Power off, Console, Capture mouse and Settings are on the bar; the rest is under More",
             primary.SequenceEqual(new[] { "StartButton", "PowerHost", "ConsoleButton", "PointerButton", "SettingsButton" })
-            && more.SequenceEqual(new[] { "CpuButton", "ConsolePanelButton", "OpenWindowButton", "ConsoleWindowButton", "DiagnosticsButton", "ScreenshotButton", "InstallButton", "ShortcutsButton", "PreferencesButton", "AboutButton" }), string.Join(",", primary) + " | " + string.Join(",", more));
+            && more.SequenceEqual(new[] { "CpuButton", "ConsolePanelButton", "OpenWindowButton", "ConsoleWindowButton", "MonitorsButton", "DiagnosticsButton", "ScreenshotButton", "InstallButton", "ShortcutsButton", "PreferencesButton", "AboutButton" }), string.Join(",", primary) + " | " + string.Join(",", more));
         Check("command bar: the console toggle, panel and window items carry the core's words",
             w.Commands.First(c => c.Id == "view.console").Title == "Show console" && w.ConsolePanelLabelForTest == "Show console panel" && w.Commands.First(c => c.Id == "window.console").Title == "Console in new window",
             $"{w.ConsoleToggleLabelForTest} | {w.ConsolePanelLabelForTest}");
@@ -1575,6 +1575,53 @@ public static class Selftest
         w.Invoke("machine.stop", true);
         await Until(() => core.Status(big).State == MachineState.Stopped, 8000);
         disp.ForceFallback = fallback0;
+
+        // --- a machine with two screens: the page shows the first, and the second has a window of its own ---
+        Check("monitors: a machine with one screen has no Monitors menu", w.MonitorMenuForTest.Count == 0);
+        var two = await core.CreateMachineAsync("Two screens (fake)", "fakeview.1");
+        w.Reload();
+        w.SelectForTest(two);
+        await Until(() => w.SelectedKey == two, 2000);
+        w.Invoke("machine.start");
+        await RunningOnScreen(core, two, 15_000);
+        var twoGuest = StartGuest(core, two, out var twoGuestTask);
+        Check("monitors: the menu lists both", await Until(() => w.MonitorMenuForTest.SequenceEqual(new[] { "Monitor 1", "Monitor 2" }), 15_000), string.Join("|", w.MonitorMenuForTest));
+        Check("monitors: the page shows the first and says so", await Until(() => disp.Attached && disp.Head == 0 && w.StatusBarTextForTest.StartsWith("Monitor 1 "), 15_000), $"head {disp.Head} {w.StatusBarTextForTest}");
+        w.ShowMonitor(two, 1);
+        var second = MainWindow.MonitorWindowsForTest.SingleOrDefault();
+        Check("monitors: choosing the second opens its window, named for the machine and the monitor", second is { Head: 1, Title: "Two screens (fake) – Monitor 2" }, second?.Title ?? "none");
+        if (second != null)
+        {
+            Check("monitors: the second window attaches its own head", await Until(() => second.View.Attached, 10_000) && second.View.Head == 1, second.View.LastError ?? "");
+            var (drawn0, drawn1) = (disp.Presents, second.View.Presents);
+            Check("monitors: both pictures keep drawing", await Until(() => disp.Presents > drawn0 + 5 && second.View.Presents > drawn1 + 5, 8000), $"{disp.Presents - drawn0} and {second.View.Presents - drawn1}");
+            var hwnd2 = WinRT.Interop.WindowNative.GetWindowHandle(second);
+            if (second.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter top2) top2.IsAlwaysOnTop = true;
+            Win.Foreground(hwnd2);
+            await Win.HoldForeground(hwnd2, 500);
+            lock (log) log.Clear();
+            var (sx, sy, sw, sh) = second.View.ScreenRect();
+            Win.MouseAbs(sx + sw / 2, sy + sh / 2);
+            Check("monitors: the mouse over the second window goes to its head", await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.PointerAt && e.Head == 1); }, 3000));
+            Win.MouseButton(true); Win.MouseButton(false);
+            Win.Scan(0x1E, false, true); Win.Scan(0x1E, false, false);
+            Check("monitors: a click there gives its window the keyboard", await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.Key && e.A == 0x1E); }, 3000));
+            var shot0 = w.LastScreenshot;
+            second.Command!("machine.screenshot");
+            Check("monitors: its screenshot is named for the monitor", await Until(() => w.LastScreenshot != shot0, 8000) && Path.GetFileName(w.LastScreenshot!).Contains("Monitor 2"), w.LastScreenshot ?? "");
+            second.CloseView();
+            Check("monitors: closing the window leaves the machine running and the page drawing",
+                await Until(() => MainWindow.MonitorWindowsForTest.Count == 0, 3000) && core.Status(two).State == MachineState.Running && disp.Attached);
+            drawn0 = disp.Presents;
+            Check("monitors: the page still draws", await Until(() => disp.Presents > drawn0 + 5, 5000));
+            w.ShowMonitor(two, 1);
+            await Until(() => MainWindow.MonitorWindowsForTest.Count == 1, 3000);
+        }
+        twoGuest.Cancel(); await twoGuestTask;
+        w.Invoke("machine.stop", true);
+        Check("monitors: stopping the machine closes its monitor windows", await Until(() => core.Status(two).State == MachineState.Stopped && MainWindow.MonitorWindowsForTest.Count == 0, 10_000));
+        w.Activate();
+        Win.Foreground(w.Hwnd);
 
         // --- an older machine (the format 4 fixture) is listed as needing an upgrade, cannot start, and is upgraded from its card ---
         var fixture = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "format4-origin200.toml");

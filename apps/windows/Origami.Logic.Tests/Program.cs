@@ -63,6 +63,7 @@ Test("pointer: follow sends absolute, capture mode ignores moves until the click
 {
     var c = new PointerController(new KeyboardState()) { Mode = PointerMode.Follow };
     Eq(InputEvent.At(10, 20), c.OnMove(10, 20, 1280, 1024, 1280, 1024, 0, 0)!.Value);
+    Eq(InputEvent.At(10, 20, 1), c.OnMove(10, 20, 1280, 1024, 1280, 1024, 0, 0, 1)!.Value, "on the second monitor");
     c.Mode = PointerMode.Capture;
     Eq(true, c.OnMove(10, 20, 1280, 1024, 1280, 1024, 0, 0) is null);
     Eq(true, c.OnButton(0, true, out var grab) is null); Eq(true, grab); Eq(true, c.Captured);

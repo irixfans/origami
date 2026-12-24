@@ -133,6 +133,14 @@
                                     <FontIcon Glyph="&#xE8A7;"/>
                                 </AppBarButton.Icon>
                             </AppBarButton>
+                            <AppBarButton x:Name="MonitorsButton" Visibility="Collapsed" AutomationProperties.AutomationId="cmd.monitors">
+                                <AppBarButton.Icon>
+                                    <FontIcon Glyph="&#xE7F4;"/>
+                                </AppBarButton.Icon>
+                                <AppBarButton.Flyout>
+                                    <MenuFlyout x:Name="MonitorsMenu"/>
+                                </AppBarButton.Flyout>
+                            </AppBarButton>
                             <AppBarButton x:Name="DiagnosticsButton" Icon="Admin" AutomationProperties.AutomationId="cmd.diagnostics"/>
                             <AppBarButton x:Name="ScreenshotButton" Icon="Camera" AutomationProperties.AutomationId="cmd.screenshot"/>
                             <AppBarButton x:Name="InstallButton" Icon="Download" AutomationProperties.AutomationId="cmd.install"/>

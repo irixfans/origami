@@ -891,6 +891,7 @@ public sealed partial class MainWindow : Window
         ConsolePanelButton.Label = Title("view.console-panel"); ConsolePanelButton.Click += (_, _) => Invoke("view.console-panel"); Tip(ConsolePanelButton, "view.console-panel");
         OpenWindowButton.Label = Title("window.open-in-new-window"); OpenWindowButton.Click += (_, _) => Invoke("window.open-in-new-window"); Tip(OpenWindowButton, "window.open-in-new-window");
         ConsoleWindowButton.Label = Title("window.console"); ConsoleWindowButton.Click += (_, _) => Invoke("window.console"); Tip(ConsoleWindowButton, "window.console");
+        MonitorsButton.Label = Ui.T(OrigamiUiString.Monitors); ToolTipService.SetToolTip(MonitorsButton, MonitorsButton.Label);
         PointerButton.Label = Title("machine.capture-mouse"); PointerButton.Click += (_, _) => Invoke("machine.capture-mouse"); Tip(PointerButton, "machine.capture-mouse");
         SettingsButton.Label = Title("machine.settings"); SettingsButton.Click += (_, _) => Invoke("machine.settings"); Tip(SettingsButton, "machine.settings");
         CpuButton.Label = Title("view.cpu-load");
@@ -968,7 +969,7 @@ public sealed partial class MainWindow : Window
             case "machine.resume" when key != null: _ = RunAsync(() => _core.ControlAsync(key, MachineControl.Resume)); break;
             case "machine.mute" when key != null: _ = MuteAsync(key); break;
             case "machine.release-keys" when key != null: Display.LoseFocus(); break;
-            case "machine.screenshot" when key != null: _ = ScreenshotAsync(key); break;
+            case "machine.screenshot" when key != null: _ = ScreenshotAsync(key, _core.ShownHead(key)); break;
             case "machine.settings" when key != null && !_dialogOpen: _ = RunAsync(() => MachineSettingsAsync(key)); break;
             case "machine.install-irix" when key != null: OpenInstall(key); break;
             case "machine.remove" when key != null: _ = RemoveAsync(key, confirmed); break;
@@ -980,6 +981,7 @@ public sealed partial class MainWindow : Window
                     _settings.PointerModeByMachine[key] = next;
                     _store.Save(_settings);
                     Display.Mode = next;
+                    SyncMonitors();
                     break;
                 }
             case "window.library": if (IsLibrary) SetPane(!_paneOpen); else Raise(0); break;
@@ -1042,6 +1044,7 @@ public sealed partial class MainWindow : Window
         _settings.PointerModeByMachine[key] = mode;
         _store.Save(_settings);
         if (key == SelectedKey) Display.Mode = mode;
+        SyncMonitors();
     }
 
     string NameOf(string key) => _core.Machines().FirstOrDefault(m => m.Key == key)?.Name ?? "";
@@ -1454,12 +1457,12 @@ public sealed partial class MainWindow : Window
     public string? LastScreenshot => _lastShot;
     public bool ShowInExplorerVisible => ToastActionForTest is not null;
 
-    async Task ScreenshotAsync(string key)
+    async Task ScreenshotAsync(string key, int head)
     {
         try
         {
             var name = _core.Machines().FirstOrDefault(x => x.Key == key)?.Name ?? "Origami";
-            _lastShot = await Screenshots.SaveAsync(_core, key, name);
+            _lastShot = await Screenshots.SaveAsync(_core, key, head, _core.Monitors(key).FirstOrDefault(m => m.Head == head)?.Title ?? name);
             var toast = OrigamiFfiMethods.OrigamiToast(new OrigamiToastKind.ScreenshotSaved(), OrigamiPlatform.Windows);
             Say(toast.Text, toast.Action, ShowInExplorer);
         }
@@ -1757,6 +1760,68 @@ public sealed partial class MainWindow : Window
         w.Activate();
     }
 
+    // ---- monitors ---------------------------------------------------------------------------
+
+    // By machine and head, for every window: a machine keeps them when its page moves to another window.
+    static readonly Dictionary<(string Key, int Head), MonitorWindow> s_monitors = new();
+    public static IReadOnlyList<MonitorWindow> MonitorWindowsForTest => s_monitors.Values.ToList();
+    public IReadOnlyList<string> MonitorMenuForTest => MonitorsButton.Visibility == Visibility.Visible ? MonitorsMenu.Items.OfType<MenuFlyoutItem>().Select(i => i.Text).ToList() : Array.Empty<string>();
+
+    /// <summary>The Monitors menu, there only for a machine with several.</summary>
+    void UpdateMonitors(string key)
+    {
+        var all = _core.Monitors(key);
+        MonitorsButton.Visibility = all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (MonitorsMenu.Items.OfType<MenuFlyoutItem>().Select(i => i.Text).SequenceEqual(all.Select(m => m.Name))) return;
+        MonitorsMenu.Items.Clear();
+        foreach (var m in all)
+        {
+            var item = new MenuFlyoutItem { Text = m.Name };
+            AutomationProperties.SetAutomationId(item, $"cmd.monitor.{m.Head}");
+            item.Click += (_, _) => { if (SelectedKey is { } k) ShowMonitor(k, m.Head); };
+            MonitorsMenu.Items.Add(item);
+        }
+    }
+
+    /// <summary>Brings a monitor forward: the machine's page for the one it shows, else a window of its own.</summary>
+    public void ShowMonitor(string key, int head)
+    {
+        if (_core.Monitors(key).FirstOrDefault(m => m.Head == head) is not { } monitor) return;
+        if (monitor.Shown)
+        {
+            ShowMachine(key);
+            if (_core.Stage(key) is { HasScreen: true, Surface: StageSurface.Console }) Choose(key, StageSurface.Screen);
+            return;
+        }
+        if (!s_monitors.TryGetValue((key, head), out var w))
+        {
+            w = new MonitorWindow(_core, key, monitor);
+            w.Command = id => MonitorCommand(key, head, id);
+            w.Closed += (_, _) => s_monitors.Remove((key, head));
+            s_monitors[(key, head)] = w;
+            SyncMonitors();
+        }
+        w.Activate();
+    }
+
+    void MonitorCommand(string key, int head, string id)
+    {
+        if (id == "machine.screenshot") _ = ScreenshotAsync(key, head);
+        else SetPointerModes(key, _settings.ModeFor(key) == PointerMode.Follow ? PointerMode.Capture : PointerMode.Follow);
+    }
+
+    static void SetPointerModes(string key, PointerMode mode) { foreach (var w in s_windows.Values.ToList()) w.SetPointerMode(key, mode); }
+
+    /// <summary>Closes the monitor windows whose machine is down or whose head the machine's page now shows, and brings the rest up to date.</summary>
+    void SyncMonitors()
+    {
+        foreach (var ((key, head), w) in s_monitors.ToList())
+        {
+            if (_core.Status(key).State is not (MachineState.Running or MachineState.Paused) || _core.ShownHead(key) == head) w.CloseView();
+            else w.Sync(_settings.ModeFor(key));
+        }
+    }
+
     // ---- view -------------------------------------------------------------------------------
 
     bool _wasCaptured;
@@ -1794,7 +1859,7 @@ public sealed partial class MainWindow : Window
         if (_closed) return;
         if (Toast.Visibility == Visibility.Visible && Environment.TickCount64 >= _toastUntil) HideToast();
         if (_previewStart) return; // the self-test is showing the starting pane by hand
-        if (IsLibrary) { SyncLibrary(); RefreshRows(); RefreshGuide(); NoteStops(); }
+        if (IsLibrary) { SyncLibrary(); RefreshRows(); RefreshGuide(); NoteStops(); SyncMonitors(); }
         foreach (var m in _core.Machines())
             if (m.State is MachineState.Stopped or MachineState.Exited) _sized.Remove(m.Key);
         var up = Up().Select(m => m.Key).ToHashSet();
@@ -1900,11 +1965,11 @@ public sealed partial class MainWindow : Window
                     Display.Visibility = Visibility.Visible;
                     if (_dialogOpen) Display.Hide(); else Display.Show();
                     if (_modeKey != key) { _modeKey = key; Display.Mode = _settings.ModeFor(key); }
-                    if (!Display.Attached || _attachedKey != key)
+                    if (!Display.Attached || _attachedKey != key || Display.Head != _core.ShownHead(key))
                     {
                         // The panel must be laid out before the child window is placed over it; a console that took the stage since
                         // this was queued must not be pulled from.
-                        _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { if (_stageKey != key && SelectedKey == key && !_closed && (!IsLibrary || Ws.WindowOf(key) is null) && Display.Attach(_core, key)) { _attachedKey = key; SizeForPicture(key); if (_dialogOpen) Display.Hide(); } });
+                        _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { if (_stageKey != key && SelectedKey == key && !_closed && (!IsLibrary || Ws.WindowOf(key) is null) && Display.Attach(_core, key, _core.ShownHead(key))) { _attachedKey = key; SizeForPicture(key); if (_dialogOpen) Display.Hide(); } });
                     }
                     break;
             }
@@ -1944,6 +2009,7 @@ public sealed partial class MainWindow : Window
         ConsolePanelButton.Label = OrigamiFfiMethods.OrigamiConsolePanelTitle(panel, OrigamiPlatform.Windows);
         ConsolePanelButton.IsEnabled = On("view.console-panel") && stage is { HasScreen: true };
         ConsoleWindowButton.IsEnabled = On("window.console");
+        UpdateMonitors(key);
         PointerButton.IsEnabled = On("machine.capture-mouse");
         SettingsButton.IsEnabled = On("machine.settings");
         DiagnosticsButton.IsEnabled = On("window.diagnostics");
@@ -2337,6 +2403,7 @@ public sealed partial class MainWindow : Window
         SyncWorkspace(_core.Machines());
         SaveWorkspace();
         s_quitting = true;
+        foreach (var w in s_monitors.Values.ToList()) w.CloseView();
         foreach (var w in s_windows.Values.Where(w => !w.IsLibrary).ToList()) w.CloseWithoutAsking();
     }
 
