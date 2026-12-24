@@ -171,6 +171,60 @@ fn keymaps_dir(qemu_dir: &Path) -> Result<PathBuf> {
     Err("the QEMU archive has no share/qemu/keymaps or share/keymaps".into())
 }
 
+/// The QEMU programs the packages carry.
+const QEMU_PROGRAMS: [&str; 3] = ["qemu-system-mips64", "qemu-img", "qemu-sgi-machine-init"];
+
+/// Programs a QEMU archive may hold that Origami cannot use yet.
+const QEMU_LEFT_OUT: [&str; 3] = [
+    "qemu-system-ia64",
+    "qemu-system-i386",
+    "qemu-system-mips64el",
+];
+
+/// The packaged QEMU programs, and Windows' DLLs, in an archive's `bin`.
+/// A program neither list names is an error, so a new QEMU cannot grow the packages unnoticed.
+fn qemu_programs(bin: &Path, platform: &str) -> Result<Vec<PathBuf>> {
+    for required in QEMU_PROGRAMS {
+        let name = exe(required, platform);
+        if !bin.join(&name).is_file() {
+            return Err(format!("the QEMU archive has no bin/{name}").into());
+        }
+    }
+    let mut programs = Vec::new();
+    for entry in fs::read_dir(bin)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let named = |list: &[&str]| list.iter().any(|p| exe(p, platform) == name);
+        let library = platform.starts_with("windows") && name.ends_with(".dll");
+        if named(&QEMU_PROGRAMS) || library {
+            programs.push(entry.path());
+        } else if !named(&QEMU_LEFT_OUT) {
+            return Err(format!(
+                "the QEMU archive has bin/{name}, which xtask neither packages nor leaves out"
+            )
+            .into());
+        }
+    }
+    Ok(programs)
+}
+
+/// Replaces the laid-out `tree` with a new one holding an archive's programs.
+/// The stamp goes with the old tree, so a failure cannot leave it vouching for half a tree.
+fn replace_tree(bin: &Path, tree: &Path, stamp: &Path, platform: &str) -> Result<()> {
+    let programs = qemu_programs(bin, platform)?;
+    if stamp.exists() {
+        fs::remove_file(stamp)?;
+    }
+    if tree.exists() {
+        fs::remove_dir_all(tree)?;
+    }
+    for program in programs {
+        let name = program.file_name().ok_or("a program without a name")?;
+        archive::copy_file(&program, &tree.join("libexec/origami").join(name))?;
+    }
+    Ok(())
+}
+
 /// Downloads the pinned releases and lays them out as the product expects
 /// them under `target/runtime/<platform>/`, returning that directory:
 ///
@@ -201,9 +255,10 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
         None => instigator.pin().to_string(),
     };
     let stamp = format!(
-        "qemu {} {}\ninstigator {} {}\n",
+        "qemu {} {} {}\ninstigator {} {}\n",
         lock.qemu.tag,
         archive::sha256_file(&qemu_file)?,
+        QEMU_PROGRAMS.join(","),
         lock.instigator.tag,
         instigator_pin
     );
@@ -229,18 +284,8 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     }
     check_configs(&instigator_dir)?;
 
-    for required in ["qemu-system-mips64", "qemu-img", "qemu-sgi-machine-init"] {
-        let path = qemu_dir.join("bin").join(exe(required, platform));
-        if !path.is_file() {
-            return Err(format!("the QEMU archive has no bin/{}", exe(required, platform)).into());
-        }
-    }
     let keymaps = keymaps_dir(&qemu_dir)?;
-    if tree.exists() {
-        fs::remove_dir_all(&tree)?;
-    }
-    leave_out_unused_emulators(&qemu_dir.join("bin"), platform)?;
-    archive::copy_tree(&qemu_dir.join("bin"), &tree.join("libexec/origami"))?;
+    replace_tree(&qemu_dir.join("bin"), &tree, &stamp_file, platform)?;
     archive::copy_tree(&keymaps, &tree.join("share/origami/qemu/keymaps"))?;
     let licenses = tree.join("share/origami/licenses");
     if qemu_dir.join("licenses").is_dir() {
@@ -259,18 +304,6 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     fs::remove_dir_all(&raw)?;
     fs::write(&stamp_file, stamp)?;
     Ok(tree)
-}
-
-/// Drops the programs for the Altix and Prism and for the Magnum. Origami offers
-/// what the programs beside it can build.
-fn leave_out_unused_emulators(bin: &Path, platform: &str) -> Result<()> {
-    for name in ["qemu-system-ia64", "qemu-system-mips64el"] {
-        let program = bin.join(exe(name, platform));
-        if program.exists() {
-            fs::remove_file(program)?;
-        }
-    }
-    Ok(())
 }
 
 fn native(options: &Options) -> Result<&'static str> {
@@ -841,6 +874,40 @@ mod tests {
     }
 
     #[test]
+    fn only_named_qemu_programs_are_packaged() {
+        let dir = std::env::temp_dir().join(format!("xtask-qemu-bin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (bin, tree, stamp) = (dir.join("bin"), dir.join("tree"), dir.join("stamp"));
+        fs::create_dir_all(&bin).unwrap();
+        for name in QEMU_PROGRAMS.iter().chain(&QEMU_LEFT_OUT) {
+            fs::write(bin.join(format!("{name}.exe")), name).unwrap();
+        }
+        fs::write(bin.join("dxil.dll"), "dll").unwrap();
+        let replace = || replace_tree(&bin, &tree, &stamp, "windows-x86_64");
+        replace().unwrap();
+        let packaged = || fs::read_dir(tree.join("libexec/origami")).unwrap().count();
+        assert_eq!(packaged(), QEMU_PROGRAMS.len() + 1);
+        assert!(!tree.join("libexec/origami/qemu-system-i386.exe").exists());
+
+        // A refused archive leaves the last good tree and its stamp alone.
+        fs::write(&stamp, "good").unwrap();
+        fs::write(bin.join("qemu-system-new.exe"), "new").unwrap();
+        let error = replace().unwrap_err().to_string();
+        assert!(error.contains("qemu-system-new.exe"), "{error}");
+        fs::remove_file(bin.join("qemu-system-new.exe")).unwrap();
+        fs::remove_file(bin.join("qemu-img.exe")).unwrap();
+        let error = replace().unwrap_err().to_string();
+        assert!(error.contains("qemu-img.exe"), "{error}");
+        assert_eq!(packaged(), QEMU_PROGRAMS.len() + 1);
+        assert!(stamp.exists());
+
+        fs::write(bin.join("qemu-img.exe"), "img").unwrap();
+        replace().unwrap();
+        assert!(!stamp.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn only_picks_one_part_of_the_test_task() {
         assert_eq!(test_parts(None).unwrap(), (true, true, false));
         assert_eq!(test_parts(Some("unit")).unwrap(), (true, false, false));
@@ -1011,29 +1078,6 @@ mod tests {
         let unpacked = dir.join("unpacked");
         archive::unpack(&archive, &unpacked).unwrap();
         unpacked.join("qemu-1")
-    }
-
-    #[test]
-    fn leaves_out_the_emulators_of_machines_it_does_not_offer() {
-        let dir = std::env::temp_dir().join(format!("xtask-emulators-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        for platform in ["linux-x86_64", "windows-x86_64"] {
-            let bin = dir.join(platform);
-            fs::create_dir_all(&bin).unwrap();
-            let path = |name| bin.join(exe(name, platform));
-            for name in [
-                "qemu-system-mips64",
-                "qemu-system-mips64el",
-                "qemu-system-ia64",
-            ] {
-                fs::write(path(name), b"").unwrap();
-            }
-            leave_out_unused_emulators(&bin, platform).unwrap();
-            assert!(path("qemu-system-mips64").exists());
-            assert!(!path("qemu-system-mips64el").exists());
-            assert!(!path("qemu-system-ia64").exists());
-        }
-        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

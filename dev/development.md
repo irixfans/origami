@@ -72,9 +72,11 @@ for the platform it runs on: `linux-x86_64`, `linux-arm64`, `macos-arm64`,
 A QEMU release archive has a fixed layout: `bin/{qemu-system-mips64,
 qemu-img,qemu-sgi-machine-init}` (plus DLLs on Windows), `share/qemu/keymaps/`
 (`share/keymaps/` in releases before 11.1.90) and `licenses/`. `xtask` moves
-them to the paths above. It ships no firmware and no shared libraries: the
-host provides its display, audio and system libraries, as the QEMU
-repository's packaging notes describe.
+them to the paths above. The archive may hold other emulators: `QEMU_PROGRAMS`
+in `xtask/src/main.rs` names the ones the packages carry, `QEMU_LEFT_OUT` the
+ones they do not, and `xtask` refuses an archive with a program in neither.
+It ships no firmware and no shared libraries: the host provides its display,
+audio and system libraries, as the QEMU repository's packaging notes describe.
 
 ### The console's terminal library
 
