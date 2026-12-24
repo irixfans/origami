@@ -27,7 +27,7 @@ mod status;
 mod upgrade;
 
 pub use change::{apply_change, apply_changes, nvram_read, Change};
-pub use clone::clone_machine;
+pub use clone::{clone_machine, rename_machine, rename_warning};
 pub use create::{create, create_product};
 pub use engines::{
     check_guest_writes, check_processor, choose_engine, engine_options, put_on_engine, Chosen,

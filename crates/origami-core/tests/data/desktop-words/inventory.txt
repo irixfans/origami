@@ -85,20 +85,32 @@
 "{} with {} takes {} CPUs per node, not {cpus}"
 
 == origami-core/src/clone.rs
+"A machine named o2 already exists. Choose another name."
+"A machine named {name} already exists. Choose another name."
+"Give the machine a name."
 "LS123"
+"Octane"
 "QFIxfb"
 "SGI"
 "SGI-1"
 "ST39103LC"
+"Studio Octane"
+"Use a name without slashes."
+"Use a shorter name."
 "cloned {} to {} ({mode})"
 "destination already exists: {}"
 "destination cannot be inside the source machine directory"
 "invalid destination path: {}"
 "missing cloned overlay base: {}"
 "missing machine.toml in {}"
+"other uses a disk"
 "outside the machine's folder"
 "raw writes"
+"renaming it"
 "stop the machine before cloning it"
+"stop the machine before renaming it"
+"{error}. The machine is now at {} and could not be moved back: {back}"
+"{} {uses} a disk kept in this machine's folder. After a rename, choose that disk again before starting {them}."
 
 == origami-core/src/create.rs
 " and "
@@ -375,6 +387,11 @@
 
 == origami-core/src/facade/core.rs
 "A machine named {name} already exists. Choose another name."
+"AUX"
+"COM"
+"CON"
+"CONIN$"
+"CONOUT$"
 "Choose a catalogue disk, an image to copy, or no system disk."
 "Choose a name other than one or two dots."
 "Choose a name that does not start with .origami-create-."
@@ -384,7 +401,10 @@
 "Give the machine a name."
 "Invalid destination path."
 "Invalid staging path."
+"LPT"
 "MiB"
+"NUL"
+"PRN"
 "Private creation is not supported on this platform."
 "QFIxfb"
 "The CHD image cannot be opened: {e}"
@@ -402,6 +422,7 @@
 "Use a name without < > : \" | ? * that does not end in a space or a dot."
 "Use a name without slashes."
 "Use the lowercase .qcow2 filename extension."
+"Windows keeps that name for a device. Choose another name."
 "a core has an engine"
 "a core needs at least one engine"
 "a machine name is one plain directory name"
@@ -945,6 +966,11 @@
 "no ready-made disk {name}"
 "the download was cancelled"
 "{} ({file})"
+
+== origami-core/src/facade/rename.rs
+"Rename"
+"Rename {}"
+"{name} is running. Power off to {action} it."
 
 == origami-core/src/facade/serve_events.rs
 "ERROR"

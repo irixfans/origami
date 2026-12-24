@@ -349,8 +349,8 @@ pub(crate) struct CoreInner {
     descriptions: Mutex<Vec<Option<Arc<Description>>>>,
     dispatcher: Dispatcher,
     pub(super) slot: Arc<Slot>,
-    machines: Mutex<HashMap<PathBuf, Machine>>,
-    machine_epoch: AtomicU64,
+    pub(super) machines: Mutex<HashMap<PathBuf, Machine>>,
+    pub(super) machine_epoch: AtomicU64,
     next_operation: Arc<AtomicU64>,
     pub(super) android_memory: super::android_reservations::Reservations,
     /// Install operations, which own child processes and the console lease.
@@ -1077,7 +1077,7 @@ impl Core {
     }
 
     /// The directory a key from [`Core::list_machines`], a path or a name under the root names.
-    fn resolve(&self, key: &str) -> CoreResult<PathBuf> {
+    pub(super) fn resolve(&self, key: &str) -> CoreResult<PathBuf> {
         let given = Path::new(key);
         let path = if given.is_absolute() || given.exists() {
             given.to_path_buf()
@@ -1139,7 +1139,7 @@ impl Core {
     /// The library entry for the machine at `key`, its real folder, and what a
     /// removal would leave behind. Only a machine the library lists, never a
     /// folder a path happens to name.
-    fn removal(&self, key: &str) -> CoreResult<(PathBuf, PathBuf, Removed)> {
+    pub(super) fn removal(&self, key: &str) -> CoreResult<(PathBuf, PathBuf, Removed)> {
         let target = self.resolve(key)?;
         let entry = std::fs::read_dir(self.inner.root())
             .into_iter()
@@ -1874,7 +1874,7 @@ fn publish_stage(_: &Path, _: &Path) -> CoreResult<()> {
     ))
 }
 
-pub(super) fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
+pub(crate) fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
     if name.starts_with(".origami-create-") {
         Some("Choose a name that does not start with .origami-create-.")
     } else if name.trim().is_empty() {
@@ -1887,9 +1887,24 @@ pub(super) fn name_problem(name: &str, windows: bool) -> Option<&'static str> {
         && (name.contains(['<', '>', ':', '"', '|', '?', '*']) || name.ends_with([' ', '.']))
     {
         Some("Use a name without < > : \" | ? * that does not end in a space or a dot.")
+    } else if windows && reserved_on_windows(name) {
+        Some("Windows keeps that name for a device. Choose another name.")
     } else {
         None
     }
+}
+
+/// CON, NUL, COM1 and the like name devices, with or without an extension.
+fn reserved_on_windows(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    let stem = stem.trim_end().to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| matches!(n.as_bytes(), [b'0'..=b'9']))
 }
 
 fn machine_name_problem_at(root: &Path, name: &str, windows: bool) -> Option<String> {
@@ -1899,6 +1914,20 @@ fn machine_name_problem_at(root: &Path, name: &str, windows: bool) -> Option<Str
     root.join(name)
         .exists()
         .then(|| format!("A machine named {name} already exists. Choose another name."))
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::name_problem;
+
+    #[test]
+    fn windows_device_names_are_refused_there() {
+        for name in ["CON", "nul.txt", "Com1", "LPT9"] {
+            assert!(name_problem(name, true).is_some(), "{name}");
+            assert_eq!(name_problem(name, false), None, "{name}");
+        }
+        assert_eq!(name_problem("Console", true), None);
+    }
 }
 
 #[cfg(test)]

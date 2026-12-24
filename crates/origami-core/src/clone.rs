@@ -1,10 +1,12 @@
-//! Standalone machine cloning with reflink fast-path, overlay rebinding, and MAC regeneration.
+//! Renaming and cloning a machine. A machine is named by its folder, and both
+//! keep the paths recorded inside that folder pointing into it.
 
+use crate::facade::name_problem;
 use crate::report::Report;
 use origami_engine::Engine;
 #[cfg(unix)]
 use origami_machine::protected_media::BaseIdentity;
-use origami_machine::{control, mac, read_machine, write_machine, Result};
+use origami_machine::{control, mac, offering, read_machine, write_machine, MachineFile, Result};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -25,6 +27,218 @@ const TRANSIENT_STATE: &[&str] = &[
     "stop-request",
     "stopping",
 ];
+
+/// Why `name` cannot be the name of a machine in the folder `parent`, in
+/// words for a person. `machine` is the one being renamed, which holds its own.
+pub(crate) fn new_name_problem(
+    parent: &Path,
+    name: &str,
+    machine: Option<&Path>,
+) -> Option<String> {
+    if let Some(problem) = name_problem(name, cfg!(windows)) {
+        return Some(problem.to_owned());
+    }
+    if name.len() > 200 {
+        return Some("Use a shorter name.".into());
+    }
+    let taken = parent.join(name);
+    (fs::symlink_metadata(&taken).is_ok() && !machine.is_some_and(|m| same_entry(m, &taken)))
+        .then(|| format!("A machine named {name} already exists. Choose another name."))
+}
+
+/// Whether two paths are one directory entry: a case-only rename on a
+/// filesystem that ignores case.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::symlink_metadata(a), fs::symlink_metadata(b)),
+            (Ok(a), Ok(b)) if a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((dunce::canonicalize(a), dunce::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    }
+}
+
+/// The names of the machines beside `folder` that use a disk kept in it.
+fn users_of(folder: &Path) -> Vec<String> {
+    let Ok(folder) = dunce::canonicalize(folder) else {
+        return Vec::new();
+    };
+    let entries = folder.parent().map(fs::read_dir);
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|dir| dunce::canonicalize(dir).is_ok_and(|real| real != folder))
+        .filter(|dir| {
+            read_machine(dir).is_ok_and(|file| {
+                file.drive.iter().any(|drive| {
+                    dunce::canonicalize(origami_machine::resolve(dir, &drive.image))
+                        .is_ok_and(|image| image.starts_with(&folder))
+                })
+            })
+        })
+        .filter_map(|dir| Some(dir.file_name()?.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    names
+}
+
+/// What a rename of the machine at `dir` would break, in words for a person.
+pub fn rename_warning(dir: &Path) -> Option<String> {
+    // A library entry that links elsewhere is renamed alone; nothing moves.
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    let users = users_of(dir);
+    let (uses, them) = match users.len() {
+        0 => return None,
+        1 => ("uses", "it"),
+        _ => ("use", "them"),
+    };
+    Some(format!(
+        "{} {uses} a disk kept in this machine's folder. After a rename, choose that disk again before starting {them}.",
+        users.join(", ")
+    ))
+}
+
+/// Rename the stopped machine whose folder is `dir`, keeping it in the same
+/// parent folder. Returns the new folder.
+pub fn rename_machine(dir: &Path, name: &str) -> Result<PathBuf> {
+    // `.` and a trailing slash still name the folder.
+    let dir: PathBuf = match dir.file_name() {
+        Some(_) => dir.components().collect(),
+        None => dunce::canonicalize(dir)?,
+    };
+    let dir = dir.as_path();
+    if !dir.join("machine.toml").is_file() {
+        return Err(format!("missing machine.toml in {}", dir.display()).into());
+    }
+    let old_name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let parent = dir
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    if name == old_name {
+        return Ok(dir.to_path_buf());
+    }
+    if let Some(problem) = new_name_problem(parent, name, Some(dir)) {
+        return Err(problem.into());
+    }
+    let new = parent.join(name);
+    let src = dunce::canonicalize(dir)?;
+    let lock = control::lock_for_edit(&src, "renaming it")?;
+    // Windows will not move a folder that holds an open file.
+    #[cfg(windows)]
+    drop(lock);
+    // A library entry that links elsewhere is renamed alone; its folder stays.
+    let linked = fs::symlink_metadata(dir)?.file_type().is_symlink();
+    if !linked {
+        relative_drives(&src)?;
+    }
+    fs::rename(dir, &new)?;
+    if !linked {
+        if let Err(error) = move_recorded_paths(&new, &src) {
+            if let Err(back) = fs::rename(&new, dir) {
+                return Err(format!(
+                    "{error}. The machine is now at {} and could not be moved back: {back}",
+                    new.display()
+                )
+                .into());
+            }
+            return Err(error);
+        }
+    }
+    #[cfg(not(windows))]
+    drop(lock);
+    sync_dir(parent);
+    Ok(new)
+}
+
+/// Name the disks inside `dir` relative to it, which holds before a move and
+/// after. Saved changes over them are repointed at the next start.
+fn relative_drives(dir: &Path) -> Result<()> {
+    // An unreadable file has no paths this release can rewrite.
+    let Ok(mut file) = read_machine(dir) else {
+        return Ok(());
+    };
+    let mut dirty = false;
+    for drive in &mut file.drive {
+        let path = Path::new(&drive.image);
+        if !path.is_absolute() {
+            continue;
+        }
+        let real = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Ok(rel) = path.strip_prefix(dir).or_else(|_| real.strip_prefix(dir)) {
+            drive.image = rel_slash(rel);
+            dirty = true;
+        }
+    }
+    if dirty {
+        write_machine(dir, &file)?;
+    }
+    Ok(())
+}
+
+/// Rewrite the other paths the machine now at `new` recorded under `old`.
+fn move_recorded_paths(new: &Path, old: &Path) -> Result<()> {
+    let new = dunce::canonicalize(new)?;
+    let Ok(mut file) = read_machine(&new) else {
+        return Ok(());
+    };
+    if move_host_paths(&mut file, &|path| inside(old, &[], path), &new) {
+        write_machine(&new, &file)?;
+    }
+    Ok(())
+}
+
+/// Where `path` is inside the machine folder `src`, or inside a folder it links
+/// to: `links` holds each target and where the link is.
+fn inside(src: &Path, links: &[(PathBuf, PathBuf)], path: &Path) -> Option<PathBuf> {
+    if let Ok(rel) = path.strip_prefix(src) {
+        return Some(rel.to_path_buf());
+    }
+    links.iter().find_map(|(target, link)| {
+        let rel = path.strip_prefix(target).ok()?;
+        Some(if rel.as_os_str().is_empty() {
+            link.clone()
+        } else {
+            link.join(rel)
+        })
+    })
+}
+
+/// Move the share folders, port sockets and input files that are `inside` the
+/// machine to the same places under `new`.
+fn move_host_paths(
+    file: &mut MachineFile,
+    inside: &dyn Fn(&Path) -> Option<PathBuf>,
+    new: &Path,
+) -> bool {
+    let mut moved = false;
+    for share in &mut file.share {
+        if let Some(rel) = inside(&share.path) {
+            share.path = new.join(rel);
+            moved = true;
+        }
+    }
+    let sockets = file.port.iter_mut().map(|port| &mut port.socket);
+    for value in sockets.chain(file.machine.inputs.values_mut()) {
+        let (prefix, path) = match value.strip_prefix("unix:") {
+            Some(path) => ("unix:", path),
+            None => ("", value.as_str()),
+        };
+        if let Some(rel) = inside(Path::new(path)) {
+            *value = format!("{prefix}{}", new.join(rel).to_string_lossy());
+            moved = true;
+        }
+    }
+    moved
+}
 
 struct StageGuard {
     path: PathBuf,
@@ -684,5 +898,134 @@ mod tests {
         assert!(BaseIdentity::read_managed(&dst, &dst_base)
             .unwrap()
             .is_some());
+    }
+
+    /// A machine `octane` in a fresh library, with one disk at `image`.
+    fn machine_with_disk(root: &Path, engine: &FakeEngine, image: &str, overlay: bool) -> PathBuf {
+        let dir = root.join("octane");
+        let prom = root.join("prom.bin");
+        fs::write(&prom, [0u8; 16]).unwrap();
+        let cat = engine.catalogue().unwrap();
+        let (preset, _) = origami_machine::profiles::presets(&cat).remove(0);
+        let mut spec = crate::MachineSpec::new(&dir, &preset);
+        spec.firmware.boot_prom = Some(prom);
+        crate::create(engine, &spec).unwrap();
+        let disk = origami_machine::resolve(&dir, image);
+        fs::create_dir_all(disk.parent().unwrap()).unwrap();
+        fs::write(&disk, [7u8; 4096]).unwrap();
+        let mut file = read_machine(&dir).unwrap();
+        file.drive.push(origami_machine::Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: image.into(),
+            read_only: false,
+            overlay,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        });
+        write_machine(&dir, &file).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_rename_keeps_the_disk_and_its_overlay() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let engine = FakeEngine::new();
+        let disk = base.join("octane/drives/disk.raw");
+        let dir = machine_with_disk(&base, &engine, disk.to_str().unwrap(), true);
+        let slot = dir.join("state/overlays/slot");
+        fs::create_dir_all(&slot).unwrap();
+        let id = BaseIdentity::read(&disk).unwrap();
+        fs::write(slot.join("base.json"), serde_json::to_vec(&id).unwrap()).unwrap();
+        let mac = read_machine(&dir).unwrap().identity;
+
+        let new = rename_machine(&dir, "Studio Octane").unwrap();
+
+        assert_eq!(new, base.join("Studio Octane"));
+        assert!(!dir.exists());
+        let file = read_machine(&new).unwrap();
+        assert_eq!(file.drive[0].image, "drives/disk.raw");
+        assert_eq!(file.identity, mac);
+        let moved: BaseIdentity =
+            serde_json::from_slice(&fs::read(new.join("state/overlays/slot/base.json")).unwrap())
+                .unwrap();
+        // The next start repoints the overlay at the same file under its new path.
+        assert!(moved.moved(&new.join("drives/disk.raw")).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_rename_refuses_a_bad_name_a_taken_one_and_a_running_machine() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = FakeEngine::new();
+        let dir = machine_with_disk(root.path(), &engine, "drives/disk.raw", false);
+        fs::create_dir(root.path().join("o2")).unwrap();
+        let said = |name: &str| rename_machine(&dir, name).unwrap_err().to_string();
+        assert_eq!(said(""), "Give the machine a name.");
+        assert_eq!(said("a/b"), "Use a name without slashes.");
+        assert_eq!(said(&"x".repeat(201)), "Use a shorter name.");
+        assert_eq!(
+            said("o2"),
+            "A machine named o2 already exists. Choose another name."
+        );
+        let running = control::lock_for_edit(&dir, "running").unwrap();
+        assert_eq!(said("indy"), "stop the machine before renaming it");
+        drop(running);
+        assert!(dir.join("machine.toml").is_file());
+    }
+
+    #[test]
+    fn a_rename_that_cannot_finish_is_undone() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let dir = machine_with_disk(&base, &FakeEngine::new(), "drives/disk.raw", false);
+        let mut file = read_machine(&dir).unwrap();
+        file.share.push(origami_machine::Share {
+            name: "src".into(),
+            path: dir.join("shared"),
+        });
+        write_machine(&dir, &file).unwrap();
+        // The settings file cannot be replaced after the move.
+        fs::create_dir(dir.join("machine.toml.upgrade")).unwrap();
+
+        assert!(rename_machine(&dir, "indy").is_err());
+
+        assert!(!base.join("indy").exists());
+        assert_eq!(
+            read_machine(&dir).unwrap().share[0].path,
+            dir.join("shared")
+        );
+    }
+
+    #[test]
+    fn a_change_of_case_is_a_rename() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = machine_with_disk(root.path(), &FakeEngine::new(), "drives/disk.raw", false);
+        let new = rename_machine(&dir, "Octane").unwrap();
+        assert!(new.join("machine.toml").is_file());
+        assert_eq!(new.file_name().unwrap(), "Octane");
+    }
+
+    #[test]
+    fn a_rename_warns_when_another_machine_uses_a_disk_in_the_folder() {
+        use crate::facade::{Config, Core};
+        let root = tempfile::tempdir().unwrap();
+        let engine = std::sync::Arc::new(FakeEngine::new());
+        let dir = machine_with_disk(root.path(), &engine, "drives/disk.raw", false);
+        assert_eq!(rename_warning(&dir), None);
+        let other = root.path().join("other");
+        fs::create_dir(&other).unwrap();
+        let mut file = read_machine(&dir).unwrap();
+        file.drive[0].image = dir.join("drives/disk.raw").to_string_lossy().into_owned();
+        write_machine(&other, &file).unwrap();
+
+        let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+        let key = dunce::canonicalize(&dir).unwrap();
+        let note = core.rename_dialog(key.to_str().unwrap()).unwrap().note;
+        assert!(note.is_some_and(|n| n.starts_with("other uses a disk")));
     }
 }

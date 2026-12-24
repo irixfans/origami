@@ -31,6 +31,7 @@ mod new_machine;
 mod operation;
 mod osview;
 mod ready;
+mod rename;
 mod serve_events;
 mod settings;
 mod shown;
@@ -56,6 +57,7 @@ pub use core::{
     default_offering, Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary,
     MemoryChoice, OfferingSummary, Removed, SystemDisk,
 };
+pub(crate) use core::name_problem;
 pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{
@@ -99,6 +101,7 @@ pub use new_machine::{
 pub use operation::{InstallFailure, Operation, OperationState};
 pub use osview::{Osview, OsviewBar, OsviewKey, OsviewSegment, CAPTION as OSVIEW_CAPTION};
 pub use ready::{CachedDisk, ReadyDisk};
+pub use rename::NameDialog;
 pub(crate) use settings::drive_title;
 pub use settings::{
     check_share_name, startup_value, suggest_share_name, ConsolePortSetting, DriveRow,
