@@ -87,6 +87,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -313,6 +314,7 @@ class MainActivity : ComponentActivity() {
     private var restoreReadyDisk: String? = null
     private var pendingMetered: Triple<String, String, Uri?>? by mutableStateOf(null)
     private lateinit var machineImport: MachineImportViewModel
+    private val naming by lazy { ViewModelProvider(this)[NameMachineViewModel::class.java] }
     private var importing by mutableStateOf(false)
     private var archiveNameDialog by mutableStateOf(false)
     private var archiveName by mutableStateOf("")
@@ -2890,6 +2892,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun nameActions(): NameActions? {
+        val local = session ?: return null
+        val title = { id: String -> commands.firstOrNull { it.id == id }?.title }
+        return NameActions(
+            title("machine.rename") ?: return null,
+            title("machine.clone") ?: return null,
+            onRename = { naming.open(local, it, clone = false) },
+            onClone = { naming.open(local, it, clone = true) },
+        )
+    }
+
+    @Composable
+    private fun NameDialogs() {
+        naming.request?.let { request ->
+            NameMachineDialog(
+                request.words, naming.name, naming.problem, naming.busy, naming.fraction,
+                confirmEnabled = session != null && !naming.busy && naming.ready,
+                onName = { typed -> session?.let { naming.type(it, typed) } },
+                onConfirm = { session?.let(naming::confirm) },
+                onDismiss = naming::dismiss,
+            )
+        }
+        naming.left?.let { (name, text) -> LeftOutDialog(name, text) { naming.left = null } }
+        LaunchedEffect(naming.done, naming.error) {
+            naming.error?.let {
+                naming.error = null
+                error = it
+            }
+            val made = naming.done ?: return@LaunchedEffect
+            naming.done = null
+            if (!made.cloned) keepViewChoices(made.old, made.new)
+            closeDetail()
+            refresh()
+            selectMachine(made.new)
+        }
+    }
+
+    /** A renamed machine has a new key; its touch, mouse and panel choices follow it. */
+    private fun keepViewChoices(old: String, new: String) {
+        val prefs = prefs()
+        val edit = prefs.edit()
+        for (key in listOf(PreferenceKeys::touchOverride, PreferenceKeys::mouseOverride, PreferenceKeys::consolePanelHeight)) {
+            when (val value = prefs.all[key(old)]) {
+                is String -> edit.putString(key(new), value)
+                is Int -> edit.putInt(key(new), value)
+                is Float -> edit.putFloat(key(new), value)
+            }
+            edit.remove(key(old))
+        }
+        edit.apply()
+    }
+
     @Composable
     private fun ArchiveDialogs() {
         if (archiveNameDialog) AlertDialog(
@@ -3122,6 +3176,7 @@ class MainActivity : ComponentActivity() {
                             onImportMachine = ::importMachine, onExportMachine = ::exportMachine,
                             onDeleteMachine = if (!removeBusy && !importing) ::planRemoveMachine else null,
                             deleteEnabledKeys = machines.filter { commandEnabled("machine.remove", it.state) }.map { it.key }.toSet(),
+                            nameActions = nameActions(),
                             onFailureFix = { key, action ->
                                 when (action) {
                                     OrigamiActionKind.CHOOSE_DISK -> chooseMissingDisk(key)
@@ -3168,6 +3223,7 @@ class MainActivity : ComponentActivity() {
                     .padding(bottom = if (screen != null) 64.dp else 0.dp))
                 Confirmations()
                 RemoveMachineConfirmation()
+                NameDialogs()
                 ArchiveDialogs()
             }
         }
@@ -3351,6 +3407,7 @@ class MainActivity : ComponentActivity() {
         liveForcePendingKey != null || liveForceConfirmation != null ||
         askNotifications != null || powerNote != null || localNetworkExplanation || externalDestinationOpen ||
         transferVisible || diskChoiceRequest != null || archiveNameDialog || discardSetup || removeConfirmation != null || pendingMetered != null ||
+        naming.request != null ||
         startingOverlayKey != null
 
     private var libraryShortcutReturnKey: String? = null
@@ -3398,6 +3455,11 @@ class MainActivity : ComponentActivity() {
             "machine.settings" -> if (key != null) openSettings(key) else return false
             "window.diagnostics" -> showDiagnostics(key)
             "machine.remove" -> if (key != null && !removeBusy && !importing) planRemoveMachine(key) else return false
+            "machine.rename", "machine.clone" -> {
+                val actions = nameActions()
+                if (key == null || actions == null) return false
+                if (id == "machine.clone") actions.onClone(key) else actions.onRename(key)
+            }
             "machine.eject-cd" -> {
                 val cd = cdDetails?.takeIf { it.key == key && it.name != null && it.change.canEject } ?: return false
                 if (cdBusyKey != null || cdTransferKey != null || diskRepairKey != null || diskAddKey != null || importing) return false

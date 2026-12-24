@@ -223,6 +223,7 @@ internal fun MachineLibrary(
     onExportMachine: ((String) -> Unit)? = null,
     deleteEnabledKeys: Set<String> = emptySet(),
     onDeleteMachine: ((String) -> Unit)? = null,
+    nameActions: NameActions? = null,
     startCommand: OrigamiCommand? = null,
     onSettings: (String) -> Unit = {},
     detailContent: (@Composable () -> Unit)? = null,
@@ -263,6 +264,7 @@ internal fun MachineLibrary(
                     onExportMachine = onExportMachine,
                     deleteEnabledKeys = deleteEnabledKeys,
                     onDeleteMachine = onDeleteMachine,
+                    nameActions = nameActions,
                     startCommand = startCommand,
                     onStart = onStart,
                     startBlockedKey = startBlockedKey,
@@ -312,6 +314,7 @@ internal fun MachineLibrary(
                             startProblems = startProblems,
                             deleteEnabledKeys = deleteEnabledKeys,
                             onDeleteMachine = onDeleteMachine,
+                            nameActions = nameActions,
                             onExportMachine = onExportMachine,
                         )
                         else -> Column(Modifier.fillMaxSize().testTag("library-empty-detail").padding(24.dp),
@@ -384,7 +387,7 @@ private fun LibraryList(
     onNew: () -> Unit, onSelect: (String) -> Unit, onPreferences: () -> Unit, onAbout: () -> Unit,
     onGlobalDiagnostics: () -> Unit, onKeyboardShortcuts: (() -> Unit)?,
     onImportMachine: (() -> Unit)?, onExportMachine: ((String) -> Unit)?,
-    deleteEnabledKeys: Set<String>, onDeleteMachine: ((String) -> Unit)?,
+    deleteEnabledKeys: Set<String>, onDeleteMachine: ((String) -> Unit)?, nameActions: NameActions?,
     startCommand: OrigamiCommand?, onStart: (String) -> Unit,
     startBlockedKey: String?,
     pendingStartKeys: Set<String>,
@@ -539,6 +542,10 @@ private fun LibraryList(
                                     MenuItem(origamiLibraryLabel(OrigamiLibraryLabel.SHOW), null) { rowMenuOpen = false; onSelect(machine.key) }
                                     MenuItem(origamiUiString(OrigamiUiString.SETTINGS), R.drawable.ic_settings) { rowMenuOpen = false; onSettings(machine.key) }
                                     MenuItem(origamiUiString(OrigamiUiString.DIAGNOSTICS), R.drawable.ic_stethoscope) { rowMenuOpen = false; onDiagnostics(machine.key) }
+                                    nameActions?.takeIf { machine.key in deleteEnabledKeys }?.let { actions ->
+                                        MenuItem(actions.rename, null) { rowMenuOpen = false; actions.onRename(machine.key) }
+                                        MenuItem(actions.clone, R.drawable.ic_content_copy) { rowMenuOpen = false; actions.onClone(machine.key) }
+                                    }
                                     onExportMachine?.let { export ->
                                         MenuItem(origamiLibraryLabel(OrigamiLibraryLabel.EXPORT), R.drawable.ic_upload) { rowMenuOpen = false; export(machine.key) }
                                     }
@@ -608,7 +615,7 @@ private fun MachineDetail(
     supportedFailureFixes: Set<OrigamiActionKind>,
     onUpgradeMachine: ((String) -> Unit)?, onReconnectMachine: ((String) -> Unit)?,
     startProblems: Map<String, OrigamiStartProblem>?,
-    deleteEnabledKeys: Set<String>, onDeleteMachine: ((String) -> Unit)?,
+    deleteEnabledKeys: Set<String>, onDeleteMachine: ((String) -> Unit)?, nameActions: NameActions?,
     onExportMachine: ((String) -> Unit)?,
 ) {
     val row = origamiRow(machine, false)
@@ -662,6 +669,16 @@ private fun MachineDetail(
                             MenuItem(origamiUiString(OrigamiUiString.DIAGNOSTICS), R.drawable.ic_stethoscope) {
                                 moreOpen = false
                                 onDiagnostics(machine.key)
+                            }
+                            nameActions?.takeIf { machine.key in deleteEnabledKeys }?.let { actions ->
+                                MenuItem(actions.rename, null) {
+                                    moreOpen = false
+                                    actions.onRename(machine.key)
+                                }
+                                MenuItem(actions.clone, R.drawable.ic_content_copy) {
+                                    moreOpen = false
+                                    actions.onClone(machine.key)
+                                }
                             }
                             onExportMachine?.let { export ->
                                 MenuItem(origamiLibraryLabel(OrigamiLibraryLabel.EXPORT), R.drawable.ic_upload) {
