@@ -26,13 +26,14 @@ const LIBS: &str = "lib/arm64-v8a";
 
 /// Every native library a release APK carries, and which of them Android
 /// starts as programs rather than loads.
-const NATIVE: [(&str, bool); 8] = [
+const NATIVE: [(&str, bool); 9] = [
     ("libc++_shared.so", false),
     ("libjnidispatch.so", false),
     ("liborigami_ffi.so", false),
     ("liborigami.so", true),
     ("libqemu-system-mips64.so", true),
     ("libqemu-system-ia64.so", true),
+    ("libqemu-system-i386.so", true),
     ("libqemu-img.so", true),
     ("libqemu-sgi-machine-init.so", true),
 ];
@@ -41,7 +42,7 @@ const NATIVE: [(&str, bool); 8] = [
 const DEPENDENCY_LIBS: [&str; 1] = ["libandroidx.graphics.path.so"];
 
 /// Where each file of the QEMU archive goes in the APK.
-const QEMU_FILES: [(&str, &str); 6] = [
+const QEMU_FILES: [(&str, &str); 8] = [
     (
         "bin/qemu-system-mips64",
         "lib/arm64-v8a/libqemu-system-mips64.so",
@@ -50,12 +51,20 @@ const QEMU_FILES: [(&str, &str); 6] = [
         "bin/qemu-system-ia64",
         "lib/arm64-v8a/libqemu-system-ia64.so",
     ),
+    (
+        "bin/qemu-system-i386",
+        "lib/arm64-v8a/libqemu-system-i386.so",
+    ),
     ("bin/qemu-img", "lib/arm64-v8a/libqemu-img.so"),
     (
         "bin/qemu-sgi-machine-init",
         "lib/arm64-v8a/libqemu-sgi-machine-init.so",
     ),
     ("lib/libc++_shared.so", "lib/arm64-v8a/libc++_shared.so"),
+    (
+        "share/qemu/pxe-eepro100.rom",
+        "assets/qemu/pxe-eepro100.rom",
+    ),
     (
         "android-build-receipt.json",
         "assets/qemu/android-build-receipt.json",
@@ -264,6 +273,7 @@ impl Qemu {
         for (program, key) in [
             ("libqemu-system-mips64.so", "qemu-system-mips64"),
             ("libqemu-system-ia64.so", "qemu-system-ia64"),
+            ("libqemu-system-i386.so", "qemu-system-i386"),
             ("libqemu-img.so", "qemu-img"),
             (
                 "libqemu-sgi-machine-init.so",
@@ -1484,9 +1494,11 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             ("android-build-receipt.json", receipt.as_bytes()),
             ("bin/qemu-system-mips64", emulator),
             ("bin/qemu-system-ia64", b"ia64"),
+            ("bin/qemu-system-i386", b"i386"),
             ("bin/qemu-img", b"img"),
             ("bin/qemu-sgi-machine-init", b"init"),
             ("lib/libc++_shared.so", b"c++"),
+            ("share/qemu/pxe-eepro100.rom", b"rom"),
             ("licenses/qemu.COPYING", b"GPL"),
         ];
         files.extend(extra);
@@ -1510,6 +1522,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             "programs": {
                 "qemu-system-mips64": { "stripped_sha256": sha(emulator) },
                 "qemu-system-ia64": { "stripped_sha256": sha(b"ia64") },
+                "qemu-system-i386": { "stripped_sha256": sha(b"i386") },
                 "qemu-img": { "stripped_sha256": sha(b"img") },
                 "tools/sgi/qemu-sgi-machine-init": { "stripped_sha256": sha(b"init") },
             },
@@ -1540,6 +1553,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
         let emulator = emulator();
         let qemu = Qemu::read(&qemu_archive(&emulator, receipt(&emulator), &[])).unwrap();
         assert!(qemu.files.contains_key("assets/qemu/licenses/qemu.COPYING"));
+        assert!(qemu.files.contains_key("assets/qemu/pxe-eepro100.rom"));
     }
 
     #[test]

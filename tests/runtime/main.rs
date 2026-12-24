@@ -750,6 +750,7 @@ fn the_runtime_carries_its_tools() {
     for tool in [
         "qemu-system-mips64",
         "qemu-system-ia64",
+        "qemu-system-i386",
         "qemu-img",
         "qemu-sgi-machine-init",
     ] {
@@ -758,6 +759,8 @@ fn the_runtime_carries_its_tools() {
             "{tool}"
         );
     }
+    let rom = runtime().join("../../share/origami/qemu/pxe-eepro100.rom");
+    assert!(rom.is_file());
     let img = Command::new(runtime().join(format!("qemu-img{suffix}")))
         .arg("--version")
         .output()

@@ -26,7 +26,10 @@ internal interface QemuRuntimeAssets {
     fun open(path: String): InputStream
 }
 
-/** Copies the QEMU release manifest to [root] and returns its SHA-256, which the core checks it against. */
+/** The boot ROM of the Visual Workstation's network card; QEMU reads it from its data directory. */
+internal const val NETWORK_ROM = "pxe-eepro100.rom"
+
+/** Copies the QEMU release manifest and its ROM to [root] and returns its SHA-256, which the core checks it against. */
 fun copyQemuRuntimeData(assets: AssetManager, root: File): String =
     copyQemuRuntimeData(object : QemuRuntimeAssets {
         override fun list(path: String) = assets.list(path)
@@ -46,6 +49,7 @@ internal fun copyQemuRuntimeData(assets: QemuRuntimeAssets, root: File): String 
     need(root.isDirectory || root.mkdirs(), RuntimeAssetsProblem.CANNOT_CREATE_DIRECTORY)
     // A catalogue left by an earlier build must not stand in for QEMU's own machine list.
     Files.deleteIfExists(File(root, "sgi-machines.json").toPath())
+    if (NETWORK_ROM in bundled) copyAsset(File(root, NETWORK_ROM)) { assets.open("qemu/$NETWORK_ROM") }
     copyAsset(File(root, "release.json")) { bytes.inputStream() }
     if (previous == null) firstDigest = hash
     return hash

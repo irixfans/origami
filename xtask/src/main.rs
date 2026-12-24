@@ -172,15 +172,19 @@ fn keymaps_dir(qemu_dir: &Path) -> Result<PathBuf> {
 }
 
 /// The QEMU programs the packages carry.
-const QEMU_PROGRAMS: [&str; 4] = [
+const QEMU_PROGRAMS: [&str; 5] = [
     "qemu-system-mips64",
     "qemu-system-ia64",
+    "qemu-system-i386",
     "qemu-img",
     "qemu-sgi-machine-init",
 ];
 
 /// Programs a QEMU archive may hold that Origami cannot use yet.
-const QEMU_LEFT_OUT: [&str; 2] = ["qemu-system-i386", "qemu-system-mips64el"];
+const QEMU_LEFT_OUT: [&str; 1] = ["qemu-system-mips64el"];
+
+/// The boot ROM of the network card, which qemu-system-i386 does not start without.
+const NETWORK_ROM: &str = "pxe-eepro100.rom";
 
 /// The packaged QEMU programs, and Windows' DLLs, in an archive's `bin`.
 /// A program neither list names is an error, so a new QEMU cannot grow the packages unnoticed.
@@ -230,8 +234,9 @@ fn replace_tree(bin: &Path, tree: &Path, stamp: &Path, platform: &str) -> Result
 /// them under `target/runtime/<platform>/`, returning that directory:
 ///
 /// ```text
-/// bin/instigator              libexec/origami/qemu-*, DLLs
-/// share/origami/qemu/keymaps  share/origami/licenses/
+/// bin/instigator       libexec/origami/qemu-*, DLLs
+/// share/origami/qemu/  keymaps/, pxe-eepro100.rom
+/// share/origami/licenses/
 /// ```
 fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     let lock = Lock::read(&root().join("runtime.lock"))?;
@@ -288,6 +293,10 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     let keymaps = keymaps_dir(&qemu_dir)?;
     replace_tree(&qemu_dir.join("bin"), &tree, &stamp_file, platform)?;
     archive::copy_tree(&keymaps, &tree.join("share/origami/qemu/keymaps"))?;
+    archive::copy_file(
+        &qemu_dir.join("share/qemu").join(NETWORK_ROM),
+        &tree.join("share/origami/qemu").join(NETWORK_ROM),
+    )?;
     let licenses = tree.join("share/origami/licenses");
     if qemu_dir.join("licenses").is_dir() {
         archive::copy_tree(&qemu_dir.join("licenses"), &licenses)?;
@@ -902,7 +911,6 @@ mod tests {
         replace().unwrap();
         let packaged = || fs::read_dir(tree.join("libexec/origami")).unwrap().count();
         assert_eq!(packaged(), QEMU_PROGRAMS.len() + 1);
-        assert!(!tree.join("libexec/origami/qemu-system-i386.exe").exists());
 
         // A refused archive leaves the last good tree and its stamp alone.
         fs::write(&stamp, "good").unwrap();
