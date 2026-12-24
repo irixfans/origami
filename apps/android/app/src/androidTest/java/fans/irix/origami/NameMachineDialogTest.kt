@@ -1,5 +1,8 @@
 package fans.irix.origami
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,9 +19,9 @@ class NameMachineDialogTest {
 
     @Test fun theDialogSaysWhatTheCoreSaysAndKeepsABadNameIn() {
         val words = OrigamiNameDialog("Clone \u201cIndy\u201d", "Clone", "Indy copy", "A note")
-        var typed: String? = null
+        var typed by mutableStateOf(words.name)
         compose.setContent {
-            NameMachineDialog(words, words.name, "Enter a name.", busy = false, fraction = null,
+            NameMachineDialog(words, typed, "Enter a name.", busy = false, fraction = null,
                 confirmEnabled = false, onName = { typed = it }, onConfirm = {}, onDismiss = {})
         }
         for (text in listOf(words.title, "Enter a name.", "A note", origamiUiString(OrigamiUiString.CANCEL))) {
