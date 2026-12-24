@@ -1169,11 +1169,11 @@ public static class Selftest
         await Until(() => FindButton(w, "Clone") != null, 4000);
         Press(FindButton(w, "Clone"));
         await Until(() => w.OpenDialogForTest == null && core.Machines().Any(m => m.Name == copyName), 30000);
-        var copied = core.Machines().FirstOrDefault(m => m.Name == copyName);
-        Check("clone: the copy is listed beside the original", copied != null && core.Machines().Any(m => m.Key == stoppedOther.Key), string.Join(",", core.Machines().Select(m => m.Name)));
-        if (copied != null)
+        var twin = core.Machines().FirstOrDefault(m => m.Name == copyName);
+        Check("clone: the copy is listed beside the original", twin != null && core.Machines().Any(m => m.Key == stoppedOther.Key), string.Join(",", core.Machines().Select(m => m.Name)));
+        if (twin != null)
         {
-            _ = w.NameAsync(copied.Key, clone: false);
+            _ = w.NameAsync(twin.Key, clone: false);
             await Until(() => FindOpen<TextBox>(w, "name.entry") != null, 4000);
             FindOpen<TextBox>(w, "name.entry")!.Text = copyName.ToUpperInvariant();
             await Task.Delay(300);
