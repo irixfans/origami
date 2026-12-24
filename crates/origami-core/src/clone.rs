@@ -189,6 +189,8 @@ fn relative_drives(dir: &Path) -> Result<()> {
             dirty = true;
         }
     }
+    // The other paths are matched by spelling once the old folder is gone.
+    dirty |= move_host_paths(&mut file, &|path| inside(dir, &[], path), dir);
     if dirty {
         write_machine(dir, &file)?;
     }
@@ -210,6 +212,22 @@ fn move_recorded_paths(new: &Path, old: &Path) -> Result<()> {
 /// Where `path` is inside the machine folder `src`, or inside a folder it links
 /// to: `links` holds each target and where the link is.
 fn inside(src: &Path, links: &[(PathBuf, PathBuf)], path: &Path) -> Option<PathBuf> {
+    inside_as_spelt(src, links, path).or_else(|| inside_as_spelt(src, links, &resolved(path)?))
+}
+
+/// An absolute `path` with the links in it followed. A socket need not exist
+/// yet, so then its folder is what is followed.
+fn resolved(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    dunce::canonicalize(path).ok().or_else(|| {
+        let folder = dunce::canonicalize(path.parent()?).ok()?;
+        Some(folder.join(path.file_name()?))
+    })
+}
+
+fn inside_as_spelt(src: &Path, links: &[(PathBuf, PathBuf)], path: &Path) -> Option<PathBuf> {
     if let Ok(rel) = path.strip_prefix(src) {
         return Some(rel.to_path_buf());
     }
@@ -232,9 +250,9 @@ fn move_host_paths(
 ) -> bool {
     let mut moved = false;
     for share in &mut file.share {
-        if let Some(rel) = inside(&share.path) {
-            share.path = new.join(rel);
-            moved = true;
+        if let Some(to) = inside(&share.path).map(|rel| new.join(rel)) {
+            moved |= to != share.path;
+            share.path = to;
         }
     }
     let sockets = file.port.iter_mut().map(|port| &mut port.socket);
@@ -244,8 +262,9 @@ fn move_host_paths(
             None => ("", value.as_str()),
         };
         if let Some(rel) = inside(Path::new(path)) {
-            *value = format!("{prefix}{}", new.join(rel).to_string_lossy());
-            moved = true;
+            let to = format!("{prefix}{}", new.join(rel).to_string_lossy());
+            moved |= to != *value;
+            *value = to;
         }
     }
     moved
@@ -1732,5 +1751,27 @@ mod tests {
         assert!(stage.join(STAGE_MARKER).is_file());
         drop(guard);
         assert!(!stage.exists() && fs::read_dir(&taken).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn a_share_recorded_through_a_link_follows_the_rename() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&base, &link).unwrap();
+        let dir = machine_with_disk(&base, &FakeEngine::new(), "drives/disk.raw", false);
+        let mut file = read_machine(&dir).unwrap();
+        file.share.push(origami_machine::Share {
+            name: "src".into(),
+            path: link.join("octane/shared"),
+        });
+        write_machine(&dir, &file).unwrap();
+
+        let new = rename_machine(&dir, "indy").unwrap();
+
+        assert_eq!(
+            read_machine(&new).unwrap().share[0].path,
+            new.join("shared")
+        );
     }
 }
