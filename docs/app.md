@@ -230,6 +230,14 @@ seconds, the app offers Force quit, which ends the emulator at once. The guest
 does not get to write its disks. When you quit the app with machines running,
 Keep running leaves them going without it.
 
+A machine with more than one screen, such as an Onyx2 with two graphics pipes,
+has a Monitors menu: in View on macOS, in More on Windows and under View in the
+main menu on Linux. The machine's own page shows one monitor and the others
+open in windows of their own, so you can put each on a display of yours. A
+window's title says which monitor it is, and so does the bar under the picture.
+The mouse and keyboard go to the monitor you are using. Closing a monitor's
+window leaves the machine running.
+
 ## The console
 
 ![The Console window showing IRIX booted to its login prompt](images/app/linux-console.png)
@@ -301,8 +309,8 @@ Resume (on Linux the picture is dimmed with a Resume button over it). Resume car
 Choose Screenshot from the Machine menu while a machine runs (Save screenshot,
 Cmd+Shift+S, on macOS). The app saves the guest's screen as a PNG in your
 Pictures folder, named like `octane2 2026-11-18 at 14.30.05.png`. It is the
-guest's own picture, not a capture of your window. Linux shows a toast with a
-Show in Files button. Windows shows a toast with a Show in Explorer button, and macOS announces the file and can reveal it in
+guest's own picture, not a capture of your window. In a monitor's window it
+saves that monitor. Linux shows a toast with a Show in Files button. Windows shows a toast with a Show in Explorer button, and macOS announces the file and can reveal it in
 Finder.
 
 ## Diagnostics
@@ -536,6 +544,8 @@ direct touch, where the pointer goes where you touch. Choose in Preferences or
 the toolbar. Extra keys, Type text and a hardware keyboard and mouse cover the
 keys a touchscreen lacks, and the picture zooms and pans. The Console button
 switches to the serial console, which has its own scrollback, Copy and Paste.
+A machine with several monitors shows one at a time, and the monitor button
+switches between them.
 
 A machine keeps running when you leave the app, and its notification, with
 Pause or Resume, opens it again. Preferences can pause machines in the

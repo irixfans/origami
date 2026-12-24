@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+New:
+- A machine with several screens, such as an Onyx2 with two graphics pipes,
+  shows them all. Choose one from the Monitors menu to open it in its own
+  window. Android shows one at a time, with a button to switch. The apps
+  showed only the first.
+
 Fixes:
 - Windows: when the guest changes resolution, the picture fills its window and
   clicks land where you point. Any machine with VPro V12 graphics does this
