@@ -8,7 +8,7 @@ enum CommandID: String, CaseIterable {
     case newMachine, chooseLibrary, closeWindow
     case start, powerOff, forceQuit, reset, pause, resume, mute, screenshot
     case captureInput, followMouse, pasteAsTyping
-    case console, consolePanel, consoleWindow, diagnostics, library, settings, installIrix, showInFinder, remove, cancelStart, cpuLoad
+    case console, consolePanel, consoleWindow, diagnostics, library, settings, installIrix, showInFinder, rename, clone, remove, cancelStart, cpuLoad
     case showLibrary, fit, actualSize, pointScale, doubleScale
     case openInNewWindow, nextMachine, previousMachine, keyboardShortcuts, copyVersions
 
@@ -47,6 +47,8 @@ enum CommandID: String, CaseIterable {
         case .diagnostics: return "window.diagnostics"
         case .settings: return "machine.settings"
         case .installIrix: return "machine.install-irix"
+        case .rename: return "machine.rename"
+        case .clone: return "machine.clone"
         case .remove: return "machine.remove"
         case .cancelStart: return "machine.cancel-start"
         case .cpuLoad: return "view.cpu-load"
@@ -78,6 +80,8 @@ enum CommandID: String, CaseIterable {
         case .settings: return Info(title: "Settings", menu: .machine, key: "i", modifiers: .command)
         case .installIrix: return Info(title: "Install IRIX…", menu: .machine, key: nil, modifiers: [])
         case .showInFinder: return Info(title: origamiShowInLabel(platform: thisPlatform), menu: .machine, key: nil, modifiers: [])
+        case .rename: return Info(title: "Rename…", menu: .machine, key: nil, modifiers: [])
+        case .clone: return Info(title: "Clone…", menu: .machine, key: nil, modifiers: [])
         case .remove: return Info(title: "Move to Trash…", menu: .machine, key: .delete, modifiers: .command)
         case .cancelStart: return Info(title: "Cancel start", menu: .machine, key: nil, modifiers: [])
         case .cpuLoad: return Info(title: "CPU load", menu: .view, key: nil, modifiers: [])

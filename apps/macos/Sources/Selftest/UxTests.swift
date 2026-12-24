@@ -122,6 +122,39 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
     let stillUp = app.notice?.text == "toast time"
     check("a-toast-lasts-the-shared-token-time", stillUp && waitFor(2) { app.notice == nil }, ["still_up": stillUp])
 
+    // Rename and clone: the core's dialog and words, then the machine is listed under its new name.
+    if makeFakeMachine(host, library: library, name: "twin") == nil {
+        app.rescanNow()
+        if let twin = app.model(named: "twin") {
+            let rename = NameModel(app: app, request: NameRequest(key: twin.id, clone: false))
+            let asked = rename.dialog?.title == "Rename twin" && !rename.canConfirm
+            rename.name = "renamed"
+            rename.confirm {}
+            let renamed = waitFor(10) { app.model(named: "renamed") != nil && app.model(named: "twin") == nil }
+            check("rename-moves-the-machine-to-its-new-name", asked && renamed && app.selectedModel?.name == "renamed", ["error": rename.error ?? "none"])
+            if let source = app.model(named: "renamed") {
+                let clone = NameModel(app: app, request: NameRequest(key: source.id, clone: true))
+                let offered = clone.name
+                let file = URL(fileURLWithPath: source.id).appendingPathComponent("machine.toml")
+                let port = "\n[[port]]\nname = \"ttyS1\"\nsocket = \"127.0.0.1:5999\"\n"
+                try? ((String(contentsOf: file, encoding: .utf8)) + port).write(to: file, atomically: true, encoding: .utf8)
+                var told = ""
+                let tell = app.tell
+                app.tell = { _, text in told = text }
+                clone.confirm {}
+                check("clone-lists-and-selects-the-copy", offered == "renamed copy"
+                      && waitFor(30) { app.model(named: "renamed copy") != nil && app.model(named: "renamed") != nil }, ["error": clone.error ?? "none"])
+                check("clone-says-what-it-left-out", waitFor(10) { told.contains("TCP ports") }, ["told": told])
+                app.tell = tell
+            }
+        } else { check("rename-moves-the-machine-to-its-new-name", false, ["error": "the machine is not listed"]) }
+        // Leave the library as it was for the checks that follow.
+        for name in ["renamed", "renamed copy"] {
+            if let m = app.model(named: name) { _ = try? host.core.removeMachine(key: m.id) }
+        }
+        app.rescanNow()
+    } else { check("rename-moves-the-machine-to-its-new-name", false, ["error": "the machine was not made"]) }
+
     // Remove: the core's alert, then the machine is gone and a toast says so. The core's fake build stands in for the Trash.
     if makeFakeMachine(host, library: library, name: "spare") == nil {
         app.rescanNow()

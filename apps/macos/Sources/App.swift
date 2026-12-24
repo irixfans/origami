@@ -184,7 +184,7 @@ struct OrigamiCommands: Commands {
             Divider()
             item(.settings); item(.installIrix); item(.showInFinder)
             Divider()
-            item(.remove)
+            item(.rename); item(.clone); item(.remove)
         }
         CommandGroup(replacing: .sidebar) {
             item(.showLibrary)

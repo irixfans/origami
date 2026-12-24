@@ -74,6 +74,7 @@ struct MainView: View {
         }
         .sheet(item: $settingsFor, onDismiss: { app.settingsPane = .general }) { model in MachineSettings(model: model, pane: app.settingsPane) }
         .sheet(isPresented: $app.wantNewMachine, onDismiss: { app.droppedDisk = nil }) { NewMachineSheet(app: app) }
+        .sheet(item: $app.nameRequest) { NameSheet(app: app, request: $0) }
         .sheet(isPresented: Binding(get: { app.installSheet != nil }, set: { if !$0 { app.installSheet = nil } })) {
             if let key = app.installSheet, let install = app.installModel(for: key) { InstallSetupSheet(model: install) }
         }
@@ -147,6 +148,8 @@ struct LibrarySidebar: View {
                 Button(origamiShowInLabel(platform: thisPlatform)) { NSWorkspace.shared.activateFileViewerSelecting([app.root.appendingPathComponent(model.name)]) }
                 Button(ui(.diagnostics)) { app.select(id); app.invoke(.diagnostics) }
                 Divider()
+                Button(CommandID.rename.title) { app.select(id); app.invoke(.rename) }.disabled(!model.canRemove)
+                Button(CommandID.clone.title) { app.select(id); app.invoke(.clone) }.disabled(!model.canRemove)
                 Button(CommandID.remove.title) { app.remove(id) }.disabled(!model.canRemove)
             }
         }

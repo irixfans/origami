@@ -546,6 +546,8 @@ final class AppModel: ObservableObject {
     /// Window-opening requests the scene turns into windows.
     @Published var wantSettings = false
     @Published var wantNewMachine = false
+    /// The Rename or Clone sheet that shows.
+    @Published var nameRequest: NameRequest?
     /// The Settings pane to open on, once; Choose a disk opens Drives.
     var settingsPane: MachineSettings.Pane = .general
     /// The machine whose install set-up sheet shows; the guide takes over the sidebar once the install starts.
@@ -558,6 +560,14 @@ final class AppModel: ObservableObject {
     @Published var droppedDisk: URL?
     /// Shows one of the core's alerts and returns the index of the button pressed. Tests answer it themselves.
     var present: (_ alert: OrigamiAlert) -> Int = { Alerts.run($0) }
+    /// Says something the person should read, under a heading. Tests take it themselves.
+    var tell: (_ heading: String, _ text: String) -> Void = { heading, text in
+        let alert = NSAlert()
+        alert.messageText = heading
+        alert.informativeText = text
+        alert.addButton(withTitle: ui(.ok))
+        alert.runModal()
+    }
     /// The core's prompt for a running install, with its own text for a quit or a window close; true to stop it.
     /// Return keeps installing, Escape too. Tests answer it themselves.
     var confirmStopInstall: (_ quitting: Bool) -> Bool = { quitting in
@@ -1016,7 +1026,7 @@ final class AppModel: ObservableObject {
         case .installIrix: return m?.record.runsIrix == true && (m?.state == .stopped || m?.state == .stoppedUnexpectedly)
         case .diagnostics, .copyVersions: return host != nil
         case .showInFinder: return m != nil
-        case .remove: return m.map { $0.canRemove } ?? false
+        case .rename, .clone, .remove: return m.map { $0.canRemove } ?? false
         case .closeWindow: return closable
         case .nextMachine, .previousMachine: return models.contains { $0.isRunning && windowOf($0.id) == nil }
         case .openInNewWindow: return selected != nil && focus == origamiLibraryWindow()
@@ -1101,6 +1111,8 @@ final class AppModel: ObservableObject {
         case .installIrix: if let m { bringBack(m.id); installIrix(m.id) }
         case .showInFinder:
             if let m { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(m.name)]) }
+        case .rename: if let m { raiseLibrary(); nameRequest = NameRequest(key: m.id, clone: false) }
+        case .clone: if let m { raiseLibrary(); nameRequest = NameRequest(key: m.id, clone: true) }
         case .remove: if let m { remove(m.id) }
         case .closeWindow: closeKeyWindow()
         case .nextMachine: step(1)
