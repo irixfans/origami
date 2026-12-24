@@ -8,6 +8,7 @@ use crate::library::Entry;
 use crate::machine::{HeadView, MachineUi, State};
 use crate::monitor;
 use crate::prefs::PointerMode;
+use crate::rename::Ask;
 use crate::view_scale::ViewScale;
 use crate::{input, settings, style};
 use adw::prelude::*;
@@ -477,8 +478,14 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     menu.append(Some(UiString::OpenInNewWindow.text()), Some("row.open"));
     menu.append(Some(&show_in_label(Platform::Linux)), Some("row.show"));
     menu.append(Some(UiString::Diagnostics.text()), Some("row.diagnostics"));
-    if let Some(c) = app.commands.iter().find(|c| c.id == "machine.remove") {
-        menu.append(Some(&c.title), Some("row.remove"));
+    for (id, action) in [
+        ("machine.rename", "row.rename"),
+        ("machine.clone", "row.clone"),
+        ("machine.remove", "row.remove"),
+    ] {
+        if let Some(c) = app.commands.iter().find(|c| c.id == id) {
+            menu.append(Some(&c.title), Some(action));
+        }
     }
     let row_menu = gtk::PopoverMenu::from_model(Some(&menu));
     row_menu.set_parent(&list_host);
@@ -821,6 +828,19 @@ fn wire_row_menu(app: &Rc<App>, w: &Rc<Win>) {
                 remove_machine(&app, &w, e);
             }
         });
+    }
+    for (name, ask) in [("rename", Ask::Rename), ("clone", Ask::Clone)] {
+        let action = gio::SimpleAction::new(name, None);
+        let (app, weak) = (app.clone(), Rc::downgrade(w));
+        action.connect_activate(move |_, _| {
+            let Some(w) = weak.upgrade() else { return };
+            let dir = w.row_dir.borrow().clone();
+            let entry = dir.and_then(|d| app.library.borrow().iter().find(|e| e.dir == d).cloned());
+            if let Some(e) = entry {
+                crate::rename::present(&app, &w, e, ask);
+            }
+        });
+        actions.add_action(&action);
     }
     actions.add_action(&open);
     actions.add_action(&show);
@@ -1452,6 +1472,19 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
             };
             confirm(app, w, kind, move || app::control(&a, &mm, Control::Reset));
         }
+        ("machine.rename" | "machine.clone", _) => {
+            if let Some(entry) = current(app, w)
+                .map(|m| m.entry.borrow().clone())
+                .or_else(|| selected_entry(app, w))
+            {
+                let ask = if id == "machine.clone" {
+                    Ask::Clone
+                } else {
+                    Ask::Rename
+                };
+                crate::rename::present(app, w, entry, ask);
+            }
+        }
         ("machine.remove", _) => {
             if let Some(entry) = current(app, w)
                 .map(|m| m.entry.borrow().clone())
@@ -1620,7 +1653,7 @@ fn toast_in(w: &Win, kind: &ToastKind, action: impl Fn() + 'static) {
 }
 
 /// Drop a machine that is going away: its window, its page and its place in the workspace.
-fn drop_machine(app: &Rc<App>, m: &Rc<MachineUi>) {
+pub(crate) fn drop_machine(app: &Rc<App>, m: &Rc<MachineUi>) {
     let key = m.machine.key().to_string();
     for id in app.workspace.machine_removed(&key) {
         if let Some(w) = window_for(app, id) {
@@ -1786,7 +1819,7 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         let core_state = view.as_ref().map(|v| v.state);
         return match id {
             "machine.start" if m.is_none() => selected,
-            "machine.remove" if m.is_none() => selected,
+            "machine.remove" | "machine.rename" | "machine.clone" if m.is_none() => selected,
             "machine.start" => start_enabled(
                 when.holds(core_state),
                 st == Some(State::LeftRunning),

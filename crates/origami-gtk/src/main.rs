@@ -34,6 +34,7 @@ mod monitor;
 mod pointer_lock;
 mod prefs;
 mod prefs_dialog;
+mod rename;
 mod settings;
 mod shortcuts;
 mod style;

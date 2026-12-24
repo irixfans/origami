@@ -1469,7 +1469,7 @@ fn media(
 }
 
 /// A small dialog with `content`, a header button and the progress of a long edit.
-fn edit_dialog(
+pub(crate) fn edit_dialog(
     title: &str,
     action: &str,
     content: &[&adw::PreferencesGroup],

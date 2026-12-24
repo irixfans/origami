@@ -68,6 +68,16 @@ impl Prefs {
         }
     }
 
+    /// Keep what was chosen for a machine when its folder is renamed.
+    pub fn renamed(&mut self, old: &str, new: &str) {
+        if let Some(mode) = self.machine_pointer.remove(old) {
+            self.machine_pointer.insert(new.into(), mode);
+        }
+        if let Some(panel) = self.machine_panel.remove(old) {
+            self.machine_panel.insert(new.into(), panel);
+        }
+    }
+
     pub fn pointer_for(&self, dir: &Path) -> PointerMode {
         self.machine_pointer
             .get(&dir.display().to_string())
