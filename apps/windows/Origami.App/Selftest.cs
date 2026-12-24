@@ -788,7 +788,7 @@ public static class Selftest
         Check("sidebar: an arrow key selects the next row and shows its machine, and the keyboard stays in the list", await Until(() => w.SelectedKey == neighbour, 2500) && w.SidebarFocusedForTest, $"selected {w.SelectedKey}, in sidebar {w.SidebarFocusedForTest}");
         Check("sidebar: the selection is kept for the next launch", System.Text.Json.JsonDocument.Parse(w.WorkspaceStateForTest).RootElement.GetProperty("selected").GetString() == neighbour, w.WorkspaceStateForTest);
         w.SelectForTest(first);
-        Check("rows: the context menu offers Open in new window, Show in Explorer, Diagnostics and Delete…", w.RowMenuTexts(first).SequenceEqual(new[] { "Open in new window", "Show in Explorer", "Diagnostics", "Delete…" }), string.Join(",", w.RowMenuTexts(first)));
+        Check("rows: the context menu offers Open in new window, Show in Explorer, Diagnostics, Rename…, Clone… and Delete…", w.RowMenuTexts(first).SequenceEqual(new[] { "Open in new window", "Show in Explorer", "Diagnostics", "Rename…", "Clone…", "Delete…" }), string.Join(",", w.RowMenuTexts(first)));
         w.OpenInNewWindow(other);
         Check("windows: Open in new window gives the machine a window of its own, with no sidebar",
             await Until(() => MainWindow.AllWindows.Count == 2 && MainWindow.AllWindows[1].SelectedKey == other, 4000) && !MainWindow.AllWindows[1].SidebarShownForTest, $"windows {MainWindow.AllWindows.Count}");
@@ -1154,6 +1154,39 @@ public static class Selftest
         await Capture(w, dir, "alert-delete");
         await Dismiss();
         Check("delete: cancelling keeps the machine", core.Machines().Any(m => m.Key == stoppedOther.Key) && core.FakeTrashed().Length == trashed);
+
+        _ = w.NameAsync(stoppedOther.Key, clone: true);
+        await Until(() => w.OpenDialogForTest != null, 4000);
+        Check("clone: the dialog offers a free name under the core's title",
+            (string?)w.OpenDialogForTest?.Title == $"Clone {stoppedOther.Name}" && w.OpenDialogForTest?.PrimaryButtonText == "Clone", w.OpenDialogForTest?.Title as string ?? "no dialog");
+        await Capture(w, dir, "dialog-clone");
+        await Dismiss();
+        Check("clone: cancelling makes no machine", core.Machines().All(m => m.Name != stoppedOther.Name + " copy"));
+
+        // A real clone, then a rename that changes only the case, which Windows treats as the same folder.
+        var copyName = stoppedOther.Name + " copy";
+        _ = w.NameAsync(stoppedOther.Key, clone: true);
+        await Until(() => FindButton(w, "Clone") != null, 4000);
+        Press(FindButton(w, "Clone"));
+        await Until(() => w.OpenDialogForTest == null && core.Machines().Any(m => m.Name == copyName), 30000);
+        var copied = core.Machines().FirstOrDefault(m => m.Name == copyName);
+        Check("clone: the copy is listed beside the original", copied != null && core.Machines().Any(m => m.Key == stoppedOther.Key), string.Join(",", core.Machines().Select(m => m.Name)));
+        if (copied != null)
+        {
+            _ = w.NameAsync(copied.Key, clone: false);
+            await Until(() => FindOpen<TextBox>(w, "name.entry") != null, 4000);
+            FindOpen<TextBox>(w, "name.entry")!.Text = copyName.ToUpperInvariant();
+            await Task.Delay(300);
+            Press(FindButton(w, "Rename"));
+            await Until(() => w.OpenDialogForTest == null && core.Machines().Any(m => m.Name == copyName.ToUpperInvariant()), 10000);
+            var renamed = core.Machines().FirstOrDefault(m => m.Name == copyName.ToUpperInvariant());
+            Check("rename: a change of case alone takes", renamed != null, string.Join(",", core.Machines().Select(m => m.Name)));
+            if (renamed != null)
+            {
+                Directory.Delete(renamed.Key, true);
+                w.Reload();
+            }
+        }
 
         // --- keyboard, real scancodes through the OS ---
         await RequireInput(w, "the keyboard steps", true);

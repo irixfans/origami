@@ -20,6 +20,18 @@ public sealed class AppSettings
     public static string DefaultLibraryRoot() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Origami", "Machines");
 
+    /// <summary>Keep what was chosen for a machine when a rename gives it a new key.</summary>
+    public void Renamed(string old, string now)
+    {
+        static void Move<T>(Dictionary<string, T> map, string from, string to)
+        {
+            if (map.Remove(from, out var value)) map[to] = value;
+        }
+        Move(PointerModeByMachine, old, now);
+        Move(ConsolePanelByMachine, old, now);
+        Move(ConsolePanelHeightByMachine, old, now);
+    }
+
     public bool PanelFor(string key) => ConsolePanelByMachine.TryGetValue(key, out var on) && on;
 
     public double PanelHeightFor(string key) =>

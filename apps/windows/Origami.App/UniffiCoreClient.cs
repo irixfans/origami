@@ -477,6 +477,42 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public Task<IReadOnlyList<string>> RemovePlanAsync(string key) => Task.Run<IReadOnlyList<string>>(() => _core.RemovePlan(key).DiskLeft.ToList());
 
+    public Task<NameDialogWords> NameDialogAsync(string key, bool clone) => Task.Run(() =>
+    {
+        var d = clone ? _core.CloneDialog(key) : _core.RenameDialog(key);
+        return new NameDialogWords(d.Title, d.Confirm, d.Name, d.Note);
+    });
+
+    public string? NameProblem(string key, string name, bool clone) =>
+        clone ? _core.CloneProblem(name) : _core.RenameProblem(key, name);
+
+    public bool CanRename(string key, string name) => _core.CanRename(key, name);
+
+    public Task<string> RenameAsync(string key, string name) => Task.Run(() =>
+    {
+        try
+        {
+            var renamed = _core.RenameMachine(key, name);
+            lock (_machines) _machines.Remove(key);
+            return renamed;
+        }
+        finally { ReadCore(true); }
+    });
+
+    public Task<Cloned> CloneAsync(string key, string name, IProgress<CopyProgress> progress, CancellationToken ct) => Task.Run(() =>
+    {
+        var op = _core.CloneMachine(key, name);
+        using var reg = ct.Register(() => op.Cancel());
+        Watch(op, progress);
+        switch (op.Wait(null))
+        {
+            case OrigamiOperationState.Failed f: throw new InvalidOperationException(f.Message);
+            case OrigamiOperationState.Cancelled: throw new OperationCanceledException();
+        }
+        ReadCore(true);
+        return new Cloned(op.ResultMachine() ?? "", op.Notice());
+    });
+
     public Task<IReadOnlyList<string>> RemoveAsync(string key) => Task.Run<IReadOnlyList<string>>(() =>
     {
         try

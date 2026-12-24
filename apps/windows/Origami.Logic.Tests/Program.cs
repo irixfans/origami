@@ -49,6 +49,17 @@ Test("keyboard: repeat is not a new press; release all lifts each key once", () 
     Eq(true, up.All(e => e.Kind == InputKind.Key && !e.Down));
 });
 
+Test("settings: a renamed machine keeps what was chosen for it", () =>
+{
+    var s = new AppSettings();
+    s.PointerModeByMachine["old"] = PointerMode.Capture;
+    s.ConsolePanelByMachine["old"] = true;
+    s.Renamed("old", "new");
+    Eq(PointerMode.Capture, s.ModeFor("new"));
+    Eq(true, s.PanelFor("new"));
+    Eq(false, s.PanelFor("old"));
+});
+
 Test("pointer: follow maps panel to head pixels and clamps", () =>
 {
     var p = PointerController.ToHead(640, 512, 1280, 1024, 1280, 1024);

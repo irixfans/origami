@@ -9,6 +9,12 @@ public interface IFrames : IDisposable
     IntPtr WakeHandle { get; }
 }
 
+/// <summary>What the dialog that asks for a machine's new name shows.</summary>
+public sealed record NameDialogWords(string Title, string Confirm, string Name, string? Note);
+
+/// <summary>A finished clone: its key, and what the core says it left out.</summary>
+public sealed record Cloned(string Key, string? Notice);
+
 /// <summary>What the app needs from the core; <c>UniffiCoreClient</c> implements it.</summary>
 public interface ICoreClient : IDisposable
 {
@@ -80,12 +86,23 @@ public interface ICoreClient : IDisposable
     /// <summary>Why the guest cannot use <paramref name="name"/> as a share name, in the core's words, or null.</summary>
     string? CheckShareName(string name);
 
+    /// <summary>Whether the rename dialog's button goes ahead with this name.</summary>
+    bool CanRename(string key, string name);
+
     /// <summary>Upgrades a stopped machine made by an older Origami, off the UI thread; the core's sentence is the exception message.</summary>
     Task<IReadOnlyList<ReportLine>> UpgradeAsync(string key);
     /// <summary>The same with firmware files the person chose instead of a download.</summary>
     Task<IReadOnlyList<ReportLine>> UpgradeWithAsync(string key, string? prom, string? ioProm);
     /// <summary>The disk images a removal would leave where they are, asked before the alert.</summary>
     Task<IReadOnlyList<string>> RemovePlanAsync(string key);
+    /// <summary>The words of the Rename or Clone dialog for a stopped machine.</summary>
+    Task<NameDialogWords> NameDialogAsync(string key, bool clone);
+    /// <summary>Why a typed name cannot be used, or null.</summary>
+    string? NameProblem(string key, string name, bool clone);
+    /// <summary>Renames a stopped machine and returns its new key.</summary>
+    Task<string> RenameAsync(string key, string name);
+    /// <summary>Clones a stopped machine and returns the clone's key; cancelling leaves nothing behind.</summary>
+    Task<Cloned> CloneAsync(string key, string name, IProgress<CopyProgress> progress, CancellationToken ct);
     /// <summary>Moves a stopped machine to the Recycle Bin; the core refuses a running one. Returns the disk images that stay where they are.</summary>
     Task<IReadOnlyList<string>> RemoveAsync(string key);
 

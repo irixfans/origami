@@ -535,14 +535,26 @@ public sealed partial class MainWindow : Window
             openWindow.Click += (_, _) => OpenInNewWindow(m.Key);
             var show = new MenuFlyoutItem { Text = OrigamiFfiMethods.OrigamiShowInLabel(OrigamiPlatform.Windows) };
             show.Click += (_, _) => ShowMachineInExplorer(m.Key);
+            var rename = new MenuFlyoutItem { Text = _commands.FirstOrDefault(c => c.Id == "machine.rename")?.Title ?? "" };
+            AutomationProperties.SetAutomationId(rename, "row.rename");
+            rename.Click += (_, _) => _ = NameAsync(m.Key, clone: false);
+            var clone = new MenuFlyoutItem { Text = _commands.FirstOrDefault(c => c.Id == "machine.clone")?.Title ?? "" };
+            AutomationProperties.SetAutomationId(clone, "row.clone");
+            clone.Click += (_, _) => _ = NameAsync(m.Key, clone: true);
             var remove = new MenuFlyoutItem { Text = _commands.FirstOrDefault(c => c.Id == "machine.remove")?.Title ?? "", KeyboardAcceleratorTextOverride = "Delete" };
             AutomationProperties.SetAutomationId(remove, "row.remove");
             remove.Click += (_, _) => _ = RemoveAsync(m.Key);
-            menu.Opening += (_, _) => remove.IsEnabled = CommandOn("machine.remove", _core.Status(m.Key).State, m.Key);
+            menu.Opening += (_, _) =>
+            {
+                var state = _core.Status(m.Key).State;
+                rename.IsEnabled = CommandOn("machine.rename", state, m.Key);
+                clone.IsEnabled = CommandOn("machine.clone", state, m.Key);
+                remove.IsEnabled = CommandOn("machine.remove", state, m.Key);
+            };
             var diagnostics = new MenuFlyoutItem { Text = Ui.T(OrigamiUiString.Diagnostics) };
             AutomationProperties.SetAutomationId(diagnostics, "row.diagnostics");
             diagnostics.Click += (_, _) => { Select(m.Key); Invoke("window.diagnostics"); };
-            menu.Items.Add(openWindow); menu.Items.Add(show); menu.Items.Add(diagnostics); menu.Items.Add(remove);
+            menu.Items.Add(openWindow); menu.Items.Add(show); menu.Items.Add(diagnostics); menu.Items.Add(rename); menu.Items.Add(clone); menu.Items.Add(remove);
             item.ContextFlyout = menu;
             Library.Items.Add(item);
         }
@@ -972,6 +984,8 @@ public sealed partial class MainWindow : Window
             case "machine.screenshot" when key != null: _ = ScreenshotAsync(key, _core.ShownHead(key)); break;
             case "machine.settings" when key != null && !_dialogOpen: _ = RunAsync(() => MachineSettingsAsync(key)); break;
             case "machine.install-irix" when key != null: OpenInstall(key); break;
+            case "machine.rename" when key != null && !_dialogOpen: _ = NameAsync(key, clone: false); break;
+            case "machine.clone" when key != null && !_dialogOpen: _ = NameAsync(key, clone: true); break;
             case "machine.remove" when key != null: _ = RemoveAsync(key, confirmed); break;
             case "machine.eject-cd" when key != null: _ = RunAsync(() => EjectAsync(key)); break;
             case "app.preferences": _prefsOpen = true; Settings.Load(_settings); Refresh(); break; // load once: a refresh must not reset unsaved edits
@@ -1272,6 +1286,24 @@ public sealed partial class MainWindow : Window
         catch (Exception e) { Say(e.Message, severity: InfoBarSeverity.Error); return; }
         Say(OrigamiFfiMethods.OrigamiToast(new OrigamiToastKind.Removed(name), OrigamiPlatform.Windows).Text);
         LibraryWindow.Reload();
+    }
+
+    /// <summary>Rename… and Clone…: the core's dialog, then the machine is listed and selected under its name.</summary>
+    public async Task NameAsync(string key, bool clone)
+    {
+        try
+        {
+            var made = await NameDialog.ShowAsync(this, _core, key, clone);
+            if (made is null) return;
+            if (!clone)
+            {
+                _settings.Renamed(key, made);
+                _store.Save(_settings);
+            }
+            LibraryWindow.Reload();
+            LibraryWindow.Select(made);
+        }
+        catch (Exception e) { Say(_core.ProblemOf(e).Message, severity: InfoBarSeverity.Error); }
     }
 
     async Task EjectAsync(string key)
