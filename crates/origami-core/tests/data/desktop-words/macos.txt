@@ -155,6 +155,20 @@ machine.screenshot: (
     ],
     "Save a picture of the screen (⇧⌘3)",
 )
+machine.rename: (
+    "Rename…",
+    "Give this machine a new name",
+    MachineStopped,
+    [],
+    "Give this machine a new name",
+)
+machine.clone: (
+    "Clone…",
+    "Make an independent copy of this machine",
+    MachineStopped,
+    [],
+    "Make an independent copy of this machine",
+)
 machine.remove: (
     "Move to Trash…",
     "Move this machine to the Trash",

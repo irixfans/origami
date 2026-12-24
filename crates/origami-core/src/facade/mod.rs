@@ -57,7 +57,7 @@ pub use core::{
     default_offering, Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary,
     MemoryChoice, OfferingSummary, Removed, SystemDisk,
 };
-pub(crate) use core::name_problem;
+pub(crate) use core::{name_problem, CreationStage, STAGE_MARKER};
 pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{

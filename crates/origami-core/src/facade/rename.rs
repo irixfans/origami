@@ -1,11 +1,14 @@
-//! Rename as the apps call it: what its dialog says, what is wrong with a
-//! typed name, and the work itself.
+//! Rename and clone as the apps call them: what their dialog says, what is
+//! wrong with a typed name, and the work itself.
 
 use super::core::{left_running, Core};
 use super::error::{CoreError, CoreResult, ErrorKind};
 use super::event::EventKind;
 use super::machine::MachineState;
-use crate::clone::{new_name_problem, rename_warning};
+use super::operation::Operation;
+use crate::clone::{clone_machine_with, copy_name, new_name_problem, rename_warning, CloneOptions};
+use crate::report::Kind;
+use origami_machine::MachineFile;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
@@ -19,6 +22,27 @@ pub struct NameDialog {
     pub name: String,
     /// What the person should know first, under the field.
     pub note: Option<String>,
+}
+
+fn clone_note(file: &MachineFile) -> String {
+    let mut note = "The clone gets its own disks, machine ID and Ethernet address. Software licensed to this machine's host ID, such as Flame, will not run in it.".to_string();
+    if !file.network.forward.is_empty() {
+        note.push_str(" It has no port forwards, which two machines cannot share.");
+    }
+    if file.network.mode == "tap" || file.network.mode == "vmnet" {
+        note.push_str(
+            " IRIX in the clone keeps the same name and IP address: change them before running both.",
+        );
+    }
+    if !file.share.is_empty() {
+        let bridged = matches!(file.network.mode.as_str(), "tap" | "vmnet");
+        note.push_str(if bridged {
+            " It has no shared folders: each machine needs its own address for them."
+        } else {
+            " Both machines use the same shared folders."
+        });
+    }
+    note
 }
 
 /// A library entry whose machine is stopped.
@@ -67,6 +91,18 @@ impl Core {
         })
     }
 
+    /// The Clone dialog for the stopped machine at `key`.
+    pub fn clone_dialog(&self, key: &str) -> CoreResult<NameDialog> {
+        let machine = self.stopped(key, "clone")?;
+        let file = origami_machine::read_machine(&machine.target).map_err(CoreError::machine)?;
+        Ok(NameDialog {
+            title: format!("Clone {}", machine.name),
+            confirm: "Clone".into(),
+            name: copy_name(&self.root(), &machine.name),
+            note: Some(clone_note(&file)),
+        })
+    }
+
     /// Why `name` cannot be the new name of the machine at `key`, as typed.
     pub fn rename_problem(&self, key: &str, name: &str) -> Option<String> {
         let (entry, ..) = self.removal(key).ok()?;
@@ -84,6 +120,11 @@ impl Core {
         };
         entry.file_name().is_some_and(|old| old != name.trim())
             && self.rename_problem(key, name).is_none()
+    }
+
+    /// Why `name` cannot be the name of a clone, as typed.
+    pub fn clone_problem(&self, name: &str) -> Option<String> {
+        new_name_problem(&self.root(), name.trim(), None)
     }
 
     /// Rename the stopped machine at `key`, and return its new key. Handles to
@@ -110,5 +151,67 @@ impl Core {
             self.inner.slot.raise(&[EventKind::Library]);
             Ok(new_key.to_string_lossy().into_owned())
         })
+    }
+
+    /// Clone the stopped machine at `key` as `name`; the finished operation's
+    /// `result_machine` is the clone's key. A failed one leaves nothing.
+    pub fn clone_machine(&self, key: &str, name: &str) -> CoreResult<Operation> {
+        let name = name.trim().to_string();
+        let machine = self.stopped(key, "clone")?;
+        if let Some(problem) = self.clone_problem(&name) {
+            return Err(CoreError::new(ErrorKind::Invalid, problem));
+        }
+        let engine = self.engine_of(&machine.target);
+        let destination = self.root().join(&name);
+        let title = format!("Cloning {}", machine.name);
+        let slot = self.inner.slot.clone();
+        let library = slot.clone();
+        Ok(self
+            .inner
+            .operation(&title.clone(), None, true, slot, move |control| {
+                control.progress(format!("{title}…"));
+                let options = CloneOptions {
+                    keep_mac: false,
+                    progress: &|done, total| {
+                        control.fraction(done as f32 / total.max(1) as f32);
+                        control.progress(format!("{title}…"));
+                    },
+                    cancelled: &|| control.is_cancelled(),
+                };
+                let report =
+                    clone_machine_with(engine.as_ref(), &machine.target, &destination, &options)
+                        .map_err(|error| {
+                            if control.is_cancelled() {
+                                CoreError::new(ErrorKind::Cancelled, "the clone was cancelled")
+                            } else {
+                                CoreError::machine(error)
+                            }
+                        })?;
+                let dropped: Vec<_> = report
+                    .lines
+                    .iter()
+                    .filter(|line| line.kind == Kind::Note)
+                    .map(|line| line.text.as_str())
+                    .collect();
+                if !dropped.is_empty() {
+                    control.notice(dropped.join("\n\n"));
+                }
+                library.raise(&[EventKind::Library]);
+                let key = dunce::canonicalize(&destination).unwrap_or(destination);
+                Ok(Some(key.to_string_lossy().into_owned()))
+            }))
+    }
+
+    /// The engine the machine's file names, else the first.
+    fn engine_of(&self, dir: &std::path::Path) -> std::sync::Arc<dyn origami_engine::Engine> {
+        let named = origami_machine::read_machine(dir)
+            .ok()
+            .map(|file| file.engine.id);
+        self.inner
+            .engines
+            .iter()
+            .find(|e| Some(e.info().id) == named)
+            .unwrap_or(&self.inner.engines[0])
+            .clone()
     }
 }

@@ -1756,23 +1756,24 @@ pub(super) fn check_private_disk(
     Ok(())
 }
 
-const STAGE_MARKER: &str = ".origami-creation";
+pub(crate) const STAGE_MARKER: &str = ".origami-creation";
 const STAGE_MAGIC: &[u8] = b"origami-private-create-v1\n";
 
 fn is_creation_stage(path: &Path) -> bool {
     let marker = path.join(STAGE_MARKER);
     entry_name(path).starts_with(".origami-create-")
         && std::fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file())
-        && std::fs::read(marker).is_ok_and(|bytes| bytes == STAGE_MAGIC)
+        // Windows cannot read the marker while its owner holds the lock.
+        && std::fs::read(marker).map_or(cfg!(windows), |bytes| bytes == STAGE_MAGIC)
 }
 
-pub(super) struct CreationStage {
+pub(crate) struct CreationStage {
     path: Option<PathBuf>,
-    _lock: std::fs::File,
+    lock: Option<std::fs::File>,
 }
 
 impl CreationStage {
-    pub(super) fn reserve(path: &Path) -> CoreResult<Self> {
+    pub(crate) fn reserve(path: &Path) -> CoreResult<Self> {
         use std::io::Write;
         std::fs::create_dir_all(path.parent().unwrap())?;
         #[cfg(unix)]
@@ -1796,7 +1797,7 @@ impl CreationStage {
         match result {
             Ok(file) => Ok(Self {
                 path: Some(path.into()),
-                _lock: file,
+                lock: Some(file),
             }),
             Err(error) => {
                 let _ = std::fs::remove_dir_all(path);
@@ -1808,6 +1809,20 @@ impl CreationStage {
     pub(super) fn published(&mut self, dest: &Path) {
         self.path = None;
         let _ = std::fs::remove_file(dest.join(STAGE_MARKER));
+    }
+
+    /// Move a finished stage to `dest`, which must not exist.
+    pub(crate) fn publish(&mut self, stage: &Path, dest: &Path) -> std::io::Result<()> {
+        // Windows will not move a folder that holds an open file.
+        #[cfg(windows)]
+        {
+            self.lock = None;
+        }
+        rename_new(stage, dest)?;
+        // The marker and its lock stay until the folder is in place.
+        self.published(dest);
+        self.lock = None;
+        Ok(())
     }
 }
 
@@ -1840,6 +1855,43 @@ pub(super) fn recover_creation_stages(root: &Path) {
             let _ = std::fs::remove_dir_all(path);
         }
     }
+}
+
+/// Rename `from` to `to` without replacing what is there.
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+        let (old, new) = (c(from)?, c(to)?);
+        // SAFETY: both paths are NUL-terminated and valid for the duration of the call.
+        #[cfg(not(target_os = "macos"))]
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                old.as_ptr(),
+                libc::AT_FDCWD,
+                new.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        // SAFETY: as above.
+        #[cfg(target_os = "macos")]
+        let result = unsafe { libc::renamex_np(old.as_ptr(), new.as_ptr(), libc::RENAME_EXCL) };
+        if result == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        // Some filesystems have no such rename.
+        if !matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ENOTSUP)) {
+            return Err(error);
+        }
+    }
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(from, to)
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]

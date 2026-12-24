@@ -34,6 +34,7 @@ struct Inner {
     /// The machine a cancelled create left behind, for `result_machine`.
     kept: Mutex<Option<String>>,
     install_failure: Mutex<Option<InstallFailure>>,
+    notice: Mutex<Option<String>>,
     changed: Condvar,
     slot: Arc<Slot>,
 }
@@ -83,6 +84,11 @@ impl Control {
         action()?;
         self.0.cancellable.store(false, Ordering::Release);
         Ok(())
+    }
+
+    /// What the person should read once the work has succeeded.
+    pub(crate) fn notice(&self, text: String) {
+        *self.0.notice.lock().unwrap() = Some(text);
     }
 
     /// Say what the operation is doing now; observers hear an `Operation`
@@ -151,6 +157,11 @@ impl Operation {
         *self.inner.fraction.lock().unwrap()
     }
 
+    /// What succeeded work wants the person told, such as what a clone left out.
+    pub fn notice(&self) -> Option<String> {
+        self.inner.notice.lock().unwrap().clone()
+    }
+
     /// The machine a finished create or start operation produced. A cancelled
     /// create has one only when the machine was made before the cancel (the
     /// copy of its disk stopped); none means nothing was made.
@@ -209,6 +220,7 @@ where
         fraction: Mutex::new(None),
         kept: Mutex::new(None),
         install_failure: Mutex::new(None),
+        notice: Mutex::new(None),
         changed: Condvar::new(),
         slot,
     });

@@ -297,6 +297,20 @@ pub fn commands_for(platform: Platform) -> Vec<Command> {
             ["Cmd+Shift+3", "", ""],
         ),
         command(
+            "machine.rename",
+            "Rename…",
+            "Give this machine a new name",
+            MachineStopped,
+            ["", "", ""],
+        ),
+        command(
+            "machine.clone",
+            "Clone…",
+            "Make an independent copy of this machine",
+            MachineStopped,
+            ["", "", ""],
+        ),
+        command(
             "machine.remove",
             remove.0,
             remove.1,

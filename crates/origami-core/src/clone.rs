@@ -1,15 +1,15 @@
 //! Renaming and cloning a machine. A machine is named by its folder, and both
 //! keep the paths recorded inside that folder pointing into it.
 
-use crate::facade::name_problem;
-use crate::report::Report;
+use crate::facade::{name_problem, CreationStage, STAGE_MARKER};
+use crate::report::{Kind, Report};
 use origami_engine::Engine;
 #[cfg(unix)]
 use origami_machine::protected_media::BaseIdentity;
-use origami_machine::{control, mac, offering, read_machine, write_machine, MachineFile, Result};
-use std::collections::HashSet;
+use origami_machine::{control, mac, read_machine, write_machine, MachineFile, Result};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -59,6 +59,17 @@ fn same_entry(a: &Path, b: &Path) -> bool {
     {
         matches!((dunce::canonicalize(a), dunce::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
     }
+}
+
+/// The name offered for a copy of `name`: the first one free in `parent`.
+pub(crate) fn copy_name(parent: &Path, name: &str) -> String {
+    let mut copy = format!("{name} copy");
+    let mut n = 2;
+    while fs::symlink_metadata(parent.join(&copy)).is_ok() {
+        copy = format!("{name} copy {n}");
+        n += 1;
+    }
+    copy
 }
 
 /// The names of the machines beside `folder` that use a disk kept in it.
@@ -240,17 +251,12 @@ fn move_host_paths(
     moved
 }
 
-struct StageGuard {
-    path: PathBuf,
-    published: bool,
-}
-
-impl Drop for StageGuard {
-    fn drop(&mut self) {
-        if !self.published {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+/// What the caller of a clone chooses and hears.
+pub(crate) struct CloneOptions<'a> {
+    pub keep_mac: bool,
+    /// Bytes copied so far, of how many.
+    pub progress: &'a dyn Fn(u64, u64),
+    pub cancelled: &'a dyn Fn() -> bool,
 }
 
 /// Clone a stopped machine from `src` into a new standalone directory `dst`.
@@ -260,17 +266,26 @@ pub fn clone_machine(
     dst: &Path,
     keep_mac: bool,
 ) -> Result<Report> {
+    let options = CloneOptions {
+        keep_mac,
+        progress: &|_, _| {},
+        cancelled: &|| false,
+    };
+    clone_machine_with(engine, src, dst, &options)
+}
+
+pub(crate) fn clone_machine_with(
+    engine: &dyn Engine,
+    src: &Path,
+    dst: &Path,
+    options: &CloneOptions,
+) -> Result<Report> {
     let src = dunce::canonicalize(src)?;
     if !src.join("machine.toml").is_file() {
         return Err(format!("missing machine.toml in {}", src.display()).into());
     }
-    if control::is_locked(&src)? {
-        return Err(origami_machine::error::Kinded::new(
-            origami_machine::error::Kind::Busy,
-            "stop the machine before cloning it",
-        )
-        .into());
-    }
+    // Held for the whole copy, so the machine cannot start under it.
+    let _lock = control::lock_for_edit(&src, "cloning it")?;
     match fs::symlink_metadata(dst) {
         Ok(_) => return Err(format!("destination already exists: {}", dst.display()).into()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
@@ -296,73 +311,317 @@ pub fn clone_machine(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let stage = parent.join(format!(
-        ".origami-clone-{}-{nanos}-{}",
+        ".origami-create-clone-{}-{nanos}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    create_private_dir(&stage)?;
-    let mut guard = StageGuard {
-        path: stage.clone(),
-        published: false,
+    // Hidden from the library, and removed on drop or at the next start.
+    let mut guard = CreationStage::reserve(&stage)?;
+
+    let mut file = read_machine(&src)?;
+    let mut links = Vec::new();
+    let tree = tree_size(
+        &src,
+        Path::new(""),
+        false,
+        &mut vec![src.clone()],
+        &mut links,
+    )?;
+    // Only the private overlays of Unix keep guest writes apart from a base.
+    let mut outside = outside_disks(&src, &file, &links, cfg!(unix))?;
+    let originals: Vec<PathBuf> = file
+        .drive
+        .iter()
+        .filter_map(|d| dunce::canonicalize(origami_machine::resolve(&src, &d.image)).ok())
+        .collect();
+    for disk in &originals {
+        if inside(&src, &links, disk).is_some() || outside.iter().any(|d| d.real == *disk) {
+            check_backing(&src, &links, disk)?;
+        }
+    }
+    let mut copy = Copier {
+        done: 0,
+        total: tree + outside.iter().map(|d| d.bytes).sum::<u64>(),
+        reflinked: 0,
+        copied: 0,
+        options,
     };
+    copy.tree(&src, &stage, false, &mut vec![src.clone()])?;
 
-    let mut reflinked = 0usize;
-    let mut copied = 0usize;
-    copy_tree(&src, &stage, false, &mut reflinked, &mut copied)?;
-
-    let mut file = read_machine(&stage)?;
-    let mut dirty = false;
+    // Where each disk the clone now holds came from, relative to its folder.
+    let mut held = HashMap::new();
+    for disk in &mut outside {
+        let rel = copy.outside_disk(&stage, disk)?;
+        for index in &disk.drives {
+            file.drive[*index].image = rel_slash(&rel);
+        }
+        held.insert(disk.real.clone(), rel);
+    }
     let mut drive_paths = Vec::new();
     for drive in &mut file.drive {
         let p = Path::new(&drive.image);
+        // `src` is resolved, but the file may name the disk through a symlink.
+        let real = dunce::canonicalize(origami_machine::resolve(&src, &drive.image))
+            .unwrap_or_else(|_| p.to_path_buf());
         if p.is_absolute() {
-            // `src` is resolved, but the file may name the disk through a symlink.
-            let real = dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            let rel = p.strip_prefix(&src).or_else(|_| real.strip_prefix(&src));
-            if let Ok(rel) = rel {
-                drive.image = rel_slash(rel);
-                dirty = true;
+            let rel = inside(&src, &links, p).or_else(|| inside(&src, &links, &real));
+            if let Some(rel) = rel {
+                drive.image = rel_slash(&rel);
             }
+        } else if !stage.join(p).exists() && real.is_file() {
+            // A link the copy could not recreate: name the shared disk itself.
+            drive.image = real.to_string_lossy().into_owned();
         }
         drive_paths.push(drive.image.clone());
     }
 
-    rebind_overlays_and_receipts(engine, &src, &stage, &final_dst, &drive_paths)?;
+    // Where a file of the original is in the clone.
+    let place = |path: &Path| inside(&src, &links, path).or_else(|| held.get(path).cloned());
+    rebind_overlays_and_receipts(
+        engine,
+        &place,
+        &stage,
+        &final_dst,
+        &drive_paths,
+        &originals,
+        options,
+    )?;
+
+    // Two running machines cannot listen on one host port, socket or address.
+    let mut left_out = Vec::new();
+    if !file.network.forward.is_empty() {
+        file.network.forward.clear();
+        left_out
+            .push("The clone has no port forwards, which two machines cannot share.".to_string());
+    }
+    let before = file.port.len();
+    file.port
+        .retain(|port| own_socket(&port.socket, &src, &links));
+    if file.port.len() != before {
+        left_out.push(
+            "The clone has no TCP ports, or sockets outside its folder, which two machines cannot share."
+                .to_string(),
+        );
+    }
+    move_host_paths(&mut file, &|path| inside(&src, &links, path), &final_dst);
+    if file.network.share_address.take().is_some() {
+        // Shares on a bridged network need an address, so they go with it.
+        let bridged = matches!(file.network.mode.as_str(), "tap" | "vmnet");
+        left_out.push(if bridged && !file.share.is_empty() {
+            file.share.clear();
+            "The clone has no shared folders. Each machine needs its own address for them.".into()
+        } else {
+            "The clone has no address for shared folders. Give it one of its own before adding any."
+                .into()
+        });
+    }
 
     let machines = engine.describe()?;
     let offer = &machines.build(&file.machine)?;
-    if !keep_mac {
-        let _emu_lock = origami_machine::emu_id::lock(&final_dst)?;
+    let _emu_lock = origami_machine::emu_id::lock(&final_dst)?;
+    if !options.keep_mac {
+        let removed: Vec<_> = origami_machine::settings::IDENTITY
+            .iter()
+            .filter(|set| file.machine.inputs.remove(**set).is_some())
+            .map(|set| match *set {
+                "hostid" => "host ID",
+                _ => "serial number",
+            })
+            .collect();
+        if !removed.is_empty() {
+            left_out.push(format!(
+                "The clone has no {} override. Software licensed to the original's host ID, such as Flame, will not run in it.",
+                removed.join(" or ")
+            ));
+        }
         file.identity = Some(mac::fresh_identity(
             &machines,
             &final_dst,
             offer,
             file.identity.as_ref(),
         )?);
-        dirty = true;
     }
-    if dirty {
-        write_machine(&stage, &file)?;
-    }
+    write_machine(&stage, &file)?;
 
     origami_machine::validate(&machines, &stage, &file)?;
+    if (options.cancelled)() {
+        return Err(cancelled());
+    }
     sync_dir(&stage);
-    fs::rename(&stage, &final_dst)?;
-    guard.published = true;
+    guard.publish(&stage, &final_dst)?;
     sync_dir(&parent);
 
-    let mode = if reflinked > 0 && copied == 0 {
+    let mode = if copy.reflinked > 0 && copy.copied == 0 {
         "reflink"
-    } else if reflinked > 0 {
+    } else if copy.reflinked > 0 {
         "reflink+copy"
     } else {
         "copy"
     };
-    Ok(Report::one(format!(
+    let mut report = Report::one(format!(
         "cloned {} to {} ({mode})",
         src.display(),
         final_dst.display()
-    )))
+    ));
+    for note in left_out {
+        report.push(Kind::Note, note);
+    }
+    Ok(report)
+}
+
+fn cancelled() -> origami_machine::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "the clone was cancelled").into()
+}
+
+/// A disk outside the machine folder that the guest writes to, or writes beside.
+struct OutsideDisk {
+    real: PathBuf,
+    /// The drives that name it.
+    drives: Vec<usize>,
+    /// The CHD diff beside it that takes the guest's writes.
+    diff: Option<PathBuf>,
+    bytes: u64,
+}
+
+/// The disks a clone needs its own copy of: those this machine's guest changes
+/// that are kept outside its folder. One kept as a read-only base is shared.
+fn outside_disks(
+    src: &Path,
+    file: &MachineFile,
+    links: &[(PathBuf, PathBuf)],
+    private_overlays: bool,
+) -> Result<Vec<OutsideDisk>> {
+    let mut found: Vec<OutsideDisk> = Vec::new();
+    for (index, drive) in file.drive.iter().enumerate() {
+        if drive.kind == "cdrom" || drive.read_only {
+            continue;
+        }
+        let Ok(real) = dunce::canonicalize(origami_machine::resolve(src, &drive.image)) else {
+            continue;
+        };
+        if inside(src, links, &real).is_some() || !real.is_file() {
+            continue;
+        }
+        let diff = origami_machine::is_chd(&real)
+            .then(|| suffixed(&real, ".diff.chd"))
+            .filter(|diff| diff.is_file());
+        if drive.overlay && diff.is_none() && private_overlays {
+            continue;
+        }
+        if let Some(disk) = found.iter_mut().find(|d| d.real == real) {
+            disk.drives.push(index);
+            continue;
+        }
+        let mut bytes = fs::metadata(&real)?.len();
+        if let Some(diff) = &diff {
+            bytes += fs::metadata(diff)?.len();
+        }
+        found.push(OutsideDisk {
+            real,
+            drives: vec![index],
+            diff,
+            bytes,
+        });
+    }
+    Ok(found)
+}
+
+/// Whether a clone may keep this port: a socket that is its own.
+fn own_socket(socket: &str, src: &Path, links: &[(PathBuf, PathBuf)]) -> bool {
+    let path = socket.strip_prefix("unix:").unwrap_or(socket);
+    if socket.starts_with("tcp:") || path.parse::<std::net::SocketAddr>().is_ok() {
+        return false;
+    }
+    let path = Path::new(path);
+    if path.is_absolute() {
+        inside(src, links, path).is_some()
+    } else {
+        !path.components().any(|c| c == Component::ParentDir)
+    }
+}
+
+/// The file a qcow2 image reads what it does not hold from, as written in it.
+fn backing_name(path: &Path) -> io::Result<Option<String>> {
+    let mut file = File::open(path)?;
+    let mut head = [0u8; 20];
+    if file.read_exact(&mut head).is_err() || head[..4] != *b"QFI\xfb" {
+        return Ok(None);
+    }
+    let offset = u64::from_be_bytes(head[8..16].try_into().unwrap());
+    let size = u32::from_be_bytes(head[16..20].try_into().unwrap());
+    // The format allows no longer a name.
+    if offset == 0 || size == 0 || size > 1023 {
+        return Ok(None);
+    }
+    let mut name = vec![0; size as usize];
+    file.seek(io::SeekFrom::Start(offset))?;
+    file.read_exact(&mut name)?;
+    Ok(Some(String::from_utf8_lossy(&name).into_owned()))
+}
+
+/// Refuse a disk whose copy would read the wrong file, or the original's.
+fn check_backing(src: &Path, links: &[(PathBuf, PathBuf)], disk: &Path) -> Result<()> {
+    let mut at = disk.to_path_buf();
+    for _ in 0..32 {
+        let Some(name) = backing_name(&at)? else {
+            return Ok(());
+        };
+        let named = Path::new(&name);
+        let folder = at.parent().unwrap_or(Path::new("."));
+        let target = dunce::canonicalize(folder.join(named)).ok();
+        let there = target.as_ref().and_then(|t| inside(src, links, t));
+        let apart = if named.is_absolute() {
+            // A file outside the machine stays where it is and is only read.
+            if there.is_none() {
+                return Ok(());
+            }
+            false
+        } else {
+            // Both must be copied, and keep their places beside each other.
+            inside(src, links, &at)
+                .zip(there)
+                .is_some_and(|(here, there)| {
+                    lexical(&here.parent().unwrap_or(Path::new("")).join(named)) == Some(there)
+                })
+        };
+        let Some(target) = target.filter(|_| apart) else {
+            return Err(format!(
+                "This machine cannot be cloned: {} is built on {name}, and the clone could not keep a copy of its own. Make it a standalone disk image first.",
+                disk.display()
+            )
+            .into());
+        };
+        at = target;
+    }
+    Err(format!(
+        "the backing files of {} go round in a circle",
+        disk.display()
+    )
+    .into())
+}
+
+/// `path` with its `..` steps taken, unless they leave where it starts.
+fn lexical(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => out.push(name),
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            Component::CurDir => (),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn suffixed(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    name.into()
 }
 
 fn rel_slash(path: &Path) -> String {
@@ -375,13 +634,37 @@ fn rel_slash(path: &Path) -> String {
         .join("/")
 }
 
+/// The folders holding an overlay, and whether QEMU made it.
+#[cfg(unix)]
+fn overlay_folders(dir: &Path) -> Result<Vec<(PathBuf, bool)>> {
+    let mut found = Vec::new();
+    for (root, is_qemu) in [
+        ("state/overlays", true),
+        ("state/iris-overlays", false),
+        ("state/disks", false),
+    ] {
+        let Ok(entries) = fs::read_dir(dir.join(root)) else {
+            continue;
+        };
+        for entry in entries {
+            let folder = entry?.path();
+            if folder.join("base.json").is_file() {
+                found.push((folder, is_qemu));
+            }
+        }
+    }
+    Ok(found)
+}
+
 #[cfg(unix)]
 fn rebind_overlays_and_receipts(
     engine: &dyn Engine,
-    src: &Path,
+    place: &dyn Fn(&Path) -> Option<PathBuf>,
     stage: &Path,
     final_dst: &Path,
     drive_images: &[String],
+    originals: &[PathBuf],
+    options: &CloneOptions,
 ) -> Result<()> {
     origami_machine::protected_media::drop_empty_overlays(stage)?;
     let mut receipt_targets: HashSet<PathBuf> = HashSet::new();
@@ -399,40 +682,43 @@ fn rebind_overlays_and_receipts(
     }
 
     let mut rebound_bases: HashSet<PathBuf> = HashSet::new();
-    for (root_rel, is_qemu_overlay) in [
-        ("state/overlays", true),
-        ("state/iris-overlays", false),
-        ("state/disks", false),
-    ] {
-        let root = stage.join(root_rel);
-        let Ok(entries) = fs::read_dir(&root) else {
+    for (folder, is_qemu_overlay) in overlay_folders(stage)? {
+        let meta_path = folder.join("base.json");
+        let old: BaseIdentity = serde_json::from_slice(&fs::read(&meta_path)?)?;
+        // A machine renamed and not started since records its base by the old name.
+        let Some(rel) = place(&old.path).or_else(|| {
+            originals
+                .iter()
+                .find(|disk| old.moved(disk).is_ok_and(|moved| moved.is_some()))
+                .and_then(|disk| place(disk))
+        }) else {
             continue;
         };
-        for entry in entries {
-            let folder = entry?.path();
-            let meta_path = folder.join("base.json");
-            if !meta_path.is_file() {
-                continue;
-            }
-            let old: BaseIdentity = serde_json::from_slice(&fs::read(&meta_path)?)?;
-            let Ok(rel) = old.path.strip_prefix(src) else {
-                continue;
-            };
-            let new_base = stage.join(rel);
-            if !new_base.is_file() {
-                return Err(format!("missing cloned overlay base: {}", rel.display()).into());
-            }
-            let rebound = old.rebind_copy(&new_base, &final_dst.join(rel))?;
-            if is_qemu_overlay {
-                let overlay = folder.join("disk.qcow2");
-                if overlay.is_file() {
-                    engine.rebind_imported_overlay(&overlay, &old.path, &new_base)?;
-                }
-            }
-            write_private_file(&meta_path, &serde_json::to_vec(&rebound)?)?;
-            let _ = rebound.reissue_managed_receipt(stage, &new_base)?;
-            rebound_bases.insert(new_base);
+        let new_base = stage.join(&rel);
+        if !new_base.is_file() {
+            return Err(format!("missing cloned overlay base: {}", rel.display()).into());
         }
+        let overlay = folder.join("disk.qcow2");
+        let qemu = is_qemu_overlay && overlay.is_file();
+        if qemu && !rel.starts_with("drives") {
+            return Err(format!(
+                "This machine cannot be cloned: its disk {} has saved changes and is not in its drives folder.",
+                rel.display()
+            )
+            .into());
+        }
+        let rebound = old.rebind_copy_checked(&new_base, &final_dst.join(&rel), || {
+            if (options.cancelled)() {
+                return Err(cancelled());
+            }
+            Ok(())
+        })?;
+        if qemu {
+            engine.rebind_imported_overlay(&overlay, &old.path, &new_base)?;
+        }
+        write_private_file(&meta_path, &serde_json::to_vec(&rebound)?)?;
+        let _ = rebound.reissue_managed_receipt(stage, &new_base)?;
+        rebound_bases.insert(new_base);
     }
 
     let receipt = stage.join("drives/.origami-base-receipt.json");
@@ -454,61 +740,179 @@ fn rebind_overlays_and_receipts(
 #[cfg(not(unix))]
 fn rebind_overlays_and_receipts(
     _engine: &dyn Engine,
-    _src: &Path,
+    _place: &dyn Fn(&Path) -> Option<PathBuf>,
     _stage: &Path,
     _final_dst: &Path,
     _drive_images: &[String],
+    _originals: &[PathBuf],
+    _options: &CloneOptions,
 ) -> Result<()> {
     Ok(())
 }
 
-fn copy_tree(
+/// The folder a directory symlink leads to, unless it leads back to one
+/// already being copied.
+fn linked_folder(link: &Path, seen: &[PathBuf]) -> Option<PathBuf> {
+    let target = dunce::canonicalize(link).ok()?;
+    (target.is_dir() && !seen.iter().any(|s| s.starts_with(&target))).then_some(target)
+}
+
+/// The marker of an unfinished creation is not part of the machine.
+fn left_behind(name: &std::ffi::OsStr, rel: &Path, is_state: bool) -> bool {
+    (rel.as_os_str().is_empty() && name == STAGE_MARKER)
+        || (is_state && name.to_str().is_some_and(|n| TRANSIENT_STATE.contains(&n)))
+}
+
+/// The bytes a copy of `src` takes, noting in `links` the folders it links to.
+fn tree_size(
     src: &Path,
-    dst: &Path,
+    rel: &Path,
     is_state: bool,
-    reflinked: &mut usize,
-    copied: &mut usize,
-) -> Result<()> {
+    seen: &mut Vec<PathBuf>,
+    links: &mut Vec<(PathBuf, PathBuf)>,
+) -> Result<u64> {
+    let mut bytes = 0;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if is_state && name.to_str().is_some_and(|n| TRANSIENT_STATE.contains(&n)) {
+        if left_behind(&name, rel, is_state) {
             continue;
         }
-        let from = entry.path();
-        let to = dst.join(&name);
-        let ft = fs::symlink_metadata(&from)?.file_type();
+        let ft = entry.file_type()?;
+        // A link iris was given its disk through is made again at each start.
+        let child_is_state = name == "state" || is_state;
+        let child = rel.join(&name);
         if ft.is_dir() {
-            create_private_dir(&to)?;
-            // A link iris was given its disk through is made again at each start.
-            let child_is_state = name == "state" || is_state;
-            copy_tree(&from, &to, child_is_state, reflinked, copied)?;
-            sync_dir(&to);
+            bytes += tree_size(&entry.path(), &child, child_is_state, seen, links)?;
         } else if ft.is_file() {
-            if clone_file(&from, &to)? {
-                *reflinked += 1;
-            } else {
-                *copied += 1;
-            }
-            if is_state {
-                // Both engines may keep a copy of a clock's RAM, and the later one counts.
-                let time = fs::metadata(&from)?.modified()?;
-                let copy = OpenOptions::new().write(true).open(&to)?;
-                copy.set_modified(time)?;
-            }
-        } else if ft.is_symlink() && !is_state {
-            // A disk kept elsewhere is shared, as one named by its full path is.
-            #[cfg(unix)]
-            if let Ok(target) = fs::canonicalize(&from) {
-                std::os::unix::fs::symlink(target, &to)?;
-            }
+            bytes += entry.metadata()?.len();
+        } else if let Some(target) = linked_folder(&entry.path(), seen) {
+            links.push((target.clone(), child.clone()));
+            seen.push(target.clone());
+            bytes += tree_size(&target, &child, child_is_state, seen, links)?;
+            seen.pop();
         }
     }
-    Ok(())
+    Ok(bytes)
+}
+
+struct Copier<'a> {
+    done: u64,
+    total: u64,
+    reflinked: usize,
+    copied: usize,
+    options: &'a CloneOptions<'a>,
+}
+
+impl Copier<'_> {
+    fn tree(
+        &mut self,
+        src: &Path,
+        dst: &Path,
+        is_state: bool,
+        seen: &mut Vec<PathBuf>,
+    ) -> Result<()> {
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            // The new folder has a marker of its own.
+            if (is_state && name.to_str().is_some_and(|n| TRANSIENT_STATE.contains(&n)))
+                || (name == STAGE_MARKER && dst.join(&name).exists())
+            {
+                continue;
+            }
+            let from = entry.path();
+            let to = dst.join(&name);
+            let ft = fs::symlink_metadata(&from)?.file_type();
+            // A link iris was given its disk through is made again at each start.
+            let child_is_state = name == "state" || is_state;
+            if ft.is_dir() {
+                create_private_dir(&to)?;
+                self.tree(&from, &to, child_is_state, seen)?;
+                sync_dir(&to);
+            } else if ft.is_file() {
+                self.file(&from, &to)?;
+                if is_state {
+                    // Both engines may keep a copy of a clock's RAM, and the later one counts.
+                    let time = fs::metadata(&from)?.modified()?;
+                    let copy = OpenOptions::new().write(true).open(&to)?;
+                    copy.set_modified(time)?;
+                }
+            } else if let Some(target) = linked_folder(&from, seen) {
+                // A linked folder is copied: the guest writes to what is in it.
+                create_private_dir(&to)?;
+                seen.push(target.clone());
+                self.tree(&target, &to, child_is_state, seen)?;
+                seen.pop();
+                sync_dir(&to);
+            } else if ft.is_symlink() && !is_state {
+                // A file kept elsewhere is shared, unless it is a disk the guest writes.
+                #[cfg(unix)]
+                if let Ok(target) = fs::canonicalize(&from) {
+                    std::os::unix::fs::symlink(target, &to)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Copy `disk` into the machine folder `stage`; its path there.
+    fn outside_disk(&mut self, stage: &Path, disk: &OutsideDisk) -> Result<PathBuf> {
+        let name = disk.real.file_name().unwrap_or_default();
+        let drives = Path::new("drives");
+        match fs::create_dir(stage.join(drives)) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+            _ => (),
+        }
+        let mut rel = drives.join(name);
+        let mut n = 2;
+        while fs::symlink_metadata(stage.join(&rel)).is_ok() {
+            // The tree copy left a link to this very disk: replace it.
+            if dunce::canonicalize(stage.join(&rel)).is_ok_and(|real| real == disk.real) {
+                fs::remove_file(stage.join(&rel))?;
+                break;
+            }
+            rel = drives.join(format!("{n}-{}", name.to_string_lossy()));
+            n += 1;
+        }
+        self.file(&disk.real, &stage.join(&rel))?;
+        if let Some(diff) = &disk.diff {
+            self.file(diff, &suffixed(&stage.join(&rel), ".diff.chd"))?;
+        }
+        Ok(rel)
+    }
+
+    fn file(&mut self, src: &Path, dst: &Path) -> Result<()> {
+        let (start, total, options) = (self.done, self.total, self.options);
+        let reflinked = clone_file(src, dst, &mut |bytes| {
+            (options.progress)(start + bytes, total);
+            !(options.cancelled)()
+        })
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::Interrupted => cancelled(),
+            io::ErrorKind::StorageFull => {
+                "There is not enough free space to clone the machine.".into()
+            }
+            _ => origami_machine::Error::from(e),
+        })?;
+        if reflinked {
+            self.reflinked += 1;
+        } else {
+            self.copied += 1;
+        }
+        self.done += fs::metadata(dst)?.len();
+        (options.progress)(self.done, total);
+        Ok(())
+    }
 }
 
 /// Copy `src` to `dst`, preferring an OS reflink. Returns true if reflinked.
-pub fn clone_file(src: &Path, dst: &Path) -> io::Result<bool> {
+/// `going` hears the bytes copied and stops the copy by returning false.
+fn clone_file(src: &Path, dst: &Path, going: &mut dyn FnMut(u64) -> bool) -> io::Result<bool> {
+    let stopped = || io::Error::from(io::ErrorKind::Interrupted);
+    if !going(0) {
+        return Err(stopped());
+    }
     #[cfg(target_os = "macos")]
     {
         use std::ffi::CString;
@@ -550,7 +954,27 @@ pub fn clone_file(src: &Path, dst: &Path) -> io::Result<bool> {
         }
     }
 
-    io::copy(&mut input, &mut output)?;
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut done = 0u64;
+    loop {
+        let n = match input.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        // Disks are mostly empty: leave the zeros as holes.
+        if buffer[..n].iter().all(|&b| b == 0) {
+            output.seek(io::SeekFrom::Current(n as i64))?;
+        } else {
+            output.write_all(&buffer[..n])?;
+        }
+        done += n as u64;
+        if !going(done) {
+            return Err(stopped());
+        }
+    }
+    output.set_len(done)?;
     output.sync_all()?;
     Ok(false)
 }
@@ -568,8 +992,15 @@ fn create_private_dir(path: &Path) -> io::Result<()> {
 }
 
 fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use io::Write;
     let tmp = path.with_extension("tmp");
+    let written = write_and_rename(&tmp, path, bytes);
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
+
+fn write_and_rename(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut opts = OpenOptions::new();
     opts.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -577,7 +1008,7 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut file = opts.open(&tmp)?;
+    let mut file = opts.open(tmp)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     fs::rename(tmp, path)
@@ -666,6 +1097,14 @@ mod tests {
         }
     }
 
+    /// A fake engine that takes overlays to a copy, as QEMU does.
+    fn rebinding() -> RebindEngine {
+        RebindEngine {
+            inner: FakeEngine::new(),
+            rebound: Default::default(),
+        }
+    }
+
     #[test]
     fn a_linked_disk_is_still_there_in_the_copy() {
         let root = tempfile::tempdir().unwrap();
@@ -674,7 +1113,20 @@ mod tests {
         fs::create_dir(&dst).unwrap();
         fs::write(root.path().join("big.raw"), b"irix").unwrap();
         std::os::unix::fs::symlink("../../big.raw", src.join("drives/disk.raw")).unwrap();
-        copy_tree(&src, &dst, false, &mut 0, &mut 0).unwrap();
+        let options = CloneOptions {
+            keep_mac: false,
+            progress: &|_, _| {},
+            cancelled: &|| false,
+        };
+        let mut copy = Copier {
+            done: 0,
+            total: 4,
+            reflinked: 0,
+            copied: 0,
+            options: &options,
+        };
+        copy.tree(&src, &dst, false, &mut vec![src.clone()])
+            .unwrap();
         assert_eq!(fs::read(dst.join("drives/disk.raw")).unwrap(), b"irix");
 
         // The one an iris was given its disk through would name the source's.
@@ -684,7 +1136,8 @@ mod tests {
         fs::write(disks.join("disk-1.raw.overlay"), b"writes").unwrap();
         fs::remove_dir_all(&dst).unwrap();
         fs::create_dir(&dst).unwrap();
-        copy_tree(&src, &dst, false, &mut 0, &mut 0).unwrap();
+        copy.tree(&src, &dst, false, &mut vec![src.clone()])
+            .unwrap();
         assert_eq!(fs::read_dir(dst.join("state/disks")).unwrap().count(), 1);
     }
 
@@ -834,8 +1287,8 @@ mod tests {
         fs::copy(slot.join("base.json"), raw.join("base.json")).unwrap();
         fs::write(src.join("state/disks/disk-1.raw.overlay"), b"raw writes").unwrap();
 
-        // iris and QEMU take the later of their two copies of an O2's clock RAM.
-        let chip = "state/node0-flash.raw.rtc";
+        // State files keep their modified time across copies (e.g. clock/NVRAM RAM).
+        let chip = "state/nvram0-clock.raw";
         fs::write(src.join(chip), b"iris").unwrap();
         let saved = std::time::UNIX_EPOCH + std::time::Duration::from_secs(9);
         let file_of = |dir: &Path| fs::File::options().write(true).open(dir.join(chip));
@@ -905,7 +1358,7 @@ mod tests {
         let dir = root.join("octane");
         let prom = root.join("prom.bin");
         fs::write(&prom, [0u8; 16]).unwrap();
-        let cat = engine.catalogue().unwrap();
+        let cat = engine.describe().unwrap();
         let (preset, _) = origami_machine::profiles::presets(&cat).remove(0);
         let mut spec = crate::MachineSpec::new(&dir, &preset);
         spec.firmware.boot_prom = Some(prom);
@@ -979,6 +1432,138 @@ mod tests {
     }
 
     #[test]
+    fn a_clone_shares_nothing_the_guest_writes_or_the_network_needs_unique() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = FakeEngine::new();
+        let library = root.path().join("library");
+        fs::create_dir(&library).unwrap();
+        // A disk used where it is, outside the machine folder.
+        let outside = root.path().join("irix.raw");
+        let dir = machine_with_disk(&library, &engine, outside.to_str().unwrap(), false);
+        let mut file = read_machine(&dir).unwrap();
+        file.network.forward.push(origami_machine::PortForward {
+            name: "telnet".into(),
+            protocol: "tcp".into(),
+            host_port: 2323,
+            guest_port: 23,
+        });
+        file.machine
+            .inputs
+            .insert("hostid".into(), "69100887".into());
+        for socket in ["127.0.0.1:5000", "tcp:[::1]:5001", "/run/other.sock"] {
+            file.port.push(port(socket));
+        }
+        file.port.push(port(dir.join("own.sock").to_str().unwrap()));
+        file.network.share_address = Some("192.168.1.5".into());
+        write_machine(&dir, &file).unwrap();
+
+        let copy = library.join("copy");
+        let report = clone_machine(&engine, &dir, &copy, false).unwrap();
+
+        let cloned = read_machine(&copy).unwrap();
+        assert_eq!(cloned.drive[0].image, "drives/irix.raw");
+        fs::write(copy.join("drives/irix.raw"), b"written by the clone").unwrap();
+        assert_eq!(fs::read(&outside).unwrap(), [7u8; 4096]);
+        assert!(cloned.network.forward.is_empty());
+        assert_eq!(cloned.network.share_address, None);
+        let sockets: Vec<_> = cloned.port.iter().map(|p| p.socket.clone()).collect();
+        let own = dunce::canonicalize(&copy).unwrap().join("own.sock");
+        assert_eq!(sockets, [own.to_str().unwrap()]);
+        assert!(cloned.machine.inputs.is_empty());
+        assert_ne!(cloned.identity, file.identity);
+        assert!(report
+            .lines
+            .iter()
+            .any(|l| l.text.starts_with("The clone has no port forwards")));
+        assert!(report
+            .lines
+            .iter()
+            .any(|l| l.text.contains("host ID override")));
+    }
+
+    #[test]
+    fn a_cancelled_clone_leaves_nothing_behind() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = FakeEngine::new();
+        let dir = machine_with_disk(root.path(), &engine, "drives/disk.raw", false);
+        let seen = std::cell::Cell::new(false);
+        let options = CloneOptions {
+            keep_mac: false,
+            progress: &|_, _| seen.set(true),
+            cancelled: &|| seen.get(),
+        };
+        let error = clone_machine_with(&engine, &dir, &root.path().join("copy"), &options);
+        assert!(error.is_err());
+        assert!(!root.path().join("copy").exists());
+        assert!(!fs::read_dir(root.path()).unwrap().any(|e| {
+            e.unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".origami-create-")
+        }));
+        control::lock_for_edit(&dir, "editing").unwrap();
+    }
+
+    #[test]
+    fn the_core_renames_and_clones_by_key() {
+        use crate::facade::{Config, Core, OperationState};
+        let root = tempfile::tempdir().unwrap();
+        let engine = std::sync::Arc::new(FakeEngine::new());
+        machine_with_disk(root.path(), &engine, "drives/disk.raw", false);
+        let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+        let key = core.list_machines().unwrap().remove(0).key;
+        let held = core.open_machine(&key).unwrap();
+
+        assert_eq!(core.rename_dialog(&key).unwrap().name, "octane");
+        assert_eq!(core.rename_problem(&key, "octane"), None);
+        assert!(!core.can_rename(&key, " octane "));
+        assert!(!core.can_rename(&key, ""));
+        assert!(core.can_rename(&key, "Octane"));
+        let key = core.rename_machine(&key, " fuel ").unwrap();
+        assert!(held.start().is_err(), "the old handle is dead");
+
+        let dialog = core.clone_dialog(&key).unwrap();
+        assert_eq!(dialog.name, "fuel copy");
+        assert_eq!(
+            core.clone_problem("fuel").unwrap(),
+            "A machine named fuel already exists. Choose another name."
+        );
+        let done = core.clone_machine(&key, &dialog.name).unwrap();
+        assert_eq!(done.wait(None), OperationState::Succeeded);
+        assert_eq!(done.fraction(), Some(1.0));
+        let names: Vec<_> = core
+            .list_machines()
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(names, ["fuel", "fuel copy"]);
+    }
+
+    fn port(socket: &str) -> origami_machine::PortBinding {
+        origami_machine::PortBinding {
+            name: "ttyS1".into(),
+            socket: socket.into(),
+            protocol: "raw".into(),
+        }
+    }
+
+    /// An overlay of `base`, as a start leaves it.
+    fn overlay_of(dir: &Path, base: &Path) -> PathBuf {
+        let slot = dir.join("state/overlays/slot");
+        fs::create_dir_all(&slot).unwrap();
+        let id = BaseIdentity::read(base).unwrap();
+        fs::write(slot.join("base.json"), serde_json::to_vec(&id).unwrap()).unwrap();
+        fs::write(slot.join("disk.qcow2"), b"overlay").unwrap();
+        slot
+    }
+
+    fn recorded(dir: &Path) -> BaseIdentity {
+        serde_json::from_slice(&fs::read(dir.join("state/overlays/slot/base.json")).unwrap())
+            .unwrap()
+    }
+
+    #[test]
     fn a_rename_that_cannot_finish_is_undone() {
         let root = tempfile::tempdir().unwrap();
         let base = dunce::canonicalize(root.path()).unwrap();
@@ -990,7 +1575,7 @@ mod tests {
         });
         write_machine(&dir, &file).unwrap();
         // The settings file cannot be replaced after the move.
-        fs::create_dir(dir.join("machine.toml.upgrade")).unwrap();
+        fs::create_dir(dir.join("machine.toml.new")).unwrap();
 
         assert!(rename_machine(&dir, "indy").is_err());
 
@@ -1011,6 +1596,113 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_renamed_and_not_started_still_clones() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let engine = rebinding();
+        let dir = machine_with_disk(&base, &engine.inner, "drives/disk.raw", true);
+        overlay_of(&dir, &dir.join("drives/disk.raw"));
+        let new = rename_machine(&dir, "indy").unwrap();
+
+        clone_machine(&engine, &new, &base.join("copy"), false).unwrap();
+
+        assert!(recorded(&base.join("copy"))
+            .matches(&base.join("copy/drives/disk.raw"))
+            .unwrap());
+    }
+
+    #[test]
+    fn a_linked_drives_folder_is_copied_once_and_its_overlay_follows() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let engine = rebinding();
+        for (n, overlay) in [true, false].into_iter().enumerate() {
+            let parent = base.join(n.to_string());
+            fs::create_dir(&parent).unwrap();
+            let dir = machine_with_disk(&parent, &engine.inner, "drives/disk.raw", overlay);
+            let elsewhere = parent.join("elsewhere");
+            fs::rename(dir.join("drives"), &elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, dir.join("drives")).unwrap();
+            if overlay {
+                overlay_of(&dir, &elsewhere.join("disk.raw"));
+            }
+
+            let copy = parent.join("copy");
+            clone_machine(&engine, &dir, &copy, false).unwrap();
+
+            assert_eq!(fs::read_dir(copy.join("drives")).unwrap().count(), 1);
+            if overlay {
+                assert!(recorded(&copy)
+                    .matches(&copy.join("drives/disk.raw"))
+                    .unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn saved_changes_over_a_disk_outside_drives_are_refused_in_plain_words() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let engine = FakeEngine::new();
+        let dir = machine_with_disk(&base, &engine, "disk.raw", true);
+        overlay_of(&dir, &dir.join("disk.raw"));
+
+        let error = clone_machine(&engine, &dir, &base.join("copy"), false).unwrap_err();
+
+        assert!(
+            error.to_string().contains("not in its drives folder"),
+            "{error}"
+        );
+        assert!(!base.join("copy").exists());
+        rename_machine(&dir, "indy").unwrap();
+    }
+
+    #[test]
+    fn a_disk_whose_copy_would_read_another_file_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let engine = FakeEngine::new();
+        let qcow2 = |backing: &str| {
+            let mut bytes = vec![0u8; 512];
+            bytes[..4].copy_from_slice(b"QFI\xfb");
+            bytes[15] = 100;
+            bytes[19] = backing.len() as u8;
+            bytes[100..100 + backing.len()].copy_from_slice(backing.as_bytes());
+            bytes
+        };
+        let outside = base.join("top.qcow2");
+        let dir = machine_with_disk(&base, &engine, outside.to_str().unwrap(), false);
+        fs::write(base.join("base.raw"), [0u8; 512]).unwrap();
+        fs::write(&outside, qcow2("base.raw")).unwrap();
+        let error = clone_machine(&engine, &dir, &base.join("copy"), false).unwrap_err();
+        assert!(error.to_string().contains("standalone"), "{error}");
+        assert!(!base.join("copy").exists());
+
+        // Both files inside the machine keep their places.
+        fs::create_dir_all(dir.join("drives")).unwrap();
+        fs::write(dir.join("drives/base.raw"), [0u8; 512]).unwrap();
+        fs::write(dir.join("drives/top.qcow2"), qcow2("base.raw")).unwrap();
+        let mut file = read_machine(&dir).unwrap();
+        file.drive[0].image = "drives/top.qcow2".into();
+        write_machine(&dir, &file).unwrap();
+        clone_machine(&engine, &dir, &base.join("copy"), false).unwrap();
+    }
+
+    #[test]
+    fn without_private_overlays_an_overlay_disk_is_copied_too() {
+        let root = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(root.path()).unwrap();
+        let library = base.join("library");
+        fs::create_dir(&library).unwrap();
+        let disk = base.join("irix.raw");
+        let dir = machine_with_disk(&library, &FakeEngine::new(), disk.to_str().unwrap(), true);
+        let file = read_machine(&dir).unwrap();
+        // As on Windows, where QEMU writes a CHD's changes beside it.
+        assert_eq!(outside_disks(&dir, &file, &[], false).unwrap().len(), 1);
+        assert_eq!(outside_disks(&dir, &file, &[], true).unwrap().len(), 0);
+    }
+
+    #[test]
     fn a_rename_warns_when_another_machine_uses_a_disk_in_the_folder() {
         use crate::facade::{Config, Core};
         let root = tempfile::tempdir().unwrap();
@@ -1027,5 +1719,18 @@ mod tests {
         let key = dunce::canonicalize(&dir).unwrap();
         let note = core.rename_dialog(key.to_str().unwrap()).unwrap().note;
         assert!(note.is_some_and(|n| n.starts_with("other uses a disk")));
+    }
+
+    #[test]
+    fn a_clone_is_not_published_over_another_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let stage = root.path().join(".origami-create-clone-x");
+        let taken = root.path().join("taken");
+        fs::create_dir(&taken).unwrap();
+        let mut guard = CreationStage::reserve(&stage).unwrap();
+        assert!(guard.publish(&stage, &taken).is_err());
+        assert!(stage.join(STAGE_MARKER).is_file());
+        drop(guard);
+        assert!(!stage.exists() && fs::read_dir(&taken).unwrap().next().is_none());
     }
 }
