@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.res.painterResource
@@ -62,6 +63,7 @@ import uniffi.origami_ffi.origamiConsolePanelTitle
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiPointerButton
 import uniffi.origami_ffi.OrigamiGuestLabel
+import uniffi.origami_ffi.OrigamiMonitor
 import uniffi.origami_ffi.origamiGuestLabel
 import uniffi.origami_ffi.origamiScreenName
 import kotlin.math.ceil
@@ -81,6 +83,8 @@ internal fun GuestScreen(
     guestWidth: Int,
     guestHeight: Int,
     guestHead: Int = 0,
+    monitors: List<OrigamiMonitor> = emptyList(),
+    onMonitor: (OrigamiMonitor) -> Unit = {},
     fullScreen: Boolean,
     onFullScreenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -209,6 +213,7 @@ internal fun GuestScreen(
     var cpuLoadHeightPx by remember { mutableIntStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     var powerMenuOpen by remember { mutableStateOf(false) }
+    var monitorsOpen by remember { mutableStateOf(false) }
     var typeTextOpen by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(input, modifierState) {
         onDispose {
@@ -226,9 +231,9 @@ internal fun GuestScreen(
       val compact = compactLayout ?: (maxWidth < 600.dp)
       // Only the bottom bar hides itself; the wide window's top app bar stays.
       val topBarShown = !compact && !fullScreen
-      LaunchedEffect(toolbarEpoch, toolbarVisible, accessibilityEnabled, keyboardVisible, moreOpen, powerMenuOpen, topBarShown) {
+      LaunchedEffect(toolbarEpoch, toolbarVisible, accessibilityEnabled, keyboardVisible, moreOpen, powerMenuOpen, monitorsOpen, topBarShown) {
           if (keyboardVisible || topBarShown) toolbarVisible = true
-          if (toolbarVisible && !topBarShown && !accessibilityEnabled && !keyboardVisible && !moreOpen && !powerMenuOpen) {
+          if (toolbarVisible && !topBarShown && !accessibilityEnabled && !keyboardVisible && !moreOpen && !powerMenuOpen && !monitorsOpen) {
               kotlinx.coroutines.delay(4000)
               toolbarVisible = false
           }
@@ -340,6 +345,12 @@ internal fun GuestScreen(
               onClick = { cpuLoadVisible = !cpuLoadVisible; moreOpen = false },
           )
       }
+      val monitorSwitch: @Composable () -> Unit = {
+          monitors.firstOrNull { it.head.toInt() == guestHead }?.let { current ->
+              GuestMonitorAnchor(monitors, current, monitorsOpen && !saving,
+                  onOpen = { toolbarAction { monitorsOpen = true } }, onDismiss = { monitorsOpen = false }, onMonitor = onMonitor)
+          }
+      }
       Column(Modifier.fillMaxSize().then(guestSemantics)) {
         if (!compact && !fullScreen) {
             OrigamiTopBar(
@@ -348,6 +359,7 @@ internal fun GuestScreen(
                 navigation = TopBarNavigation.BACK,
                 onNavigate = onBack,
                 actions = {
+                    monitorSwitch()
                     ToolbarIcon(origamiGuestLabel(if (keyboardVisible) OrigamiGuestLabel.HIDE_KEYBOARD else OrigamiGuestLabel.SHOW_KEYBOARD),
                         if (keyboardVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, "guest-toolbar-keyboard", onKeyboard)
                     ToolbarIcon(origamiGuestLabel(if (pointerMode == AndroidTouchMode.TRACKPAD) OrigamiGuestLabel.TRACKPAD else OrigamiGuestLabel.DIRECT_TOUCH),
@@ -554,6 +566,7 @@ internal fun GuestScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    monitorSwitch()
                     ToolbarIcon(origamiGuestLabel(if (keyboardVisible) OrigamiGuestLabel.HIDE_KEYBOARD else OrigamiGuestLabel.SHOW_KEYBOARD),
                         if (keyboardVisible) R.drawable.ic_keyboard_hide else R.drawable.ic_keyboard, "guest-toolbar-keyboard",
                         { toolbarAction(onKeyboard) })
@@ -637,6 +650,32 @@ private fun GuestMoreAnchor(
     Box {
         ToolbarIcon(origamiUiString(OrigamiUiString.MORE), null, "guest-toolbar-more", onOpen)
         DropdownMenu(expanded = moreOpen && !saving, onDismissRequest = onDismiss, content = menuContent)
+    }
+}
+
+/** The monitor on screen, by number, and a menu of them all. */
+@Composable
+private fun GuestMonitorAnchor(
+    monitors: List<OrigamiMonitor>,
+    current: OrigamiMonitor,
+    expanded: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onMonitor: (OrigamiMonitor) -> Unit,
+) {
+    Box {
+        ToolbarIcon(current.name, R.drawable.ic_monitor, "guest-toolbar-monitor", onOpen)
+        Badge(Modifier.align(Alignment.TopEnd).padding(4.dp).clearAndSetSemantics {}) { Text("${current.head + 1u}") }
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+            monitors.forEach { monitor ->
+                DropdownMenuItem(
+                    text = { Text(monitor.name) },
+                    modifier = Modifier.testTag("guest-monitor-${monitor.head}").semantics { selected = monitor == current },
+                    trailingIcon = if (monitor == current) ({ Icon(painterResource(R.drawable.ic_check), null) }) else null,
+                    onClick = { onDismiss(); onMonitor(monitor) },
+                )
+            }
+        }
     }
 }
 

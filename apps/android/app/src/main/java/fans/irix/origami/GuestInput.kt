@@ -355,7 +355,7 @@ class GuestInput(
         }
     internal var pointerCaptured: Boolean = false
         private set
-    /** The head the core shows; pointer positions are in its pixels. */
+    /** The head on screen; pointer positions are in its pixels. */
     var guestHead: Int = 0
     var guestWidth: Int = 0
         set(value) {

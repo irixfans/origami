@@ -120,6 +120,7 @@ import uniffi.origami_ffi.origamiShortcutGroups
 import uniffi.origami_ffi.origamiCheckShareName
 import uniffi.origami_ffi.OrigamiSurface
 import uniffi.origami_ffi.OrigamiPlatform
+import uniffi.origami_ffi.OrigamiPointer
 import uniffi.origami_ffi.OrigamiCachedDisk
 import uniffi.origami_ffi.OrigamiCdChange
 import uniffi.origami_ffi.OrigamiStartProblem
@@ -133,6 +134,7 @@ import uniffi.origami_ffi.OrigamiChange
 import uniffi.origami_ffi.OrigamiMachineSettings
 import uniffi.origami_ffi.OrigamiMachineSummary
 import uniffi.origami_ffi.origamiHostNetworkModes
+import uniffi.origami_ffi.OrigamiHeadView
 import uniffi.origami_ffi.OrigamiMachine
 import uniffi.origami_ffi.OrigamiMachineState
 import uniffi.origami_ffi.OrigamiShownState
@@ -532,6 +534,8 @@ class MainActivity : ComponentActivity() {
     private var screenGeneration = 0L
     private var guestOpenGeneration = 0L
     private var restoreScreenKey: String? = null
+    /** The machine whose monitor was chosen, and its head. */
+    private var chosenMonitor by mutableStateOf<Pair<String, Int>?>(null)
     private var restoreSerialKey: String? = null
     private var restoreSerialReturnKey: String? = null
     private var restorePanelKey: String? = null
@@ -2035,11 +2039,23 @@ class MainActivity : ComponentActivity() {
         acceptExternalIntent(intent)
     }
 
-    private fun captureGuest(active: ScreenSession) {
+    /** Puts the guest's pointer on [head], where a trackpad drag can then be seen to move it. */
+    private fun bringPointer(machine: OrigamiMachine, head: OrigamiHeadView?) {
+        if (head == null) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                machine.sendPointer(OrigamiPointer.At(head.index, head.width.toInt() / 2, head.height.toInt() / 2))
+            } catch (failure: Exception) {
+                android.util.Log.w("OrigamiScreen", "Could not move the pointer to monitor ${head.index}", failure)
+            }
+        }
+    }
+
+    private fun captureGuest(active: ScreenSession, monitor: String?) {
         val view = screenView ?: return
         if (capturingScreenshot || !screenReady) return
         capturingScreenshot = true
-        val name = active.machine.name()
+        val name = monitor ?: active.machine.name()
         lifecycleScope.launch {
             try {
                 val result = saveGuestScreenshot(view, name)
@@ -2302,7 +2318,9 @@ class MainActivity : ComponentActivity() {
         }
         val machineView by remember(active) { screenMachineUiState { currentScreenView(active) } }
         val tab = active.machine.stage(OrigamiPlatform.ANDROID)
-        val head = machineView.heads.firstOrNull { it.shown && it.active }
+        val chosen = chosenMonitor?.takeIf { it.first == active.key }?.second
+        val monitor = machineView.monitors.run { firstOrNull { it.head.toInt() == chosen } ?: firstOrNull { it.shown } }
+        val head = machineView.heads.firstOrNull { it.active && if (monitor != null) it.index == monitor.head else it.shown }
         val saving = machineView.shown == OrigamiShownState.SAVING
         val pointer = preferences.touchModeFor(touchOverride(active.key))
         val mouseMode = mouseOverride(active.key) ?: preferences.mouseMode
@@ -2358,13 +2376,18 @@ class MainActivity : ComponentActivity() {
                     }) else null,
                     pointerMode = pointer,
                     mouseMode = mouseMode,
-                    pictureStatus = statusBar?.picture,
+                    pictureStatus = monitor?.picture ?: statusBar?.picture,
                     pointerStatus = statusBar?.pointer,
                     captureHint = captureHint,
                     onPointerModeChange = { setTouchOverride(active.key, it) },
                     guestWidth = head?.width?.toInt() ?: 0,
                     guestHeight = head?.height?.toInt() ?: 0,
                     guestHead = head?.index?.toInt() ?: 0,
+                    monitors = machineView.monitors,
+                    onMonitor = { next ->
+                        chosenMonitor = active.key to next.head.toInt()
+                        bringPointer(active.machine, machineView.heads.firstOrNull { it.index == next.head })
+                    },
                     fullScreen = fullScreen,
                     onFullScreenChange = { fullScreen = it },
                     onBack = { backFromGuest(expanded) },
@@ -2394,7 +2417,7 @@ class MainActivity : ComponentActivity() {
                     waitingForPicture = machineView.shown == OrigamiShownState.NO_PICTURE && screenError == null,
                     saving = saving,
                     onResume = if (paused) ({ dispatchSessionAction(active.key, SessionService.ACTION_RESUME) }) else null,
-                    onScreenshot = if (screenReady && !capturingScreenshot) ({ captureGuest(active) }) else null,
+                    onScreenshot = if (screenReady && !capturingScreenshot) ({ captureGuest(active, monitor?.title) }) else null,
                     cpuLoadSample = cpuLoadSample,
                     onKeyboard = {
                         screenView?.let { view ->
@@ -2404,73 +2427,76 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 ) { modifier ->
-                    AndroidView(
-                        modifier = modifier.testTag("machine-screen").semantics {
-                            stateDescription = origamiGuestLabel(if (screenReady) OrigamiGuestLabel.SCREEN_READY else OrigamiGuestLabel.CONNECTING_TO_THE_SCREEN)
-                        },
-                        factory = { context ->
-                            check(active.lease.attach())
-                            lateinit var viewInput: GuestInput
-                            viewInput = GuestInput(active.machine, onError = { failure ->
-                                if (screen === active && ScreenInputHandoff.accepts(active.key, viewInput)) error = failureText(failure, OrigamiAndroidError.COULD_NOT_SEND_INPUT_TO_THE_MACHINE)
-                            }, isCurrent = { ScreenInputHandoff.accepts(active.key, viewInput) },
-                                onCaptureChange = { pointerCaptured = it },
-                                onPointerCaptureHint = { captureHint = it },
-                            )
-                            ScreenInputHandoff.attach(active.key, viewInput)
-                            lateinit var currentView: FrameSurface
-                            FrameSurface(context, active.handle,
-                                onPresented = {
-                                    if (screen === active && screenView === currentView) {
-                                        screenReady = true
-                                        screenError = null
-                                    }
-                                },
-                                onSurfaceLost = {
-                                    if (screen === active && screenView === currentView) screenReady = false
-                                },
-                                onPictureUnsupported = {
-                                    if (screen === active && screenView === currentView) {
-                                        lifecycleScope.launch { snackbars.showSnackbar(origamiAndroidError(OrigamiAndroidError.THIS_PICTURE_SIZE_IS_NOT_SUPPORTED)) }
-                                    }
-                                },
-                                onError = { status ->
-                                    if (screen === active && screenView === currentView) {
+                    // A view draws one head for its whole life.
+                    key(head?.index ?: 0u) {
+                        AndroidView(
+                            modifier = modifier.testTag("machine-screen").semantics {
+                                stateDescription = origamiGuestLabel(if (screenReady) OrigamiGuestLabel.SCREEN_READY else OrigamiGuestLabel.CONNECTING_TO_THE_SCREEN)
+                            },
+                            factory = { context ->
+                                check(active.lease.attach())
+                                lateinit var viewInput: GuestInput
+                                viewInput = GuestInput(active.machine, onError = { failure ->
+                                    if (screen === active && ScreenInputHandoff.accepts(active.key, viewInput)) error = failureText(failure, OrigamiAndroidError.COULD_NOT_SEND_INPUT_TO_THE_MACHINE)
+                                }, isCurrent = { ScreenInputHandoff.accepts(active.key, viewInput) },
+                                    onCaptureChange = { pointerCaptured = it },
+                                    onPointerCaptureHint = { captureHint = it },
+                                )
+                                ScreenInputHandoff.attach(active.key, viewInput)
+                                lateinit var currentView: FrameSurface
+                                FrameSurface(context, active.handle,
+                                    onPresented = {
+                                        if (screen === active && screenView === currentView) {
+                                            screenReady = true
+                                            screenError = null
+                                        }
+                                    },
+                                    onSurfaceLost = {
+                                        if (screen === active && screenView === currentView) screenReady = false
+                                    },
+                                    onPictureUnsupported = {
+                                        if (screen === active && screenView === currentView) {
+                                            lifecycleScope.launch { snackbars.showSnackbar(origamiAndroidError(OrigamiAndroidError.THIS_PICTURE_SIZE_IS_NOT_SUPPORTED)) }
+                                        }
+                                    },
+                                    onError = { status ->
+                                        if (screen === active && screenView === currentView) {
+                                            screenReady = false
+                                            // The status is a native code for the log, never for the user.
+                                            android.util.Log.w("OrigamiScreen", "display for ${active.key} stopped with status $status")
+                                            val view = currentScreenView(active)
+                                            displayStopNotice(view.state, view.shown)?.let { screenError = origamiAndroidError(it) }
+                                        }
+                                    },
+                                ) { attached ->
+                                    if (!attached && screen === active && screenView === currentView) {
                                         screenReady = false
-                                        // The status is a native code for the log, never for the user.
-                                        android.util.Log.w("OrigamiScreen", "display for ${active.key} stopped with status $status")
-                                        val view = currentScreenView(active)
-                                        displayStopNotice(view.state, view.shown)?.let { screenError = origamiAndroidError(it) }
+                                        screenError = origamiAndroidError(OrigamiAndroidError.COULD_NOT_OPEN_THE_MACHINE_SCREEN)
                                     }
-                                },
-                            ) { attached ->
-                                if (!attached && screen === active && screenView === currentView) {
+                                }.also { view ->
+                                    currentView = view
                                     screenReady = false
-                                    screenError = origamiAndroidError(OrigamiAndroidError.COULD_NOT_OPEN_THE_MACHINE_SCREEN)
+                                    screenError = null
+                                    screenView = view
+                                    view.guestInput = viewInput
+                                    input = viewInput
+                                    viewInput.attach(view)
                                 }
-                            }.also { view ->
-                                currentView = view
-                                screenReady = false
-                                screenError = null
-                                screenView = view
-                                view.guestInput = viewInput
-                                input = viewInput
-                                viewInput.attach(view)
-                            }
-                        },
-                        update = { view -> view.guestInput?.setSuspended(saving) },
-                        onRelease = { view ->
-                            view.close()
-                            if (screenView === view) screenView = null
-                            val viewInput = view.guestInput
-                            view.guestInput = null
-                            if (input === viewInput) input = null
-                            viewInput?.detach {
-                                ScreenInputHandoff.drained(active.key, viewInput)
-                                active.lease.detach()
-                            }
-                        },
-                    )
+                            },
+                            update = { view -> view.guestInput?.setSuspended(saving) },
+                            onRelease = { view ->
+                                view.close()
+                                if (screenView === view) screenView = null
+                                val viewInput = view.guestInput
+                                view.guestInput = null
+                                if (input === viewInput) input = null
+                                viewInput?.detach {
+                                    ScreenInputHandoff.drained(active.key, viewInput)
+                                    active.lease.detach()
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -3184,6 +3210,7 @@ class MainActivity : ComponentActivity() {
         startingObserved = savedInstanceState?.getBoolean("starting-observed") == true
         startingCancelPending = savedInstanceState?.getBoolean("starting-cancel-pending") == true
         restoreScreenKey = savedInstanceState?.getString("screen-machine")
+        chosenMonitor = savedInstanceState?.getString("monitor-machine")?.let { it to savedInstanceState.getInt("monitor-head") }
         restoreSerialKey = savedInstanceState?.getString("serial-machine")
         fullScreen = savedInstanceState?.getBoolean("guest-fullscreen") == true &&
             (restoreScreenKey != null || restoreSerialKey != null)
@@ -3448,6 +3475,10 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("starting-observed", startingObserved)
         outState.putBoolean("starting-cancel-pending", startingCancelPending)
         outState.putString("screen-machine", screen?.key ?: restoreScreenKey)
+        chosenMonitor?.let { (key, head) ->
+            outState.putString("monitor-machine", key)
+            outState.putInt("monitor-head", head)
+        }
         outState.putBoolean("guest-fullscreen", fullScreen)
         outState.putString("serial-machine", if (screen == null && consoleWindowKey == null) serialKey ?: serialPendingKey ?: restoreSerialKey else null)
         outState.putString("serial-return-machine", serialReturnKey ?: restoreSerialReturnKey)
