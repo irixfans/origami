@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct BaseStat {
     device: u64,
     inode: u64,
@@ -156,6 +156,22 @@ impl BaseIdentity {
         std::fs::rename(&temporary, &path)?;
         std::fs::File::open(&drives)?.sync_all()?;
         Ok(true)
+    }
+
+    /// This identity at `path`, when that is the same unchanged file under
+    /// another name: the folder it is in was moved.
+    pub fn moved(&self, path: &Path) -> Result<Option<Self>> {
+        if self.matches(path)? {
+            return Ok(None);
+        }
+        let path = path.canonicalize()?;
+        let same = self.path != path && self.stat == BaseStat::of(&std::fs::metadata(&path)?)?;
+        Ok(same.then(|| Self {
+            version: self.version,
+            path,
+            sha256: self.sha256.clone(),
+            stat: self.stat.clone(),
+        }))
     }
 
     pub fn matches(&self, path: &Path) -> Result<bool> {

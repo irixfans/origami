@@ -12,6 +12,10 @@ trait Tool {
     fn valid(&self, overlay: &Path, base: &Path, base_format: &str) -> Result<bool> {
         Ok(self.backing(overlay, base_format)? == base)
     }
+    /// Point `overlay` at its base, which was at `old` before its folder moved.
+    fn moved(&self, _overlay: &Path, _old: &Path, _base: &Path, _format: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 struct QemuImg<'a> {
@@ -59,6 +63,46 @@ impl Tool for QemuImg<'_> {
             }
         }
         Ok(Self::overlay_parent(&chain, base_format)? == base)
+    }
+
+    fn moved(&self, overlay: &Path, old: &Path, base: &Path, format: &str) -> Result<()> {
+        let mut command = crate::runtime::packaged_command(self.binary);
+        command.args(["info", "--output=json"]).arg(overlay);
+        let output = crate::ready::output_until(command, self.cancelled)?;
+        if !output.status.success() {
+            return Err(format!(
+                "qemu-img info failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        let info: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        let Some(backing) = info["backing-filename"].as_str() else {
+            return Ok(());
+        };
+        let folder = overlay.parent().ok_or("overlay has no directory")?;
+        // A relative name moved along with the overlay.
+        if dunce::canonicalize(folder.join(backing)).is_ok_and(|path| path == base) {
+            return Ok(());
+        }
+        if Path::new(backing) != old {
+            return Err("overlay backing path does not match its base".into());
+        }
+        let mut command = crate::runtime::packaged_command(self.binary);
+        command
+            .args(["rebase", "-u", "-f", "qcow2", "-F", format, "-b"])
+            .arg(base)
+            .arg(overlay);
+        let output = crate::ready::output_until(command, self.cancelled)?;
+        if !output.status.success() {
+            return Err(format!(
+                "qemu-img rebase failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        std::fs::File::open(overlay)?.sync_all()?;
+        Ok(())
     }
 }
 
@@ -243,8 +287,13 @@ fn validate(tool: &impl Tool, folder: &Path, base: &Path, base_format: &str) -> 
     }
     let mut identity: BaseIdentity =
         serde_json::from_slice(&std::fs::read(folder.join("base.json"))?)?;
+    let image = folder.join("disk.qcow2");
+    let moved = identity.moved(base)?;
     let restat = !identity.matches(base)?;
-    if restat {
+    if let Some(moved) = moved {
+        tool.moved(&image, &identity.path, &moved.path, base_format)?;
+        identity = moved;
+    } else if restat {
         // A remount or chmod changes what stat says and not the contents.
         if identity.path != dunce::canonicalize(base)? {
             return Err("overlay base has changed or moved".into());
@@ -255,7 +304,6 @@ fn validate(tool: &impl Tool, folder: &Path, base: &Path, base_format: &str) -> 
         );
         identity = identity.reread()?;
     }
-    let image = folder.join("disk.qcow2");
     if !tool.valid(&image, &identity.path, base_format)? {
         return Err("overlay backing path does not match its base".into());
     }
@@ -306,7 +354,7 @@ fn reject_other_overlays(root: &Path, folder: &Path, stage: &Path, base: &Path) 
         }
         let identity: BaseIdentity =
             serde_json::from_slice(&std::fs::read(path.join("base.json"))?)?;
-        if identity.matches(base)? {
+        if identity.matches(base)? || identity.moved(base)?.is_some() {
             return Err("an older overlay exists for this base; migration is required".into());
         }
     }
@@ -1265,6 +1313,51 @@ mod tests {
         std::fs::rename(&base, &other).unwrap();
         std::fs::write(&base, b"BASE").unwrap();
         assert!(!id.matches(&base).unwrap());
+    }
+
+    #[test]
+    fn a_moved_machine_folder_keeps_its_overlay() {
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(old.join("state")).unwrap();
+        std::fs::create_dir_all(old.join("drives")).unwrap();
+        std::fs::write(old.join("drives/d.raw"), [1u8; 512]).unwrap();
+        let tool = FakeTool(Default::default());
+        ensure(&tool, &old, "0:1", &old.join("drives/d.raw"), "raw").unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        // What the repointed qcow2 names.
+        let base = dunce::canonicalize(new.join("drives/d.raw")).unwrap();
+        tool.0.lock().unwrap().push((base, "raw".into()));
+
+        ensure(&tool, &new, "0:1", &new.join("drives/d.raw"), "raw").unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires a QEMU image tool"]
+    fn a_renamed_machine_starts_with_its_saved_writes() {
+        let tool = std::env::var_os("ORIGAMI_TEST_QEMU_IMG").unwrap();
+        let qemu = QemuImg {
+            binary: Path::new(&tool),
+            adopt_backingless: false,
+            cancelled: &|| false,
+        };
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(old.join("state")).unwrap();
+        std::fs::create_dir_all(old.join("drives")).unwrap();
+        std::fs::write(old.join("drives/d.raw"), vec![0u8; 1 << 20]).unwrap();
+        ensure(&qemu, &old, "0:1", &old.join("drives/d.raw"), "raw").unwrap();
+        std::fs::rename(&old, &new).unwrap();
+        let base = new.join("drives/d.raw");
+
+        let image = ensure(&qemu, &new, "0:1", &base, "raw").unwrap();
+
+        assert_eq!(
+            qemu.backing(&image, "raw").unwrap(),
+            dunce::canonicalize(&base).unwrap()
+        );
+        // A second start finds nothing to move.
+        ensure(&qemu, &new, "0:1", &base, "raw").unwrap();
     }
 }
 

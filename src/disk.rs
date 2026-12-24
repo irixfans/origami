@@ -56,7 +56,10 @@ fn find_overlay(machine: &Path, base: &Path, bus: u32, target: u32) -> Option<Pa
             else {
                 continue;
             };
-            if identity.matches(base).unwrap_or(false) {
+            // A renamed machine records the old path until its next start.
+            if identity.matches(base).unwrap_or(false)
+                || identity.moved(base).is_ok_and(|moved| moved.is_some())
+            {
                 return Some(disk);
             }
         }

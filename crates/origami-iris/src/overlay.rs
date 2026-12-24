@@ -52,6 +52,10 @@ fn current_identity(folder: &Path, base: &Path, writes: &Path) -> Result<(BaseId
     if recorded.matches(base)? {
         return Ok((recorded, false));
     }
+    // The diff names its parent by hash, so a moved folder needs only the path.
+    if let Some(moved) = recorded.moved(base)? {
+        return Ok((moved, true));
+    }
     let base = base.canonicalize()?;
     if recorded.path != base {
         return Err(format!(
@@ -100,7 +104,8 @@ fn reject_other_overlays(root: &Path, folder: &Path, stage: &Path, base: &Path) 
         if path == folder || path == stage {
             continue;
         }
-        if identity(&path)?.matches(base)? {
+        let older = identity(&path)?;
+        if older.matches(base)? || older.moved(base)?.is_some() {
             return Err("an older Iris overlay exists for this base; migration is required".into());
         }
     }
@@ -1079,5 +1084,22 @@ mod tests {
         let scratch = tempfile::tempdir().unwrap();
         assert!(machine_disks(dir.path(), &file, false).is_err());
         assert!(disposable_disks(scratch.path(), dir.path(), &file).is_err());
+    }
+
+    #[test]
+    fn a_moved_machine_folder_keeps_its_diff() {
+        let root = tempfile::tempdir().unwrap();
+        let (old, new) = (root.path().join("old"), root.path().join("new"));
+        std::fs::create_dir_all(old.join("state")).unwrap();
+        std::fs::create_dir_all(old.join("drives")).unwrap();
+        std::fs::write(old.join("drives/d.chd"), [1u8; 512]).unwrap();
+        let first = prepare_one(&old, "0:1", &old.join("drives/d.chd")).unwrap();
+        std::fs::write(&first.diff, b"guest writes").unwrap();
+        std::fs::rename(&old, &new).unwrap();
+
+        let moved = prepare_one(&new, "0:1", &new.join("drives/d.chd")).unwrap();
+
+        assert_eq!(std::fs::read(&moved.diff).unwrap(), b"guest writes");
+        moved.mark_attached().unwrap();
     }
 }
