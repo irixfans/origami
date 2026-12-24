@@ -63,14 +63,14 @@ for the platform it runs on: `linux-x86_64`, `linux-arm64`, `macos-arm64`,
 `origami-cli-<version>/` with:
 
 - `bin/origami` and `bin/instigator`;
-- `libexec/origami/` with `qemu-system-mips64`, `qemu-img`,
+- `libexec/origami/` with `qemu-system-mips64`, `qemu-system-ia64`, `qemu-img`,
   `qemu-sgi-machine-init` and, on Windows, QEMU's DLLs;
 - `share/origami/qemu/keymaps/`;
 - `share/origami/licenses/`, which gathers the licences from both archives
   and from this repository.
 
 A QEMU release archive has a fixed layout: `bin/{qemu-system-mips64,
-qemu-img,qemu-sgi-machine-init}` (plus DLLs on Windows), `share/qemu/keymaps/`
+qemu-system-ia64,qemu-img,qemu-sgi-machine-init}` (plus DLLs on Windows), `share/qemu/keymaps/`
 (`share/keymaps/` in releases before 11.1.90) and `licenses/`. `xtask` moves
 them to the paths above. The archive may hold other emulators: `QEMU_PROGRAMS`
 in `xtask/src/main.rs` names the ones the packages carry, `QEMU_LEFT_OUT` the

@@ -26,12 +26,13 @@ const LIBS: &str = "lib/arm64-v8a";
 
 /// Every native library a release APK carries, and which of them Android
 /// starts as programs rather than loads.
-const NATIVE: [(&str, bool); 7] = [
+const NATIVE: [(&str, bool); 8] = [
     ("libc++_shared.so", false),
     ("libjnidispatch.so", false),
     ("liborigami_ffi.so", false),
     ("liborigami.so", true),
     ("libqemu-system-mips64.so", true),
+    ("libqemu-system-ia64.so", true),
     ("libqemu-img.so", true),
     ("libqemu-sgi-machine-init.so", true),
 ];
@@ -40,10 +41,14 @@ const NATIVE: [(&str, bool); 7] = [
 const DEPENDENCY_LIBS: [&str; 1] = ["libandroidx.graphics.path.so"];
 
 /// Where each file of the QEMU archive goes in the APK.
-const QEMU_FILES: [(&str, &str); 5] = [
+const QEMU_FILES: [(&str, &str); 6] = [
     (
         "bin/qemu-system-mips64",
         "lib/arm64-v8a/libqemu-system-mips64.so",
+    ),
+    (
+        "bin/qemu-system-ia64",
+        "lib/arm64-v8a/libqemu-system-ia64.so",
     ),
     ("bin/qemu-img", "lib/arm64-v8a/libqemu-img.so"),
     (
@@ -258,6 +263,7 @@ impl Qemu {
         }
         for (program, key) in [
             ("libqemu-system-mips64.so", "qemu-system-mips64"),
+            ("libqemu-system-ia64.so", "qemu-system-ia64"),
             ("libqemu-img.so", "qemu-img"),
             (
                 "libqemu-sgi-machine-init.so",
@@ -1477,6 +1483,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
         let mut files: Vec<(&str, &[u8])> = vec![
             ("android-build-receipt.json", receipt.as_bytes()),
             ("bin/qemu-system-mips64", emulator),
+            ("bin/qemu-system-ia64", b"ia64"),
             ("bin/qemu-img", b"img"),
             ("bin/qemu-sgi-machine-init", b"init"),
             ("lib/libc++_shared.so", b"c++"),
@@ -1502,6 +1509,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             "configure": ["--with-coroutine=asm", "--enable-chd"],
             "programs": {
                 "qemu-system-mips64": { "stripped_sha256": sha(emulator) },
+                "qemu-system-ia64": { "stripped_sha256": sha(b"ia64") },
                 "qemu-img": { "stripped_sha256": sha(b"img") },
                 "tools/sgi/qemu-sgi-machine-init": { "stripped_sha256": sha(b"init") },
             },

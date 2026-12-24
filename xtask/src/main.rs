@@ -172,14 +172,15 @@ fn keymaps_dir(qemu_dir: &Path) -> Result<PathBuf> {
 }
 
 /// The QEMU programs the packages carry.
-const QEMU_PROGRAMS: [&str; 3] = ["qemu-system-mips64", "qemu-img", "qemu-sgi-machine-init"];
+const QEMU_PROGRAMS: [&str; 4] = [
+    "qemu-system-mips64",
+    "qemu-system-ia64",
+    "qemu-img",
+    "qemu-sgi-machine-init",
+];
 
 /// Programs a QEMU archive may hold that Origami cannot use yet.
-const QEMU_LEFT_OUT: [&str; 3] = [
-    "qemu-system-ia64",
-    "qemu-system-i386",
-    "qemu-system-mips64el",
-];
+const QEMU_LEFT_OUT: [&str; 2] = ["qemu-system-i386", "qemu-system-mips64el"];
 
 /// The packaged QEMU programs, and Windows' DLLs, in an archive's `bin`.
 /// A program neither list names is an error, so a new QEMU cannot grow the packages unnoticed.

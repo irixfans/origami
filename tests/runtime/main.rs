@@ -541,7 +541,12 @@ fn real_machine_list() -> serde_json::Value {
 fn the_runtime_carries_its_tools() {
     let root = tempfile::tempdir().unwrap();
     let suffix = if cfg!(windows) { ".exe" } else { "" };
-    for tool in ["qemu-system-mips64", "qemu-img", "qemu-sgi-machine-init"] {
+    for tool in [
+        "qemu-system-mips64",
+        "qemu-system-ia64",
+        "qemu-img",
+        "qemu-sgi-machine-init",
+    ] {
         assert!(
             runtime().join(format!("{tool}{suffix}")).is_file(),
             "{tool}"

@@ -69,6 +69,7 @@ android {
             keepDebugSymbols.addAll(listOf(
                 "**/libc++_shared.so",
                 "**/libqemu-system-mips64.so",
+                "**/libqemu-system-ia64.so",
                 "**/libqemu-img.so",
                 "**/libqemu-sgi-machine-init.so",
             ))
