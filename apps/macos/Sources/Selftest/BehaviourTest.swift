@@ -236,6 +236,34 @@ func runDisplaySelfTest(library: String, out: String) {
         emitStep("overlapping-views-hand-the-picture-over", attachedEmpty && shown, ["new_view_empty_first": attachedEmpty, "new_view_has_picture": shown])
         second.detach()
     }
+    // A machine with two screens: its page shows the first, and the second has a window of its own.
+    emitStep("one-screen-has-no-monitors", model.monitors.isEmpty)
+    if let e = makeFakeMachine(host, library: library, name: "two", offering: "fakeview.1") { fail("creating two: \(e)") }
+    app.rescanNow()
+    guard waitFor(10, { app.models.contains { $0.name == "two" } }), let two = app.models.first(where: { $0.name == "two" }) else { fail("two is not listed") }
+    app.select(two.id)
+    var twoUp = false
+    two.start { _ in twoUp = true }
+    guard waitFor(60, { twoUp && two.state == .running }) else { fail("two did not start") }
+    showScreenOnceUp(two)
+    try? host.core.fakeAdvanceFrame(key: two.record.key)
+    let listed = waitFor(15) { two.monitors.count == 2 }
+    emitStep("two-screens-are-listed", listed, ["monitors": two.monitors.map(\.title)])
+    if listed {
+        app.showMonitor(two, two.monitors[1])
+        guard let w = two.monitorWindows.first else { fail("the second monitor has no window") }
+        let drew = waitFor(10) { try? host.core.fakeAdvanceFrame(key: two.record.key); w.view.drawForTest(); return w.view.lastDraw() != nil }
+        emitStep("second-monitor-draws-in-its-window", drew && w.window.title == "two \u{2013} Monitor 2", ["title": w.window.title])
+        w.view.session.pointerAt(head: w.view.head, x: 3, y: 4)
+        let heard = waitFor(5) { ((try? host.core.fakeInput(key: two.record.key)) ?? []).contains { $0.contains("head: 1") } }
+        emitStep("its-pointer-goes-to-the-second-head", heard, ["input": (try? host.core.fakeInput(key: two.record.key)) ?? []])
+        w.window.close()
+        emitStep("closing-it-leaves-the-machine-running", two.monitorWindows.isEmpty && two.state == .running)
+        app.showMonitor(two, two.monitors[1])
+        stop(two)
+        emitStep("stopping-closes-its-monitors", waitFor(5) { two.monitorWindows.isEmpty })
+    }
+    app.select(model.id)
     emitStep("rows-ran", ran >= 6, ["ran": ran, "skipped": skipped.count])
     // The window as the screen shows it, for whoever reads the readbacks; it needs the screen permission and may not be given.
     let shot = Process()

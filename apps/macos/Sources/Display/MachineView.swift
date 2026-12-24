@@ -7,11 +7,15 @@ import QuartzCore
 
 final class MachineView: NSView {
     let session: MachineSession
+    /// The monitor this view keeps to; nil shows the one the core names.
+    let monitor: UInt32?
+    var head: UInt32 { monitor ?? session.headIndex }
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
     private(set) var presented = 0
     private(set) var drawNanos: UInt64 = 0
     /// The core's view of this layer: nil until the first draw, and after detach.
     private var coreView: OpaquePointer?
+    private var attachedHead: UInt32 = 0
     private var coreVisible = true
     /// Set by detach: a dismantled view never attaches again.
     private var detached = false
@@ -38,12 +42,13 @@ final class MachineView: NSView {
     /// Cursor hiding and mouse freezing need a window someone can see.
     private var interactive: Bool { window?.isVisible == true }
 
-    init(session: MachineSession, size: NSSize = NSSize(width: 640, height: 512)) {
+    init(session: MachineSession, monitor: UInt32? = nil, size: NSSize = NSSize(width: 640, height: 512)) {
         self.session = session
+        self.monitor = monitor
         super.init(frame: NSRect(origin: .zero, size: size))
         wantsLayer = true
         metalLayer.contentsScale = 1
-        session.setFrameHandler(owner: self) { [weak self] in self?.redraw() }
+        session.setFrameHandler(owner: self, monitor: monitor) { [weak self] in self?.redraw() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -127,6 +132,10 @@ final class MachineView: NSView {
         if let w = window, w.isVisible, !w.occlusionState.contains(.visible) { return }
         guard coreVisible, !detached else { return }
         let t0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        if let v = coreView, attachedHead != head {
+            origami_view_set_visible(v, 0)
+            origami_view_detach(v); coreView = nil
+        }
         if coreView == nil && !attach() { return }
         guard let v = coreView else { return }
         // A rebuilt swapchain asks for another call; a few are plenty.
@@ -194,9 +203,10 @@ final class MachineView: NSView {
         surface.kind = UInt32(ORIGAMI_SURFACE_CA_METAL_LAYER)
         surface.window = Unmanaged.passUnretained(metalLayer).toOpaque()
         var out: OpaquePointer?
-        let status = origami_view_attach(session.handle, session.headIndex, &surface, size.w, size.h, Double(metalLayer.contentsScale), &out)
+        let status = origami_view_attach(session.handle, head, &surface, size.w, size.h, Double(metalLayer.contentsScale), &out)
         guard status == ORIGAMI_OK, let out else { lastError = "attach: \(Self.coreError(status))"; return false }
         coreView = out
+        attachedHead = head
         origami_view_set_scale_mode(out, UInt32(ORIGAMI_SCALE_FIT))
         origami_view_set_visible(out, coreVisible ? 1 : 0)
         return true
@@ -296,7 +306,7 @@ final class MachineView: NSView {
 
     /// Guest pixels under the event; the picture fills the view.
     private func headPoint(_ e: NSEvent) -> (Int32, Int32) {
-        guard let h = session.cachedHead else { return (0, 0) }
+        guard let h = session.info(head) else { return (0, 0) }
         return Self.guestPoint(convert(e.locationInWindow, from: nil), view: bounds.size, head: CGSize(width: h.width, height: h.height))
     }
 
@@ -310,7 +320,7 @@ final class MachineView: NSView {
         if captured { applyMouseDelta(Double(e.deltaX), Double(e.deltaY)) }
         else if absolutePointer {
             let (x, y) = headPoint(e)
-            session.pointerAt(x: x, y: y)
+            session.pointerAt(head: head, x: x, y: y)
         }
     }
     override func mouseMoved(with e: NSEvent) { moved(e) }

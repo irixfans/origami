@@ -67,17 +67,18 @@ final class MachineSession: @unchecked Sendable {
     private let lock = NSLock()
     private var wakePosted = false
     private(set) var wakes = 0
-    private var frameOwner: ObjectIdentifier?
-    private var frameHandler: (() -> Void)?
+    /// One for each monitor with a view, and one under nil for the machine's page.
+    private var frameHandlers: [UInt32?: (owner: ObjectIdentifier, run: () -> Void)] = [:]
 
     /// `handler` runs on the main thread after the core published a new picture.
-    func setFrameHandler(owner: AnyObject, _ handler: @escaping () -> Void) {
-        frameOwner = ObjectIdentifier(owner); frameHandler = handler
+    /// The newest view of a monitor has it, since only one can take each picture.
+    func setFrameHandler(owner: AnyObject, monitor: UInt32? = nil, _ handler: @escaping () -> Void) {
+        frameHandlers[monitor] = (ObjectIdentifier(owner), handler)
     }
     /// Only the view that set the handler can clear it, so a dismantled view
     /// cannot unhook its replacement.
     func clearFrameHandler(owner: AnyObject) {
-        if frameOwner == ObjectIdentifier(owner) { frameOwner = nil; frameHandler = nil }
+        frameHandlers = frameHandlers.filter { $0.value.owner != ObjectIdentifier(owner) }
     }
 
     init(machine: OrigamiMachine) {
@@ -107,14 +108,18 @@ final class MachineSession: @unchecked Sendable {
 
     private func deliver() {
         lock.lock(); wakePosted = false; lock.unlock()
-        frameHandler?()
+        for handler in Array(frameHandlers.values) { handler.run() }
     }
 
-    /// The head as of the last refresh, so input mapping never calls the core.
+    /// The heads as of the last refresh, so input mapping never calls the core.
+    private var cachedHeads: [HeadInfo] = []
+    /// The one the machine's page shows.
     private(set) var cachedHead: HeadInfo?
-    func setHead(from view: OrigamiMachineView) {
-        cachedHead = view.heads.first { $0.shown }.map { HeadInfo(width: Int($0.width), height: Int($0.height), active: $0.active, seq: $0.seq, index: $0.index) }
+    func setHeads(from view: OrigamiMachineView) {
+        cachedHeads = view.heads.map { HeadInfo(width: Int($0.width), height: Int($0.height), active: $0.active, seq: $0.seq, index: $0.index) }
+        cachedHead = view.heads.first { $0.shown }.flatMap { info($0.index) }
     }
+    func info(_ head: UInt32) -> HeadInfo? { cachedHeads.first { $0.index == head } }
     var head: HeadInfo? { cachedHead }
     var headIndex: UInt32 { cachedHead?.index ?? 0 }
 
@@ -127,8 +132,8 @@ final class MachineSession: @unchecked Sendable {
     func key(_ code: UInt32, down: Bool) {
         send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_KEY), code: code, down: down ? 1 : 0, head: headIndex, x: 0, y: 0))
     }
-    func pointerAt(x: Int32, y: Int32) {
-        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_AT), code: 0, down: 0, head: headIndex, x: x, y: y))
+    func pointerAt(head: UInt32, x: Int32, y: Int32) {
+        send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_AT), code: 0, down: 0, head: head, x: x, y: y))
     }
     func pointerMove(dx: Int32, dy: Int32) {
         send(origami_input_event(kind: UInt32(ORIGAMI_INPUT_POINTER_MOVE), code: 0, down: 0, head: headIndex, x: dx, y: dy))

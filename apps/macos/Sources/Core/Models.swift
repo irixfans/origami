@@ -89,6 +89,9 @@ final class MachineModel: ObservableObject, Identifiable {
     @Published private(set) var emulatorUp = false
 
     weak var view: MachineView?
+    /// The machine's screens, when it has several, and the windows open on them.
+    @Published private(set) var monitors: [OrigamiMonitor] = []
+    var monitorWindows: [MonitorWindow] = []
     /// Sizes the window for this machine's picture; the View menu's scales go through it.
     weak var fitter: FitView?
     private(set) var consoleModel: ConsoleModel?
@@ -190,7 +193,8 @@ final class MachineModel: ObservableObject, Identifiable {
     func apply(_ view: OrigamiMachineView, stage readStage: OrigamiStage? = nil) {
         coreView = view
         if muted != view.hostAudioMuted { muted = view.hostAudioMuted }
-        session?.setHead(from: view)
+        session?.setHeads(from: view)
+        if monitors != view.monitors { monitors = view.monitors }
         let head = view.heads.first { $0.shown }
         let active = head?.active ?? false
         if hasPicture != active { hasPicture = active }
@@ -241,6 +245,7 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         if next == .stopped && Self.endedCleanly(view) { failure = nil }   // an earlier guess that it crashed no longer stands
         set(next)
+        for w in monitorWindows { w.sync() }
     }
 
     /// The core says the machine ended on the guest's or the host's own account, whatever was thought before.
@@ -473,14 +478,14 @@ final class MachineModel: ObservableObject, Identifiable {
         }
     }
 
-    /// Save the machine's screen to `url` as a PNG.
-    func screenshot(to url: URL, done: @escaping @MainActor (Error?) -> Void) {
+    /// Save a screen of the machine, `head` or the one its page shows, to `url` as a PNG.
+    func screenshot(to url: URL, head: UInt32? = nil, done: @escaping @MainActor (Error?) -> Void) {
         guard let s = session, state == .running || state == .paused else { done(ScreenshotError.noPicture); return }
         let ppm = FileManager.default.temporaryDirectory.appendingPathComponent("origami-\(UUID().uuidString).ppm")
         DispatchQueue.global(qos: .userInitiated).async {
             var failure: Error?
             do {
-                try s.machine.screendump(head: s.headIndex, path: ppm.path)
+                try s.machine.screendump(head: head ?? s.headIndex, path: ppm.path)
                 try Screenshot.writePNG(fromPPM: ppm, to: url)
             } catch let e { failure = e }
             try? FileManager.default.removeItem(at: ppm)
@@ -645,7 +650,9 @@ final class AppModel: ObservableObject {
     }
 
     /// The machine the focused window shows: the library's selection, or the machine window's machine.
-    var active: String? { workspace.selection(window: focus) }
+    var active: String? { keyMonitor?.model?.id ?? workspace.selection(window: focus) }
+    /// The monitor window the keyboard is in; the picture's commands act on it.
+    @Published private(set) var keyMonitor: MonitorWindow?
     var current: MachineModel? { models.first { $0.id == active } }
     /// What the library window selects, shown or not.
     var selectedModel: MachineModel? { models.first { $0.id == selected } }
@@ -907,6 +914,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 if w === self.libraryWindow { self.focus = origamiLibraryWindow() }
                 else if let key = self.machineNS.first(where: { $0.value.window === w })?.key, let id = self.windowOf(key) { self.focus = id }
+                self.keyMonitor = self.models.lazy.flatMap(\.monitorWindows).first { $0.window === w }
                 self.closable = w !== self.libraryWindow && w.styleMask.contains(.closable)
             }
         }
@@ -922,6 +930,19 @@ final class AppModel: ObservableObject {
     /// Show the machine where it is: raise its window, or select it in the library.
     func show(_ key: String) {
         if windowOf(key) != nil { raiseMachineWindow(key) } else { select(key); raiseLibrary() }
+    }
+
+    /// View > Monitors: the machine's own page for the monitor it shows, a window for any other.
+    func showMonitor(_ m: MachineModel, _ monitor: OrigamiMonitor) {
+        if monitor.shown {
+            if m.stage?.surface == .console { m.showSurface(.screen) }
+            show(m.id)
+        } else if let w = m.monitorWindows.first(where: { $0.head == monitor.head }) {
+            w.window.makeKeyAndOrderFront(nil)
+        } else if m.session != nil {
+            // No other window need become key after it closes.
+            MonitorWindow(m, monitor) { [weak self] w in if self?.keyMonitor === w { self?.keyMonitor = nil } }.open()
+        }
     }
 
     // MARK: saved state
@@ -1051,13 +1072,14 @@ final class AppModel: ObservableObject {
         case .cpuLoad: showsCpu.toggle()
         case .screenshot:
             if let m {
-                let url = screenshotURL(for: m.name)
-                m.screenshot(to: url) { [weak self] e in
+                let head = keyMonitor?.head ?? m.monitors.first { $0.shown }?.head
+                let url = screenshotURL(for: m.monitors.first { $0.head == head }?.title ?? m.name)
+                m.screenshot(to: url, head: head) { [weak self] e in
                     if let e { self?.announce("The screenshot was not saved: \(e.localizedDescription)") }
                     else { self?.toast(.screenshotSaved, reveal: url) }
                 }
             }
-        case .captureInput: m?.capture()
+        case .captureInput: if let k = keyMonitor { k.view.beginCapture() } else { m?.capture() }
         case .followMouse:
             if let m {
                 m.pointerMode = m.pointerMode == .follow ? .capture : .follow
@@ -1087,15 +1109,21 @@ final class AppModel: ObservableObject {
         case .showLibrary: sidebarVisible.toggle()
         case .library: raiseLibrary(); sidebarVisible = true; sidebarGuide = false
         case .fit: toast(.pictureSize(name: command.title))   // the picture always fills the window
-        case .pointScale: m?.fitter?.show(pointsPerPixel: 1); toast(.pictureSize(name: command.title))
-        case .doubleScale: m?.fitter?.show(pointsPerPixel: 2); toast(.pictureSize(name: command.title))
+        case .pointScale: fit(m, 1); toast(.pictureSize(name: command.title))
+        case .doubleScale: fit(m, 2); toast(.pictureSize(name: command.title))
         case .actualSize:
-            if let f = m?.fitter { f.show(pointsPerPixel: 1 / max(1, f.backing.rounded())); toast(.pictureSize(name: command.title)) }
+            if let b = keyMonitor?.window.backingScaleFactor ?? m?.fitter?.backing {
+                fit(m, 1 / max(1, b.rounded())); toast(.pictureSize(name: command.title))
+            }
         case .chooseLibrary: if let url = openFolderPanel() { chooseLibrary(url) }
         case .newMachine: raiseLibrary(); wantNewMachine = true
         case .pasteAsTyping: break
         case .keyboardShortcuts: openWindow?("shortcuts")
         }
+    }
+
+    private func fit(_ m: MachineModel?, _ scale: CGFloat) {
+        if let k = keyMonitor { k.show(pointsPerPixel: scale) } else { m?.fitter?.show(pointsPerPixel: scale) }
     }
 
     // MARK: remove

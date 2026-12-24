@@ -194,6 +194,13 @@ struct OrigamiCommands: Commands {
             item(.cpuLoad)
             Divider()
             item(.console); item(.consolePanel)
+            if let m = app.current, !m.monitors.isEmpty {
+                Menu(ui(.monitors)) {
+                    ForEach(m.monitors, id: \.head) { monitor in
+                        Button(monitor.name) { app.showMonitor(m, monitor) }
+                    }
+                }
+            }
         }
         CommandGroup(after: .windowArrangement) {
             item(.library); item(.openInNewWindow); item(.consoleWindow); item(.diagnostics)
