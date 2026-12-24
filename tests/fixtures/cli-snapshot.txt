@@ -10,6 +10,7 @@ Commands:
   presets  List machine presets, or show one preset's graphics and processor choices
   create   Create a machine configuration and acquire its verified PROM
   clone    Clone a stopped machine into a standalone copy
+  rename   Rename a stopped machine
   info     Show machine configuration and live runtime status
   run      Start a guest
   serve    Host a guest in the foreground with its control socket
@@ -56,6 +57,7 @@ Commands:
   presets  List machine presets, or show one preset's graphics and processor choices
   create   Create a machine configuration and acquire its verified PROM
   clone    Clone a stopped machine into a standalone copy
+  rename   Rename a stopped machine
   info     Show machine configuration and live runtime status
   run      Start a guest
   serve    Host a guest in the foreground with its control socket
@@ -183,6 +185,25 @@ Options:
   -h, --help                 Print help
 
 Example: origami clone o200 o200-copy
+--- stderr
+=== origami rename --help
+exit 0
+--- stdout
+Rename a stopped machine
+
+Usage: origami rename [OPTIONS] <DIR> <NEW_NAME>
+
+Arguments:
+  <DIR>       Stopped machine to rename
+  <NEW_NAME>  Its new name; the folder stays in the same place
+
+Options:
+      --json                 Emit structured JSON on stdout
+  -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
+  -h, --help                 Print help
+
+Example: origami rename o200 studio
 --- stderr
 === origami info --help
 exit 0

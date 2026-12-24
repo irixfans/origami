@@ -1034,6 +1034,17 @@ fn command(
                 json_out,
             );
         }
+        Action::Rename { dir, name } => {
+            let src = origami_core::directory(&dir)?;
+            let warning = origami_core::rename_warning(&src);
+            let new = origami_core::rename_machine(&dir, name.trim())?;
+            let text = format!("renamed {} to {}", dir.display(), new.display());
+            let mut report = origami_core::Report::one(text);
+            if let Some(warning) = warning {
+                report.push(origami_core::Kind::Note, warning);
+            }
+            emit(&report, json_out);
+        }
         Action::Info(args) => {
             let target = resolve_target(machine_arg, json_out)?;
             if args.command {

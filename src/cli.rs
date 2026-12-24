@@ -63,6 +63,16 @@ pub enum Action {
         #[arg(long)]
         keep_mac: bool,
     },
+    /// Rename a stopped machine
+    #[command(after_help = "Example: origami rename o200 studio")]
+    Rename {
+        /// Stopped machine to rename
+        #[arg(value_name = "DIR")]
+        dir: PathBuf,
+        /// Its new name; the folder stays in the same place
+        #[arg(value_name = "NEW_NAME")]
+        name: String,
+    },
     /// Show machine configuration and live runtime status
     Info(InfoArgs),
     /// Start a guest

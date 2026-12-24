@@ -353,7 +353,8 @@ Menu instead.
 `origami config validate -m my-octane` checks the configuration without
 starting it. `origami config show -m my-octane` prints it.
 `origami info --command -m my-octane` prints the QEMU command a run would use.
-`origami clone SRC DST` makes a standalone copy.
+`origami rename DIR NAME` renames a stopped machine. `origami clone SRC DST`
+makes a standalone copy.
 
 ## The O2
 
