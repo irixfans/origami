@@ -158,6 +158,7 @@ ui_strings! {
     Model => "Model",
     ModuleLocation => "Location, such as 001c04",
     Modules => "Modules",
+    Monitors => "Monitors",
     More => "More",
     Mute => "Mute",
     Name => "Name",

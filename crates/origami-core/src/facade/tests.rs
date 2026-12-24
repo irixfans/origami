@@ -626,10 +626,14 @@ fn hiding_a_machine_reaches_its_frame_source() {
     let f = fixture();
     let (machine, session) = f.started("m");
     assert!(session.frames_visible());
-    machine.set_visible(false).unwrap();
+    machine.set_visible(0, false).unwrap();
     assert!(!session.frames_visible());
-    machine.set_visible(true).unwrap();
-    assert!(session.frames_visible());
+    machine.set_visible(0, true).unwrap();
+    machine.set_visible(1, true).unwrap();
+    machine.set_visible(0, false).unwrap();
+    assert!(session.frames_visible(), "another head is on screen");
+    machine.set_visible(1, false).unwrap();
+    assert!(!session.frames_visible());
 }
 
 #[test]
@@ -709,8 +713,11 @@ fn a_kept_picture_goes_to_the_next_view_of_the_same_run_only() {
     machine.keep_picture(machine.run_serial(), 0, Box::new(7u32));
     assert_eq!(woke.load(Ordering::SeqCst), 1);
     assert!(machine.take_kept_picture(1).is_none(), "another head's");
+    machine.keep_picture(machine.run_serial(), 1, Box::new(9u32));
     let got = machine.take_kept_picture(0).unwrap();
     assert_eq!(*got.downcast::<u32>().unwrap(), 7);
+    let got = machine.take_kept_picture(1).unwrap();
+    assert_eq!(*got.downcast::<u32>().unwrap(), 9);
     assert!(machine.take_kept_picture(0).is_none(), "once");
     // A stopped machine forgets it.
     machine.keep_picture(machine.run_serial(), 0, Box::new(8u32));

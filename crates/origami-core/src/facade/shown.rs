@@ -4,7 +4,7 @@
 use super::commands::Platform;
 use super::core::MachineSummary;
 use super::error::{CoreError, ErrorFix, ErrorKind};
-use super::machine::{ExitReason, MachineState, MachineView};
+use super::machine::{ExitReason, HeadView, MachineState, MachineView, Monitor};
 use super::ui_text::UiString;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,6 +359,31 @@ pub fn machine_card(
     })
 }
 
+fn size(h: &HeadView) -> String {
+    format!("{} × {}", h.width, h.height)
+}
+
+/// The machine's screens, when it has more than one.
+pub fn monitors(view: &MachineView) -> Vec<Monitor> {
+    let active: Vec<_> = view.heads.iter().filter(|h| h.active).collect();
+    if active.len() < 2 {
+        return vec![];
+    }
+    active
+        .into_iter()
+        .map(|h| {
+            let name = format!("Monitor {}", h.index + 1);
+            Monitor {
+                head: h.index,
+                title: format!("{} – {name}", view.name),
+                picture: format!("{name} · {}", size(h)),
+                name,
+                shown: h.shown,
+            }
+        })
+        .collect()
+}
+
 /// The bar under a running machine's picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StatusBar {
@@ -387,12 +412,10 @@ pub fn status_bar(
         (false, true) => Some(format!("Captured, press {release} to release")),
         (false, false) => None,
     };
+    let head = view.heads.iter().find(|h| h.shown && h.active);
+    let monitor = monitors(view).into_iter().find(|m| m.shown);
     Some(StatusBar {
-        picture: view
-            .heads
-            .iter()
-            .find(|h| h.shown && h.active)
-            .map(|h| format!("{} × {}", h.width, h.height)),
+        picture: monitor.map(|m| m.picture).or(head.map(size)),
         pointer,
     })
 }
@@ -475,7 +498,21 @@ mod tests {
         let mut view = view(MachineState::Running, true);
         view.heads = vec![head(0, 640, false), head(1, 1280, true)];
         let bar = status_bar(&view, false, false, Platform::Linux).unwrap();
-        assert_eq!(bar.picture.as_deref(), Some("1280 × 1024"));
+        assert_eq!(bar.picture.as_deref(), Some("Monitor 2 · 1280 × 1024"));
+        let monitors = |v: &MachineView| {
+            let all = super::monitors(v).into_iter();
+            all.map(|m| (m.head, m.title, m.shown)).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            monitors(&view),
+            [
+                (0, "fuel – Monitor 1".to_string(), false),
+                (1, "fuel – Monitor 2".to_string(), true),
+            ]
+        );
+        // One picture is just the machine's.
+        view.heads[0].active = false;
+        assert_eq!(monitors(&view), []);
     }
 
     #[test]

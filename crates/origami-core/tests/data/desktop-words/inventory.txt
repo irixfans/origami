@@ -998,6 +998,7 @@
 "Installing"
 "Left running"
 "Made by an older Origami"
+"Monitor {}"
 "Needs upgrade"
 "No picture"
 "No picture yet"
@@ -1028,6 +1029,8 @@
 "{name} couldn't start"
 "{name} is open in its own window"
 "{name} is running outside this app."
+"{name} · {}"
+"{} – {name}"
 
 == origami-core/src/facade/surface.rs
 "Alt+Cmd+C"
@@ -1274,6 +1277,7 @@
 "Mode"
 "Model"
 "Modules"
+"Monitors"
 "More"
 "More keys"
 "More options"

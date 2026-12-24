@@ -533,17 +533,47 @@ pub struct OrigamiMachineView {
     /// The reason, when it says more than the state pill does.
     pub note: Option<String>,
     pub heads: Vec<OrigamiHeadView>,
+    /// The machine's screens to choose from; empty unless it has several.
+    pub monitors: Vec<OrigamiMonitor>,
     pub console: OrigamiConsoleView,
     /// Whether host audio is muted for this run; false once the machine stops.
     pub host_audio_muted: bool,
     pub operation: Option<u64>,
 }
 
+/// One screen of a machine that has several.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiMonitor {
+    pub head: u32,
+    /// Such as "Monitor 2".
+    pub name: String,
+    /// The machine's name and the monitor's, for a window and a screenshot.
+    pub title: String,
+    /// The name and the picture's size, for a status bar.
+    pub picture: String,
+    /// The machine's own view shows this one.
+    pub shown: bool,
+}
+
+impl From<f::Monitor> for OrigamiMonitor {
+    fn from(m: f::Monitor) -> Self {
+        OrigamiMonitor {
+            head: m.head,
+            name: m.name,
+            title: m.title,
+            picture: m.picture,
+            shown: m.shown,
+        }
+    }
+}
+
 impl From<f::MachineView> for OrigamiMachineView {
     fn from(v: f::MachineView) -> Self {
         let note = v.note().map(str::to_string);
         let shown = v.shown(false).into();
+        let monitors = f::monitors(&v).into_iter().map(Into::into).collect();
         Self {
+            monitors,
             key: v.key,
             name: v.name,
             product: v.product,

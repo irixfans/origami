@@ -419,11 +419,11 @@ pub fn ensure(app: &Rc<App>, entry: &Entry) -> Option<Rc<MachineUi>> {
         // Through the core, which also keeps frames coming while the machine waits to see a picture.
         let mm = m.clone();
         m.root.connect_map(move |_| {
-            let _ = mm.machine.set_visible(true);
+            let _ = mm.machine.set_visible(mm.head.get(), true);
         });
         let mm = m.clone();
         m.root.connect_unmap(move |_| {
-            let _ = mm.machine.set_visible(false);
+            let _ = mm.machine.set_visible(mm.head.get(), false);
         });
     }
     let hook = {

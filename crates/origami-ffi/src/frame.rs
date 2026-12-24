@@ -1584,6 +1584,8 @@ pub(crate) mod present {
         // SAFETY: the caller promises the handles stay valid until detach.
         let view = unsafe { View::attach_to(&gpu, host, width, height, scale, false) }
             .map_err(|e| Fail(Status::NoGpu, e))?;
+        // Kept even before the machine has a display, so one view closing never hides another.
+        let _ = machine.machine.set_visible(head, true);
         Ok(origami_view {
             inner: Mutex::new(Inner {
                 run: machine.machine.run_serial(),
@@ -1707,7 +1709,7 @@ pub(crate) mod present {
             if let Some(view) = &mut self.view {
                 view.set_visible(visible);
             }
-            self.machine.machine.set_visible(visible)?;
+            self.machine.machine.set_visible(self.head, visible)?;
             Ok(())
         }
 

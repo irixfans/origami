@@ -86,7 +86,7 @@ pub(crate) use machine::classify_exit;
 pub use machine::{
     BootConsole, CdChange, CdProblem, CdProblemKind, ConsoleChunk, ConsoleView, ExitReason,
     FrameHook, HeadView, HookId, Interruption, Machine, MachineNetworkChoice, MachineState,
-    MachineView, StartProblem, StartProblemKind, StopKind,
+    MachineView, Monitor, StartProblem, StartProblemKind, StopKind,
 };
 pub use modules::{CableRow, ModuleAction, ModuleEntry, ModuleKind, ModulePane, ModuleRow};
 pub use network::{
@@ -105,7 +105,7 @@ pub use settings::{
     DriveSetting, EngineRow, MachineSettings, Named, PipeSetting, ShareSetting,
 };
 pub use shown::{
-    file_manager, in_own_window, library_line, library_line_for, machine_card,
+    file_manager, in_own_window, library_line, library_line_for, machine_card, monitors,
     one_way_upgrade_warning, row, row_description, row_description_for, row_in_own_window,
     show_in_label, showing, state_label, status_bar, ActionKind, Card, CardAction, LibraryLine,
     OwnWindowPage, Row, ShownState, StateLabel, StatusBar, Tone,

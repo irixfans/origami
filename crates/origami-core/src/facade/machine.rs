@@ -195,6 +195,20 @@ const PLAIN: [&str; 8] = [
     ENDED,
 ];
 
+/// One screen of a machine that has several.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Monitor {
+    pub head: u32,
+    /// Such as "Monitor 2".
+    pub name: String,
+    /// The machine's name and the monitor's, for a window and a screenshot.
+    pub title: String,
+    /// The name and the picture's size, for a status bar.
+    pub picture: String,
+    /// The machine's own view shows this one.
+    pub shown: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineView {
     pub key: String,
@@ -413,7 +427,7 @@ pub(crate) struct MachineInner {
     /// How far the install guide is seen on this run's console.
     guide: Mutex<GuideSeen>,
     /// A picture a front end left behind for the next view, tied to the run it is from.
-    kept: Mutex<Option<Kept>>,
+    kept: Mutex<Vec<Kept>>,
     pub(crate) stage: Mutex<super::surface::Stage>,
     /// Holds a stage step from its facts to its result, so steps run in order.
     pub(crate) step: Mutex<()>,
@@ -427,6 +441,7 @@ pub(crate) struct MachineInner {
     /// (audio focus lost), and whether the engine was last told to be muted.
     host_audio: HostAudio,
     pub(crate) app_visible: AtomicBool,
+    visible_heads: Mutex<Vec<u32>>,
     /// The stage needs pictures to decide, shown or not.
     pub(crate) watching: AtomicBool,
 }
@@ -520,7 +535,7 @@ impl Machine {
                 hooks: Mutex::new(Arc::new(Vec::new())),
                 next_hook: AtomicU64::new(1),
                 guide: Mutex::default(),
-                kept: Mutex::new(None),
+                kept: Mutex::new(vec![]),
                 stage: Mutex::default(),
                 step: Mutex::new(()),
                 stepped: Mutex::new(None),
@@ -528,6 +543,7 @@ impl Machine {
                 asked_resets: AtomicU32::new(0),
                 host_audio: HostAudio::default(),
                 app_visible: AtomicBool::new(true),
+                visible_heads: Mutex::new(vec![]),
                 watching: AtomicBool::new(false),
             }),
         }
@@ -1543,7 +1559,11 @@ impl Machine {
         {
             return;
         }
-        *self.inner.kept.lock().unwrap() = Some(Kept { run, head, picture });
+        {
+            let mut kept = self.inner.kept.lock().unwrap();
+            kept.retain(|k| k.head != head);
+            kept.push(Kept { run, head, picture });
+        }
         let hooks = self.inner.hooks.lock().unwrap().clone();
         for hook in hooks.iter() {
             (hook.run)();
@@ -1561,13 +1581,9 @@ impl Machine {
     pub fn take_kept_picture(&self, head: u32) -> Option<Box<dyn std::any::Any + Send>> {
         let serial = self.inner.run.lock().unwrap().serial;
         let mut kept = self.inner.kept.lock().unwrap();
-        match kept.take() {
-            Some(k) if k.run == serial && k.head == head => Some(k.picture),
-            other => {
-                *kept = other.filter(|k| k.run == serial);
-                None
-            }
-        }
+        kept.retain(|k| k.run == serial);
+        let at = kept.iter().position(|k| k.head == head)?;
+        Some(kept.swap_remove(at).picture)
     }
 
     pub fn cursor(&self, head: usize, known_gen: u32) -> CoreResult<Option<CursorInfo>> {
@@ -1593,12 +1609,20 @@ impl Machine {
         }
     }
 
-    /// Tell the engine whether any view shows the machine. While hidden it
-    /// sends no frame wake-ups; showing it again wakes once if it changed.
-    pub fn set_visible(&self, visible: bool) -> CoreResult<()> {
+    /// Say whether a view shows `head`. With every head hidden the engine
+    /// sends no frame wake-ups; showing one again wakes once if it changed.
+    pub fn set_visible(&self, head: u32, visible: bool) -> CoreResult<()> {
+        let any = {
+            let mut views = self.inner.visible_heads.lock().unwrap();
+            views.retain(|h| *h != head);
+            if visible {
+                views.push(head);
+            }
+            !views.is_empty()
+        };
+        self.inner.app_visible.store(any, Ordering::Release);
         let frames = self.inner.frames()?;
-        self.inner.app_visible.store(visible, Ordering::Release);
-        frames.set_visible(visible || self.inner.watching.load(Ordering::Acquire));
+        frames.set_visible(any || self.inner.watching.load(Ordering::Acquire));
         Ok(())
     }
 
@@ -2116,7 +2140,7 @@ impl MachineInner {
         };
         if !matches!(state, MachineState::Running | MachineState::Paused) {
             // A picture of a run that has ended is of no use to a view of the next one.
-            *self.kept.lock().unwrap() = None;
+            self.kept.lock().unwrap().clear();
         }
         let (product, has_display) = {
             let model = self.model.lock().unwrap();
@@ -2491,7 +2515,7 @@ impl MachineInner {
             run.reservation = reservation;
             run.frames = frames;
             run.serial = RUNS.fetch_add(1, Ordering::Relaxed);
-            *self.kept.lock().unwrap() = None;
+            self.kept.lock().unwrap().clear();
             run.remote_display = remote_display;
         }
         // A wake that came before the frames were stored found nothing to take.

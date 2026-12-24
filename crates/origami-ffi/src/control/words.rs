@@ -115,6 +115,7 @@ mirror!(
     Model,
     ModuleLocation,
     Modules,
+    Monitors,
     More,
     Mute,
     Name,
