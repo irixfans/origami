@@ -7,6 +7,10 @@ New:
   shows them all. Choose one from the Monitors menu to open it in its own
   window. Android shows one at a time, with a button to switch. The apps
   showed only the first.
+- You can rename and clone a machine, in all four apps and with
+  `origami rename`. A clone gets its own disks, machine ID and Ethernet
+  address, and leaves out what two machines cannot share, such as port
+  forwards.
 
 Fixes:
 - Windows: when the guest changes resolution, the picture fills its window and
