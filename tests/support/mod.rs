@@ -275,6 +275,14 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            // The directory is about to go, and a CI runner keeps only this output.
+            for name in ["runner.log", "fake-qemu.log"] {
+                let log = fs::read(self.dir.join("logs").join(name)).unwrap_or_default();
+                let tail = &log[log.len().saturating_sub(4000)..];
+                eprintln!("--- {name}\n{}", String::from_utf8_lossy(tail));
+            }
+        }
         let stop = origami(&self.root)
             .arg("stop")
             .arg("-m")
