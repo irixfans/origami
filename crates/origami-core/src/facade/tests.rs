@@ -3383,6 +3383,22 @@ fn android_stale_delete_does_not_remove_a_recreated_machine() {
 }
 
 #[test]
+fn a_machine_that_is_being_changed_is_not_removed() {
+    let f = trashing_fixture();
+    let key = f.create("edited", "fake.1");
+    let change = origami_machine::control::lock_for_edit(Path::new(&key), "changing it").unwrap();
+    let error = f.core.remove_machine(&key).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Busy);
+    assert_eq!(
+        error.message,
+        "edited is being changed. Try again when that is finished."
+    );
+    assert!(Path::new(&key).join("machine.toml").is_file());
+    drop(change);
+    f.core.remove_machine(&key).unwrap();
+}
+
+#[test]
 fn only_a_machine_the_library_lists_is_removed() {
     let f = trashing_fixture();
     let (machine, _session) = f.started("kept");

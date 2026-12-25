@@ -1185,13 +1185,23 @@ impl Core {
                     format!("{name} is running. Power off to remove it."),
                 ));
             }
-            (self.inner.config.trash)(&entry).map_err(|error| {
+            let failed = |error: String| {
                 CoreError::new(
                     ErrorKind::Io,
                     format!("{name} could not be moved to the trash."),
                 )
                 .with_detail(error)
-            })?;
+            };
+            // A run or a change from another process holds this lock.
+            let lock = origami_machine::control::try_lock_for_edit(&target)
+                .map_err(|error| failed(error.to_string()))?
+                .ok_or_else(|| being_changed(name))?;
+            // Windows will not move a folder that holds an open file.
+            #[cfg(windows)]
+            drop(lock);
+            (self.inner.config.trash)(&entry).map_err(failed)?;
+            #[cfg(not(windows))]
+            drop(lock);
             self.inner.machines.lock().unwrap().remove(&target);
             self.inner.slot.raise(&[EventKind::Library]);
             Ok(removed)
@@ -1229,9 +1239,7 @@ impl Core {
             let remove = || {
                 let _lock = origami_machine::control::try_lock_for_edit(&target)
                     .map_err(CoreError::machine)?
-                    .ok_or_else(|| {
-                        CoreError::new(ErrorKind::Busy, "Stop the machine before deleting it.")
-                    })?;
+                    .ok_or_else(|| being_changed(&removed.name))?;
                 (self.inner.config.trash)(&entry).map_err(|error| {
                     CoreError::new(
                         ErrorKind::Io,
@@ -1410,6 +1418,14 @@ impl Core {
     pub fn commands(&self) -> Vec<Command> {
         commands::table()
     }
+}
+
+/// Another holder has the machine's edit lock.
+fn being_changed(name: &str) -> CoreError {
+    CoreError::new(
+        ErrorKind::Busy,
+        format!("{name} is being changed. Try again when that is finished."),
+    )
 }
 
 /// Another process's runner holds the lock and has a run record; an edit
