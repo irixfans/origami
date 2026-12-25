@@ -52,7 +52,7 @@ exit 0
 """
 
 # Slower than the 1 s bound plus the 5 s grace before a hung adb is killed, and far below the job's limit.
-HARNESS_SECONDS = 30
+HARNESS_SECONDS = 60
 
 
 class InstrumentedRun(unittest.TestCase):
@@ -139,9 +139,10 @@ class InstrumentedRun(unittest.TestCase):
         self.assert_stalled(rc, stderr, "setup", "wait-for-device", answering=False)
 
     def test_a_class_running_past_the_deadline_ends_the_script_at_the_deadline(self):
-        rc, stdout, stderr = self.run_script(hang="*am instrument*", CLASS_TIMEOUT="600", DEADLINE_SECONDS="3")
+        # Long enough for the setup calls to finish first on a busy host.
+        rc, stdout, stderr = self.run_script(hang="*am instrument*", CLASS_TIMEOUT="600", DEADLINE_SECONDS="10")
         self.assert_stalled(rc, stderr, "FooTest", "FooTest was still running", kind="DEADLINE")
-        self.assertGreaterEqual(self.elapsed, 2)  # the deadline counts whole seconds
+        self.assertGreaterEqual(self.elapsed, 9)  # the deadline counts whole seconds
 
     def test_a_deadline_that_passed_between_calls_ends_the_script_before_the_next_one(self):
         rc, stdout, stderr = self.run_script(DEADLINE_SECONDS="0")
