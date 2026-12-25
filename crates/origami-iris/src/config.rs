@@ -279,6 +279,13 @@ pub(crate) fn render(
         // iris saves an Indigo2's clock chip, which QEMU's machine has no file for.
         let spare = || run.state.join("state/iris-nvram.raw");
         let path = store.map_or_else(spare, |store| state_path(run.state, store));
+        // Only an O2 names its flash here. Such an iris has it in `nvram`, and the
+        // clock chip beside it, where `Clocks` puts it.
+        let key = match key {
+            "machine.flash" if iris.assumed => "nvram",
+            "machine.rtc" if iris.assumed => continue,
+            key => key,
+        };
         match key.strip_prefix("machine.") {
             Some(key) => machine.insert(key.into(), text(&path).into()),
             None => config.insert(key.into(), text(&path).into()),
@@ -287,7 +294,7 @@ pub(crate) fn render(
     if let Some(port) = run.l1_port {
         machine.insert("l1_port".into(), i64::from(port).into());
     }
-    if model.lists_modules() {
+    if model.lists_modules() && !iris.assumed {
         let modules = build.modules.iter().map(|module| {
             let nodes = module
                 .nodes
@@ -307,7 +314,10 @@ pub(crate) fn render(
         let cables = cables.map(|cable| table([("ends", cable.ends.to_vec().into())]));
         config.insert("cables".into(), cables.collect::<Vec<_>>().into());
     } else {
-        machine.insert("cpus".into(), i64::from(build.cpus).into());
+        machine.insert("cpus".into(), i64::from(build.cpus_per_node[0]).into());
+        if model.lists_modules() {
+            machine.insert("nodes".into(), i64::from(build.nodes).into());
+        }
     }
     config.insert("machine".into(), machine.into());
     if file.network.mode == "user" && !file.network.forward.is_empty() {

@@ -59,7 +59,7 @@ fn run_applies_the_first_boot_console_before_it_starts_the_machine() {
     assert_eq!(console_after_stop(root, &machine), "console=d");
 }
 
-/// An iris too old to say what it builds has changed nothing by the time it is refused.
+/// A program that is not a working iris has changed nothing by the time it is refused.
 #[cfg(unix)]
 #[test]
 fn a_refused_iris_leaves_the_first_boot_settings_pending() {
@@ -68,13 +68,28 @@ fn a_refused_iris_leaves_the_first_boot_settings_pending() {
     let root = root.path();
     let machine = headless(root);
     let iris = root.join("iris");
-    fs::write(&iris, "#!/bin/sh\necho 'octane_ip30  SGI Octane'\n").unwrap();
-    fs::set_permissions(&iris, fs::Permissions::from_mode(0o755)).unwrap();
     let kept =
         || ["machine.toml", "state/nvram0.raw"].map(|file| fs::read(machine.join(file)).unwrap());
     let before = kept();
     let path = machine.to_str().unwrap();
-    for start in [&["run", "-m", path][..], &["serve", path]] {
+    let starts = [&["run", "-m", path][..], &["serve", path]];
+    let programs = [
+        ("", "is not iris"),
+        ("echo '--config --machine'; exit 1", "--help failed"),
+        ("echo '--config --machine --json'", "did not describe"),
+        ("echo '--config --machine'", "too old"),
+    ];
+    let mut cases = vec![(starts[0], "failed to run"), (starts[1], "failed to run")];
+    cases.extend(
+        starts
+            .iter()
+            .flat_map(|s| programs.map(|(_, why)| (*s, why))),
+    );
+    for (start, why) in cases {
+        if let Some((script, _)) = programs.iter().find(|p| p.1 == why) {
+            fs::write(&iris, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&iris, fs::Permissions::from_mode(0o755)).unwrap();
+        }
         let output = support::origami(root)
             .args(start)
             .args(["--engine", "iris", "--iris"])
@@ -82,7 +97,7 @@ fn a_refused_iris_leaves_the_first_boot_settings_pending() {
             .output()
             .unwrap();
         let error = String::from_utf8_lossy(&output.stderr);
-        assert!(error.contains("does not describe its machines"), "{error}");
+        assert!(error.contains(why), "{error}");
         assert!(kept() == before, "{start:?} changed the machine");
     }
 }

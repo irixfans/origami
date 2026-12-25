@@ -684,8 +684,7 @@ mod tests {
         });
         origami_machine::write_machine(source, &file).unwrap();
         // iris and QEMU take the later of their two copies of an O2's clock RAM.
-        let chip = "state/node0-flash.raw.rtc";
-        fs::write(source.join(chip), b"iris").unwrap();
+        let chip = "state/nvram0.raw";
         let saved = std::time::UNIX_EPOCH + std::time::Duration::from_secs(9);
         let file_of = |dir: &std::path::Path| fs::File::options().write(true).open(dir.join(chip));
         file_of(source).unwrap().set_modified(saved).unwrap();

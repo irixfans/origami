@@ -2,15 +2,19 @@
 //! beside the chip's RAM, in `<store>.raw.clock`, and QEMU in the store
 //! `<store>-clock`, as a tag naming the chip, the host's time and a DS1685's own.
 
+use origami_machine::clock::{adopt_o2_chip, lend_o2_chip, pass, read, saved_at, write};
 use origami_machine::stores::state_path;
 use origami_machine::{Build, Result};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Passes the chips on when the machine has stopped: hold it while iris runs,
 /// and drop it before the machine's lock.
-pub struct Clocks(Vec<Pair>);
+pub struct Clocks {
+    pairs: Vec<Pair>,
+    /// Where iris has an O2's chip beside the flash.
+    lent: Option<PathBuf>,
+}
 
 struct Pair {
     iris: PathBuf,
@@ -20,9 +24,9 @@ struct Pair {
 }
 
 impl Clocks {
-    /// Give iris, whose files are in `run`, the clocks of the machine in `dir`.
-    /// A run with files of its own gives nothing back.
-    pub fn take(dir: &Path, run: &Path, build: &Build) -> Result<Self> {
+    /// Give iris, whose files are in `run`, the clocks of the machine in `dir`. A run with files
+    /// of its own gives none back. `beside_flash` is an iris without `machine.rtc`.
+    pub fn take(dir: &Path, run: &Path, build: &Build, beside_flash: bool) -> Result<Self> {
         let mut pairs = vec![];
         for store in &build.stores {
             // The one store QEMU keeps a clock beside too.
@@ -45,7 +49,17 @@ impl Clocks {
             pass(&pair.ours, &pair.iris)?;
             pair.before = pair.ram_saved();
         }
-        Ok(Self(if dir == run { pairs } else { vec![] }))
+        let lent = (beside_flash && build.product == "o2").then(|| run.join("state"));
+        if let Some(state) = &lent {
+            lend_o2_chip(state)?;
+        }
+        Ok(match dir == run {
+            true => Self { pairs, lent },
+            false => Self {
+                pairs: vec![],
+                lent: None,
+            },
+        })
     }
 }
 
@@ -64,8 +78,9 @@ pub(crate) fn forget_flash_record(dir: &Path, run: &Path, build: &Build) -> Resu
 
 impl Drop for Clocks {
     fn drop(&mut self) {
-        for pair in &self.0 {
-            if let Err(error) = pair.take_back() {
+        let chip = self.lent.iter().map(|state| adopt_o2_chip(state, state));
+        for result in chip.chain(self.pairs.iter().map(Pair::take_back)) {
+            if let Err(error) = result {
                 eprintln!("warning: QEMU will not see the guest's clock: {error}");
             }
         }
@@ -76,22 +91,9 @@ impl Pair {
     fn take_back(&self) -> Result<()> {
         pass(&self.iris, &self.ours)?;
         match self.ram_saved() {
-            Some(saved) if self.before != Some(saved) => self.date(saved),
+            Some(saved) if self.before != Some(saved) => date(&self.ours, saved),
             _ => Ok(()),
         }
-    }
-
-    /// iris keeps an old record while the guest has not set the clock, and some
-    /// builds stamp a fixed date. One without the guest's time has to say when the
-    /// RAM was saved, or QEMU would add the time of the run again.
-    fn date(&self, saved: SystemTime) -> Result<()> {
-        let mut record = read(&self.ours)?;
-        let seconds = saved.duration_since(UNIX_EPOCH)?.as_secs() as i64;
-        if record.len() == 16 && saved_at(&record).is_some_and(|at| at < seconds) {
-            record[8..].copy_from_slice(&seconds.to_le_bytes());
-            write(&self.ours, &record)?;
-        }
-        Ok(())
     }
 
     /// When the RAM whose time this is was last saved.
@@ -101,60 +103,15 @@ impl Pair {
     }
 }
 
-/// Copy the clock in `from` to `to` where it is the later.
-fn pass(from: &Path, to: &Path) -> Result<()> {
-    let clock = read(from)?;
-    if saved_at(&clock) > saved_at(&read(to)?) {
-        write(to, &clock)?;
+/// iris keeps an old record while the guest has not set the clock. One without the guest's time
+/// has to say when the RAM was `saved`, or QEMU would add the time of the run again.
+fn date(record: &Path, saved: SystemTime) -> Result<()> {
+    let mut bytes = read(record)?;
+    let seconds = saved.duration_since(UNIX_EPOCH)?.as_secs() as i64;
+    if bytes.len() == 16 && saved_at(&bytes).is_some_and(|at| at < seconds) {
+        bytes[8..].copy_from_slice(&seconds.to_le_bytes());
+        write(record, &bytes)?;
     }
-    Ok(())
-}
-
-/// When a clock was saved; None for the zeros of a new store.
-fn saved_at(bytes: &[u8]) -> Option<i64> {
-    let (tag, rest) = bytes.split_first_chunk::<8>()?;
-    let time = rest.first_chunk::<8>()?;
-    (*tag != [0; 8]).then(|| i64::from_le_bytes(*time))
-}
-
-/// An O2 made before `machine.rtc` can have its chip in iris's own files, named
-/// after the flash: move it from `dir` to where the run in `run` has it.
-fn adopt_o2_chip(dir: &Path, run: &Path) -> Result<()> {
-    let old = |name: &str| dir.join(format!("node0-flash.raw.{name}"));
-    let (ram, clock) = (old("rtc"), old("rtc.clock"));
-    let ours = dir.join("nvram0.raw");
-    let (theirs, mut kept) = (read(&ram)?, read(&ours)?);
-    let written = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
-    if kept.iter().all(|&b| b == 0) {
-        kept.clone_from(&theirs);
-    } else if theirs.len() == kept.len() && written(&ram) > written(&ours) {
-        // iris kept only the century of the RAM's second bank.
-        kept[..0x80].copy_from_slice(&theirs[..0x80]);
-        kept[0x88] = theirs[0x88];
-    }
-    if !theirs.is_empty() {
-        write(&run.join("nvram0.raw"), &kept)?;
-    }
-    pass(&clock, &run.join("nvram0.raw.clock"))?;
-    for old in [ram, clock] {
-        if dir == run && old.exists() {
-            std::fs::remove_file(old)?;
-        }
-    }
-    Ok(())
-}
-
-fn read(path: &Path) -> Result<Vec<u8>> {
-    match std::fs::read(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-        read => read.map_err(|error| format!("cannot read {}: {error}", path.display()).into()),
-    }
-}
-
-fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
-    file.write_all(bytes)?;
-    file.persist(path).map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -183,12 +140,12 @@ mod tests {
 
         // A store QEMU has yet to write gives iris nothing.
         std::fs::write(&qemu, [0; 24]).unwrap();
-        drop(Clocks::take(dir.path(), dir.path(), octane2).unwrap());
+        drop(Clocks::take(dir.path(), dir.path(), octane2, false).unwrap());
         assert!(!iris.exists());
         assert_eq!(std::fs::read(&qemu).unwrap(), [0; 24]);
 
         std::fs::write(&qemu, record(100)).unwrap();
-        let clocks = Clocks::take(dir.path(), dir.path(), octane2).unwrap();
+        let clocks = Clocks::take(dir.path(), dir.path(), octane2, false).unwrap();
         assert_eq!(std::fs::read(&iris).unwrap(), record(100));
         std::fs::write(&iris, record(200)).unwrap();
         drop(clocks);
@@ -196,19 +153,19 @@ mod tests {
 
         // What iris kept is never put back in time.
         std::fs::write(&qemu, record(150)).unwrap();
-        drop(Clocks::take(dir.path(), dir.path(), octane2).unwrap());
+        drop(Clocks::take(dir.path(), dir.path(), octane2, false).unwrap());
         assert_eq!(std::fs::read(&iris).unwrap(), record(200));
 
         // A Fuel's record ends with the time of the save.
         let fuel = builds.iter().find(|b| b.product == "fuel").unwrap();
         let short = [&b"M48TREF1"[..], &300_i64.to_le_bytes()].concat();
         std::fs::write(&qemu, &short).unwrap();
-        drop(Clocks::take(dir.path(), dir.path(), fuel).unwrap());
+        drop(Clocks::take(dir.path(), dir.path(), fuel, false).unwrap());
         assert_eq!(std::fs::read(&iris).unwrap(), short);
 
         // iris saved the chip's RAM, and left the record or stamped an old date.
         for (stamp, save) in [(None, 900), (Some(1000_i64), 1200_i64)] {
-            let clocks = Clocks::take(dir.path(), dir.path(), fuel).unwrap();
+            let clocks = Clocks::take(dir.path(), dir.path(), fuel, false).unwrap();
             if let Some(stamp) = stamp {
                 let short = [&b"M48TREF1"[..], &stamp.to_le_bytes()].concat();
                 std::fs::write(&iris, short).unwrap();
@@ -221,9 +178,9 @@ mod tests {
         }
 
         let indy = builds.iter().find(|b| b.product == "indy").unwrap();
-        assert!(Clocks::take(dir.path(), dir.path(), indy)
+        assert!(Clocks::take(dir.path(), dir.path(), indy, false)
             .unwrap()
-            .0
+            .pairs
             .is_empty());
     }
 
@@ -247,11 +204,11 @@ mod tests {
             // A run with files of its own leaves the machine's as they are.
             let run = tempfile::tempdir().unwrap();
             std::fs::create_dir(run.path().join("state")).unwrap();
-            drop(Clocks::take(dir.path(), run.path(), &o2).unwrap());
+            drop(Clocks::take(dir.path(), run.path(), &o2, false).unwrap());
             assert_eq!(std::fs::read(file("nvram0.raw")).unwrap(), ours);
             assert!(file("node0-flash.raw.rtc").exists());
 
-            drop(Clocks::take(dir.path(), dir.path(), &o2).unwrap());
+            drop(Clocks::take(dir.path(), dir.path(), &o2, false).unwrap());
             for dir in [&state, &run.path().join("state")] {
                 let chip = std::fs::read(dir.join("nvram0.raw")).unwrap();
                 assert_eq!((chip[0], chip[0x88], chip[0x90]), (3, 3, second_bank));

@@ -1615,6 +1615,10 @@
 "{} already holds a board"
 "{} takes no {id}; it takes {}"
 
+== origami-machine/src/clock.rs
+"cannot read {}: {error}"
+"cannot take back the clock chip iris left in {state}: {error}"
+
 == origami-machine/src/console.rs
 "guest did not reach {} within {} seconds; machine remains running"
 "guest serial console closed"

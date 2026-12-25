@@ -219,6 +219,7 @@ pub fn try_lock_for_edit(dir: &Path) -> Result<Option<EditLock>> {
     let _ = fs::remove_file(dir.join("state/runner.pid"));
     // Before anything is read: a change cut short may have the wrong names.
     crate::files::settle(dir)?;
+    crate::clock::settle(dir)?;
     Ok(Some(EditLock(file, Some(dunce::canonicalize(dir)?))))
 }
 

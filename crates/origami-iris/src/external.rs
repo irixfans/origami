@@ -42,6 +42,11 @@ impl FlagSet {
             .stderr(Stdio::piped())
             .output()
             .map_err(|e| format!("failed to run {} --help: {e}", bin.display()))?;
+        if !out.status.success() {
+            let said = String::from_utf8_lossy(&out.stderr);
+            let (bin, status) = (bin.display(), out.status);
+            return Err(format!("{bin} --help failed ({status}): {}", said.trim()).into());
+        }
         let text = format!(
             "{}\n{}",
             String::from_utf8_lossy(&out.stdout),
@@ -72,17 +77,37 @@ impl FlagSet {
 /// settings of another engine's machine say nothing to iris and are left out.
 pub fn resolve(iris: &Arc<Iris>, file: &MachineFile) -> Result<Build> {
     let machines = describe::description(iris);
-    let problems = machines.check(file).into_iter();
+    let mut problems = machines.check(file);
+    // A setting that only QEMU has does no harm here.
+    problems.retain(|problem| problem.code != "setting");
+    if problems.is_empty() {
+        problems = machines.board_problems(&machines.build(&file.machine)?, file);
+    }
     let problems: Vec<_> = problems
-        .filter(|problem| problem.code != "setting")
-        .map(|problem| problem.message)
+        .into_iter()
+        .map(|problem| match &*problem.code {
+            "module" => format!("{}: {}", problem.part, problem.message),
+            _ => problem.message,
+        })
         .collect();
     if !problems.is_empty() {
         return Err(format!("iris cannot run this machine: {}", problems.join("; ")).into());
     }
     let build = machines.build(&file.machine)?;
-    config::check_drives(&iris.model(&build)?, file)?;
+    let model = iris.model(&build)?;
+    config::check_drives(&model, file)?;
     config::check_network(file)?;
+    let per_node = &build.cpus_per_node;
+    if iris.assumed && per_node.iter().any(|cpus| *cpus != per_node[0]) {
+        return Err(format!(
+            "this iris takes no list of modules, so every node board has to have the same \
+             number of processors, not {per_node:?}"
+        )
+        .into());
+    }
+    if let Some(odd) = model.odd_cable(&build).filter(|_| iris.assumed) {
+        return Err(odd.into());
+    }
     Ok(build)
 }
 
@@ -312,12 +337,22 @@ fn resolve_forwards(file: &MachineFile, guest_stream: Option<&str>) -> Result<Ve
 }
 
 /// Have iris itself look the configuration over before it is started.
-fn validate(bin: &Path, config: &Path, rendered: &Rendered) -> Result<()> {
-    let asked = Command::new(bin)
-        .arg("--config")
-        .arg(config)
-        .args(["--validate", "--json"])
-        .output()?;
+fn validate(bin: &Path, flags: &FlagSet, config: &Path, rendered: &Rendered) -> Result<()> {
+    if !flags.has("--validate") {
+        eprintln!("warning: this iris cannot check the machine before it starts");
+        return Ok(());
+    }
+    let mut check = Command::new(bin);
+    check.arg("--config").arg(config).arg("--validate");
+    if !flags.has("--json") {
+        let asked = check.output()?;
+        let said = String::from_utf8_lossy(&asked.stderr);
+        return match asked.status.success() {
+            true => Ok(()),
+            false => Err(format!("iris cannot run this machine: {}", said.trim()).into()),
+        };
+    }
+    let asked = check.arg("--json").output()?;
     let mut reply: Value = serde_json::from_slice(&asked.stdout).map_err(|error| {
         let said = String::from_utf8_lossy(&asked.stderr);
         format!(
@@ -638,7 +673,7 @@ pub fn launch(
         return Err(format!("iris binary not found: {}", opts.bin.display()).into());
     }
     let flags = FlagSet::probe(&opts.bin)?;
-    let iris = Iris::of(&opts.bin)?;
+    let iris = Iris::of(&opts.bin, &flags)?;
     let build = resolve(&iris, file)?;
     let names = iris.model(&build)?.names;
     fs::create_dir_all(state_dir.join("state"))?;
@@ -649,7 +684,7 @@ pub fn launch(
     }
 
     prepare_stores(dir, state_dir, &build)?;
-    let clocks = crate::clock::Clocks::take(dir, state_dir, &build)?;
+    let clocks = crate::clock::Clocks::take(dir, state_dir, &build, iris.assumed)?;
     let l1_port = match names.l1 {
         true => Some(origami_machine::control::free_port()?),
         false => None,
@@ -680,7 +715,7 @@ pub fn launch(
     let rendered = config::render(&iris, &build, file, &MachineDir::new(dir), run)?;
     let config_path = state_dir.join("state/iris.toml");
     fs::write(&config_path, &rendered.text)?;
-    validate(&opts.bin, &config_path, &rendered)?;
+    validate(&opts.bin, &flags, &config_path, &rendered)?;
     let keep_overlays = !opts.prom_only && needs_own_overlay(file, dir, state_dir, opts.ephemeral)?;
     let ci = !keep_overlays || flags.has("--ci-keep-overlays");
     if !ci {
@@ -987,8 +1022,17 @@ mod tests {
         file: &MachineFile,
         ephemeral: bool,
     ) -> Result<toml::Table> {
-        let iris = Iris::built_in();
-        let build = resolve(&iris, file)?;
+        render_for(&Iris::built_in(), dir, state, file, ephemeral)
+    }
+
+    fn render_for(
+        iris: &Arc<Iris>,
+        dir: &Path,
+        state: &Path,
+        file: &MachineFile,
+        ephemeral: bool,
+    ) -> Result<toml::Table> {
+        let build = resolve(iris, file)?;
         fs::create_dir_all(state.join("state"))?;
         prepare_stores(dir, state, &build)?;
         let staged = disks(dir, state, file, ephemeral)?;
@@ -1003,7 +1047,7 @@ mod tests {
             guest: None,
             drives: images(dir, &staged, ephemeral),
         };
-        let rendered = config::render(&iris, &build, file, &MachineDir::new(dir), run)?;
+        let rendered = config::render(iris, &build, file, &MachineDir::new(dir), run)?;
         Ok(rendered.text.parse()?)
     }
 
@@ -1132,7 +1176,7 @@ mod tests {
         let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/src/machines.json");
         let script = format!(
             "case \"$*\" in\n\
-             --help) echo '  --ci'; echo '  --ci-socket <P>'; exit;;\n\
+             --help) echo '--config --machine --validate --json --ci --ci-socket <P>'; exit;;\n\
              '--machine help'*) exec cat {kept};;\n\
              *--validate*) echo '{{\"problems\": []}}'; exit;;\n\
              esac\n{script}"
@@ -1142,18 +1186,185 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn an_iris_that_does_not_describe_itself_is_refused() {
+    fn an_iris_that_cannot_describe_itself_is_told_from_a_program_that_fails() {
         let dir = tempfile::tempdir().unwrap();
-        let old = program(dir.path(), "echo 'indy_ip24  SGI Indy'");
-        let error = Iris::of(&old).unwrap_err().to_string();
-        assert!(error.contains("does not describe its machines"), "{error}");
-        let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/src/machines.json");
-        let new = program(dir.path(), &format!("cat {kept}"));
-        assert!(resolve(
-            &Iris::of(&new).unwrap(),
-            &machine("indy", &[1], "r4400-150mhz")
-        )
-        .is_ok());
+        let of = |bin: &Path| FlagSet::probe(bin).and_then(|flags| Iris::of(bin, &flags));
+        assert!(of(&dir.path().join("gone")).is_err());
+        let that = iris_that(dir.path(), "");
+        assert!(!of(&that).unwrap().assumed);
+        let of = |script: &str| of(&program(dir.path(), script));
+        for (script, why) in [
+            ("exit 0", "is not iris"),
+            ("echo '--config --machine'; kill -9 $$", "--help failed"),
+            ("echo '--config --machine --json'", "did not describe"),
+            ("echo '--config --machine'", "too old"),
+        ] {
+            let error = of(script).unwrap_err().to_string();
+            assert!(error.contains(why), "{error}");
+        }
+        assert!(of("echo '--config --machine --device'").unwrap().assumed);
+    }
+
+    #[test]
+    fn an_iris_that_cannot_describe_itself_gets_the_keys_it_has() {
+        let iris = Arc::new(Iris::assumed());
+        let dir = tempfile::tempdir().unwrap();
+        let config = |file: &MachineFile| render_for(&iris, dir.path(), dir.path(), file, false);
+        let o2 = config(&machine("o2", &[1], "r5000-180mhz-0mb")).unwrap();
+        let flash = o2["nvram"].as_str().unwrap();
+        assert!(flash.ends_with("/state/node0-flash.raw"), "{flash}");
+        assert!(o2["machine"].get("flash").is_none() && o2["machine"].get("rtc").is_none());
+
+        for (product, nodes, processor) in [
+            ("origin200", None, "r10000-180mhz-1mb"),
+            ("origin2000-deskside", Some(1), "r10000-180mhz-1mb"),
+        ] {
+            let origin = config(&machine(product, &[2], processor)).unwrap();
+            assert!(origin.get("modules").is_none());
+            let count = |key: &str| origin["machine"].get(key).and_then(|n| n.as_integer());
+            assert_eq!((count("nodes"), count("cpus")), (nodes, Some(2)));
+        }
+    }
+
+    /// Two C-bricks at `at` with `nodes` processors each, an I-brick, and `more`.
+    fn bricks(at: [&str; 2], nodes: [u32; 2], more: &str) -> MachineFile {
+        let brick = |i: usize| {
+            let (at, n) = (at[i], nodes[i]);
+            format!("[[module]]\nat = \"{at}\"\ntype = \"c-brick\"\nnodes = [{n}]\n")
+        };
+        let text = format!(
+            "format = 6\nproduct = \"origin3200\"\nmemory_per_node = \"1024MiB\"\n{}{}\
+             [[module]]\nat = \"001i14\"\ntype = \"i-brick\"\n{more}",
+            brick(0),
+            brick(1)
+        );
+        MachineFile::parse(&text).unwrap()
+    }
+
+    /// `nodes` and `cpus` say no more than how many node boards and processors there are.
+    #[test]
+    fn what_those_keys_cannot_say_is_refused_by_name() {
+        let iris = Arc::new(Iris::assumed());
+        let usual = ["001c04", "001c07"];
+        let build = resolve(&iris, &bricks(usual, [2, 2], "")).unwrap();
+        assert_eq!(iris.moved(&build), None);
+        for (at, places) in [
+            (["002c04", "001c07"], "001c07, 001i14, 002c04"),
+            (["002c13", "002c10"], "001i14, 002c10, 002c13"),
+        ] {
+            let build = resolve(&iris, &bricks(at, [2, 2], "")).unwrap();
+            let moved = iris.moved(&build).unwrap();
+            assert!(moved.contains(places), "{moved}");
+        }
+
+        let module =
+            |at: &str, kind: &str| format!("[[module]]\nat = \"{at}\"\ntype = \"{kind}\"\n");
+        let mut card = bricks(usual, [2, 2], "");
+        card.board.push(origami_machine::OptionBoard {
+            slot: "001i14/pci3".into(),
+            board: "menet".into(),
+        });
+        let mut both = card.clone();
+        let inputs = &mut both.machine.inputs;
+        inputs.insert("dip-switches".into(), "verbose".into());
+        let mut parts = bricks(usual, [2, 2], "");
+        parts.machine.modules[0].partition = Some(1);
+        for (file, named) in [
+            (bricks(usual, [4, 2], ""), "[4, 2]"),
+            (
+                bricks(usual, [2, 2], &module("001i20", "i-brick")),
+                "001i20: ",
+            ),
+            (
+                bricks(usual, [2, 2], &module("001r28", "r-brick")),
+                "001r28: ",
+            ),
+            (
+                bricks(
+                    usual,
+                    [2, 2],
+                    "[[cable]]\nends = [\"001c04/xio\", \"001i14/b\"]\n",
+                ),
+                "standard cabling",
+            ),
+            (card, "001i14/pci3"),
+            (both, "001i14/pci3"),
+            (parts, "001c04: "),
+        ] {
+            let error = resolve(&iris, &file).unwrap_err().to_string();
+            assert!(error.contains(named), "{named}: {error}");
+        }
+    }
+
+    fn cable(a: &str, b: &str) -> String {
+        format!("[[cable]]\nends = [\"{a}\", \"{b}\"]\n")
+    }
+
+    /// `bricks` with the I-brick cabled to `i_brick`, or by no cable of its own.
+    fn cabled(at: [&str; 2], i_brick: &str) -> MachineFile {
+        let link = cable(&format!("{}/link", at[1]), &format!("{}/link", at[0]));
+        let more = match i_brick {
+            "" => String::new(),
+            on => link + &cable(&format!("{on}/xio"), "001i14/a"),
+        };
+        bricks(at, [2, 2], &more)
+    }
+
+    /// Such an iris has the I-brick on 001c04, its first C-brick.
+    #[test]
+    fn an_i_brick_on_the_other_c_brick_is_refused() {
+        let iris = Arc::new(Iris::assumed());
+        let (rows, back) = (["001c04", "001c07"], ["001c07", "001c04"]);
+        for file in [
+            cabled(rows, "001c04"),
+            cabled(back, "001c04"),
+            cabled(["001c04", "002c07"], "001c04"),
+        ] {
+            resolve(&iris, &file).unwrap();
+        }
+        for (file, said) in [
+            (cabled(rows, "001c07"), "the i-brick on 001c04"),
+            (cabled(back, ""), "List 001c04 first, or give the cables"),
+            (
+                cabled(["001c04", "002c07"], "002c07"),
+                "the i-brick on 001c04",
+            ),
+            (cabled(["001c07", "002c04"], ""), "no other brick on 001c07"),
+        ] {
+            resolve(&Iris::built_in(), &file).unwrap();
+            let error = resolve(&iris, &file).unwrap_err().to_string();
+            assert!(error.contains(said), "{said}: {error}");
+        }
+    }
+
+    /// Such an iris has the V-brick on 001c07, its second C-brick.
+    #[test]
+    fn a_v_brick_on_the_other_c_brick_is_refused() {
+        let iris = Arc::new(Iris::assumed());
+        let onyx = |at, i_brick: &str, v_brick: &str| {
+            let mut file = cabled(at, i_brick);
+            file.machine.product = "onyx3000".into();
+            let text = "[[module]]\nat = \"001x10\"\ntype = \"v-brick\"\n".to_owned()
+                + &cable(&format!("{v_brick}/xio"), "001x10/a");
+            let more = bricks(at, [2, 2], &text).machine;
+            file.machine.modules = more.modules;
+            file.machine.cables.extend(more.cables);
+            let machines = describe::description(&Iris::built_in());
+            let build = machines.build(&file.machine).unwrap();
+            file.pipe = origami_machine::graphics::select(&build, &Default::default()).unwrap();
+            file
+        };
+        let rows = ["001c04", "001c07"];
+        resolve(&iris, &onyx(rows, "001c04", "001c07")).unwrap();
+        resolve(&iris, &onyx(["002c04", "001c07"], "002c04", "001c07")).unwrap();
+        for file in [
+            onyx(["002c04", "001c07"], "001c07", "002c04"),
+            onyx(rows, "001c07", "001c04"),
+        ] {
+            resolve(&Iris::built_in(), &file).unwrap();
+            let error = resolve(&iris, &file).unwrap_err().to_string();
+            assert!(error.contains("-brick on 001c0"), "{error}");
+        }
     }
 
     #[test]
@@ -1180,11 +1391,17 @@ mod tests {
             dir.path(),
             r#"echo '{"problems": [{"code": "missing_file", "key": "devices[4].path", "message": "no such file"}]}'"#,
         );
-        let error = validate(&bin, Path::new("/c"), &rendered.unwrap()).unwrap_err();
-        assert!(
-            error.to_string().ends_with("drive/disk1: no such file"),
-            "{error}"
-        );
+        let rendered = rendered.unwrap();
+        let check = |bin: &Path, flags: &str| {
+            validate(bin, &FlagSet::parse(flags), Path::new("/c"), &rendered)
+        };
+        let error = check(&bin, "--validate --json").unwrap_err().to_string();
+        assert!(error.ends_with("drive/disk1: no such file"), "{error}");
+        // An iris that answers in words alone.
+        let bin = program(dir.path(), "echo 'hdd /gone.raw: no such file' >&2; exit 1");
+        let error = check(&bin, "--validate").unwrap_err().to_string();
+        assert!(error.ends_with("hdd /gone.raw: no such file"), "{error}");
+        check(&bin, "").unwrap();
     }
 
     /// The machine's own PROM, under the name its file has where the module is listed.

@@ -50,7 +50,7 @@ New:
 - Debugging: `origami debug gdb` works on a running machine started without
   `--gdb`, so a hang can be debugged without a restart.
 - `debug status`, `pause`, `resume`, `regs`, `mem` and `hang` work on machines
-  that run on the built-in iris. `debug tlb` works on an external iris.
+  that run on the built-in iris. `debug tlb` works on a separate iris.
 - `run --icount off` runs a machine without instruction counting. On an O2 it
   also turns on `timer-cpu-time`, which could not be used before.
   `info --command` takes `--icount` too.
@@ -95,9 +95,12 @@ Fixed:
   when a machine has none.
 - The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.
 - An input that a machine takes per board, such as Prism's `l1-type-code`, reaches QEMU.
-- `run --iris BIN` needs an iris that answers `--machine help --json`, and offers what
-  that iris can build. An older one is refused.
-- An external iris refuses a machine with a tape drive, or with a network mode iris lacks.
+- `run --iris BIN` offers what that iris says it can build. One that cannot say, such as
+  iris's main branch, runs with a warning. One from before `[[devices]]` is refused.
+- A separate iris refuses option boards and partitions, which it left out. One that takes no
+  list of modules refuses unequal node boards, which all got the first one's processors, and
+  other cabling than its own.
+- A separate iris refuses a machine with a tape drive, or with a network mode iris lacks.
   It left out the tape and used NAT.
 - What iris finds wrong with a machine is said of the machine's own part, such as
   `drive/disk1`, before the machine starts.
@@ -105,12 +108,12 @@ Fixed:
   used to start QEMU without saying so.
 - `origami logs --stream serial` works on machines that run on iris. No serial
   log was written for them.
-- An O2 on an external iris keeps its PROM settings, and port forwards on an
-  external iris use the machine's subnet.
+- An O2 on a separate iris keeps its PROM settings, and port forwards on a
+  separate iris use the machine's subnet.
 - The built-in iris uses the machine's subnet too, `10.98.0.0/24` unless it names
   another. It used `192.168.0.0/24` on a machine without shared folders. Such a
   machine keeps that network, unless its file names one, which it now gets.
-- On an external iris, `debug mem --physical` no longer returns zeros,
+- On a separate iris, `debug mem --physical` no longer returns zeros,
   `debug regs` prints the registers and refuses a processor it cannot reach,
   and `debug raw` fails for a command iris does not know.
 - Installing IRIX on a busy computer no longer fails with "no reply from
@@ -125,7 +128,7 @@ Fixed:
   `overlay` on. It was refused, and the message blamed the disk's format.
 - `guest boot --to desktop` logs in on a very busy computer. When the login
   window took over a second to show a key, it tried again until it timed out.
-- An external iris puts a drive of the second SCSI bus on that bus. It attached
+- A separate iris puts a drive of the second SCSI bus on that bus. It attached
   the drive to bus 0 without saying so.
 - `config upgrade` removes `timer-cpu-time` from a machine when QEMU no longer
   takes it, and refusals over that setting say to run it.
@@ -191,19 +194,19 @@ Fixed:
   prompt.
 - `guest boot --to desktop` says that windowsystem is off, and how to turn
   it on, instead of failing to start a display manager.
-- External iris: a machine runs again after `origami reset`. The CPU stayed
+- Separate iris: a machine runs again after `origami reset`. The CPU stayed
   halted while `info` said running.
-- External iris: a disk whose changes QEMU keeps in an overlay is refused
+- Separate iris: a disk whose changes QEMU keeps in an overlay is refused
   with the file's name. It started from the older base image without saying so.
-- External iris, Origin 200, Origin 2000 and Onyx2: PROM settings saved under
+- Separate iris, Origin 200, Origin 2000 and Onyx2: PROM settings saved under
   iris are kept, and QEMU sees them. Each start overwrote them with QEMU's.
 - `origami run` on iris refuses `--icount` and `--rtc`. They are QEMU's clock
   settings and iris did not act on them.
-- External iris: port forwards are connected. They were dropped while `ps`
+- Separate iris: port forwards are connected. They were dropped while `ps`
   listed them. A machine with shares cannot have both, and is refused.
-- External iris: a start that fails shows iris's exit status and last lines.
+- Separate iris: a start that fails shows iris's exit status and last lines.
   It could say only that the process exited.
-- External iris: `--overlay` writes stay with their image, and a disposable run
+- Separate iris: `--overlay` writes stay with their image, and a disposable run
   starts from them. For a raw image, `screen shot` and changing a CD do not
   work on those runs.
 

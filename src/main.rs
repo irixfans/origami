@@ -488,7 +488,15 @@ fn check_external_iris(engine: &dyn Engine, dir: &Path, bin: &Path) -> Result<()
     let mut loaded = origami_core::open(engine, dir)?;
     let offer = loaded.build()?;
     loaded.file.record_processor(&offer);
-    origami_iris::external::resolve(&origami_iris::Iris::of(bin)?, &loaded.file)?;
+    let flags = origami_iris::external::FlagSet::probe(bin)?;
+    let iris = origami_iris::Iris::of(bin, &flags)?;
+    if let Some(warning) = iris.warning() {
+        eprintln!("warning: {warning}");
+    }
+    let build = origami_iris::external::resolve(&iris, &loaded.file)?;
+    if let Some(moved) = iris.moved(&build) {
+        eprintln!("warning: {moved}");
+    }
     Ok(())
 }
 

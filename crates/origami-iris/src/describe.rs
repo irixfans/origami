@@ -1,6 +1,7 @@
 //! The machines iris runs, from its own description of itself. Only the names
 //! machine files and QEMU have for their parts are written here.
 
+use crate::external::FlagSet;
 use crate::ENGINE;
 use origami_engine::Result;
 use origami_machine::describe::{Ask, Problem, Request, Store};
@@ -18,6 +19,10 @@ use std::sync::{Arc, OnceLock};
 pub struct Iris {
     schema: u32,
     machines: Vec<Profile>,
+    /// The program does not describe itself, and this is the kept description. It
+    /// then takes no `[[modules]]` and no files of an O2 by key.
+    #[serde(skip)]
+    pub(crate) assumed: bool,
 }
 
 /// One machine iris builds.
@@ -334,7 +339,7 @@ impl Names {
 }
 
 impl Iris {
-    fn read(text: &str) -> Result<Arc<Self>> {
+    fn read(text: &str) -> Result<Self> {
         let mut iris: Self = serde_json::from_str(text)?;
         if iris.schema != 1 {
             return Err(format!("its description has the unknown form {}", iris.schema).into());
@@ -353,31 +358,81 @@ impl Iris {
             };
             machine.slots.retain(used);
         }
-        Ok(Arc::new(iris))
+        Ok(iris)
+    }
+
+    fn kept() -> Self {
+        Self::read(include_str!("machines.json")).expect("the kept description")
+    }
+
+    /// An iris that cannot say what it builds.
+    pub(crate) fn assumed() -> Self {
+        Self {
+            assumed: true,
+            ..Self::kept()
+        }
     }
 
     /// The iris this build links. The front ends do not link it, so what it
     /// says is kept in a file, which a test holds to the library's own answer.
     pub fn built_in() -> Arc<Self> {
         static IRIS: OnceLock<Arc<Iris>> = OnceLock::new();
-        let read = || Self::read(include_str!("machines.json")).expect("the kept description");
-        IRIS.get_or_init(read).clone()
+        IRIS.get_or_init(|| Self::kept().into()).clone()
     }
 
-    /// The iris in the program `bin`.
-    pub fn of(bin: &Path) -> Result<Arc<Self>> {
+    /// The iris in the program `bin`, whose `--help` lists `flags`.
+    pub fn of(bin: &Path, flags: &FlagSet) -> Result<Arc<Self>> {
+        if !["--config", "--machine"].iter().all(|flag| flags.has(flag)) {
+            let bin = bin.display();
+            return Err(format!("{bin} is not iris: --help lists no --config or --machine").into());
+        }
+        // Upstream took up [[devices]] and --device together.
+        if !flags.has("--json") && !flags.has("--device") {
+            let bin = bin.display();
+            return Err(format!(
+                "{bin} is too old: its --help lists no --device, and Origami needs an iris \
+                 that takes a list of devices"
+            )
+            .into());
+        }
+        if !flags.has("--json") {
+            return Ok(Self::assumed().into());
+        }
         let asked = std::process::Command::new(bin)
             .args(["--machine", "help", "--json"])
             .output()
             .map_err(|e| format!("cannot run {}: {e}", bin.display()))?;
-        // An iris without the option lists its machines as text, or refuses it.
-        Self::read(&String::from_utf8_lossy(&asked.stdout)).map_err(|error| {
+        let iris = Self::read(&String::from_utf8_lossy(&asked.stdout)).map_err(|error| {
+            let said = String::from_utf8_lossy(&asked.stderr);
+            let (bin, said) = (bin.display(), said.trim());
+            format!("{bin} did not describe its machines ({error}): {said}")
+        })?;
+        Ok(iris.into())
+    }
+
+    /// What to tell the user of a program that cannot say what it builds.
+    pub fn warning(&self) -> Option<&'static str> {
+        self.assumed.then_some(
+            "this iris does not describe its machines; Origami goes by the iris it was \
+             built for, and this one may differ",
+        )
+    }
+
+    /// What to say of a machine whose modules iris puts at places of its own.
+    pub fn moved(&self, build: &Build) -> Option<String> {
+        let model = self.model(build).ok().filter(|_| self.assumed)?;
+        let usual = model.usual(&build.cpus_per_node);
+        let at = |modules: &[Module]| {
+            let mut places: Vec<_> = modules.iter().map(|m| m.at.clone()).collect();
+            places.sort();
+            places.join(", ")
+        };
+        let (ours, theirs) = (at(&build.modules), at(&usual));
+        (ours != theirs).then(|| {
             format!(
-                "{} does not describe its machines, so Origami cannot use it; it takes an iris \
-                 that answers --machine help --json ({error})",
-                bin.display()
+                "this iris cannot place modules: the guest sees {theirs}, not {ours}. IRIX \
+                 names hardware by module, so controller and network numbers may change"
             )
-            .into()
         })
     }
 
@@ -809,6 +864,10 @@ impl Model<'_> {
     /// Whether iris makes the machine from modules of these types.
     fn check_modules(&self, modules: &[Module]) -> std::result::Result<(), Refusal> {
         let product = self.names.product;
+        if let Some(module) = modules.iter().find(|m| m.partition.is_some()) {
+            let error = format!("iris cannot divide {product} into partitions");
+            return refuse("module", &module.at, error);
+        }
         if let Some((kind, _)) = self.module() {
             let only = &modules[0];
             if modules.len() > 1 || only.kind != kind {
@@ -859,6 +918,30 @@ impl Model<'_> {
         links
             .chain(others.map(|(c_brick, other)| cable(c_brick, "xio", other, "a")))
             .collect()
+    }
+
+    /// Why iris cannot have `build` where it takes no list of cables: a C-brick at one of its
+    /// own places has another brick on it there. C-bricks elsewhere take the places left.
+    pub fn odd_cable(&self, build: &Build) -> Option<String> {
+        let usual = self.usual(&build.cpus_per_node);
+        let cables = self.usual_cables(&usual);
+        let ours = |place: &&Module| {
+            let same = |m: &Module| m.kind == "c-brick" && m.at == place.at;
+            build.modules.iter().any(same)
+        };
+        usual.iter().filter(ours).find_map(|Module { at, .. }| {
+            let wants = brick_on(&usual, &cables, at);
+            let has = brick_on(&build.modules, &build.cables, at);
+            let first = *at == usual[0].at;
+            let place = if first { "first" } else { "second" };
+            (wants != has).then(|| {
+                let on = wants.map_or("no other brick".into(), |kind| format!("the {kind}"));
+                format!(
+                    "this iris takes no list of cables: it has {on} on {at}. List {at} \
+                         {place}, or give the cables that way"
+                )
+            })
+        })
     }
 
     fn configuration(
@@ -976,6 +1059,19 @@ fn first_c_brick<'a>(modules: &'a [Module], cables: &[Cable]) -> Option<&'a Stri
                 .or_else(|| kind(b, "i-brick").and(kind(a, "c-brick")))
         })
         .map(|module| &module.at)
+}
+
+/// The kind of the brick, other than a C-brick, that is cabled to the C-brick `at`.
+fn brick_on<'a>(modules: &'a [Module], cables: &[Cable], at: &str) -> Option<&'a str> {
+    let brick = |end: &str| end.split_once('/').map_or(end, |(at, _)| at).to_owned();
+    cables.iter().find_map(|cable| {
+        let [a, b] = cable.ends.each_ref().map(|end| brick(end));
+        let other = [(&a, &b), (&b, &a)]
+            .into_iter()
+            .find(|(own, _)| *own == at)?;
+        let other = modules.iter().find(|m| m.at == *other.1)?;
+        (other.kind != "c-brick").then_some(&*other.kind)
+    })
 }
 
 /// The two kinds of port `cable` joins, in either order: `c-brick/link`.

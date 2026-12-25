@@ -43,7 +43,8 @@ impl Description {
         Ok((slot, product))
     }
 
-    pub(crate) fn board_problems(&self, build: &Build, file: &MachineFile) -> Vec<Problem> {
+    /// What stops the engine at the option boards of `file`.
+    pub fn board_problems(&self, build: &Build, file: &MachineFile) -> Vec<Problem> {
         let mut problems = vec![];
         for (index, board) in file.board.iter().enumerate() {
             let taken = file.board[..index].iter().any(|b| b.slot == board.slot)
