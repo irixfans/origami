@@ -17,6 +17,7 @@ Fixes:
 - `guest cp` refuses a file too large for the serial console before typing
   any of it, and names `share add` and `drive attach`. It typed until the
   client gave up.
+- `guest cp --via cdrom` on a machine with no CD drive says how to add one.
 
 ## 0.9.0 - 2026-12-26
 

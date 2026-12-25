@@ -996,7 +996,13 @@ impl Host {
                     .map(|d| d.name)
             })
             .or_else(|| self.cdroms.first().cloned())
-            .ok_or_else(|| Reply::err(ErrorKind::Unsupported, "no cdrom drive attached"))?;
+            .ok_or_else(|| {
+                Reply::err(
+                    ErrorKind::Unsupported,
+                    "no cdrom drive attached; stop the machine, then add one with \
+                     `origami drive attach FILE --type cdrom --target N`",
+                )
+            })?;
         let media_dir = self.media_dir()?;
         let seq = self.media_seq.fetch_add(1, Ordering::Relaxed);
         let stage_dir = media_dir.join(format!(".guest-cp-{}-{seq}", std::process::id()));
@@ -2388,6 +2394,24 @@ mod multi_uart_tests {
             assert!(error.contains("origami share add"), "{error}");
         }
         assert!(listener.accept().is_err(), "the console was opened");
+
+        let params = GuestFileParams {
+            path: "/tmp/small".into(),
+            via: "cdrom".into(),
+            line: String::new(),
+            user: None,
+            password: None,
+            take_lease: false,
+        };
+        let error = host
+            .guest_put_file(params, &mut std::io::Cursor::new(b"x"))
+            .unwrap_err()
+            .error
+            .unwrap();
+        assert!(
+            error.contains("stop the machine, then add one with `origami drive attach"),
+            "{error}"
+        );
     }
 
     #[test]
