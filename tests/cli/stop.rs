@@ -80,9 +80,8 @@ fn stop_of_a_machine_that_is_not_running_is_an_error() {
 fn a_second_stop_waits_while_qemu_no_longer_answers() {
     let root = tempfile::tempdir().unwrap();
     let lock = control::lock_for_edit(root.path(), "test").unwrap();
-    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = silent.local_addr().unwrap().port();
-    drop(silent);
+    let qmp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = qmp.local_addr().unwrap().port();
     control::write(
         root.path(),
         &Record {
@@ -97,6 +96,8 @@ fn a_second_stop_waits_while_qemu_no_longer_answers() {
     .unwrap();
     let fold = Duration::from_millis(1500);
     let release = std::thread::spawn(move || {
+        // Stop has read the lock once it connects; a busy host can be slow to get there.
+        drop(qmp.accept().unwrap());
         std::thread::sleep(fold);
         drop(lock);
     });
