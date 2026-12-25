@@ -43,6 +43,8 @@ case "$*" in
   *"am instrument"*)
     code=0
     case "$*" in *"#works"*) ;; *) code=${FAKE_TEST_CODE:-0} ;; esac
+    # A process that crashed before its first test still ends with a code.
+    [ -z "${FAKE_NO_TESTS:-}" ] || { echo "INSTRUMENTATION_CODE: 0"; exit 0; }
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
     echo "INSTRUMENTATION_STATUS_CODE: 1"
@@ -139,6 +141,19 @@ class InstrumentedRun(unittest.TestCase):
     def test_together_only_fails_on_a_failure(self):
         rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-2")
         self.assertNotEqual(rc, 0)
+
+    def test_only_a_failing_class_keeps_the_system_log(self):
+        self.run_script()
+        self.assertEqual(self.read("FooTest.logcat.txt"), "")
+        rc, _, _ = self.run_script(FAKE_TEST_CODE="-2")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("fake failed run log", self.read("FooTest.logcat.txt"))
+
+    def test_a_class_that_ran_no_test_keeps_the_system_log(self):
+        rc, _, _ = self.run_script(FAKE_NO_TESTS="1")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("FooTest NOTESTS", self.read("final.txt"))
+        self.assertIn("fake failed run log", self.read("FooTest.logcat.txt"))
 
     def test_a_logcat_clear_that_never_answers_is_a_stall(self):
         rc, stdout, stderr = self.run_script(hang="*logcat -c*")

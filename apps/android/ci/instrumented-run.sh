@@ -95,7 +95,7 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   elif [ ! -s "$out/tally.tmp" ]; then echo "$label NOTESTS" | tee -a "$out/results.txt"
   fi
   # The log is cleared below, so evidence gathered at the end of the job is too late for a failed test.
-  if [ ! -s "$out/tally.tmp" ] || grep -qE ' (FAIL|CRASH) ' "$out/tally.tmp"; then
+  if [ "$status" != 0 ] || grep -qE ' (FAIL|CRASH) ' "$out/tally.tmp" || ! grep -q '^INSTRUMENTATION_CODE:' "$log" || [ ! -s "$out/tally.tmp" ]; then
     adbt 60 logcat -d > "$out/$label${alone:+.$alone}.logcat.txt" 2>&1 || true
   fi
   rm -f "$out/tally.tmp"

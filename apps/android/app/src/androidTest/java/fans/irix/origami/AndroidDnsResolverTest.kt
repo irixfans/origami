@@ -73,6 +73,36 @@ class AndroidDnsResolverTest {
         }
     }
 
+    @Test fun aHandlerThatDoesNotStopIsNamedWhenCloseGivesUp() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val stuck = object : DnsNetwork<String> {
+            override fun current(): String? { entered.countDown(); resume.await(5, TimeUnit.SECONDS); return null }
+            override fun watch(change: () -> Unit) = Closeable {}
+            override fun query(network: String, packet: ByteArray, signal: CancellationSignal, done: (ByteArray?) -> Unit) {}
+        }
+        val root = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val path = File(root, "dns-${System.nanoTime()}.sock")
+        val endpoint = PrivateDnsEndpoint(root, path, stuck)
+        try {
+            connect(path).use { socket ->
+                request(socket)
+                assertTrue(entered.await(2, TimeUnit.SECONDS))
+                val failure = assertThrows(IOException::class.java) { endpoint.close() }
+                val message = failure.cause!!.message!!
+                assertTrue(message, message.startsWith("DNS handlers did not stop: running=1 networkCallbacks=0"))
+                assertTrue(message, message.contains("dns-client TIMED_WAITING"))
+                assertTrue(message, message.contains(stuck.javaClass.name + ".current"))
+            }
+        } finally {
+            resume.countDown()
+            endpoint.close()
+            // The next test needs every client slot, and the handler gives its own back from its thread.
+            val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (permits("clients") < 32 && System.nanoTime() < until) Thread.sleep(5)
+        }
+    }
+
     @Test fun closeRejectsClientAcceptedBeforeShutdown() {
         val root = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val path = File(root, "dns-${System.nanoTime()}.sock")

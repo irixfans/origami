@@ -250,6 +250,12 @@ internal class PrivateDnsEndpoint<N : Any>(root: File, private val path: File, p
         return true
     }
 
+    // Stacks and counts only: nothing a guest asked or was answered. close() adds the one change that is not the network's.
+    private fun handlerState(): String = "running=${handlerCount.get()} networkCallbacks=${generation.get() - 1}" +
+        Thread.getAllStackTraces().filterKeys { it.name == "dns-client" }.entries.joinToString("") { (thread, stack) ->
+            "\ndns-client ${thread.state}" + stack.joinToString("") { "\n  at $it" }
+        }
+
     private fun prepare(socket: LocalSocket): FileDescriptor {
         // A socket closed before its handler started has no descriptor, and polling none just waits out the timeout.
         val fd: FileDescriptor = socket.fileDescriptor ?: throw IOException("DNS client closed")
@@ -394,7 +400,9 @@ internal class PrivateDnsEndpoint<N : Any>(root: File, private val path: File, p
         }
         if (acceptThread.isAlive && failure == null) failure = IOException("DNS accept thread did not stop")
         try {
-            if (!acceptThread.isAlive && !awaitHandlers(1000) && failure == null) failure = IOException("DNS handlers did not stop")
+            if (!acceptThread.isAlive && !awaitHandlers(1000) && failure == null) {
+                failure = IOException("DNS handlers did not stop: ${handlerState()}")
+            }
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             if (failure == null) failure = e
