@@ -1936,6 +1936,34 @@ mod tests {
     }
 
     #[test]
+    fn an_overlay_the_guest_never_wrote_to_holds_no_writes() {
+        let root = tempfile::tempdir().unwrap();
+        let drive: Drive = serde_json::from_value(serde_json::json!({
+            "name": "disk", "type": "disk", "bus": 0, "target": 1, "image": "disk.raw",
+        }))
+        .unwrap();
+        let folder = origami_machine::sha256_hex(b"0:1");
+        let folder = root.path().join("state/overlays").join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let runtime = Runtime::with_paths(root.path(), root.path(), None);
+        let engine = RunnerEngine::new(runtime, "x".into());
+        let writes = |qcow2: &[u8]| {
+            std::fs::write(folder.join("disk.qcow2"), qcow2).unwrap();
+            engine.guest_writes(&MachineDir::new(root.path()), &drive)
+        };
+        // A header whose one top-level entry, after it, is zero.
+        let mut empty = [0; 80];
+        empty[..4].copy_from_slice(b"QFI\xfb");
+        (empty[39], empty[47]) = (1, 72);
+        assert!(writes(&empty).is_empty());
+        let (mut snapshot, mut data) = (empty, empty);
+        (snapshot[63], data[79]) = (1, 1);
+        for held in [&snapshot[..], &data, &empty[..76], b"not a qcow2"] {
+            assert_eq!(writes(held), std::slice::from_ref(&folder));
+        }
+    }
+
+    #[test]
     fn a_runner_is_asked_about_a_full_disk_only_when_detection_is_on() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("state")).unwrap();

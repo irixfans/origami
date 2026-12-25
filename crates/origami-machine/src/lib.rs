@@ -452,6 +452,29 @@ pub fn is_qcow2(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("qcow2"))
 }
 
+/// Whether the qcow2 at `path` is known to hold no guest data: no snapshot, and a
+/// top-level table still all zeros. One that cannot be read whole is not.
+pub fn is_empty_overlay(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let empty = || -> std::io::Result<bool> {
+        let mut file = fs::File::open(path)?;
+        let mut header = [0; 64];
+        file.read_exact(&mut header)?;
+        let word = |at: usize| u32::from_be_bytes(std::array::from_fn(|i| header[at + i]));
+        // The magic number, then the count of snapshots.
+        if word(0) != 0x5146_49fb || word(60) != 0 {
+            return Ok(false);
+        }
+        let size = u64::from(word(36)) * 8;
+        let offset = u64::from(word(40)) << 32 | u64::from(word(44));
+        file.seek(SeekFrom::Start(offset))?;
+        let mut table = Vec::new();
+        file.take(size).read_to_end(&mut table)?;
+        Ok(table.len() as u64 == size && table.iter().all(|&byte| byte == 0))
+    };
+    empty().unwrap_or(false)
+}
+
 /// QEMU block format name for a disk image path.
 pub fn disk_format(path: &Path) -> &'static str {
     if is_qcow2(path) {

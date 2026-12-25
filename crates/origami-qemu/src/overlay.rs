@@ -313,6 +313,15 @@ fn reject_other_overlays(root: &Path, folder: &Path, stage: &Path, base: &Path) 
     Ok(())
 }
 
+/// An empty overlay of a base that has since changed, as after a run on iris.
+fn outdated(folder: &Path, base: &Path) -> bool {
+    let identity = std::fs::read(folder.join("base.json"))
+        .ok()
+        .and_then(|json| serde_json::from_slice::<BaseIdentity>(&json).ok());
+    identity.is_some_and(|identity| matches!(identity.matches(base), Ok(false)))
+        && origami_machine::is_empty_overlay(&folder.join("disk.qcow2"))
+}
+
 fn ensure(
     tool: &impl Tool,
     machine: &Path,
@@ -339,6 +348,7 @@ fn ensure(
     let stage = root.join(format!(".{name}.pending"));
     reject_other_overlays(&root, &folder, &stage, base)?;
     match std::fs::symlink_metadata(&folder) {
+        Ok(_) if outdated(&folder, base) => std::fs::remove_dir_all(&folder)?,
         Ok(_) => return validate(tool, &folder, base, base_format),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
@@ -561,7 +571,7 @@ fn saved_overlay(
     let folder = root.join(&name);
     let stage = root.join(format!(".{name}.pending"));
     reject_other_overlays(&root, &folder, &stage, base)?;
-    if !present(&folder)? {
+    if !present(&folder)? || outdated(&folder, base) {
         return Ok(None);
     }
     if base_format == "chd" {
@@ -587,6 +597,29 @@ mod tests {
         fn backing(&self, _overlay: &Path, _base_format: &str) -> Result<PathBuf> {
             Ok(self.0.lock().unwrap().last().unwrap().0.clone())
         }
+    }
+
+    #[test]
+    fn an_empty_overlay_is_made_again_when_its_base_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("disk.raw");
+        std::fs::write(&base, b"before").unwrap();
+        std::fs::create_dir(dir.path().join("state")).unwrap();
+        let tool = FakeTool(Default::default());
+        let start = || ensure(&tool, dir.path(), "0:1", &base, "raw");
+        let overlay = start().unwrap();
+        // A qcow2 header whose one top-level entry, after it, is zero.
+        let mut empty = [0; 80];
+        empty[..4].copy_from_slice(b"QFI\xfb");
+        (empty[39], empty[47]) = (1, 72);
+        std::fs::write(&overlay, empty).unwrap();
+        std::fs::write(&base, b"written by iris").unwrap();
+        assert_eq!(start().unwrap(), overlay);
+        assert_eq!(std::fs::read(&overlay).unwrap(), b"overlay");
+        // One with data keeps it, and the start is refused.
+        std::fs::write(&base, b"changed again").unwrap();
+        assert!(start().is_err());
+        assert_eq!(std::fs::read(&overlay).unwrap(), b"overlay");
     }
 
     #[test]

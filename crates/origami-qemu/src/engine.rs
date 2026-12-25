@@ -187,7 +187,10 @@ impl Engine for QemuEngine {
     }
 
     fn guest_writes(&self, dir: &MachineDir, drive: &Drive) -> Vec<PathBuf> {
-        dir.guest_writes("overlays", &[".diff.chd"], drive)
+        let mut writes = dir.guest_writes("overlays", &[".diff.chd"], drive);
+        // A start makes the overlay before the guest has written anything to it.
+        writes.retain(|at| !origami_machine::is_empty_overlay(&at.join("disk.qcow2")));
+        writes
     }
 
     fn preflight_create(&self) -> Result<()> {

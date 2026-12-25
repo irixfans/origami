@@ -76,6 +76,8 @@ Changed:
 Fixed:
 - `--ephemeral` runs are safe in a home folder that several computers share. Any
   `origami` command on one computer could delete the files of a run on another.
+- A QEMU run that wrote nothing to a disk no longer stops the machine moving to
+  iris, or coming back after iris has changed that disk.
 - New Machine on Linux, macOS and Windows asks for the boot PROM of a model that
   needs one of yours, such as the Indigo.
 - `origami input move` and `click X Y` say so when the machine's pointer cannot be

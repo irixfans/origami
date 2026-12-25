@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -180,19 +180,7 @@ fn qemu_writes(dir: &MachineDir, drive: &origami_machine::Drive) -> Result<Optio
             .resolve("state/overlays")
             .join(origami_machine::sha256_hex(key.as_bytes()))
             .join("disk.qcow2");
-        if !path.is_file() {
-            continue;
-        }
-        // A new qcow2's top-level table is all zeros until a cluster is written.
-        let mut file = fs::File::open(&path)?;
-        let mut header = [0u8; 48];
-        file.read_exact(&mut header)?;
-        let entries = u32::from_be_bytes(header[36..40].try_into()?);
-        let offset = u64::from_be_bytes(header[40..48].try_into()?);
-        file.seek(SeekFrom::Start(offset))?;
-        let mut table = Vec::new();
-        file.take(u64::from(entries) * 8).read_to_end(&mut table)?;
-        if table.iter().any(|&b| b != 0) {
+        if path.try_exists().unwrap_or(true) && !origami_machine::is_empty_overlay(&path) {
             return Ok(Some(path));
         }
     }
@@ -1303,14 +1291,14 @@ mod tests {
             .join(origami_machine::sha256_hex(b"0:1"));
         fs::create_dir_all(&folder).unwrap();
         // A qcow2 header whose one-entry top-level table follows it.
-        let mut overlay = [0u8; 56];
+        let mut overlay = [0u8; 80];
         overlay[..4].copy_from_slice(b"QFI\xfb");
         overlay[39] = 1;
-        overlay[47] = 48;
+        overlay[47] = 72;
         fs::write(folder.join("disk.qcow2"), overlay).unwrap();
         let file = origin200_with_disk("disk.raw", true);
         try_render(dir.path(), &file).unwrap();
-        overlay[55] = 1;
+        overlay[79] = 1;
         fs::write(folder.join("disk.qcow2"), overlay).unwrap();
         let error = try_render(dir.path(), &file).unwrap_err().to_string();
         assert!(error.contains("QEMU saved for disk1"), "{error}");
