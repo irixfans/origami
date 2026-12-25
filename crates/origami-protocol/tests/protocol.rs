@@ -652,3 +652,44 @@ fn bind_unix_leaves_no_temp_files_and_refuses_existing_socket() {
     server.shutdown();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+/// A guest command that ends only once its client is gone.
+struct Stuck(std::sync::mpsc::Sender<bool>);
+
+impl Handler for Stuck {
+    fn engine(&self) -> String {
+        "test".into()
+    }
+    fn handle(&self, _conn: &Conn, _req: Request) -> Outcome {
+        Outcome::Reply(Reply::ok())
+    }
+    fn guest_exec(&self, params: GuestExecParams) -> Result<Value, Reply> {
+        self.0.send(false).unwrap();
+        let until = std::time::Instant::now() + T;
+        while !params.watch.gone.load(std::sync::atomic::Ordering::Acquire) {
+            if std::time::Instant::now() >= until {
+                return Ok(json!(null));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.0.send(true).unwrap();
+        Ok(json!(null))
+    }
+}
+
+#[test]
+fn a_guest_command_learns_that_its_client_hung_up() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let srv = Server::bind("127.0.0.1:0", Arc::new(Stuck(tx))).unwrap();
+    let mut s = TcpStream::connect(srv.local_addr()).unwrap();
+    let body = r#"{"command":"x"}"#;
+    write!(
+        s,
+        "POST /v1/guest/exec HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    rx.recv_timeout(T).unwrap();
+    drop(s);
+    assert_eq!(rx.recv_timeout(T * 2), Ok(true));
+}

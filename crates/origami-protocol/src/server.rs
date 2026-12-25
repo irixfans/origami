@@ -21,9 +21,17 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const DRAIN: Duration = Duration::from_secs(2);
 const SSE_KEEPALIVE: Duration = Duration::from_secs(15);
 const SSE_QUEUE: usize = 256;
+const HANGUP_POLL: Duration = Duration::from_millis(100);
 
 /// Factory producing a live classic libpcap byte stream for one HTTP subscriber.
 pub type PcapSource = Arc<dyn Fn() -> Box<dyn io::Read + Send> + Send + Sync>;
+
+/// Shared by a guest boot or exec and the connection that asked for it.
+#[derive(Debug, Default)]
+pub struct GuestWatch {
+    /// The client hung up: stop waiting and free the console.
+    pub gone: AtomicBool,
+}
 
 /// Parameters for `POST /v1/guest/boot`.
 #[derive(Clone, Debug, Deserialize)]
@@ -39,6 +47,8 @@ pub struct GuestBootParams {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub take_lease: bool,
+    #[serde(skip)]
+    pub watch: Arc<GuestWatch>,
 }
 
 /// Parameters for `POST /v1/guest/exec`.
@@ -55,6 +65,8 @@ pub struct GuestExecParams {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub take_lease: bool,
+    #[serde(skip)]
+    pub watch: Arc<GuestWatch>,
 }
 
 /// Parameters for `PUT` and `GET /v1/guest/files`.
@@ -746,6 +758,44 @@ fn serve(stream: Stream, sh: Arc<Shared>) {
     run(&conn, stream, &mut out, &sh);
     sh.handler.closed(&conn);
     sh.live.lock().unwrap().remove(&id);
+}
+
+/// Run `job`, telling it through `watch` if the client hangs up first.
+fn while_connected<T: Send>(
+    reader: &mut HttpReader<Stream>,
+    watch: &GuestWatch,
+    job: impl FnOnce() -> T + Send,
+) -> T {
+    thread::scope(|s| {
+        let job = s.spawn(job);
+        // A client that has sent more is there, and reading on would only buffer it.
+        let mut watching = !reader.has_buffered();
+        let _ = reader.get_ref().set_read_timeout(Some(HANGUP_POLL));
+        while !job.is_finished() {
+            if !watching {
+                thread::sleep(HANGUP_POLL);
+                continue;
+            }
+            match reader.fill() {
+                Ok(n) => {
+                    watch.gone.store(n == 0, Ordering::Release);
+                    watching = false;
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => {
+                    watch.gone.store(true, Ordering::Release);
+                    watching = false;
+                }
+            }
+        }
+        let _ = reader.get_ref().set_read_timeout(None);
+        job.join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 struct Busy<'a>(&'a (Mutex<usize>, Condvar));
@@ -1746,7 +1796,9 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
             }
             Route::GuestBoot(params) => {
                 let _busy = Busy::enter(&sh.busy);
-                let reply = match handler.guest_boot(params) {
+                let watch = params.watch.clone();
+                let job = || handler.guest_boot(params);
+                let reply = match while_connected(&mut reader, &watch, job) {
                     Ok(data) => Reply::data(data),
                     Err(r) => r,
                 };
@@ -1756,7 +1808,9 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
             }
             Route::GuestExec(params) => {
                 let _busy = Busy::enter(&sh.busy);
-                let reply = match handler.guest_exec(params) {
+                let watch = params.watch.clone();
+                let job = || handler.guest_exec(params);
+                let reply = match while_connected(&mut reader, &watch, job) {
                     Ok(data) => Reply::data(data),
                     Err(r) => r,
                 };

@@ -10,6 +10,8 @@ Fixes:
   starting on QEMU or folding its disks.
 - `origami drive attach` and the apps refuse a qcow2 or CHD disk whose name does not
   match its format. The guest was given the image file itself as its disk.
+- A `guest boot` or `guest exec` whose client was killed stops and releases the
+  console. The next command needed `--take-lease`.
 
 ## 0.9.0 - 2026-12-26
 

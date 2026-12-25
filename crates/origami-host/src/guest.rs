@@ -5,7 +5,7 @@ use crate::broker::{Broker, Connection, InputError, InputSink, Notifier, SendOut
 use crate::input::{wait_screen, InputExecutor, ScreenSource};
 use crate::serial_xfer::{self, SerialChannel, SerialEncoding};
 use origami_media::cksum::cksum_bytes;
-use origami_protocol::{ErrorKind, Reply};
+use origami_protocol::{ErrorKind, GuestWatch, Reply};
 use serde_json::{json, Value};
 use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -542,6 +542,7 @@ fn was_up(tail: &str) -> bool {
 /// RAII lease holder over a brokered console line.
 pub struct LeaseSession<S: InputSink> {
     conn: Connection<S>,
+    pub watch: Arc<GuestWatch>,
 }
 
 impl<S: InputSink> LeaseSession<S> {
@@ -553,16 +554,17 @@ impl<S: InputSink> LeaseSession<S> {
     ) -> Result<Self, GuestError> {
         let conn = broker.connect(notifier);
         match conn.lease() {
-            Ok(_) => Ok(Self { conn }),
+            Ok(_) => {}
             Err(InputError::LeaseHeld(_holder)) if take_lease => {
                 let _ = broker.break_lease()?;
-                match conn.lease() {
-                    Ok(_) => Ok(Self { conn }),
-                    Err(e) => Err(e.into()),
-                }
+                conn.lease()?;
             }
-            Err(e) => Err(e.into()),
+            Err(e) => return Err(e.into()),
         }
+        Ok(Self {
+            conn,
+            watch: Arc::default(),
+        })
     }
 
     pub fn broker(&self) -> &Arc<Broker<S>> {
@@ -632,6 +634,13 @@ impl<S: InputSink> LeaseSession<S> {
         }
     }
 
+    fn check_client(&self) -> Result<(), GuestError> {
+        if self.watch.gone.load(Ordering::Acquire) {
+            return Err(GuestError::Timeout("the client went away".into()));
+        }
+        Ok(())
+    }
+
     pub fn wait_pattern(
         &self,
         pattern: &str,
@@ -639,7 +648,8 @@ impl<S: InputSink> LeaseSession<S> {
         since: u64,
     ) -> Result<u64, GuestError> {
         let mut reader = self.broker().reader_at(since);
-        match reader.wait_for(pattern.as_bytes(), timeout) {
+        let waited = reader.wait_for_any_unless(&[pattern.as_bytes()], timeout, &self.watch.gone);
+        match waited.0 {
             crate::broker::WaitResult::Found(off) => Ok(off),
             crate::broker::WaitResult::Timeout => Err(GuestError::Timeout(format!(
                 "timed out waiting for {pattern:?}"
@@ -736,6 +746,7 @@ pub fn normalize_shell<S: InputSink>(
     let mut sent_password = false;
 
     loop {
+        session.check_client()?;
         let prompt = session.classify();
         match prompt.state {
             GuestState::UnixShell => {
@@ -883,6 +894,8 @@ fn read_after_end<S: InputSink>(
 
 /// Stop a command that ran out of time, so the next one finds a shell.
 fn interrupt<S: InputSink>(session: &mut LeaseSession<S>) -> GuestError {
+    // The wait for the prompt goes ahead even with the client gone.
+    session.watch = Arc::default();
     let since = session.ring_head();
     let stopped = session.send_str("\x03").is_ok()
         && session
@@ -1102,6 +1115,7 @@ fn drive_boot<S: InputSink>(
     let (mut head, mut quiet_since) = (session.ring_head(), Instant::now());
 
     loop {
+        session.check_client()?;
         let prompt = session.classify();
         match target {
             BootTarget::Prom => {
@@ -1232,10 +1246,14 @@ fn wait_desktop_screen(
     driver: &DesktopDriver<'_>,
     deadline: Instant,
     label: &str,
+    watch: &GuestWatch,
 ) -> Result<crate::input::WaitOutcome, GuestError> {
     let wait_ms = remaining(deadline)?.as_millis().min(u64::MAX as u128) as u64;
     let outcome = wait_screen(
-        || driver.screen.capture_frame(driver.head),
+        || match watch.gone.load(Ordering::Acquire) {
+            true => Err("the client went away".into()),
+            false => driver.screen.capture_frame(driver.head),
+        },
         driver.quiet_ms,
         wait_ms,
         driver.poll_ms,
@@ -1275,6 +1293,7 @@ fn wait_greeter(
     driver: &DesktopDriver<'_>,
     deadline: Instant,
     waiting: &mut &'static str,
+    watch: &GuestWatch,
 ) -> Result<String, GuestError> {
     let press = |key: &str| {
         driver
@@ -1311,7 +1330,7 @@ fn wait_greeter(
         for _ in 0..PROBE_CLEAR {
             press("backspace")?;
         }
-        let empty = wait_desktop_screen(driver, deadline, "xdm greeter")?.frame_hash;
+        let empty = wait_desktop_screen(driver, deadline, "xdm greeter", watch)?.frame_hash;
         *waiting = "the greeter to show a typed key and take it back";
         press("x")?;
         let echoed = shows(&|hash| hash != empty, patience)?;
@@ -1401,7 +1420,7 @@ fn boot_desktop<S: InputSink>(
             if Instant::now() >= retry_at {
                 let frame = driver.screen.capture_frame(driver.head);
                 if empty.is_empty() || frame.is_ok_and(|f| f.hash_hex() == empty) {
-                    empty = wait_greeter(&driver, deadline, waiting)?;
+                    empty = wait_greeter(&driver, deadline, waiting, &session.watch)?;
                     ps = exec_inline(session, check_cmd, &shell.os, remaining(deadline)?, false)?;
                     if shell.os.starts_with("IRIX") && !has_proc(&ps.stdout, &["clogin"]) {
                         plain_greeter.get_or_insert("clogin is set up but not running");
@@ -1425,7 +1444,7 @@ fn boot_desktop<S: InputSink>(
     };
 
     *waiting = "the desktop screen to stop changing";
-    let settled = wait_desktop_screen(&driver, deadline, "desktop")?;
+    let settled = wait_desktop_screen(&driver, deadline, "desktop", &session.watch)?;
     let mut reached = json!({
         "target": "desktop",
         "state": "desktop",
@@ -1770,6 +1789,30 @@ mod tests {
         let err = run("sleep 1000", 500).unwrap_err().to_string();
         assert!(err.contains("was interrupted"), "{err}");
         assert_eq!(run("ps -ef", 5000).unwrap().exit_code, 0);
+    }
+
+    #[test]
+    fn a_client_that_goes_away_stops_the_command_and_frees_the_console() {
+        let (broker, _state) = setup_broker("shell", b"ORIGAMIsh> ");
+        let mut session = LeaseSession::acquire(&broker, None, false).unwrap();
+        let watch = session.watch.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            watch.gone.store(true, Ordering::Release);
+        });
+        let started = Instant::now();
+        let err = exec(
+            &mut session,
+            "sleep 1000",
+            &LoginOpts::default(),
+            Duration::from_secs(20),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(started.elapsed() < Duration::from_secs(10), "{err}");
+        assert!(err.contains("was interrupted"), "{err}");
+        drop(session);
+        LeaseSession::acquire(&broker, None, false).unwrap();
     }
 
     #[test]

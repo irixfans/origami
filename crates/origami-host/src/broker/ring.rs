@@ -261,6 +261,16 @@ impl Reader {
     /// `wait_for` for whichever of `patterns` the output completes first; the
     /// index says which, when one was found.
     pub fn wait_for_any(&mut self, patterns: &[&[u8]], timeout: Duration) -> (WaitResult, usize) {
+        self.wait_for_any_unless(patterns, timeout, &AtomicBool::new(false))
+    }
+
+    /// `wait_for_any` that also times out once `stop` is set.
+    pub fn wait_for_any_unless(
+        &mut self,
+        patterns: &[&[u8]],
+        timeout: Duration,
+        stop: &AtomicBool,
+    ) -> (WaitResult, usize) {
         let deadline = Instant::now() + timeout;
         let longest = patterns.iter().map(|p| p.len()).max().unwrap_or(0);
         let keep = longest.saturating_sub(1);
@@ -268,7 +278,11 @@ impl Reader {
         let mut chunk = vec![0u8; 8192];
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let o = self.read_wait(&mut chunk, Some(left));
+            if stop.load(Ordering::Acquire) {
+                return (WaitResult::Timeout, 0);
+            }
+            let step = left.min(Duration::from_millis(100));
+            let o = self.read_wait(&mut chunk, Some(step));
             if o.dropped > 0 {
                 window.clear();
             }

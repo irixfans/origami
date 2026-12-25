@@ -28,8 +28,9 @@ pub use message::{
 };
 pub use server::{
     Conn, DebugHangParams, DebugMemParams, DebugRawParams, DebugTranslateParams, EventSender,
-    GuestBootParams, GuestExecParams, GuestFileParams, GuestFileStream, Handler, InputRequest,
-    Outcome, PcapSource, ScreenPixelParams, ScreenShotParams, ScreenWaitParams, Server,
+    GuestBootParams, GuestExecParams, GuestFileParams, GuestFileStream, GuestWatch, Handler,
+    InputRequest, Outcome, PcapSource, ScreenPixelParams, ScreenShotParams, ScreenWaitParams,
+    Server,
 };
 #[cfg(any(unix, windows))]
 pub use stream::UnixStream;

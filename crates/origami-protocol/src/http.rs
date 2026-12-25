@@ -65,7 +65,7 @@ impl<R: Read> HttpReader<R> {
         }
     }
 
-    fn fill(&mut self) -> io::Result<usize> {
+    pub(crate) fn fill(&mut self) -> io::Result<usize> {
         self.compact();
         let mut chunk = [0u8; 8192];
         let n = loop {

@@ -1861,6 +1861,7 @@ impl Handler for Host {
             ));
         }
         let (_line, mut sess) = self.guest_lease(&params.line, params.take_lease)?;
+        sess.watch = params.watch;
         let desktop = screen.as_ref().map(|s| crate::guest::DesktopDriver {
             screen: s.as_ref(),
             executor: &self.input_executor,
@@ -1874,6 +1875,7 @@ impl Handler for Host {
 
     fn guest_exec(&self, params: GuestExecParams) -> Result<serde_json::Value, Reply> {
         let (_line, mut sess) = self.guest_lease(&params.line, params.take_lease)?;
+        sess.watch = params.watch;
         let opts = Self::login_opts(params.user.clone(), params.password.clone());
         let timeout = crate::guest::timeout_or_default(params.timeout_ms);
         let res = crate::guest::exec(&mut sess, &params.command, &opts, timeout)
