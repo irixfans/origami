@@ -348,6 +348,18 @@ fn gzip_decompress(data: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Encoded bytes a millisecond: what the upload's own timeout reckons on, and
+/// what [`send_lines`] cannot pass at one 65-byte line per 2 ms poll.
+pub const WIRE_RATE: u64 = 8;
+pub const WIRE_RATE_LIMIT: u64 = 33;
+
+/// How long typing `data` takes at `rate`, gzipped as `put_via_serial` sends it
+/// to a guest that has gzip.
+pub fn upload_time(data: &[u8], rate: u64) -> Result<Duration> {
+    let wire = gzip_compress(data)?.len().min(data.len()) as u64;
+    Ok(Duration::from_millis(wire * 4 / 3 / rate))
+}
+
 pub fn put_file(
     ch: &mut impl SerialChannel,
     local_path: &Path,
@@ -444,7 +456,7 @@ fn put_bytes_inner(
     } else {
         format!("\n{eof}\n")
     };
-    let timeout = WAIT_TIMEOUT + Duration::from_millis((encoded.len() as u64) / 8);
+    let timeout = WAIT_TIMEOUT + Duration::from_millis((encoded.len() as u64) / WIRE_RATE);
     let mut eof_sent = false;
     let mut restored = false;
 

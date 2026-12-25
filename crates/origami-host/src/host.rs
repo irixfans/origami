@@ -1899,7 +1899,17 @@ impl Handler for Host {
         let opts = Self::login_opts(params.user.clone(), params.password.clone());
         let is_auto = requested == crate::guest::CpTransport::Auto;
 
+        // Asked for by name, only a copy that cannot finish is refused.
+        let rate = if is_auto {
+            crate::serial_xfer::WIRE_RATE
+        } else {
+            crate::serial_xfer::WIRE_RATE_LIMIT
+        };
+        let too_large = || serial_refusal(&data, rate);
         let try_serial = || {
+            if let Some(refusal) = too_large() {
+                return Err(refusal);
+            }
             let (_line, mut sess) = self.guest_lease(&params.line, params.take_lease)?;
             crate::guest::put_via_serial(
                 &mut sess,
@@ -1911,23 +1921,23 @@ impl Handler for Host {
             .map_err(|e| e.into_reply())
         };
 
+        // A file too large to type keeps the error of the transport that failed.
+        let fall_back = |e| match is_auto && too_large().is_none() {
+            true => try_serial(),
+            false => Err(e),
+        };
+
         match chosen {
             crate::guest::CpTransport::Nfs => {
-                self.guest_put_nfs(&params, &data, &opts).or_else(|e| {
-                    if is_auto {
-                        try_serial()
-                    } else {
-                        Err(e)
-                    }
-                })
+                self.guest_put_nfs(&params, &data, &opts).or_else(fall_back)
             }
             crate::guest::CpTransport::Ssh => self
                 .guest_put_ssh(&data, &params.path, &opts.user)
-                .or_else(|e| if is_auto { try_serial() } else { Err(e) }),
+                .or_else(fall_back),
             crate::guest::CpTransport::Tape => self.guest_put_tape(&data, &params.path),
             crate::guest::CpTransport::Cdrom => self
                 .guest_put_cdrom(&params, &data, &opts)
-                .or_else(|e| if is_auto { try_serial() } else { Err(e) }),
+                .or_else(fall_back),
             crate::guest::CpTransport::Serial => try_serial(),
             crate::guest::CpTransport::Auto => unreachable!("auto resolved above"),
         }
@@ -2186,6 +2196,26 @@ fn validate_guest_path(remote_path: &str) -> Result<(), Reply> {
     Ok(())
 }
 
+/// Why `data` cannot be typed into the console before the client gives up.
+fn serial_refusal(data: &[u8], rate: u64) -> Option<Reply> {
+    let limit = crate::client::CP_TIMEOUT;
+    let needs = match crate::serial_xfer::upload_time(data, rate) {
+        Ok(needs) if needs <= limit => return None,
+        Ok(needs) => needs.as_secs(),
+        Err(e) => return Some(Reply::err(ErrorKind::Io, e.to_string())),
+    };
+    Some(Reply::err(
+        ErrorKind::TooLarge,
+        format!(
+            "{} bytes is too large for the serial console: typing it takes about {needs} s of the \
+             {} s a copy has. Stop the machine, then add a share with `origami share add NAME HOSTDIR` \
+             or a CD drive with `origami drive attach FILE --type cdrom --target N`",
+            data.len(),
+            limit.as_secs()
+        ),
+    ))
+}
+
 fn sh_quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('\'');
@@ -2298,6 +2328,67 @@ mod multi_uart_tests {
     use origami_protocol::{Client, Server};
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
+
+    #[test]
+    fn a_file_too_large_for_the_serial_console_is_refused_before_typing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        std::fs::create_dir_all(dir.path().join("logs")).unwrap();
+        let sock = dir.path().join("a.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (link, tail) = Link::new_for_line(dir.path(), "a", true);
+        let (broker, writer) = Broker::new(Config::default(), &tail, LinkSink(link.clone()));
+        link.set_writer(writer);
+        link.set_socket(sock);
+        let line = SerialLineSpec {
+            name: "a".into(),
+            primary: true,
+            broker,
+            link,
+        };
+        let plan = LaunchPlan::new("fake", dir.path().to_path_buf(), json!({}));
+        let session = FakeEngine::new().launch(plan, Arc::new(|_| {})).unwrap();
+        let host = Host::with_lines(
+            "fake",
+            dir.path(),
+            dir.path(),
+            false,
+            session,
+            vec![line],
+            vec![],
+        );
+
+        // Noise, so gzip does not make it small.
+        let mut n = 1u64;
+        let data: Vec<u8> = std::iter::repeat_with(|| {
+            n = n.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (n >> 56) as u8
+        })
+        .take(4 << 20)
+        .collect();
+        for via in ["auto", "serial"] {
+            let params = GuestFileParams {
+                path: "/tmp/big".into(),
+                via: via.into(),
+                line: String::new(),
+                user: None,
+                password: None,
+                take_lease: false,
+            };
+            let error = host
+                .guest_put_file(params, &mut std::io::Cursor::new(&data))
+                .unwrap_err()
+                .error
+                .unwrap();
+            assert!(
+                error.contains("too large for the serial console"),
+                "{error}"
+            );
+            assert!(error.contains("origami share add"), "{error}");
+        }
+        assert!(listener.accept().is_err(), "the console was opened");
+    }
 
     #[test]
     fn multi_uart_http_ws_rfc2217_and_logs_sse_work_concurrently() {

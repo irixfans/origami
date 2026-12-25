@@ -563,6 +563,9 @@ pub fn guest_exec(
         .map_err(|e| format!("guest exec: {e}").into())
 }
 
+/// How long the client waits for a copy to the guest to be answered.
+pub(crate) const CP_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Push a local file to a guest path via `PUT /v1/guest/files`.
 pub fn guest_cp_put(
     dir: &Path,
@@ -579,7 +582,7 @@ pub fn guest_cp_put(
             false => Ok(file),
         })
         .map_err(|e| local_error("read", local_path, e))?;
-    let mut client = guest_client(dir, Duration::from_secs(120))?;
+    let mut client = guest_client(dir, CP_TIMEOUT)?;
     client
         .guest_put_file(remote_path, via, line, take_lease, None, None, &mut file)
         .map_err(|e| format!("guest cp: {e}").into())

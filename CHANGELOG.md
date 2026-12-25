@@ -14,6 +14,9 @@ Fixes:
   console. The next command needed `--take-lease`.
 - A long `guest boot` prints what it is waiting for every 30 seconds, on
   stderr.
+- `guest cp` refuses a file too large for the serial console before typing
+  any of it, and names `share add` and `drive attach`. It typed until the
+  client gave up.
 
 ## 0.9.0 - 2026-12-26
 
