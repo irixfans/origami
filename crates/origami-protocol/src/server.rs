@@ -4,7 +4,7 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -22,6 +22,7 @@ const DRAIN: Duration = Duration::from_secs(2);
 const SSE_KEEPALIVE: Duration = Duration::from_secs(15);
 const SSE_QUEUE: usize = 256;
 const HANGUP_POLL: Duration = Duration::from_millis(100);
+const PROGRESS_EVERY: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 30_000 });
 
 /// Factory producing a live classic libpcap byte stream for one HTTP subscriber.
 pub type PcapSource = Arc<dyn Fn() -> Box<dyn io::Read + Send> + Send + Sync>;
@@ -31,6 +32,18 @@ pub type PcapSource = Arc<dyn Fn() -> Box<dyn io::Read + Send> + Send + Sync>;
 pub struct GuestWatch {
     /// The client hung up: stop waiting and free the console.
     pub gone: AtomicBool,
+    waiting: Mutex<&'static str>,
+}
+
+impl GuestWatch {
+    pub fn waiting_for(&self, what: &'static str) {
+        *self.waiting.lock().unwrap() = what;
+    }
+
+    /// What a boot last said it is waiting for.
+    pub fn waiting(&self) -> &'static str {
+        *self.waiting.lock().unwrap()
+    }
 }
 
 /// Parameters for `POST /v1/guest/boot`.
@@ -47,6 +60,9 @@ pub struct GuestBootParams {
     pub timeout_ms: Option<u64>,
     #[serde(default)]
     pub take_lease: bool,
+    /// Send `102 Processing` lines saying what a long boot waits for.
+    #[serde(default)]
+    pub progress: bool,
     #[serde(skip)]
     pub watch: Arc<GuestWatch>,
 }
@@ -760,18 +776,36 @@ fn serve(stream: Stream, sh: Arc<Shared>) {
     sh.live.lock().unwrap().remove(&id);
 }
 
+fn boot_waiting(handler: &dyn Handler, to: &str, line: &str, waiting: &str) -> String {
+    let seen = handler.guest_state(line).unwrap_or_default();
+    let at = match seen["matched_line"].as_str().unwrap_or_default().trim() {
+        "" => String::new(),
+        at => format!(" at {at:?}"),
+    };
+    let state = seen["state"].as_str().unwrap_or("unknown");
+    format!("guest boot --to {to} is waiting for {waiting}; console last seen: {state}{at}")
+}
+
 /// Run `job`, telling it through `watch` if the client hangs up first.
 fn while_connected<T: Send>(
     reader: &mut HttpReader<Stream>,
     watch: &GuestWatch,
+    mut progress: impl FnMut() -> io::Result<()>,
     job: impl FnOnce() -> T + Send,
 ) -> T {
+    let mut report_at = Instant::now() + PROGRESS_EVERY;
     thread::scope(|s| {
         let job = s.spawn(job);
         // A client that has sent more is there, and reading on would only buffer it.
         let mut watching = !reader.has_buffered();
         let _ = reader.get_ref().set_read_timeout(Some(HANGUP_POLL));
         while !job.is_finished() {
+            if Instant::now() >= report_at {
+                report_at += PROGRESS_EVERY;
+                if progress().is_err() {
+                    watch.gone.store(true, Ordering::Release);
+                }
+            }
             if !watching {
                 thread::sleep(HANGUP_POLL);
                 continue;
@@ -1797,8 +1831,20 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
             Route::GuestBoot(params) => {
                 let _busy = Busy::enter(&sh.busy);
                 let watch = params.watch.clone();
+                let (to, line) = (params.to.clone(), params.line.clone());
+                let wanted = params.progress;
+                let progress = || match watch.waiting() {
+                    waiting if wanted && !waiting.is_empty() => {
+                        let said = boot_waiting(handler.as_ref(), &to, &line, waiting);
+                        write!(
+                            out,
+                            "HTTP/1.1 102 Processing\r\nOrigami-Progress: {said}\r\n\r\n"
+                        )
+                    }
+                    _ => Ok(()),
+                };
                 let job = || handler.guest_boot(params);
-                let reply = match while_connected(&mut reader, &watch, job) {
+                let reply = match while_connected(&mut reader, &watch, progress, job) {
                     Ok(data) => Reply::data(data),
                     Err(r) => r,
                 };
@@ -1810,7 +1856,7 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
                 let _busy = Busy::enter(&sh.busy);
                 let watch = params.watch.clone();
                 let job = || handler.guest_exec(params);
-                let reply = match while_connected(&mut reader, &watch, job) {
+                let reply = match while_connected(&mut reader, &watch, || Ok(()), job) {
                     Ok(data) => Reply::data(data),
                     Err(r) => r,
                 };
@@ -2085,6 +2131,48 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Client;
+    use serde_json::json;
+
+    /// A boot that stays on one step long enough to be worth reporting.
+    struct Slow;
+
+    impl Handler for Slow {
+        fn engine(&self) -> String {
+            "test".into()
+        }
+        fn handle(&self, _conn: &Conn, _req: Request) -> Outcome {
+            Outcome::Reply(Reply::ok())
+        }
+        fn guest_boot(&self, params: GuestBootParams) -> Result<serde_json::Value, Reply> {
+            params.watch.waiting_for("a shell on the console");
+            thread::sleep(PROGRESS_EVERY * 3);
+            Ok(json!("booted"))
+        }
+    }
+
+    #[test]
+    fn a_long_boot_says_what_it_waits_for_when_asked() {
+        let server = Server::bind("127.0.0.1:0", Arc::new(Slow)).unwrap();
+        let limit = Duration::from_secs(5);
+        let mut client = Client::connect(server.local_addr().port(), limit).unwrap();
+        for wanted in [true, false] {
+            let mut said = Vec::new();
+            let body = json!({"to": "shell", "progress": wanted});
+            let done = client
+                .guest_boot_reporting(&body, limit, &mut |line| said.push(line.to_owned()))
+                .unwrap();
+            assert_eq!(done, "booted");
+            let line = "guest boot --to shell is waiting for a shell on the console; \
+                        console last seen: unknown";
+            assert_eq!(said.first().map(String::as_str), wanted.then_some(line));
         }
     }
 }

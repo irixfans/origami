@@ -1026,11 +1026,12 @@ pub fn boot_to_with_desktop<S: InputSink>(
     if target == BootTarget::Desktop && desktop.is_none() {
         return Err(GuestError::Unsupported(NEEDS_DISPLAY.into()));
     }
-    let mut waiting = match target {
+    let watch = session.watch.clone();
+    watch.waiting_for(match target {
         BootTarget::Prom => "a PROM prompt",
         _ => "a login or shell prompt on the console",
-    };
-    drive_boot(session, target, opts, desktop, timeout, &mut waiting).map_err(|e| {
+    });
+    drive_boot(session, target, opts, desktop, timeout, &watch).map_err(|e| {
         let GuestError::Timeout(why) = e else {
             return e;
         };
@@ -1044,8 +1045,9 @@ pub fn boot_to_with_desktop<S: InputSink>(
             line => format!(" at {line:?}"),
         };
         GuestError::Timeout(format!(
-            "guest boot --to {} timed out waiting for {waiting}{why}; console last seen: {}{line}",
+            "guest boot --to {} timed out waiting for {}{why}; console last seen: {}{line}",
             target.as_str(),
+            watch.waiting(),
             seen.state.as_str()
         ))
     })
@@ -1106,7 +1108,7 @@ fn drive_boot<S: InputSink>(
     opts: &LoginOpts,
     desktop: Option<DesktopDriver<'_>>,
     timeout: Duration,
-    waiting: &mut &'static str,
+    watch: &GuestWatch,
 ) -> Result<Value, GuestError> {
     let deadline = Instant::now() + timeout;
     let mut sent_esc = false;
@@ -1180,7 +1182,7 @@ fn drive_boot<S: InputSink>(
                         | GuestState::Tset
                         | GuestState::UnixShell
                 ) {
-                    *waiting = "a shell on the console";
+                    watch.waiting_for("a shell on the console");
                     let shell = normalize_shell(session, opts, remaining(deadline)?)?;
                     if target == BootTarget::Shell {
                         return Ok(json!({
@@ -1198,7 +1200,7 @@ fn drive_boot<S: InputSink>(
                     let driver =
                         desktop.ok_or_else(|| GuestError::Unsupported(NEEDS_DISPLAY.into()))?;
                     let left = remaining(deadline)?;
-                    return boot_desktop(session, &shell, opts, driver, left, waiting);
+                    return boot_desktop(session, &shell, opts, driver, left, watch);
                 }
                 let h = session.ring_head();
                 if matches!(prompt.state, GuestState::Unknown) {
@@ -1292,7 +1294,6 @@ fn plain_greeter_setup(out: &str) -> Option<&'static str> {
 fn wait_greeter(
     driver: &DesktopDriver<'_>,
     deadline: Instant,
-    waiting: &mut &'static str,
     watch: &GuestWatch,
 ) -> Result<String, GuestError> {
     let press = |key: &str| {
@@ -1325,13 +1326,13 @@ fn wait_greeter(
     };
     let mut patience = ECHO_TIMEOUT;
     loop {
-        *waiting = "the greeter screen to stop changing";
+        watch.waiting_for("the greeter screen to stop changing");
         // A late echo of an earlier probe must not pass for part of the empty field.
         for _ in 0..PROBE_CLEAR {
             press("backspace")?;
         }
         let empty = wait_desktop_screen(driver, deadline, "xdm greeter", watch)?.frame_hash;
-        *waiting = "the greeter to show a typed key and take it back";
+        watch.waiting_for("the greeter to show a typed key and take it back");
         press("x")?;
         let echoed = shows(&|hash| hash != empty, patience)?;
         press("backspace")?;
@@ -1349,10 +1350,10 @@ fn boot_desktop<S: InputSink>(
     opts: &LoginOpts,
     driver: DesktopDriver<'_>,
     timeout: Duration,
-    waiting: &mut &'static str,
+    watch: &GuestWatch,
 ) -> Result<Value, GuestError> {
     let deadline = Instant::now() + timeout;
-    *waiting = "the display manager to start";
+    watch.waiting_for("the display manager to start");
     let check_cmd = "ps -ef 2>/dev/null || ps aux 2>/dev/null";
     let first = format!("{check_cmd}; {GREETER_CHECK}");
     let mut ps = exec_inline(session, &first, &shell.os, remaining(deadline)?, false)?;
@@ -1399,7 +1400,7 @@ fn boot_desktop<S: InputSink>(
     let wm_process = if let Some(wm) = find_wm_process(&ps.stdout) {
         wm
     } else {
-        *waiting = "the X server to start";
+        watch.waiting_for("the X server to start");
         while !has_proc(&ps.stdout, &x_procs) || has_proc(&ps.stdout, &["gfxinit"]) {
             std::thread::sleep(DESKTOP_POLL.min(remaining(deadline)?));
             ps = exec_inline(session, check_cmd, &shell.os, remaining(deadline)?, false)?;
@@ -1420,7 +1421,7 @@ fn boot_desktop<S: InputSink>(
             if Instant::now() >= retry_at {
                 let frame = driver.screen.capture_frame(driver.head);
                 if empty.is_empty() || frame.is_ok_and(|f| f.hash_hex() == empty) {
-                    empty = wait_greeter(&driver, deadline, waiting, &session.watch)?;
+                    empty = wait_greeter(&driver, deadline, watch)?;
                     ps = exec_inline(session, check_cmd, &shell.os, remaining(deadline)?, false)?;
                     if shell.os.starts_with("IRIX") && !has_proc(&ps.stdout, &["clogin"]) {
                         plain_greeter.get_or_insert("clogin is set up but not running");
@@ -1433,7 +1434,7 @@ fn boot_desktop<S: InputSink>(
                         .map_err(GuestError::Protocol)?;
                 }
                 retry_at = Instant::now() + LOGIN_RETRY;
-                *waiting = "a window manager after typing the login (origami screen shot shows the greeter's answer)";
+                watch.waiting_for("a window manager after typing the login (origami screen shot shows the greeter's answer)");
             }
             ps = exec_inline(session, check_cmd, &shell.os, remaining(deadline)?, false)?;
             if let Some(wm) = find_wm_process(&ps.stdout) {
@@ -1443,8 +1444,8 @@ fn boot_desktop<S: InputSink>(
         }
     };
 
-    *waiting = "the desktop screen to stop changing";
-    let settled = wait_desktop_screen(&driver, deadline, "desktop", &session.watch)?;
+    watch.waiting_for("the desktop screen to stop changing");
+    let settled = wait_desktop_screen(&driver, deadline, "desktop", watch)?;
     let mut reached = json!({
         "target": "desktop",
         "state": "desktop",

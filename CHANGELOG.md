@@ -12,6 +12,8 @@ Fixes:
   match its format. The guest was given the image file itself as its disk.
 - A `guest boot` or `guest exec` whose client was killed stops and releases the
   console. The next command needed `--take-lease`.
+- A long `guest boot` prints what it is waiting for every 30 seconds, on
+  stderr.
 
 ## 0.9.0 - 2026-12-26
 

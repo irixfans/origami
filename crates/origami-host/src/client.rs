@@ -528,9 +528,10 @@ pub fn guest_boot(
         "line": line,
         "timeout_ms": timeout_ms,
         "take_lease": take_lease,
+        "progress": true,
     });
     client
-        .guest_boot(&body, timeout)
+        .guest_boot_reporting(&body, timeout, &mut |said| eprintln!("{said}"))
         .map_err(|e| format!("guest boot: {e}").into())
 }
 

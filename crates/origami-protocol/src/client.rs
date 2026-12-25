@@ -1,6 +1,6 @@
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -634,13 +634,25 @@ impl Client {
 
     /// Drive guest boot transitions (`POST /v1/guest/boot`).
     pub fn guest_boot(&mut self, body: &Value, timeout: Duration) -> Result<Value, ClientError> {
+        self.guest_boot_reporting(body, timeout, &mut |_| {})
+    }
+
+    /// `guest_boot` that hands `progress` what a long boot says it waits for,
+    /// which the runner does when `body` has `progress: true`.
+    pub fn guest_boot_reporting(
+        &mut self,
+        body: &Value,
+        timeout: Duration,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Value, ClientError> {
         let raw = serde_json::to_vec(body).expect("guest boot body serializes");
-        let resp = self.http_call(
+        let resp = self.http_call_reporting(
             "POST",
             "/v1/guest/boot",
             &[("Content-Type", "application/json")],
             &raw,
             timeout,
+            progress,
         )?;
         into_data(parse_reply(&resp.body)?)
     }
@@ -996,19 +1008,43 @@ impl Client {
         body: &[u8],
         timeout: Duration,
     ) -> Result<HttpResponse, ClientError> {
+        self.http_call_reporting(method, target, headers, body, timeout, &mut |_| {})
+    }
+
+    fn http_call_reporting(
+        &mut self,
+        method: &str,
+        target: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        timeout: Duration,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<HttpResponse, ClientError> {
         if self.poisoned {
             return Err(ClientError::Closed);
         }
         let res = (|| {
             write_request(&mut self.writer, method, target, headers, body).map_err(io_err)?;
-            self.reader
-                .get_ref()
-                .set_read_timeout(Some(timeout.max(Duration::from_millis(1))))
-                .map_err(ClientError::Io)?;
-            self.reader
-                .read_response()
-                .map_err(http_err)?
-                .ok_or(ClientError::Closed)
+            // Progress lines must not push the deadline back.
+            let started = Instant::now();
+            loop {
+                let left = timeout.saturating_sub(started.elapsed());
+                self.reader
+                    .get_ref()
+                    .set_read_timeout(Some(left.max(Duration::from_millis(1))))
+                    .map_err(ClientError::Io)?;
+                let resp = self
+                    .reader
+                    .read_response()
+                    .map_err(http_err)?
+                    .ok_or(ClientError::Closed)?;
+                if resp.status != 102 {
+                    return Ok(resp);
+                }
+                if let Some(said) = resp.header("origami-progress") {
+                    progress(said);
+                }
+            }
         })();
         if matches!(
             res,
