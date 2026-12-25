@@ -483,6 +483,15 @@ fn refuse_qemu_clock(icount: bool, rtc: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Refuse a machine that the iris program `bin` cannot run, before anything in it is changed.
+fn check_external_iris(engine: &dyn Engine, dir: &Path, bin: &Path) -> Result<()> {
+    let mut loaded = origami_core::open(engine, dir)?;
+    let offer = loaded.build()?;
+    loaded.file.record_processor(&offer);
+    origami_iris::external::resolve(&origami_iris::Iris::of(bin)?, &loaded.file)?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn serve_external_iris(
     dir: &Path,
@@ -1071,6 +1080,10 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 origami_core::check_guest_writes(&all, dir, origami_iris::ENGINE)
                     .map_err(engines::with_hints)?;
             }
+            if let Some(bin) = &iris_bin {
+                refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
+                check_external_iris(engines.of(dir), dir, bin)?;
+            }
             if !args.ephemeral {
                 match origami_core::apply_first_boot(engines.of(dir), dir) {
                     Ok(report) => {
@@ -1093,12 +1106,14 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                         .into(),
                 );
             }
+            if iris {
+                refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
+            }
             let offer = loaded.build()?;
             // An external iris has defaults of its own.
             let mut file = file.clone();
             if iris_bin.is_some() {
                 file.record_processor(&offer);
-                origami_iris::external::resolve(&file)?;
             }
             let file = &file;
             let display = args.display.resolve_for(file.has_display(), args.detach)?;
@@ -1109,9 +1124,6 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
             }
             if iris && iris_bin.is_none() && !args.engine_args.is_empty() {
                 return Err("--engine-arg does not apply to the linked-in iris engine".into());
-            }
-            if iris {
-                refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
             }
             if !json_out {
                 match display {
@@ -1285,6 +1297,13 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                     },
                 );
             }
+            let current = origami_machine::read_machine(&dir)?.engine.id;
+            let effective_engine = args.engine.map_or(&*current, |choice| choice.as_str());
+            let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
+            if let Some(bin) = &iris_bin {
+                refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
+                check_external_iris(engines.of(&dir), &dir, bin)?;
+            }
             if !args.ephemeral && args.ephemeral_dir.is_none() {
                 match origami_core::apply_first_boot(engines.of(&dir), &dir) {
                     Ok(report) => emit(&report, json_out),
@@ -1298,11 +1317,6 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 _ => origami_core::open(engines.of(&dir), &dir)?,
             };
             let (machines, file) = (&loaded.machines, &loaded.file);
-            let effective_engine = match args.engine {
-                Some(choice) => choice.as_str(),
-                None => file.engine.id.as_str(),
-            };
-            let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
             let offer = loaded.build()?;
             #[cfg(target_os = "android")]
             if args.private_sockets.is_none()

@@ -1,10 +1,11 @@
 //! The runner half: builds the machine with iris linked in and hosts it for
 //! `origami _serve`. Needs the `runner` feature.
 
-use crate::config::{self, Ports};
+use crate::config::{self, Host, Ports};
 use crate::describe::{self, Iris};
 use crate::session::CONSOLE;
 use crate::ENGINE;
+use iris::block_node::host_disk_full_errors;
 use iris::gdb_stub::CpuDebug;
 use iris::gfx_display::GfxDisplay;
 use iris::workstation::Workstation;
@@ -105,7 +106,7 @@ pub fn serve_with_options(
         None => read_machine(dir)?,
     };
     origami_machine::peripherals::refuse(&file)?;
-    let machines = describe::description(Iris::Linked);
+    let machines = describe::description(&Iris::built_in());
     let build = &origami_machine::validate(&machines, dir, &file)?;
     if socket_root.is_some() {
         config::check_private(build, &file)?;
@@ -179,6 +180,7 @@ pub fn serve_with_options(
             client_ip: addresses.guest(),
             netmask: std::net::Ipv4Addr::new(255, 255, 255, 0),
             dns_resolver: resolver.clone(),
+            isolate_host_loopback: cfg!(target_os = "android"),
             ..Default::default()
         };
         Some(crate::shares_nat::NatPeer::start(
@@ -241,61 +243,26 @@ pub fn serve_with_options(
         origami_machine::shares::Listen::Tcp(port) => format!("tcp:127.0.0.1:{port}"),
         origami_machine::shares::Listen::Unix(path) => format!("unix:{}", path.display()),
     });
+    #[allow(unused_mut)]
+    let mut host = Host {
+        guest: guest.as_deref(),
+        no_audio: true,
+        diffs: &diffs,
+        ..Default::default()
+    };
     #[cfg(unix)]
-    let text = match (&private, guest.as_deref()) {
-        (Some(paths), Some(guest)) => config::iris_toml_shared(
-            build,
-            &file,
-            &MachineDir::new(state_dir),
-            ports,
-            config::SharedSockets {
-                serial: &paths.console,
-                guest,
-            },
-            no_audio,
-            &diffs,
-        )?,
-        (Some(paths), None) => config::iris_toml_private(
-            build,
-            &file,
-            &MachineDir::new(state_dir),
-            ports,
-            &paths.console,
-            no_audio,
-            &diffs,
-        )?,
-        (None, Some(guest)) => config::iris_toml_switched(
-            build,
-            &file,
-            &MachineDir::new(state_dir),
-            ports,
-            guest,
-            &diffs,
-        )?,
-        (None, None) => {
-            config::iris_toml(build, &file, &MachineDir::new(state_dir), ports, &diffs)?
-        }
-    };
-    #[cfg(not(unix))]
-    let text = match guest.as_deref() {
-        Some(guest) => config::iris_toml_switched(
-            build,
-            &file,
-            &MachineDir::new(state_dir),
-            ports,
-            guest,
-            &diffs,
-        )?,
-        None => config::iris_toml(build, &file, &MachineDir::new(state_dir), ports, &diffs)?,
-    };
+    if let Some(paths) = &private {
+        host.serial = Some(&paths.console);
+        host.no_audio = no_audio;
+    }
+    let rendered = config::for_runner(build, &file, &MachineDir::new(state_dir), ports, &host)?;
+    let cfg = configured(&rendered)?;
     let removable = file
         .drive
         .iter()
         .filter(|drive| drive.kind == "cdrom")
         .map(|drive| (drive.name.clone(), config::drive_id(drive) as usize))
         .collect::<Vec<_>>();
-    // A guest power-off ends the machine, not this process: the host reports it.
-    iris::workstation::set_process_exit_enabled(false);
     #[cfg(unix)]
     let display = display.then(|| {
         private
@@ -323,22 +290,23 @@ pub fn serve_with_options(
     let engine_socket = None;
     let start = |wake| {
         check()?;
-        let mut cfg: iris::config::MachineConfig = toml::from_str(&text)?;
+        #[allow(unused_mut)]
+        let mut cfg = cfg;
         #[cfg(target_os = "android")]
         {
             cfg.dns_resolver = resolver;
+            cfg.network.isolate_host_loopback = true;
         }
-        let disk_write_fault = detect_disk_full.then(|| {
-            let fault = Arc::new(DiskWriteFault::default());
-            cfg.disk_write_observer = Some(fault.clone());
-            fault
-        });
+        let disk_write_fault =
+            detect_disk_full.then(|| DiskWriteFault(AtomicU64::new(host_disk_full_errors())));
         cfg.settle_jitv2_threads();
         if start_muted {
             iris::host_audio::set_muted(true);
         }
         crate::clock::forget_flash_record(dir, state_dir, build)?;
         let machine = workstation(cfg)?;
+        // A guest power-off ends the machine, not this process.
+        iris::env_vars::EXIT_ON_POWEROFF.set(false);
         #[cfg(unix)]
         disks.attached()?;
         let session = Arc::new(LocalSession::start(
@@ -391,6 +359,15 @@ pub fn serve_with_options(
         false,
         start,
     )
+}
+
+/// The configuration as iris reads it, once it finds nothing wrong with it.
+fn configured(rendered: &config::Rendered) -> Result<iris::config::MachineConfig> {
+    let mut cfg = iris::config::MachineConfig::from_toml_str(&rendered.text)?;
+    cfg.resolve_slots()?;
+    let problems = iris::validate_config::problems(&cfg);
+    rendered.refuse(serde_json::to_value(problems)?)?;
+    Ok(cfg)
 }
 
 /// Give the stores whose first contents only iris has those contents, where
@@ -521,36 +498,24 @@ enum Phase {
     },
 }
 
-#[derive(Debug, Default)]
-struct DiskWriteFault {
-    reported: AtomicU64,
-    acknowledged: AtomicU64,
-}
-
-impl iris::block_node::DiskWriteObserver for DiskWriteFault {
-    fn write_failed(&self, error: &std::io::Error) {
-        if error.kind() == std::io::ErrorKind::StorageFull {
-            self.reported.fetch_add(1, Ordering::Release);
-        }
-    }
-}
+/// How many of the full-disk errors iris counts have paused the guest.
+struct DiskWriteFault(AtomicU64);
 
 impl DiskWriteFault {
-    fn pause_pending(&self, pause: impl FnOnce() -> bool) -> bool {
-        let reported = self.reported.load(Ordering::Acquire);
-        if reported == self.acknowledged.load(Ordering::Relaxed) || !pause() {
+    fn pause_pending(&self, errors: u64, pause: impl FnOnce() -> bool) -> bool {
+        if errors == self.0.load(Ordering::Relaxed) || !pause() {
             return false;
         }
-        self.acknowledged.store(reported, Ordering::Relaxed);
+        self.0.store(errors, Ordering::Relaxed);
         true
     }
 
-    fn resume_after_fault(&self, resume: impl FnOnce() -> bool) -> bool {
-        let reported = self.reported.load(Ordering::Acquire);
+    /// `errors` is the count from before the resume, so a new one pauses again.
+    fn resume_after_fault(&self, errors: u64, resume: impl FnOnce() -> bool) -> bool {
         if !resume() {
             return false;
         }
-        self.acknowledged.store(reported, Ordering::Relaxed);
+        self.0.store(errors, Ordering::Relaxed);
         true
     }
 }
@@ -566,7 +531,7 @@ pub struct LocalSession {
     /// Held across a transition, so a status read never sees a reset or a
     /// resume half done as a guest power-off.
     phase: Mutex<Phase>,
-    disk_write_fault: Option<Arc<DiskWriteFault>>,
+    disk_write_fault: Option<DiskWriteFault>,
     wake: Wake,
     /// iris's process-wide power-off count when this session began.
     power_offs_at_start: u64,
@@ -579,7 +544,7 @@ impl LocalSession {
         hold: bool,
         wake: Wake,
         publish: Option<&Path>,
-        disk_write_fault: Option<Arc<DiskWriteFault>>,
+        disk_write_fault: Option<DiskWriteFault>,
     ) -> Result<Self> {
         let power_offs_at_start = iris::workstation::guest_power_offs();
         machine.register_system_controller();
@@ -762,13 +727,6 @@ impl Session for LocalSession {
 
     fn set_host_audio_muted(&self, muted: bool) -> Result<()> {
         iris::host_audio::set_muted(muted);
-        // Only the Android backend reports a stream that failed to open.
-        #[cfg(target_os = "android")]
-        if !muted {
-            if let Some(error) = iris::host_audio::output_error() {
-                return Err(format!("host audio output: {error}").into());
-            }
-        }
         Ok(())
     }
 
@@ -812,7 +770,7 @@ impl Session for LocalSession {
                     if let (Phase::Paused { problem: Some(_) }, Some(fault)) =
                         (&*phase, &self.disk_write_fault)
                     {
-                        if !fault.resume_after_fault(|| {
+                        if !fault.resume_after_fault(host_disk_full_errors(), || {
                             self.cpu.start();
                             self.cpu.is_running()
                         }) {
@@ -933,7 +891,7 @@ impl Session for LocalSession {
         }
         if matches!(*phase, Phase::Running | Phase::Paused { problem: None })
             && self.disk_write_fault.as_ref().is_some_and(|fault| {
-                fault.pause_pending(|| {
+                fault.pause_pending(host_disk_full_errors(), || {
                     self.cpu.stop();
                     !self.cpu.is_running()
                 })
@@ -973,12 +931,23 @@ mod tests {
     use super::*;
     use origami_machine::model::Machine;
 
-    /// A configuration `toml` parsed and checked by iris itself.
-    fn accepted(toml: &str) -> iris::config::MachineConfig {
-        let config: iris::config::MachineConfig =
-            toml::from_str(toml).unwrap_or_else(|e| panic!("{e}\n{toml}"));
-        config.validate().unwrap_or_else(|e| panic!("{e}\n{toml}"));
-        config
+    /// The configuration of `file`, checked by iris itself.
+    fn accepted(
+        build: &origami_machine::Build,
+        file: &origami_machine::MachineFile,
+    ) -> iris::config::MachineConfig {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("d.raw"), [0u8; 512]).unwrap();
+        let dir = MachineDir::new(root.path());
+        std::fs::create_dir(dir.logs()).unwrap();
+        let ports = Ports {
+            console: 1001,
+            second: 1002,
+            third: 1003,
+            monitor: 0,
+        };
+        let rendered = config::for_runner(build, file, &dir, ports, &Default::default()).unwrap();
+        configured(&rendered).unwrap_or_else(|e| panic!("{e}\n{}", rendered.text))
     }
 
     /// `build` with the graphics board it comes with.
@@ -989,18 +958,11 @@ mod tests {
 
     #[test]
     fn iris_gives_the_guest_the_machines_subnet() {
-        let machines = describe::description(Iris::Linked);
+        let machines = describe::description(&Iris::built_in());
         let build = &machines.builds[0];
         let mut file = usual(build, None).to_file();
         let client = |file: &origami_machine::MachineFile| {
-            let ports = Ports {
-                console: 1001,
-                second: 1002,
-                third: 0,
-                monitor: 0,
-            };
-            let text = config::iris_toml(build, file, &MachineDir::new("/m"), ports, &[]);
-            let subnet = accepted(&text.unwrap()).network().nat_subnet;
+            let subnet = accepted(build, file).network().nat_subnet;
             subnet.unwrap_or_default().client_ip.to_string()
         };
         assert_eq!(client(&file), "10.98.0.2");
@@ -1010,14 +972,7 @@ mod tests {
 
     #[test]
     fn iris_accepts_every_machine_the_description_offers() {
-        let machines = describe::description(Iris::Linked);
-        let dir = MachineDir::new("/m");
-        let ports = Ports {
-            console: 1001,
-            second: 1002,
-            third: 1003,
-            monitor: 0,
-        };
+        let machines = describe::description(&Iris::built_in());
         for build in &machines.builds {
             let slots = build.graphics.as_ref();
             let families = slots.into_iter().flat_map(|g| &g.slots[0].families);
@@ -1042,7 +997,7 @@ mod tests {
                         kind: "disk".into(),
                         bus: bus as u32,
                         target,
-                        image: "/d.raw".into(),
+                        image: "d.raw".into(),
                         read_only: false,
                         overlay: false,
                         vendor: None,
@@ -1051,7 +1006,7 @@ mod tests {
                         vendor_specific: None,
                     });
                 }
-                accepted(&config::iris_toml(build, &file, &dir, ports, &[]).unwrap())
+                accepted(build, &file)
             };
             for board in boards {
                 machine(board, None);
@@ -1059,7 +1014,7 @@ mod tests {
             for &mib in &build.memory.accepted {
                 let config = machine(None, Some(mib));
                 assert_eq!(config.banks.iter().sum::<u32>(), mib, "{}", build.id);
-                assert_eq!(u32::from(config.machine.cpus()), build.cpus_per_node[0]);
+                assert_eq!(config.total_cpus() as u32, build.cpus, "{}", build.id);
                 let part = config.cpu();
                 assert_eq!(
                     u64::from(part.mhz) * 1_000_000,
@@ -1074,7 +1029,7 @@ mod tests {
 
     #[test]
     fn a_new_store_gets_the_contents_iris_starts_it_with() {
-        let machines = describe::description(Iris::Linked);
+        let machines = describe::description(&Iris::built_in());
         for (id, store) in [
             ("o2.1", "node0-flash"),
             ("origin200.1", "module0-nvram"),
@@ -1101,57 +1056,32 @@ mod tests {
     }
 
     #[test]
-    fn a_disk_write_problem_requires_a_confirmed_pause() {
-        use iris::block_node::DiskWriteObserver;
-        use std::io::{Error, ErrorKind};
+    fn a_full_host_disk_pauses_the_guest_once_for_each_error() {
+        let fault = DiskWriteFault(AtomicU64::new(3));
+        assert!(!fault.pause_pending(3, || panic!("an old error paused the machine")));
+        assert!(!fault.pause_pending(4, || false));
+        assert!(fault.pause_pending(4, || true));
+        assert!(!fault.pause_pending(4, || panic!("a handled error paused the machine twice")));
 
-        let guest = DiskWriteFault::default();
-        let other = DiskWriteFault::default();
-        guest.write_failed(&Error::from(ErrorKind::PermissionDenied));
-        assert!(!guest.pause_pending(|| panic!("non-space failure paused the machine")));
-        guest.write_failed(&Error::from(ErrorKind::StorageFull));
-        assert!(!other.pause_pending(|| panic!("the wrong machine paused")));
-        assert!(!guest.pause_pending(|| false));
-        assert!(guest.pause_pending(|| true));
-        assert!(!guest.pause_pending(|| panic!("a handled write paused the machine twice")));
+        assert!(!fault.resume_after_fault(5, || false));
+        assert!(fault.pause_pending(5, || true));
+        assert!(fault.resume_after_fault(6, || true));
+        assert!(!fault.pause_pending(6, || panic!("the error was already handled")));
+        assert!(fault.pause_pending(7, || true));
     }
 
-    #[test]
-    fn resuming_does_not_acknowledge_a_concurrent_disk_write_failure() {
-        use iris::block_node::DiskWriteObserver;
-        use std::io::{Error, ErrorKind};
-
-        let disk = DiskWriteFault::default();
-        let full = Error::from(ErrorKind::StorageFull);
-        disk.write_failed(&full);
-        assert!(!disk.resume_after_fault(|| false));
-        assert!(disk.pause_pending(|| true));
-
-        disk.write_failed(&full);
-        assert!(disk.resume_after_fault(|| {
-            disk.write_failed(&full);
-            true
-        }));
-        assert!(disk.pause_pending(|| true));
-        assert!(!disk.pause_pending(|| panic!("the error was already handled")));
-    }
-
-    /// A start that a stop has asked to give up does not build the machine, and
-    /// the runner's name is gone once it returns.
-    #[test]
+    /// An Indy in `root`, not yet written to its folder.
     #[cfg(unix)]
-    fn a_runner_that_finds_a_cancel_gives_up_before_building_the_machine() {
-        use origami_machine::dir::MachineDir;
-        let machines = describe::description(Iris::Linked);
+    fn indy(root: &Path) -> (MachineDir, origami_machine::MachineFile) {
+        let machines = describe::description(&Iris::built_in());
         let build = &machines.builds[0];
         let mut machine = usual(build, Some(256));
         machine.engine.id = ENGINE.into();
-        let root = tempfile::tempdir().unwrap();
-        let dir = MachineDir::new(root.path().join("indy"));
+        let dir = MachineDir::new(root.join("indy"));
         for part in [dir.path().to_path_buf(), dir.drives(), dir.logs()] {
             std::fs::create_dir_all(part).unwrap();
         }
-        let prom = root.path().join("prom.bin");
+        let prom = root.join("prom.bin");
         std::fs::write(&prom, [0u8; 16]).unwrap();
         let firmware = origami_machine::stores::FirmwareSet {
             boot_prom: prom,
@@ -1164,56 +1094,101 @@ mod tests {
             &dir.state(),
         )
         .unwrap();
-        origami_machine::write_machine(dir.path(), &machine.to_file()).unwrap();
-        std::fs::write(dir.path().join("state/start-cancelled"), "").unwrap();
+        (dir, machine.to_file())
+    }
 
-        let start = |file: Option<&Path>, planned| {
-            let options = crate::ServeOptions {
-                foreground: false,
-                hold: false,
-                display: false,
-                no_audio: true,
-                ephemeral: false,
-                ephemeral_dir: None,
-                planned,
-                runner: Default::default(),
-            };
-            let result = serve_with_options(dir.path(), file, "cli", options);
-            assert!(!dir.path().join("state/runner.pid").exists());
-            result.expect_err("the start fails").to_string()
+    /// Why the runner does not start the machine in `dir`.
+    #[cfg(unix)]
+    fn refused(
+        dir: &MachineDir,
+        file: Option<&Path>,
+        planned: bool,
+        sockets: origami_engine::Sockets,
+    ) -> String {
+        let options = crate::ServeOptions {
+            foreground: false,
+            hold: false,
+            display: false,
+            no_audio: true,
+            ephemeral: false,
+            ephemeral_dir: None,
+            planned,
+            runner: origami_engine::RunnerOptions {
+                sockets,
+                ..Default::default()
+            },
         };
+        let result = serve_with_options(dir.path(), file, "cli", options);
+        assert!(!dir.path().join("state/runner.pid").exists());
+        result.expect_err("the start fails").to_string()
+    }
+
+    /// A start that a stop has asked to give up does not build the machine, and
+    /// the runner's name is gone once it returns.
+    #[test]
+    #[cfg(unix)]
+    fn a_runner_that_finds_a_cancel_gives_up_before_building_the_machine() {
+        let root = tempfile::tempdir().unwrap();
+        let (dir, mut machine) = indy(root.path());
+        origami_machine::write_machine(dir.path(), &machine).unwrap();
+        std::fs::write(dir.path().join("state/start-cancelled"), "").unwrap();
+        let start = |file: Option<&Path>, planned| refused(&dir, file, planned, Default::default());
         let error = start(None, false);
         assert!(error.contains("cancelled"), "{error}");
 
         // One planned from a machine.toml that has changed since stops earlier.
         let planned = root.path().join("planned.toml");
-        let texts = Texts::of(&machine.to_file()).unwrap();
+        let texts = Texts::of(&machine).unwrap();
         std::fs::write(&planned, toml::to_string(&texts).unwrap()).unwrap();
         assert!(start(Some(&planned), true).contains("cancelled"));
-        let mut changed = machine.to_file();
-        changed.machine.rtc = Some("2026-01-01T00:00:00".into());
-        origami_machine::write_machine(dir.path(), &changed).unwrap();
+        machine.machine.rtc = Some("2026-01-01T00:00:00".into());
+        origami_machine::write_machine(dir.path(), &machine).unwrap();
         let error = start(Some(&planned), true);
         assert!(error.contains("changed while it was starting"), "{error}");
         assert!(start(Some(&planned), false).contains("cancelled"));
     }
 
     #[test]
+    #[cfg(unix)]
+    fn a_diff_beside_a_chd_is_refused_before_iris_opens_the_disk() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("base.chd");
+        let mut header = [0; 64];
+        header[..8].copy_from_slice(b"MComprHD");
+        header[15] = 5;
+        header[62] = 2;
+        std::fs::write(&base, header).unwrap();
+        std::fs::write(root.path().join("base.chd.diff.chd"), b"writes").unwrap();
+        let drive = origami_machine::Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: base.display().to_string(),
+            read_only: false,
+            overlay: true,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sockets = origami_engine::Sockets::PrivateDir(root.path().into());
+        let (dir, mut machine) = indy(root.path());
+        machine.drive.push(drive);
+        origami_machine::write_machine(dir.path(), &machine).unwrap();
+        let error = refused(&dir, None, false, sockets);
+        assert!(error.contains("existing CHD diff"), "{error}");
+    }
+
+    #[test]
     fn the_generated_configuration_is_one_iris_accepts() {
-        let machines = describe::description(Iris::Linked);
+        let machines = describe::description(&Iris::built_in());
         let build = &machines.builds[0];
         let mut machine = usual(build, Some(256));
         machine.engine.id = ENGINE.into();
-        let text = config::iris_toml(
-            build,
-            &machine.to_file(),
-            &MachineDir::new("/m"),
-            Ports::free().unwrap(),
-            &[],
-        )
-        .unwrap();
-        let cfg: iris::config::MachineConfig = toml::from_str(&text).unwrap();
-        cfg.validate().unwrap();
+        let cfg = accepted(build, &machine.to_file());
         assert_eq!(cfg.banks[..2], [128, 128]);
     }
 

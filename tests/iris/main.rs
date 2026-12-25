@@ -92,7 +92,8 @@ impl Harness for IrisHarness {
         })
     }
 
-    // A fault in iris ends its runner; a signal is the one we can cause.
+    // A fault in iris ends its runner. Rust returns from the first SIGSEGV it is
+    // sent, so this is the signal that ends it for certain.
     fn launch_crashing(
         &self,
         plan: LaunchPlan,
@@ -101,7 +102,7 @@ impl Harness for IrisHarness {
         let session = self.engine.launch(plan, wake)?;
         let pid = session.status().pid.expect("a running runner has a pid");
         // SAFETY: kill(2) takes no pointers.
-        assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGSEGV) }, 0);
+        assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGABRT) }, 0);
         Ok(session)
     }
 

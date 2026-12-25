@@ -95,6 +95,12 @@ Fixed:
   when a machine has none.
 - The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.
 - An input that a machine takes per board, such as Prism's `l1-type-code`, reaches QEMU.
+- `run --iris BIN` needs an iris that answers `--machine help --json`, and offers what
+  that iris can build. An older one is refused.
+- An external iris refuses a machine with a tape drive, or with a network mode iris lacks.
+  It left out the tape and used NAT.
+- What iris finds wrong with a machine is said of the machine's own part, such as
+  `drive/disk1`, before the machine starts.
 - `run --iris BIN` on a QEMU machine is refused without `--engine iris`. It
   used to start QEMU without saying so.
 - `origami logs --stream serial` works on machines that run on iris. No serial

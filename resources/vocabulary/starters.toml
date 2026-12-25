@@ -32,6 +32,7 @@ id = "origin200-2"
 product = "origin200"
 processors = [2]
 processor = "r10000-180mhz-1mb"
+engine = "qemu"
 
 [[starter]]
 id = "origin200-rad4"
@@ -39,6 +40,7 @@ product = "origin200"
 processors = [2]
 processor = "r10000-180mhz-1mb"
 graphics = [{ family = "psitech", board = "rad4" }]
+engine = "qemu"
 
 [[starter]]
 id = "origin200-dual"
@@ -59,6 +61,7 @@ product = "origin2000-deskside"
 processors = [2]
 processor = "r10000-180mhz-1mb"
 graphics = [{ family = "mgras", board = "si", slot = "io3" }]
+engine = "qemu"
 
 [[starter]]
 id = "origin2000-8"
@@ -71,6 +74,7 @@ id = "onyx2-infinite-reality"
 product = "onyx2-deskside"
 processors = [2, 2]
 processor = "r10000-180mhz-1mb"
+engine = "qemu"
 
 [[starter]]
 id = "onyx2-rack-infinite-reality"
@@ -89,6 +93,7 @@ id = "origin3200"
 product = "origin3200"
 processors = [4, 4]
 processor = "r12000-400mhz-8mb"
+engine = "qemu"
 
 [[starter]]
 id = "origin3400"
@@ -114,6 +119,7 @@ id = "onyx3000-vpro"
 product = "onyx3000"
 processors = [4, 4]
 processor = "r12000-400mhz-8mb"
+engine = "qemu"
 
 [[starter]]
 id = "onyx3400-infinite-reality"

@@ -59,6 +59,34 @@ fn run_applies_the_first_boot_console_before_it_starts_the_machine() {
     assert_eq!(console_after_stop(root, &machine), "console=d");
 }
 
+/// An iris too old to say what it builds has changed nothing by the time it is refused.
+#[cfg(unix)]
+#[test]
+fn a_refused_iris_leaves_the_first_boot_settings_pending() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machine = headless(root);
+    let iris = root.join("iris");
+    fs::write(&iris, "#!/bin/sh\necho 'octane_ip30  SGI Octane'\n").unwrap();
+    fs::set_permissions(&iris, fs::Permissions::from_mode(0o755)).unwrap();
+    let kept =
+        || ["machine.toml", "state/nvram0.raw"].map(|file| fs::read(machine.join(file)).unwrap());
+    let before = kept();
+    let path = machine.to_str().unwrap();
+    for start in [&["run", "-m", path][..], &["serve", path]] {
+        let output = support::origami(root)
+            .args(start)
+            .args(["--engine", "iris", "--iris"])
+            .arg(&iris)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("does not describe its machines"), "{error}");
+        assert!(kept() == before, "{start:?} changed the machine");
+    }
+}
+
 #[test]
 fn the_runner_applies_it_too_when_started_directly() {
     let root = tempfile::tempdir().unwrap();

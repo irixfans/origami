@@ -3,15 +3,15 @@
 //! Avoids linking the pinned `iris` crate so newer local forks work without
 //! updating `runtime.lock` or breaking default/Android builds.
 
-use crate::config;
-use crate::describe::{self, Console, Iris, Model};
+use crate::config::{self, Image, Rendered, Run};
+use crate::describe::{self, Iris};
 use crate::SOCKET_PATH_MAX;
 use origami_engine::{
     ConsoleInfo, ConsoleIo, Control, DisplayEndpoint, Facts, MachineId, Result, RunState, Session,
     Stop, Wake,
 };
 use origami_machine::dir::MachineDir;
-use origami_machine::{stores, Build, MachineFile, PortForward};
+use origami_machine::{stores, Build, Drive, MachineFile, PortForward};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
@@ -68,10 +68,10 @@ impl FlagSet {
     }
 }
 
-/// The machine in `file` as an external iris builds it, or why it cannot. The
+/// The machine in `file` as the external `iris` builds it, or why it cannot. The
 /// settings of another engine's machine say nothing to iris and are left out.
-pub fn resolve(file: &MachineFile) -> Result<Build> {
-    let machines = describe::description(Iris::External);
+pub fn resolve(iris: &Arc<Iris>, file: &MachineFile) -> Result<Build> {
+    let machines = describe::description(iris);
     let problems = machines.check(file).into_iter();
     let problems: Vec<_> = problems
         .filter(|problem| problem.code != "setting")
@@ -81,9 +81,8 @@ pub fn resolve(file: &MachineFile) -> Result<Build> {
         return Err(format!("iris cannot run this machine: {}", problems.join("; ")).into());
     }
     let build = machines.build(&file.machine)?;
-    for drive in file.drive.iter().filter(|drive| drive.kind != "tape") {
-        config::check_disk(Model::of(&build)?, drive)?;
-    }
+    config::check_drives(&iris.model(&build)?, file)?;
+    config::check_network(file)?;
     Ok(build)
 }
 
@@ -124,14 +123,6 @@ pub struct ExternalLaunched {
     pub keep: Box<dyn std::any::Any + Send>,
 }
 
-fn quote(path: &Path) -> String {
-    quote_str(&path.display().to_string())
-}
-
-fn quote_str(text: &str) -> String {
-    toml::Value::String(text.into()).to_string()
-}
-
 /// The PROM iris runs, or none for the one built into it. It takes a PROM of
 /// up to 8 MiB, so not the whole flash of an IP35 node board.
 fn find_prom(dir: &Path, build: &Build) -> Option<PathBuf> {
@@ -143,10 +134,9 @@ fn find_prom(dir: &Path, build: &Build) -> Option<PathBuf> {
     files.find(taken)
 }
 
-/// The file iris keeps each store of `build` in: the machine's own, or a copy
-/// where the run has a state directory of its own.
-fn prepare_stores(dir: &Path, state_dir: &Path, build: &Build) -> Result<Vec<(String, PathBuf)>> {
-    let mut stores = vec![];
+/// Leave the stores of `build` for iris in `state_dir`, as copies where the run
+/// has a state directory of its own.
+fn prepare_stores(dir: &Path, state_dir: &Path, build: &Build) -> Result<()> {
     for item in &build.stores {
         let from = stores::state_path(dir, item);
         let used = stores::state_path(state_dir, item);
@@ -159,9 +149,8 @@ fn prepare_stores(dir: &Path, state_dir: &Path, build: &Build) -> Result<Vec<(St
         } else if from != used && from.is_file() {
             fs::copy(&from, &used)?;
         }
-        stores.push((item.name.clone(), used));
     }
-    Ok(stores)
+    Ok(())
 }
 
 fn is_qcow2(path: &Path) -> bool {
@@ -187,25 +176,34 @@ fn qemu_writes(dir: &MachineDir, drive: &origami_machine::Drive) -> Result<Optio
     Ok(None)
 }
 
-/// The disks to give a separate iris, with their writes sent to `state_dir`.
+/// Send the disks' writes to `state_dir`.
 #[cfg(unix)]
-fn stage_disks(inp: &TomlInputs<'_>) -> Result<MachineFile> {
-    let machine = inp.dir.path();
-    if inp.ephemeral {
-        return Ok(crate::overlay::disposable(inp.state_dir, machine, inp.file, true)?.file);
+fn stage_disks(
+    dir: &Path,
+    state_dir: &Path,
+    file: &MachineFile,
+    ephemeral: bool,
+) -> Result<MachineFile> {
+    if ephemeral {
+        return Ok(crate::overlay::disposable(state_dir, dir, file, true)?.file);
     }
-    crate::overlay::external_disks(machine, inp.file)
+    crate::overlay::external_disks(dir, file)
 }
 
 #[cfg(not(unix))]
-fn stage_disks(inp: &TomlInputs<'_>) -> Result<MachineFile> {
-    let mut file = inp.file.clone();
-    let disk_dir = inp.state_dir.join("state/disks");
+fn stage_disks(
+    dir: &Path,
+    state_dir: &Path,
+    file: &MachineFile,
+    ephemeral: bool,
+) -> Result<MachineFile> {
+    let mut file = file.clone();
+    let disk_dir = state_dir.join("state/disks");
     for drive in &mut file.drive {
-        if drive.kind != "disk" || !(inp.ephemeral || drive.overlay) {
+        if drive.kind != "disk" || !(ephemeral || drive.overlay) {
             continue;
         }
-        let base = inp.dir.resolve(&drive.image);
+        let base = origami_machine::resolve(dir, &drive.image);
         let ext = base.extension().and_then(|e| e.to_str()).unwrap_or("raw");
         fs::create_dir_all(&disk_dir)?;
         let copy = disk_dir.join(format!("disk-{}.{ext}", config::drive_id(drive)));
@@ -237,23 +235,44 @@ fn needs_own_overlay(
     Ok(false)
 }
 
-pub struct TomlInputs<'a> {
-    pub file: &'a MachineFile,
-    pub build: &'a Build,
-    pub dir: &'a MachineDir,
-    pub state_dir: &'a Path,
-    pub serial_a: &'a Path,
-    pub serial_b: &'a Path,
-    /// The system controller's port, for a machine that has one.
-    pub l1_port: Option<u16>,
-    /// Each store and its file.
-    pub stores: &'a [(String, PathBuf)],
-    pub prom_path: Option<&'a Path>,
-    pub display: bool,
-    pub no_audio: bool,
-    pub ephemeral: bool,
-    pub prom_only: bool,
-    pub guest_stream: Option<&'a str>,
+/// The machine with the images to give a separate iris.
+fn disks(dir: &Path, state_dir: &Path, file: &MachineFile, ephemeral: bool) -> Result<MachineFile> {
+    for drive in &file.drive {
+        let base = origami_machine::resolve(dir, &drive.image);
+        if is_qcow2(&base) {
+            return Err(format!(
+                "external iris does not support qcow2 image {}; attach a raw or CHD image",
+                base.display()
+            )
+            .into());
+        }
+        if drive.kind == "disk" && drive.overlay {
+            if let Some(saved) = qemu_writes(&MachineDir::new(dir), drive)? {
+                return Err(format!(
+                    "external iris cannot read what QEMU saved for {0} in {1}; run this \
+                     machine with QEMU, or put it in a new image that both read with \
+                     `origami drive fold {0}`",
+                    drive.name,
+                    saved.display()
+                )
+                .into());
+            }
+        }
+    }
+    stage_disks(dir, state_dir, file, ephemeral)
+}
+
+/// The drives of `staged`, which [`disks`] made, as the run opens them.
+fn images<'a>(dir: &Path, staged: &'a MachineFile, ephemeral: bool) -> Vec<(&'a Drive, Image)> {
+    let image = |drive: &'a Drive| {
+        let image = Image {
+            path: origami_machine::resolve(dir, &drive.image),
+            overlay: drive.kind != "cdrom" && (ephemeral || drive.overlay),
+            diff: None,
+        };
+        (drive, image)
+    };
+    staged.drive.iter().map(image).collect()
 }
 
 /// The forwards iris's NAT serves, each with its host port chosen. iris only
@@ -292,138 +311,26 @@ fn resolve_forwards(file: &MachineFile, guest_stream: Option<&str>) -> Result<Ve
     Ok(resolved)
 }
 
-/// Generate a verified `iris.toml` for the external `iris` binary.
-pub fn render_external_toml(inp: &TomlInputs<'_>) -> Result<String> {
-    let memory = inp
-        .file
-        .machine
-        .memory_per_node
-        .strip_suffix("MiB")
-        .ok_or("memory_per_node must use MiB")?
-        .parse::<u32>()?;
-    let model = Model::of(inp.build)?;
-    let banks = config::banks_line(inp.build, memory)?;
-
-    let mut t = String::new();
-    match inp.prom_path {
-        Some(p) => writeln!(t, "prom = {}", quote(p))?,
-        None => writeln!(t, "prom = \"(embedded)\"")?,
-    }
-    let state = inp.state_dir.join("state");
-    let (lines, controller) = config::store_lines(inp.build, inp.stores, &state)?;
-    t += &lines;
-    writeln!(t, "{banks}")?;
-    writeln!(t, "headless = {}", !inp.display)?;
-    writeln!(t, "no_audio = {}", inp.no_audio)?;
-    let subnet = origami_machine::addressing::Addresses::of(inp.file)?;
-    writeln!(t, "nat_subnet = {}", quote_str(&subnet.cidr()))?;
-    // Port 0 lets Iris bind a free loopback port and print it on stdout.
-    writeln!(t, "monitor_port = 0")?;
-    writeln!(t, "serial_socket_a = {}", quote(inp.serial_a))?;
-    writeln!(t, "serial_socket_b = {}", quote(inp.serial_b))?;
-    t += &config::machine_tables(inp.build, inp.l1_port, controller)?;
-    let board = if !inp.display && model.runs_bare() {
-        Some("none".into())
-    } else {
-        model.board(&inp.file.pipe)
-    };
-    t += &config::graphics_table(board.as_deref());
-
-    match (
-        inp.file.network.mode.as_str(),
-        inp.file.network.endpoint.as_deref(),
-        inp.guest_stream,
-    ) {
-        ("user" | "private", _, Some(stream)) => {
-            writeln!(
-                t,
-                "\n[network]\nmode = \"stream\"\nstream = {}",
-                quote_str(stream)
-            )?;
-        }
-        ("none", _, _) => {
-            writeln!(t, "\n[network]\nmode = \"off\"")?;
-        }
-        ("private", Some(endpoint), _) => {
-            let peer = if endpoint.starts_with("tcp:") {
-                endpoint.to_owned()
-            } else {
-                format!("unix:{}", inp.dir.resolve(endpoint).display())
-            };
-            writeln!(
-                t,
-                "\n[network]\nmode = \"stream\"\nstream = {}",
-                quote_str(&peer)
-            )?;
-        }
-        _ => {
-            writeln!(t, "\n[network]\nmode = \"nat\"")?;
-        }
-    }
-    let mac = inp
-        .file
-        .identity
-        .as_ref()
-        .map_or(crate::nvram::DEFAULT_MAC, |i| &i.mac);
-    writeln!(t, "mac = {}", quote_str(mac))?;
-    if inp.file.network.mode == "user" {
-        for rule in &inp.file.network.forward {
-            writeln!(
-                t,
-                "\n[[port_forward]]\nproto = {}\nhost_port = {}\nguest_port = {}",
-                quote_str(&rule.protocol),
-                rule.host_port,
-                rule.guest_port
-            )?;
-        }
-    }
-
-    t += config::drives_table(Iris::External, model);
-    if !inp.prom_only {
-        for drive in &inp.file.drive {
-            if drive.kind == "tape" {
-                continue;
-            }
-            let base = inp.dir.resolve(&drive.image);
-            if is_qcow2(&base) {
-                return Err(format!(
-                    "external iris does not support qcow2 image {}; attach a raw or CHD image",
-                    base.display()
-                )
-                .into());
-            }
-            if drive.kind == "disk" && drive.overlay {
-                if let Some(saved) = qemu_writes(inp.dir, drive)? {
-                    return Err(format!(
-                        "external iris cannot read what QEMU saved for {0} in {1}; run this \
-                         machine with QEMU, or put it in a new image that both read with \
-                         `origami drive fold {0}`",
-                        drive.name,
-                        saved.display()
-                    )
-                    .into());
-                }
-            }
-        }
-        for drive in &stage_disks(inp)?.drive {
-            if drive.kind == "tape" {
-                continue;
-            }
-            let path = inp.dir.resolve(&drive.image);
-            t += &config::drive_table(Iris::External, model, drive, &path);
-            if drive.kind == "cdrom" {
-                writeln!(t, "cdrom = true")?;
-            } else if inp.ephemeral || drive.overlay {
-                writeln!(t, "overlay = true")?;
-            }
-        }
-    }
-    Ok(t)
+/// Have iris itself look the configuration over before it is started.
+fn validate(bin: &Path, config: &Path, rendered: &Rendered) -> Result<()> {
+    let asked = Command::new(bin)
+        .arg("--config")
+        .arg(config)
+        .args(["--validate", "--json"])
+        .output()?;
+    let mut reply: Value = serde_json::from_slice(&asked.stdout).map_err(|error| {
+        let said = String::from_utf8_lossy(&asked.stderr);
+        format!(
+            "iris did not check the configuration ({error}): {}",
+            said.trim()
+        )
+    })?;
+    rendered.refuse(reply["problems"].take())
 }
 
 fn pick_socket_dir(state_dir: &Path) -> Result<(PathBuf, Option<tempfile::TempDir>)> {
     let candidate = state_dir.join("state");
-    let longest = candidate.join("serial-a.sock");
+    let longest = candidate.join("serial-1.sock");
     if longest.as_os_str().len() <= SOCKET_PATH_MAX {
         fs::create_dir_all(&candidate)?;
         return Ok((candidate, None));
@@ -731,44 +638,49 @@ pub fn launch(
         return Err(format!("iris binary not found: {}", opts.bin.display()).into());
     }
     let flags = FlagSet::probe(&opts.bin)?;
-    let build = resolve(file)?;
-    let model = Model::of(&build)?;
+    let iris = Iris::of(&opts.bin)?;
+    let build = resolve(&iris, file)?;
+    let names = iris.model(&build)?.names;
     fs::create_dir_all(state_dir.join("state"))?;
     let (sock_dir, sock_tmp) = pick_socket_dir(state_dir)?;
-    let serial_a = sock_dir.join("serial-a.sock");
-    let serial_b = sock_dir.join("serial-b.sock");
-    for s in [&serial_a, &serial_b] {
+    let serial = [1, 2].map(|line| sock_dir.join(format!("serial-{line}.sock")));
+    for s in &serial {
         let _ = fs::remove_file(s);
     }
 
-    let stores = prepare_stores(dir, state_dir, &build)?;
+    prepare_stores(dir, state_dir, &build)?;
     let clocks = crate::clock::Clocks::take(dir, state_dir, &build)?;
-    let l1_port = match model.console {
-        Console::L1 => Some(origami_machine::control::free_port()?),
-        _ => None,
+    let l1_port = match names.l1 {
+        true => Some(origami_machine::control::free_port()?),
+        false => None,
     };
-    let prom_path = find_prom(dir, &build);
     let mut file = file.clone();
     file.network.forward = resolve_forwards(&file, opts.guest_stream.as_deref())?;
     let file = &file;
-    let toml_text = render_external_toml(&TomlInputs {
-        file,
-        build: &build,
-        dir: &MachineDir::new(dir),
-        state_dir,
-        serial_a: &serial_a,
-        serial_b: &serial_b,
+    let staged = match opts.prom_only {
+        true => None,
+        false => Some(disks(dir, state_dir, file, opts.ephemeral)?),
+    };
+    let drives = staged.as_ref();
+    let drives = drives.map_or(vec![], |file| images(dir, file, opts.ephemeral));
+    let run = Run {
+        state: state_dir,
+        prom: find_prom(dir, &build),
+        lines: serial
+            .each_ref()
+            .map(|socket| Some(format!("unix:{}", socket.display()))),
         l1_port,
-        stores: &stores,
-        prom_path: prom_path.as_deref(),
+        // Port 0 lets Iris bind a free loopback port and print it on stdout.
+        monitor_port: 0,
         display: opts.display,
         no_audio: opts.no_audio,
-        ephemeral: opts.ephemeral,
-        prom_only: opts.prom_only,
-        guest_stream: opts.guest_stream.as_deref(),
-    })?;
+        guest: opts.guest_stream.as_deref(),
+        drives,
+    };
+    let rendered = config::render(&iris, &build, file, &MachineDir::new(dir), run)?;
     let config_path = state_dir.join("state/iris.toml");
-    fs::write(&config_path, &toml_text)?;
+    fs::write(&config_path, &rendered.text)?;
+    validate(&opts.bin, &config_path, &rendered)?;
     let keep_overlays = !opts.prom_only && needs_own_overlay(file, dir, state_dir, opts.ephemeral)?;
     let ci = !keep_overlays || flags.has("--ci-keep-overlays");
     if !ci {
@@ -923,23 +835,21 @@ pub fn launch(
         })
         .ok();
 
-    let line = |channel, socket: Option<&PathBuf>, port| Line {
-        name: model.line(channel).into(),
-        socket: socket.cloned(),
-        port,
-    };
-    let mut lines = vec![
-        line(Console::A, Some(&serial_a), 0),
-        line(Console::B, Some(&serial_b), 0),
-    ];
-    match model.console {
-        Console::A => (),
-        Console::B => lines.reverse(),
-        Console::L1 => lines.insert(0, line(Console::L1, None, l1_port.unwrap_or(0))),
+    let sockets = names.serial().into_iter().zip(&serial);
+    let mut lines: Vec<_> = sockets
+        .map(|(name, socket)| Line {
+            name: name.into(),
+            socket: Some(socket.clone()),
+            port: 0,
+        })
+        .collect();
+    if let Some(port) = l1_port {
+        let (name, socket) = (names.console().into(), None);
+        lines.insert(0, Line { name, socket, port });
     }
-    // Wait until iris binds its serial sockets, B the last, or exits early.
+    // Wait until iris binds its serial sockets, or exits early.
     let deadline = Instant::now() + READY_TIMEOUT;
-    while !serial_b.exists() {
+    while !serial.iter().all(|socket| socket.exists()) {
         if inner
             .exit
             .lock()
@@ -971,8 +881,7 @@ pub fn launch(
                 let _ = c.kill();
             }
             return Err(format!(
-                "external iris did not bind {} within {}s",
-                serial_b.display(),
+                "external iris did not bind its serial sockets within {}s",
                 READY_TIMEOUT.as_secs()
             )
             .into());
@@ -1030,7 +939,6 @@ pub fn launch(
 mod tests {
     use super::*;
     use origami_machine::model::Machine;
-    use origami_machine::Drive;
 
     #[test]
     fn flag_probe_extracts_long_options() {
@@ -1045,15 +953,9 @@ mod tests {
     }
 
     fn machine(product: &str, population: &[u32], processor: &str) -> MachineFile {
-        let machines = describe::description(Iris::External);
-        let id = format!(
-            "{product}.{}.{processor}",
-            population
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join("-")
-        );
+        let machines = describe::description(&Iris::built_in());
+        let counts: Vec<_> = population.iter().map(u32::to_string).collect();
+        let id = format!("{product}.{}.{processor}", counts.join("-"));
         let build = machines.configuration(&id.parse().unwrap()).expect(&id);
         let pipes = origami_machine::graphics::select(&build, &Default::default());
         Machine::from_build(&build, None, None, pipes.unwrap(), Default::default()).to_file()
@@ -1075,33 +977,34 @@ mod tests {
         }
     }
 
-    fn render(file: &MachineFile, dir: &Path, state: &Path, ephemeral: bool) -> String {
-        let text = render_in(dir, state, file, ephemeral).unwrap();
-        text.parse::<toml::Table>().unwrap();
-        text
+    fn render(file: &MachineFile, dir: &Path, state: &Path, ephemeral: bool) -> toml::Table {
+        render_in(dir, state, file, ephemeral).unwrap()
     }
 
-    fn render_in(dir: &Path, state: &Path, file: &MachineFile, ephemeral: bool) -> Result<String> {
-        let build = resolve(file)?;
+    fn render_in(
+        dir: &Path,
+        state: &Path,
+        file: &MachineFile,
+        ephemeral: bool,
+    ) -> Result<toml::Table> {
+        let iris = Iris::built_in();
+        let build = resolve(&iris, file)?;
         fs::create_dir_all(state.join("state"))?;
-        let stores = prepare_stores(dir, state, &build)?;
-        let l1 = Model::of(&build)?.console == Console::L1;
-        render_external_toml(&TomlInputs {
-            file,
-            build: &build,
-            dir: &MachineDir::new(dir),
-            state_dir: state,
-            serial_a: Path::new("/s/a.sock"),
-            serial_b: Path::new("/s/b.sock"),
-            l1_port: l1.then_some(9001),
-            stores: &stores,
-            prom_path: None,
+        prepare_stores(dir, state, &build)?;
+        let staged = disks(dir, state, file, ephemeral)?;
+        let run = Run {
+            state,
+            prom: None,
+            lines: ["unix:/s/1.sock", "unix:/s/2.sock"].map(|line| Some(line.into())),
+            l1_port: iris.model(&build)?.names.l1.then_some(9001),
+            monitor_port: 0,
             display: true,
             no_audio: true,
-            ephemeral,
-            prom_only: false,
-            guest_stream: None,
-        })
+            guest: None,
+            drives: images(dir, &staged, ephemeral),
+        };
+        let rendered = config::render(&iris, &build, file, &MachineDir::new(dir), run)?;
+        Ok(rendered.text.parse()?)
     }
 
     /// iris would run the first module and leave out the files of the others.
@@ -1117,25 +1020,21 @@ mod tests {
             }
             MachineFile::parse(&text).unwrap()
         };
-        for iris in [Iris::External, Iris::Linked] {
-            let build = |modules| describe::description(iris).build(&file(modules).machine);
-            let error = build(&[1, 2]).unwrap_err().to_string();
-            assert!(error.contains("from one module alone"), "{error}");
-            let stores = build(&[2]).unwrap().stores;
-            let files: Vec<_> = stores.iter().map(|store| store.file()).collect();
-            assert_eq!(files, ["2-nvram0.raw", "2-module0-nvram.raw"]);
-        }
-        let error = resolve(&file(&[1, 2])).unwrap_err().to_string();
-        assert!(error.contains("from one module alone"), "{error}");
+        let iris = Iris::built_in();
+        let stores = resolve(&iris, &file(&[2])).unwrap().stores;
+        let files: Vec<_> = stores.iter().map(|store| store.file()).collect();
+        assert_eq!(files, ["2-nvram0.raw", "2-module0-nvram.raw"]);
+        let error = resolve(&iris, &file(&[1, 2])).unwrap_err().to_string();
+        assert!(error.contains("from one origin2000 alone"), "{error}");
     }
 
     #[test]
     fn a_drive_with_its_own_identity_is_refused() {
         let mut file = machine("origin200", &[2], "r10000-180mhz-1mb");
         file.drive.push(drive(0, 1, Path::new("/disk.raw")));
-        resolve(&file).unwrap();
+        resolve(&Iris::built_in(), &file).unwrap();
         file.drive[0].product = Some("ST39103LC".into());
-        let refused = resolve(&file).unwrap_err().to_string();
+        let refused = resolve(&Iris::built_in(), &file).unwrap_err().to_string();
         assert!(
             refused.contains("cannot give disk1 its own vendor"),
             "{refused}"
@@ -1143,7 +1042,25 @@ mod tests {
     }
 
     #[test]
-    fn an_origin200_from_qemu_becomes_valid_toml() {
+    fn a_tape_drive_and_a_network_iris_lacks_are_refused() {
+        let iris = Iris::built_in();
+        let refused = |file: &MachineFile| resolve(&iris, file).unwrap_err().to_string();
+        let mut file = machine("origin200", &[2], "r10000-180mhz-1mb");
+        file.network.mode = "tap".into();
+        assert!(refused(&file).contains("not tap"));
+        file.network.mode = "private".into();
+        assert!(refused(&file).contains("needs endpoint"));
+        file.network.mode = "none".into();
+        resolve(&iris, &file).unwrap();
+        file.drive.push(Drive {
+            kind: "tape".into(),
+            ..drive(0, 4, Path::new("/tape.img"))
+        });
+        assert!(refused(&file).contains("no tape drive"));
+    }
+
+    #[test]
+    fn an_ephemeral_origin200_of_qemus_keeps_its_files_in_the_run() {
         let (dir, state) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let raw = dir.path().join("disk.raw");
         fs::write(&raw, vec![0u8; 512]).unwrap();
@@ -1151,40 +1068,123 @@ mod tests {
         file.engine.id = "qemu".into();
         file.machine.memory_per_node = "256MiB".into();
         file.drive.push(drive(1, 3, &raw));
-        let text = render(&file, dir.path(), state.path(), true);
-        for line in [
-            "banks = [128, 128, 0, 0]",
-            "monitor_port = 0",
-            "nat_subnet = \"10.98.0.0/24\"",
-            "serial_socket_a = \"/s/a.sock\"",
-            "serial_socket_b = \"/s/b.sock\"",
-            "cpu = \"r10000_180\"\ncpus = 2",
-            "\n[origin200]\ncontroller_store = ",
-            "\n[scsi.19]\n",
-            "overlay = true",
+        let config = render(&file, dir.path(), state.path(), true);
+        let machine = &config["machine"];
+        assert_eq!(config["banks"], vec![128, 128].into());
+        assert_eq!(config["nat_subnet"].as_str(), Some("10.98.0.0/24"));
+        assert_eq!(machine["cpu"].as_str(), Some("r10000_180"));
+        assert_eq!(machine["cpus"].as_integer(), Some(2));
+        let disk = config["devices"].as_array().unwrap().last().unwrap();
+        assert_eq!(disk["at"].as_str(), Some("xio8/pci0/1/t3"));
+        assert_eq!(disk["overlay"].as_bool(), Some(true));
+        for path in [
+            &config["nvram"],
+            &machine["controller_store"],
+            &disk["path"],
         ] {
-            assert!(text.contains(line), "{line}\n{text}");
+            let path = path.as_str().unwrap();
+            assert!(path.starts_with(state.path().to_str().unwrap()), "{path}");
         }
-        assert!(
-            !text.contains(&raw.display().to_string()),
-            "ephemeral must symlink into state_dir"
-        );
     }
 
     #[test]
-    fn a_c_brick_machine_has_its_disks_on_the_loop_and_its_console_on_the_l1() {
+    fn a_listed_brick_machine_reaches_iris_brick_by_brick() {
         let dir = tempfile::tempdir().unwrap();
-        let mut file = machine("origin3200", &[4, 4], "r12000-400mhz-8mb");
+        let text = "format = 6\nproduct = \"origin3200\"\nmemory_per_node = \"1024MiB\"\n\
+            [[module]]\nat = \"002c13\"\ntype = \"c-brick\"\nnodes = [4]\n\
+            [[module]]\nat = \"002c10\"\ntype = \"c-brick\"\nnodes = [2]\n\
+            [[module]]\nat = \"002i20\"\ntype = \"i-brick\"\n\
+            [[cable]]\nends = [\"002c10/link\", \"002c13/link\"]\n\
+            [[cable]]\nends = [\"002i20/a\", \"002c10/xio\"]\n";
+        let mut file = MachineFile::parse(text).unwrap();
         file.drive.push(drive(0, 1, Path::new("/d.raw")));
-        let text = render(&file, dir.path(), dir.path(), false);
-        for line in [
-            "cpus = 4\n\n[origin3200]\nc_bricks = 2\nl1_port = 9001\n",
-            "type = \"hdd\"\nat = \"xio15/pci0/1/loop1\"\npath = \"/d.raw\"",
-        ] {
-            assert!(text.contains(line), "{line}\n{text}");
-        }
+        let config = render(&file, dir.path(), dir.path(), false);
+        let expected: toml::Table =
+            "[[modules]]\nat = \"002c13\"\ntype = \"c-brick\"\nnodes = [{ cpus = 4 }]\n\
+            [[modules]]\nat = \"002c10\"\ntype = \"c-brick\"\nnodes = [{ cpus = 2 }]\n\
+            [[modules]]\nat = \"002i20\"\ntype = \"i-brick\"\n\
+            [[cables]]\nends = [\"002c10/link\", \"002c13/link\"]\n\
+            [[cables]]\nends = [\"002i20/a\", \"002c10/xio\"]\n"
+                .parse()
+                .unwrap();
+        assert_eq!(config["modules"], expected["modules"]);
+        assert_eq!(config["cables"], expected["cables"]);
+        assert_eq!(config["machine"]["l1_port"].as_integer(), Some(9001));
+        let disk = config["devices"].as_array().unwrap().last().unwrap();
+        assert_eq!(disk["at"].as_str(), Some("xio15/pci0/1/loop1"));
         file.drive[0].kind = "cdrom".into();
-        assert!(resolve(&file).is_err());
+        assert!(resolve(&Iris::built_in(), &file).is_err());
+    }
+
+    /// A shell script in place of iris.
+    #[cfg(unix)]
+    fn program(dir: &Path, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("iris");
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Such a script that describes and validates as iris does, and starts as `script` says.
+    #[cfg(unix)]
+    fn iris_that(dir: &Path, script: &str) -> PathBuf {
+        let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/src/machines.json");
+        let script = format!(
+            "case \"$*\" in\n\
+             --help) echo '  --ci'; echo '  --ci-socket <P>'; exit;;\n\
+             '--machine help'*) exec cat {kept};;\n\
+             *--validate*) echo '{{\"problems\": []}}'; exit;;\n\
+             esac\n{script}"
+        );
+        program(dir, &script)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_iris_that_does_not_describe_itself_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = program(dir.path(), "echo 'indy_ip24  SGI Indy'");
+        let error = Iris::of(&old).unwrap_err().to_string();
+        assert!(error.contains("does not describe its machines"), "{error}");
+        let kept = concat!(env!("CARGO_MANIFEST_DIR"), "/src/machines.json");
+        let new = program(dir.path(), &format!("cat {kept}"));
+        assert!(resolve(
+            &Iris::of(&new).unwrap(),
+            &machine("indy", &[1], "r4400-150mhz")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn what_iris_finds_wrong_is_said_of_the_machines_own_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = machine("fuel", &[1], "r14000-500mhz-2mb");
+        file.drive.push(drive(0, 1, Path::new("/gone.raw")));
+        let iris = Iris::built_in();
+        let build = resolve(&iris, &file).unwrap();
+        let run = Run {
+            state: dir.path(),
+            prom: None,
+            lines: [None, None],
+            l1_port: None,
+            monitor_port: 0,
+            display: true,
+            no_audio: true,
+            guest: None,
+            drives: images(dir.path(), &file, false),
+        };
+        let rendered = config::render(&iris, &build, &file, &MachineDir::new(dir.path()), run);
+        let bin = program(
+            dir.path(),
+            r#"echo '{"problems": [{"code": "missing_file", "key": "devices[4].path", "message": "no such file"}]}'"#,
+        );
+        let error = validate(&bin, Path::new("/c"), &rendered.unwrap()).unwrap_err();
+        assert!(
+            error.to_string().ends_with("drive/disk1: no such file"),
+            "{error}"
+        );
     }
 
     /// The machine's own PROM, under the name its file has where the module is listed.
@@ -1200,7 +1200,7 @@ mod tests {
             ),
             (MachineFile::parse(listed).unwrap(), "1-node0-flash.raw"),
         ] {
-            let build = resolve(&file).unwrap();
+            let build = resolve(&Iris::built_in(), &file).unwrap();
             let dir = tempfile::tempdir().unwrap();
             fs::create_dir(dir.path().join("state")).unwrap();
             assert_eq!(find_prom(dir.path(), &build), None);
@@ -1215,16 +1215,23 @@ mod tests {
     }
 
     #[test]
-    fn iris_uses_the_flash_of_an_o2_of_qemus() {
+    fn an_o2_has_its_flash_and_clock_chip_where_qemu_does() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("state")).unwrap();
         fs::write(dir.path().join("state/node0-flash.raw"), [1u8; 16]).unwrap();
         let mut file = machine("o2", &[1], "r12000-400mhz-2mb");
         file.engine.id = "qemu".into();
-        let text = render(&file, dir.path(), dir.path(), false);
-        let nvram: Vec<_> = text.lines().filter(|l| l.starts_with("nvram")).collect();
-        assert_eq!(nvram.len(), 1, "{text}");
-        assert!(nvram[0].ends_with("/state/node0-flash.raw\""), "{text}");
+        let config = render(&file, dir.path(), dir.path(), false);
+        let machine = &config["machine"];
+        assert!(machine["flash"]
+            .as_str()
+            .unwrap()
+            .ends_with("/state/node0-flash.raw"));
+        assert!(machine["rtc"]
+            .as_str()
+            .unwrap()
+            .ends_with("/state/nvram0.raw"));
+        assert!(config.get("nvram").is_none());
     }
 
     #[test]
@@ -1232,13 +1239,13 @@ mod tests {
         let mut file = machine("octane2", &[1], "r12000-360mhz-2mb");
         file.pipe[0].family = "mgras".into();
         file.pipe[0].product = "ssi".into();
-        let error = resolve(&file).unwrap_err().to_string();
+        let error = resolve(&Iris::built_in(), &file).unwrap_err().to_string();
         assert!(
             error.contains("offers no graphics product ssi; choose si,"),
             "{error}"
         );
         file.machine.product = "origin300".into();
-        assert!(resolve(&file).is_err());
+        assert!(resolve(&Iris::built_in(), &file).is_err());
     }
 
     #[cfg(unix)]
@@ -1313,7 +1320,7 @@ mod tests {
         file
     }
 
-    fn try_render(dir: &Path, file: &MachineFile) -> Result<String> {
+    fn try_render(dir: &Path, file: &MachineFile) -> Result<toml::Table> {
         let state = tempfile::tempdir().unwrap();
         render_in(dir, state.path(), file, false)
     }
@@ -1333,11 +1340,10 @@ mod tests {
         file.network.forward = resolve_forwards(&file, None).unwrap();
         let port = file.network.forward[0].host_port;
         assert_ne!(port, 0);
-        let text = try_render(dir.path(), &file).unwrap();
-        let toml: toml::Table = text.parse().unwrap();
-        let rule = &toml["port_forward"][0];
-        assert_eq!(rule["host_port"].as_integer(), Some(port.into()), "{text}");
-        assert_eq!(rule["guest_port"].as_integer(), Some(23), "{text}");
+        let config = try_render(dir.path(), &file).unwrap();
+        let rule = &config["port_forward"][0];
+        assert_eq!(rule["host_port"].as_integer(), Some(port.into()), "{rule}");
+        assert_eq!(rule["guest_port"].as_integer(), Some(23), "{rule}");
 
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         file.network.forward[0].host_port = taken.local_addr().unwrap().port();
@@ -1350,18 +1356,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_failed_start_reports_the_status_and_last_output() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("disk.raw"), [0u8; 512]).unwrap();
-        let bin = dir.path().join("iris");
-        fs::write(
-            &bin,
-            "#!/bin/sh\n[ \"$1\" = --help ] && exit 0\necho no PROM here\nexit 3\n",
-        )
-        .unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
         let options = ExternalOptions {
-            bin,
+            bin: iris_that(dir.path(), "echo no PROM here\nexit 3"),
             display: false,
             hold: false,
             no_audio: true,
@@ -1421,10 +1419,14 @@ mod tests {
         let mut second = origin200_with_disk("b.raw", true).drive.remove(0);
         (second.name, second.bus) = ("disk2".into(), 1);
         file.drive.push(second);
-        let text: toml::Table = render(&file, dir, dir, false).parse().unwrap();
-        // iris takes a key of 16 and the id as that id on its second controller.
-        for (key, image) in [("1", "a.raw"), ("17", "b.raw")] {
-            let path = Path::new(text["scsi"][key]["path"].as_str().unwrap());
+        let config = render(&file, dir, dir, false);
+        let devices = config["devices"].as_array().unwrap();
+        let paths = devices.iter().filter_map(|device| device.get("path"));
+        let paths: Vec<_> = paths
+            .map(|path| Path::new(path.as_str().unwrap()))
+            .collect();
+        assert_eq!(paths.len(), 2);
+        for ((key, image), path) in [("1", "a.raw"), ("17", "b.raw")].into_iter().zip(paths) {
             assert_eq!(path, dir.join(format!("state/disks/disk-{key}.raw")));
             assert_eq!(fs::read(path).unwrap(), fs::read(dir.join(image)).unwrap());
         }
@@ -1453,17 +1455,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn ci_mode_is_used_only_if_it_keeps_a_disks_writes() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("disk.raw"), [0u8; 512]).unwrap();
-        let bin = dir.path().join("iris");
         let args = dir.path().join("args");
-        let plain = format!(
-            "#!/bin/sh\nif [ \"$1\" = --help ]; then echo '  --ci'; echo '  --ci-socket <P>'; exit; fi\necho \"$@\" > {}\nexit 1\n",
-            args.display()
-        );
-        fs::write(&bin, &plain).unwrap();
-        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        let script = format!("echo \"$@\" > {}\nexit 1", args.display());
+        let bin = iris_that(dir.path(), &script);
+        let plain = fs::read_to_string(&bin).unwrap();
         let options = ExternalOptions {
             bin: bin.clone(),
             display: false,
@@ -1481,8 +1478,8 @@ mod tests {
             (true, KEEP, true, true),
             (false, KEEP, true, false),
         ] {
-            let help = format!("echo '  --ci'; echo '  {supported}';");
-            fs::write(&bin, plain.replace("echo '  --ci';", &help)).unwrap();
+            let help = format!("--json {supported} --ci");
+            fs::write(&bin, plain.replace("--json --ci", &help)).unwrap();
             let file = origin200_with_disk("disk.raw", overlay);
             assert!(launch(dir.path(), dir.path(), &file, &options, Arc::new(|_| {})).is_err());
             let passed = fs::read_to_string(&args).unwrap();
@@ -1510,15 +1507,17 @@ mod tests {
         let mut file = machine("origin200", &[2], "r10000-180mhz-1mb");
         file.drive.push(drive(0, 1, &image));
         file.drive[0].overlay = true;
-        let text = render(&file, root.path(), root.path(), false);
-        let config: toml::Table = text.parse().unwrap();
-        let path = config["scsi"]["1"]["path"].as_str().unwrap();
+        let config = render(&file, root.path(), root.path(), false);
+        let devices = config["devices"].as_array().unwrap();
+        let path = devices.iter().find_map(|device| device.get("path"));
+        let path = path.unwrap().as_str().unwrap();
         let engine = crate::IrisEngine::new("origami");
         let (dir, drive) = (MachineDir::new(root.path()), &file.drive[0]);
         assert_eq!(engine.guest_writes(&dir, drive), Vec::<PathBuf>::new());
         let overlay = format!("{path}.overlay");
-        let mut disk = iris::cow_disk::CowDisk::new(path, &overlay).unwrap();
-        disk.write_sectors(1, &[7; 512]).unwrap();
+        let kind = iris::block_node::ImageKind::Disk;
+        let mut disk = iris::block_node::open_image(path, kind, true, None).unwrap();
+        disk.write(512, &[7; 512]).unwrap();
         disk.flush().unwrap();
         // The iris built into Origami reads them too, so a move leaves nothing behind.
         assert_eq!(engine.guest_writes(&dir, drive), [PathBuf::from(&overlay)]);

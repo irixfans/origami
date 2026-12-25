@@ -620,7 +620,7 @@ pub fn valid_mac(mac: &str) -> bool {
 }
 
 /// The memory each node of `machine` has, in MiB.
-pub(crate) fn memory_mib(machine: &Machine) -> Result<u32> {
+pub fn memory_mib(machine: &Machine) -> Result<u32> {
     Ok(machine
         .memory_per_node
         .strip_suffix("MiB")

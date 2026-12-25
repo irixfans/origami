@@ -62,35 +62,3 @@ profile = "onyx3000_ip35"
 id = "r10000-195mhz-1mb"
 name = "r10000-195mhz"
 products = ["octane2"]
-
-[[graphics]]
-family = "newport"
-board = "xl24"
-name = "newport"
-
-[[graphics]]
-family = "mgras"
-board = "si"
-name = "solidimpact"
-
-[[graphics]]
-family = "mgras"
-board = "high-impact"
-name = "highimpact"
-
-[[graphics]]
-family = "mgras"
-board = "max-impact"
-name = "maximpact"
-
-# On an Octane iris builds High IMPACT as the SI with texture and Maximum
-# IMPACT as the MXI.
-[[graphics]]
-family = "mgras"
-board = "si-t"
-name = "highimpact"
-
-[[graphics]]
-family = "mgras"
-board = "mxi"
-name = "maximpact"

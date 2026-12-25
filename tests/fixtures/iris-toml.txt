@@ -1,349 +1,380 @@
-## indy.1, 32 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram.raw"
-banks = [32, 0, 0, 0]
-no_audio = true
+## indy.1
+banks = [128]
+headless = false
 monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indy_ip24"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indy.1, 64 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram.raw"
-banks = [64, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indy_ip24"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indy.1, 128 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram.raw"
-banks = [128, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indy_ip24"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indy.1, 256 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram.raw"
-banks = [128, 128, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indy_ip24"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indy.1, private, two drives
-prom = "(embedded)"
-nvram = "/m/state/nvram.raw"
-banks = [128, 0, 0, 0]
+nat_subnet = "10.98.0.0/24"
 no_audio = false
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_socket_b = "/serial"
+nvram = "/m/state/nvram.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+type = "newport"
+
+[[devices]]
+at = "hpc3/c0/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[graphics]
+raster = "cpu"
 
 [machine]
+cpu = "r4400_150"
+cpus = 1
 profile = "indy_ip24"
-cpu = "r4400"
 
-[network]
-mode = "off"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-[scsi.1]
-path = "/disk1.chd"
-overlay = true
-chd_diff_path = "/diff.chd"
-
-[scsi.4]
-path = "/cd.chd"
-cdrom = true
-
-## indigo2.1, 32 MiB
-prom = "(embedded)"
-nvram = "/m/state/iris-nvram.raw"
-nveeprom = "/m/state/nveeprom.raw"
-banks = [32, 0, 0, 0]
-no_audio = true
+## indigo2.1
+banks = [128]
+headless = false
 monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indigo2_ip22"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indigo2.1, 64 MiB
-prom = "(embedded)"
-nvram = "/m/state/iris-nvram.raw"
-nveeprom = "/m/state/nveeprom.raw"
-banks = [64, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indigo2_ip22"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indigo2.1, 128 MiB
-prom = "(embedded)"
-nvram = "/m/state/iris-nvram.raw"
-nveeprom = "/m/state/nveeprom.raw"
-banks = [128, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indigo2_ip22"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indigo2.1, 256 MiB
-prom = "(embedded)"
-nvram = "/m/state/iris-nvram.raw"
-nveeprom = "/m/state/nveeprom.raw"
-banks = [128, 128, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1002
-serial_port_b = 1001
-
-[machine]
-profile = "indigo2_ip22"
-cpu = "r4400"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## indigo2.1, private, two drives
-prom = "(embedded)"
-nvram = "/m/state/iris-nvram.raw"
-nveeprom = "/m/state/nveeprom.raw"
-banks = [128, 0, 0, 0]
+nat_subnet = "10.98.0.0/24"
 no_audio = false
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_socket_b = "/serial"
+nveeprom = "/m/state/nveeprom.raw"
+nvram = "/m/state/iris-nvram.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+type = "newport"
+
+[[devices]]
+at = "hpc3/c0/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[graphics]
+raster = "cpu"
 
 [machine]
+cpu = "r4400_150"
+cpus = 1
 profile = "indigo2_ip22"
-cpu = "r4400"
 
-[network]
-mode = "off"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-[scsi.1]
-path = "/disk1.chd"
-overlay = true
-chd_diff_path = "/diff.chd"
-
-[scsi.4]
-path = "/cd.chd"
-cdrom = true
-
-## octane2.1, 128 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram0.raw"
-banks = [128, 0, 0, 0]
-no_audio = true
+## o2.1
+banks = [256]
+headless = false
 monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1001
-serial_port_b = 1002
-
-[machine]
-profile = "octane_ip30"
-cpu = "r10000_195"
-
-[graphics]
-board = "v12"
-raster = "cpu"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## octane2.1, 256 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram0.raw"
-banks = [256, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1001
-serial_port_b = 1002
-
-[machine]
-profile = "octane_ip30"
-cpu = "r10000_195"
-
-[graphics]
-board = "v12"
-raster = "cpu"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## octane2.1, 512 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram0.raw"
-banks = [512, 0, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1001
-serial_port_b = 1002
-
-[machine]
-profile = "octane_ip30"
-cpu = "r10000_195"
-
-[graphics]
-board = "v12"
-raster = "cpu"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## octane2.1, 1024 MiB
-prom = "(embedded)"
-nvram = "/m/state/nvram0.raw"
-banks = [512, 512, 0, 0]
-no_audio = true
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_port_a = 1001
-serial_port_b = 1002
-
-[machine]
-profile = "octane_ip30"
-cpu = "r10000_195"
-
-[graphics]
-board = "v12"
-raster = "cpu"
-
-[network]
-mode = "nat"
-mac = "08:00:69:e2:00:00"
-
-[scsi]
-
-## octane2.1, private, two drives
-prom = "(embedded)"
-nvram = "/m/state/nvram0.raw"
-banks = [256, 0, 0, 0]
+nat_subnet = "10.98.0.0/24"
 no_audio = false
-monitor_port = 0
-nat_subnet = "192.168.0.0/24"
-serial_socket_a = "/serial"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+at = "pci0/1/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
 
 [machine]
-profile = "octane_ip30"
-cpu = "r10000_195"
+cpu = "r5000_180"
+cpus = 1
+flash = "/m/state/node0-flash.raw"
+profile = "o2_ip32"
+rtc = "/m/state/nvram0.raw"
+
+## octane2.1
+banks = [256]
+headless = false
+monitor_port = 0
+nat_subnet = "10.98.0.0/24"
+no_audio = false
+nvram = "/m/state/nvram0.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+model = "v12"
+type = "vpro"
+
+[[devices]]
+at = "xio15/pci0/0/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[[devices]]
+at = "xio15/pci0/0/t4"
+path = "/cdrom1.chd"
+type = "cdrom"
 
 [graphics]
-board = "v12"
 raster = "cpu"
 
-[network]
-mode = "off"
+[machine]
+cpu = "r10000_195"
+cpus = 1
+profile = "octane_ip30"
+
+## origin200.2
+banks = [128, 128]
+headless = false
+monitor_port = 0
+nat_subnet = "10.98.0.0/24"
+no_audio = false
+nvram = "/m/state/nvram0.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
 mac = "08:00:69:e2:00:00"
+type = "net"
 
-[scsi]
-
-[scsi.1]
-path = "/disk1.chd"
+[[devices]]
+at = "xio8/pci0/0/t1"
 overlay = true
-chd_diff_path = "/diff.chd"
+path = "/disk1.chd"
+type = "hdd"
 
-[scsi.4]
-path = "/cd.chd"
-cdrom = true
+[machine]
+controller_store = "/m/state/module0-nvram.raw"
+cpu = "r10000_180"
+cpus = 2
+profile = "origin200_ip29"
+
+## onyx2-deskside.1-1
+banks = [128, 128]
+cables = []
+headless = false
+monitor_port = 0
+nat_subnet = "10.98.0.0/24"
+no_audio = false
+nvram = "/m/state/nvram0.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1001"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+model = "ir2"
+raster_managers = 2
+type = "kona"
+
+[[devices]]
+at = "xio15/pci0/0/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[graphics]
+raster = "cpu"
+
+[machine]
+controller_store = "/m/state/module0-nvram.raw"
+cpu = "r10000_180"
+profile = "onyx2_ip27"
+
+[[modules]]
+at = "1"
+type = "onyx2"
+
+[[modules.nodes]]
+cpus = 1
+
+[[modules.nodes]]
+cpus = 1
+
+## tezro.4
+banks = [1024, 1024, 1024, 1024]
+headless = false
+monitor_port = 0
+nat_subnet = "10.98.0.0/24"
+no_audio = false
+nvram = "/m/state/nvram0.raw"
+prom = "(embedded)"
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1003"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+model = "v12"
+type = "vpro"
+
+[[devices]]
+at = "xio15/pci0/3/c0/t1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[graphics]
+raster = "cpu"
+
+[machine]
+cpu = "r16000_700"
+cpus = 4
+l1_port = 1001
+profile = "tezro_ip53"
+
+## onyx3000.4-4
+banks = [512, 512]
+headless = false
+monitor_port = 0
+nat_subnet = "10.98.0.0/24"
+no_audio = false
+nvram = "/m/state/nvram0.raw"
+prom = "(embedded)"
+
+[[cables]]
+ends = ["001c04/link", "001c07/link"]
+
+[[cables]]
+ends = ["001c04/xio", "001i14/a"]
+
+[[cables]]
+ends = ["001c07/xio", "001x10/a"]
+
+[[devices]]
+at = "serial1"
+backend = ["tcp:1002"]
+type = "serial"
+
+[[devices]]
+at = "serial2"
+backend = ["tcp:1003"]
+type = "serial"
+
+[[devices]]
+at = "ethernet"
+backend = "nat"
+mac = "08:00:69:e2:00:00"
+type = "net"
+
+[[devices]]
+model = "v12"
+type = "vpro"
+
+[[devices]]
+at = "xio15/pci0/1/loop1"
+overlay = true
+path = "/disk1.chd"
+type = "hdd"
+
+[graphics]
+raster = "cpu"
+
+[machine]
+cpu = "r12000_400"
+l1_port = 1001
+profile = "onyx3000_ip35"
+
+[[modules]]
+at = "001c04"
+type = "c-brick"
+
+[[modules.nodes]]
+cpus = 4
+
+[[modules]]
+at = "001c07"
+type = "c-brick"
+
+[[modules.nodes]]
+cpus = 4
+
+[[modules]]
+at = "001i14"
+type = "i-brick"
+
+[[modules]]
+at = "001x10"
+type = "v-brick"
 

@@ -97,7 +97,10 @@ impl IrisEngine {
         } else {
             crate::config::check(build, &file)?;
         }
-        describe::banks_for(build, m.memory.per_node_mib).map(|_| ())
+        let iris = Iris::built_in();
+        iris.model(build)?
+            .banks(build, m.memory.per_node_mib)
+            .map(|_| ())
     }
 }
 
@@ -134,7 +137,7 @@ impl Engine for IrisEngine {
     }
 
     fn describe(&self) -> Result<Arc<Description>> {
-        let described = || Arc::new(describe::description(Iris::Linked));
+        let described = || Arc::new(describe::description(&Iris::built_in()));
         Ok(self.description.get_or_init(described).clone())
     }
 
@@ -330,7 +333,7 @@ mod tests {
             boot_prom,
             io_prom: None,
         };
-        let mut build = describe::description(Iris::Linked)
+        let mut build = describe::description(&Iris::built_in())
             .builds
             .into_iter()
             .find(|build| build.id == "indy.1")

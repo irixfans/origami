@@ -29,10 +29,10 @@ toml = "1"
 winit = { version = "0.30", default-features = false, optional = true }
 # Iris and its workspace patches use the same Android integration revision.
 [target.'cfg(not(target_os = "android"))'.dependencies]
-iris = { git = "https://github.com/jamesbraid/iris", rev = "a63efba6296ef00d1d7212b62e5f90242f88d092", default-features = false, features = ["lightning", "tlbvmap", "rexdiag", "embedded-proms"], optional = true }
+iris = { git = "https://github.com/jamesbraid/iris", rev = "8c128939001a6b8c8a414914c928ef85a8f75048", default-features = false, features = ["lightning", "tlbvmap", "rexdiag", "embedded-proms"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-iris = { git = "https://github.com/jamesbraid/iris", rev = "a63efba6296ef00d1d7212b62e5f90242f88d092", default-features = false, features = ["lightning", "tlbvmap", "rexdiag", "embedded-proms"], optional = true }
+iris = { git = "https://github.com/jamesbraid/iris", rev = "8c128939001a6b8c8a414914c928ef85a8f75048", default-features = false, features = ["lightning", "tlbvmap", "rexdiag", "embedded-proms"], optional = true }
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"], optional = true }
 
 [target.'cfg(unix)'.dependencies]

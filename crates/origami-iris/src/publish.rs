@@ -3,10 +3,8 @@
 
 use crate::display::{follow_cursor, Attach, Board, Hands, IrisHost, Presenter};
 use crate::keys;
-use iris::compositor::SwCompositor;
-use iris::debug_overlay::DebugOverlay;
-use iris::dev::ng1::rex3::Renderer;
-use iris::disp::{BarStats, Rex3Screen, StatusBar, StatusBarTexture, FB_STRIDE};
+use iris::disp::{Screen, FB_STRIDE};
+use iris::display::Renderer;
 use iris::gfx_display::GfxDisplay;
 use iris::hostinput::HostInput;
 use origami_display::v4::wire;
@@ -28,11 +26,7 @@ pub fn start(
         if head != 0 {
             return None;
         }
-        *board.renderer_slot().lock() = Some(Box::new(IrisRenderer {
-            presenter,
-            compositor: SwCompositor::new(),
-            topscan: None,
-        }));
+        *board.renderer_slot().lock() = Some(Box::new(IrisRenderer(presenter)));
         Some(Arc::new(DisplayBoard(board.clone())) as Arc<dyn Board>)
     });
     let hands = Box::new(Keyboard(HostInput::new(Some(display), ps2)));
@@ -98,53 +92,14 @@ impl Hands for Keyboard {
     }
 }
 
-/// Composes the guest's screen when a viewer waits or iris asks for a
-/// readback, and says when the board proves the picture is unchanged.
-struct IrisRenderer {
-    presenter: Presenter,
-    compositor: SwCompositor,
-    topscan: Option<usize>,
-}
+/// Hands on the frames iris finishes, and says when the picture is unchanged.
+struct IrisRenderer(Presenter);
 
 impl Renderer for IrisRenderer {
-    fn present(
-        &mut self,
-        screen: &mut Rex3Screen,
-        _overlay: &mut DebugOverlay,
-        _status: &mut StatusBar,
-        _sbtex: &mut StatusBarTexture,
-        _stats: &BarStats,
-        need_readback: bool,
-        live_fb_rgb: Option<&[u32]>,
-        live_fb_aux: Option<&[u32]>,
-    ) {
-        let (width, height) = (screen.width, screen.height);
-        // Newport renders for a status bar tick or a retrace-line change when
-        // nothing else moved; a board that builds its own frame is compared.
-        let quiet = !screen.prebuilt
-            && screen.status_bar_only
-            && Some(screen.topscan) == self.topscan
-            && !need_readback;
-        self.topscan = Some(screen.topscan);
-        let ticket = self.presenter.begin((width as u32, height as u32), !quiet);
-        if ticket.is_none() && !need_readback {
-            return;
-        }
-        let pixels: &[u32] = if screen.prebuilt {
-            &screen.fb_rgb
-        } else {
-            let source = screen.compositor_source_from(live_fb_rgb, live_fb_aux);
-            self.compositor.compose_pixels(&source);
-            self.compositor.pixels()
-        };
-        if need_readback && !screen.prebuilt {
-            for y in 0..height {
-                let row = y * FB_STRIDE;
-                screen.rgba[row..row + width].copy_from_slice(&pixels[row..row + width]);
-            }
-        }
-        if let Some(ticket) = ticket {
-            self.presenter.finish(ticket, Some((pixels, FB_STRIDE)));
+    fn present(&mut self, screen: &Screen, _bar: &[u32]) {
+        let size = (screen.width as u32, screen.height as u32);
+        if let Some(ticket) = self.0.begin(size, !screen.status_bar_only) {
+            self.0.finish(ticket, Some((&screen.fb_rgb, FB_STRIDE)));
         }
     }
 }
