@@ -186,7 +186,9 @@ impl Link {
         thread::Builder::new()
             .name("console-producer".into())
             .spawn(move || {
-                let _ = run_producer(writer, reader);
+                if let Err(e) = run_producer(writer, reader) {
+                    eprintln!("origami: lost the machine's console: {}", console_loss(&e));
+                }
             })?;
         // Kept only once something reads it: QEMU waits for a client that does not.
         g.stream = Some(stream);
@@ -237,6 +239,15 @@ impl InputSink for LinkSink {
     }
 }
 
+/// Why the console went. An engine's ordinary exit can be a reset, so that one
+/// leaves out the system's "(os error N)", which the log views show as an error.
+fn console_loss(e: &io::Error) -> String {
+    match e.kind() {
+        kind @ io::ErrorKind::ConnectionReset => kind.to_string(),
+        _ => e.to_string(),
+    }
+}
+
 /// The last `max` bytes of the file and its length; nothing if it is absent.
 fn read_tail(path: &Path, max: u64) -> (Vec<u8>, u64) {
     let Ok(mut f) = fs::File::open(path) else {
@@ -268,6 +279,15 @@ fn read_range(path: &Path, from: u64) -> (Vec<u8>, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reset_console_is_logged_without_the_word_error() {
+        let system = |kind| io::Error::new(kind, "told by the system (os error 1)");
+        let reset = console_loss(&system(io::ErrorKind::ConnectionReset));
+        assert_eq!(reset, "connection reset");
+        let broken = console_loss(&system(io::ErrorKind::BrokenPipe));
+        assert_eq!(broken, "told by the system (os error 1)");
+    }
 
     #[cfg(unix)]
     #[test]
