@@ -1183,14 +1183,6 @@ def settings():
             return a.wait("the file", f, 60, 0.5)
         check("GPU-accelerated graphics is switched on in Settings", gpu("on", lambda: "host-gpu = true" in read()), read()[:400])
         check("switching it off clears the file's choice", gpu("off", lambda: "host-gpu" not in read()), read()[:400])
-        # A refused edit puts the switch back: the core turns it down while the file names another engine.
-        host_path = os.path.join(lib, "octane2", "host.toml")
-        saved = open(host_path).read()
-        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
-        a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
-        back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
-        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
-        open(host_path, "w").write(saved)
         # An edit rebuilds the dialog; wait until its build count settles before the next one.
         def quiet():
             last, since = None, time.time()
@@ -1200,6 +1192,16 @@ def settings():
                     last, since = now, time.time()
                 time.sleep(0.4)
             return last
+        # The dialog from before the last edit still takes "on" for the file's value, and would send no edit.
+        quiet()
+        # A refused edit puts the switch back: the core turns it down while the file names another engine.
+        host_path = os.path.join(lib, "octane2", "host.toml")
+        saved = open(host_path).read()
+        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
+        a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
+        back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
+        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
+        open(host_path, "w").write(saved)
         def act(cmd):
             quiet()
             got = {}
