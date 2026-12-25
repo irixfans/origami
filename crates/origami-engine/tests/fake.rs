@@ -134,6 +134,12 @@ fn the_fake_pictures_change_when_told_to() {
         panic!("an advanced head has a frame");
     };
     assert!(next.seq > first.seq && !next.resized);
+    fake.resize(640, 100);
+    let Some(Frame::Rows(wide)) = source.take_frame(0, &mut pixels) else {
+        panic!("a resized head has a frame");
+    };
+    assert!(wide.resized && (wide.width, wide.height) == (640, 100));
+    assert_eq!(pixels.len(), 640 * 100 * 4);
 }
 
 #[test]

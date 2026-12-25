@@ -153,6 +153,7 @@ public sealed class UniffiCoreClient : ICoreClient
     public void FakeSay(string key, string text) => _core.FakeSay(key, text);
     public void FakeLit(string key, bool lit) => _core.FakeLit(key, lit);
     public void FakeReset(string key) => _core.FakeReset(key);
+    public void FakeResize(string key, uint width, uint height) => _core.FakeResize(key, width, height);
     /// <summary>What reached the fake engine, in order, as the core's Debug text.</summary>
     public string[] FakeInput(string key) => _core.FakeInput(key);
     /// <summary>The CD changes that reached the fake engine, in order, as "drive image" or "drive eject".</summary>

@@ -1536,6 +1536,41 @@ public static class Selftest
             }
         }
         if (bigUp) await BehaviourSelftest.Run(w, core, disp, big, core.Machines().First(m => m.Key != big).Key, Check);
+        if (bigUp)
+        {
+            // IRIX on a VPro V12 does this: its PROM is 1280x1024 and its desktop 1920x1200.
+            core.FakeResize(big, 1920, 1200);
+            var followed = await Until(() => { var (_, _, rw, rh) = disp.ScreenRect(); return disp.HeadWidth == 1920 && disp.HeadHeight == 1200 && Math.Abs(rw / (double)rh - 1.6) < 0.01; }, 5000);
+            var (nx, ny, nw, nh) = disp.ScreenRect();
+            Check("new resolution: the picture's window takes its shape", followed, $"head {disp.HeadWidth}x{disp.HeadHeight}, window {nw}x{nh}");
+            disp.Mode = PointerMode.Follow;
+            await Win.HoldForeground(w.Hwnd, 500);
+            lock (log) log.Clear();
+            Win.MouseAbs(nx + nw * 15 / 16, ny + nh * 15 / 16);
+            var near2 = 2 + 2 * 1920.0 / nw; // two screen pixels, in the guest's
+            var reached = await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.PointerAt && Math.Abs(e.A - 1800) <= near2 && Math.Abs(e.B - 1125) <= near2); }, 3000);
+            string landed; lock (log) landed = log.LastOrDefault(e => e.Kind == InputKind.PointerAt).ToString();
+            Check("new resolution: the pointer reaches the new right and bottom", reached, $"want (1800,1125) within {near2:F1}, last {landed}");
+
+            // The same while the mouse is captured: motion is measured from the centre of the window, which has moved.
+            disp.Mode = PointerMode.Capture;
+            Win.MouseAbs(nx + nw / 2, ny + nh / 2);
+            Win.MouseButton(true); Win.MouseButton(false);
+            Check("new resolution: a click captures", await Until(() => disp.Captured, 2000));
+            await Task.Delay(300);
+            lock (log) log.Clear();
+            foreach (var (gw, gh) in new[] { (1001u, 777u), (1280u, 1024u), (1920u, 1200u) })
+            {
+                core.FakeResize(big, gw, gh);
+                var confined = await Until(() => disp.HeadWidth == gw && disp.HeadHeight == gh && Win.Clip() == disp.ScreenRect(), 5000);
+                await Task.Delay(300);
+                string crept; lock (log) crept = string.Join(" ", log.Where(e => e.Kind == InputKind.PointerMove));
+                Check($"new resolution: {gw}x{gh} while captured keeps the mouse in the new window and still", confined && disp.Captured && crept == "",
+                    $"clip {Win.Clip()}, window {disp.ScreenRect()}, captured {disp.Captured}, motion '{crept}'");
+            }
+            disp.LoseFocus();
+            disp.Mode = PointerMode.Follow;
+        }
         bigGuest.Cancel(); await bigGuestTask;
         w.Invoke("machine.stop", true);
         await Until(() => core.Status(big).State == MachineState.Stopped, 8000);

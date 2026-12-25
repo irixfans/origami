@@ -593,6 +593,12 @@ impl FakeSession {
         (self.wake)(self.id);
     }
 
+    /// The guest changes resolution: every head has a new picture of `width` by `height`.
+    pub fn resize(&self, width: u32, height: u32) {
+        self.frames.resize((width, height));
+        (self.wake)(self.id);
+    }
+
     /// Change the picture of every head: the next `take_frame` of each
     /// returns a frame, and the session's `Wake` is called.
     pub fn advance_frame(&self) {
@@ -861,7 +867,7 @@ impl Session for FakeSession {
 /// The synthetic pictures: every head is `size`, and pixel (x, y) at
 /// picture number `seq` is the bytes `[seq, y, x, 0]`.
 struct Frames {
-    size: (u32, u32),
+    size: Mutex<(u32, u32)>,
     heads: Mutex<Vec<HeadState>>,
     cursor: Mutex<Option<(i32, i32)>>,
     visible: AtomicBool,
@@ -877,7 +883,7 @@ struct HeadState {
 impl Frames {
     fn new(heads: usize, size: (u32, u32), start_blank: bool) -> Self {
         Self {
-            size,
+            size: Mutex::new(size),
             cursor: Mutex::new(None),
             visible: AtomicBool::new(true),
             blank: AtomicBool::new(false),
@@ -893,6 +899,19 @@ impl Frames {
         }
     }
 
+    fn size(&self) -> (u32, u32) {
+        *self.size.lock().unwrap()
+    }
+
+    fn resize(&self, size: (u32, u32)) {
+        let mut heads = self.heads.lock().unwrap();
+        *self.size.lock().unwrap() = size;
+        for head in heads.iter_mut() {
+            head.seq += 1;
+            head.sent = false;
+        }
+    }
+
     fn advance(&self) {
         for head in self.heads.lock().unwrap().iter_mut() {
             head.seq += 1;
@@ -900,9 +919,10 @@ impl Frames {
     }
 
     fn fill(&self, seq: u64, pixels: &mut Vec<u8>) {
+        let (width, height) = self.size();
         pixels.clear();
-        for y in 0..self.size.1 {
-            for x in 0..self.size.0 {
+        for y in 0..height {
+            for x in 0..width {
                 pixels.extend_from_slice(&[seq as u8, y as u8, x as u8, 0]);
             }
         }
@@ -915,7 +935,8 @@ impl Frames {
         }
         let mut pixels = Vec::new();
         self.fill(seq, &mut pixels);
-        let mut ppm = format!("P6\n{} {}\n255\n", self.size.0, self.size.1).into_bytes();
+        let (width, height) = self.size();
+        let mut ppm = format!("P6\n{width} {height}\n255\n").into_bytes();
         for bgrx in pixels.as_chunks::<4>().0 {
             ppm.extend_from_slice(&[bgrx[2], bgrx[1], bgrx[0]]);
         }
@@ -925,13 +946,13 @@ impl Frames {
 
 impl FrameSource for Frames {
     fn heads(&self) -> Vec<HeadInfo> {
-        self.heads
-            .lock()
-            .unwrap()
+        let heads = self.heads.lock().unwrap();
+        let (width, height) = self.size();
+        heads
             .iter()
             .map(|head| HeadInfo {
-                width: self.size.0,
-                height: self.size.1,
+                width,
+                height,
                 seq: head.seq,
                 active: head.seq != 0,
             })
@@ -983,11 +1004,12 @@ impl FrameSource for Frames {
         state.sent = true;
         state.taken = state.seq;
         self.fill(state.seq, pixels);
+        let (width, height) = self.size();
         Some(Frame::Rows(FrameUpdate {
             seq: state.seq,
-            width: self.size.0,
-            height: self.size.1,
-            runs: vec![(0, self.size.1)],
+            width,
+            height,
+            runs: vec![(0, height)],
             resized,
         }))
     }

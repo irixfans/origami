@@ -40,6 +40,9 @@ internal static class Win
     /// <summary>True when the cursor is confined to less than the screen.</summary>
     public static bool ClipIsSmall() { GetClipCursor(out var r); return r.Right - r.Left < GetSystemMetrics(0) || r.Bottom - r.Top < GetSystemMetrics(1); }
 
+    /// <summary>The rectangle the cursor is confined to, as x, y, width and height.</summary>
+    public static (int X, int Y, int W, int H) Clip() { GetClipCursor(out var r); return (r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top); }
+
     public static IntPtr ForegroundHandle() => GetForegroundWindow();
 
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);

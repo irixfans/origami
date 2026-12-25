@@ -87,6 +87,9 @@ public static unsafe class Frame
     [DllImport(Dll)] public static extern int origami_view_resize(IntPtr view, uint w, uint h);
     [DllImport(Dll)] public static extern int origami_view_set_scale(IntPtr view, double scale);
     [DllImport(Dll)] public static extern int origami_view_set_scale_mode(IntPtr view, uint mode);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ViewLayout { public uint Size, Reserved; public double X, Y, Width, Height, Scale; }
+    [DllImport(Dll)] public static extern int origami_view_get_layout(IntPtr view, ref ViewLayout l);
     [DllImport(Dll)] public static extern int origami_view_set_visible(IntPtr view, uint visible);
     [DllImport(Dll)] public static extern int origami_view_readback(IntPtr view, byte* buf, nuint cap, out uint w, out uint h, out uint stride);
     public const uint CubeEnvStudio = 0, CubeEnvScene = 1, CubeEnvMachine = 2;

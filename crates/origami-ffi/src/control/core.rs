@@ -725,6 +725,12 @@ impl OrigamiCore {
         Ok(())
     }
 
+    /// Make the guest change its resolution.
+    pub fn fake_resize(&self, key: String, width: u32, height: u32) -> Res<()> {
+        self.fake_session(&key)?.resize(width, height);
+        Ok(())
+    }
+
     pub fn fake_reset(&self, key: String) -> Res<()> {
         self.fake_session(&key)?.reset_guest();
         Ok(())

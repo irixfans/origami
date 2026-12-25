@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Fixes:
+- Windows: when the guest changes resolution, the picture fills its window and
+  clicks land where you point. Any machine with VPro V12 graphics does this
+  as IRIX starts its desktop.
+
 ## 0.9.0 - 2026-12-26
 
 Change what a machine is made of: its modules, its processors, and the engine

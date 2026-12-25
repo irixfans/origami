@@ -269,6 +269,7 @@ public sealed partial class DisplayView : UserControl
         _lastPlace = (px, py, pwp, php, s); _forcePlace = false;
         // HWND_TOP, SWP_NOACTIVATE | SWP_SHOWWINDOW
         Win32.SetWindowPos(_hwnd, IntPtr.Zero, px, py, pwp, php, 0x0010 | 0x0040);
+        if (_grabbed) Confine();
         if (_view != IntPtr.Zero) { Frame.origami_view_resize(_view, (uint)pwp, (uint)php); Frame.origami_view_set_scale(_view, s); }
     }
 
@@ -289,6 +290,7 @@ public sealed partial class DisplayView : UserControl
                 if (drawn != Frame.DrawnAgain) break;
                 if (i == 2) _ui?.TryEnqueue(DispatcherQueuePriority.Low, Pump); // still asking for another call
             }
+            if (TakeSize()) Pump(); // the window has a new shape to draw into
             return;
         }
         if (_op == IntPtr.Zero) return;
@@ -325,6 +327,18 @@ public sealed partial class DisplayView : UserControl
             }
         }
         if (any && Presenter.op_present(_op, _lastSeq, 0) == 1) Presents++;
+    }
+
+    /// <summary>The core draws a picture of a new resolution unasked, but the window's shape and the pointer's place need its size. True when it changed.</summary>
+    bool TakeSize()
+    {
+        var l = new Frame.ViewLayout { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Frame.ViewLayout>() };
+        if (Frame.origami_view_get_layout(_view, ref l) != Frame.Ok || l.Scale <= 0) return false;
+        int w = (int)Math.Round(l.Width / l.Scale), h = (int)Math.Round(l.Height / l.Scale);
+        if (w <= 0 || h <= 0 || (w, h) == (_headW, _headH)) return false;
+        (_headW, _headH) = (w, h);
+        Place();
+        return true;
     }
 
     /// <summary>Check path (fallback only): present with a readback and return the BGRX picture.</summary>
@@ -531,7 +545,8 @@ public sealed partial class DisplayView : UserControl
 
     // ---- capture ---------------------------------------------------------------------------
 
-    void BeginCapture()
+    /// <summary>Keeps the captured cursor in the picture's window and puts it at the centre, which motion is measured from.</summary>
+    void Confine()
     {
         Win32.GetClientRect(_hwnd, out var rc);
         var c = new Win32.POINT { X = rc.Right / 2, Y = rc.Bottom / 2 };
@@ -540,9 +555,14 @@ public sealed partial class DisplayView : UserControl
         _centerScreenX = c.X; _centerScreenY = c.Y;
         var r = new Win32.RECT { Left = tl.X, Top = tl.Y, Right = br.X, Bottom = br.Y };
         Win32.ClipCursor(ref r);
+        Win32.SetCursorPos(_centerScreenX, _centerScreenY);
+    }
+
+    void BeginCapture()
+    {
         Win32.ShowCursor(false); // counted: EndCapture undoes exactly this one
         _grabbed = true;
-        Win32.SetCursorPos(_centerScreenX, _centerScreenY);
+        Confine();
         PointerModeChanged?.Invoke();
     }
 
