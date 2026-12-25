@@ -51,3 +51,21 @@ pub fn step() {
         std::process::abort();
     }
 }
+
+/// The first recorded `product` of several modules, had QEMU said that its
+/// PROM uses `line`.
+pub(crate) fn console_moved(product: &str, line: &str) -> crate::Build {
+    let text = include_str!("../../../tests/fixtures/describe-mips64.json");
+    let mut reply: serde_json::Value = serde_json::from_str(text).unwrap();
+    let configs = reply["configurations"].as_array_mut().unwrap();
+    configs.retain(|config| config["machine"] == product && config["modules"][1].is_object());
+    for known in configs[0]["serial-lines"].as_array_mut().unwrap() {
+        if known["chardev"] == line {
+            known["kind"] = "console".into();
+        } else if known["kind"] == "console" && known["serial"].is_u64() {
+            known["kind"] = "system-controller".into();
+        }
+    }
+    let machines = crate::Description::read(crate::model::QEMU_ENGINE, reply).unwrap();
+    machines.builds[0].clone()
+}

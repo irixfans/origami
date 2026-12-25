@@ -31,7 +31,7 @@ const READ_DEFAULT: usize = 64 * 1024;
 
 type Slot = Arc<ConsoleSlot>;
 
-/// Specification for one brokered node-0 serial line.
+/// Specification for one brokered serial line.
 pub struct SerialLineSpec {
     pub name: String,
     pub primary: bool,

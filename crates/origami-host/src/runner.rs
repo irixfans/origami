@@ -65,7 +65,7 @@ impl std::fmt::Display for Exit {
     }
 }
 
-/// An additional node-0 serial line beyond the primary console.
+/// An additional serial line beyond the primary console.
 pub struct ExtraConsole {
     pub name: String,
     pub port: u16,
@@ -82,9 +82,9 @@ pub struct Hosted {
     pub engine_console: u16,
     /// The engine's console endpoint, when it is a Unix socket.
     pub engine_socket: Option<std::path::PathBuf>,
-    /// Name of the primary node-0 console line (`l1`, `ioc3_a`, ...).
+    /// Name of the primary console line (`l1`, `ioc3_a`, ...).
     pub primary_console: Option<String>,
-    /// Additional brokered node-0 serial lines.
+    /// Additional brokered serial lines.
     pub extra_consoles: Vec<ExtraConsole>,
     /// Peripheral port bindings configured in `machine.toml`.
     pub port_bindings: Vec<origami_machine::PortBinding>,

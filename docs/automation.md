@@ -44,7 +44,7 @@ through `srun`, `systemd-run`, `numactl`, or a container runtime.
 
 ## Console and guest automation
 
-Every node-0 UART declared by the machine preset is brokered independently and
+Every serial line a console can use is brokered independently and
 logged under `logs/serial-<uart>.log`.
 
 ```sh

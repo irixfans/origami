@@ -9,15 +9,26 @@ pub fn log_name(line: &str) -> String {
     format!("serial-{}.log", line.replace('/', "-"))
 }
 
+/// The default console, which is not always on the first module.
+pub(crate) fn default_line(build: &Build) -> Option<&SerialLine> {
+    let consoles = build
+        .consoles
+        .iter()
+        .filter(|line| line.kind == "console" && line.chardev.is_some() && line.serial.is_some());
+    consoles.min_by_key(|line| line.node)
+}
+
 /// The serial lines a console can use, as (`-serial` index, name, whether it
-/// is the primary console); of other nodes, only the consoles of other
-/// partitions are offered.
+/// is the primary console); of nodes but the first and the console's, only the
+/// consoles of other partitions are offered.
 fn console_ports(build: &Build) -> impl Iterator<Item = (usize, &str, bool)> {
+    let console = default_line(build).map_or(0, |line| line.node);
     build
         .consoles
         .iter()
-        .filter(|line| match line.kind.as_str() {
-            "console" | "second-port" | "tablet" => line.node == 0,
+        .filter(move |line| match line.kind.as_str() {
+            "console" => line.node == console,
+            "second-port" | "tablet" => [0, console].contains(&line.node),
             "system-controller" => starts_a_partition(build, line),
             _ => false,
         })
@@ -33,13 +44,12 @@ fn starts_a_partition(build: &Build, line: &SerialLine) -> bool {
         let module = build.modules.iter().find(|m| Some(&m.at) == at.as_ref())?;
         module.partition
     };
-    let console = build.consoles.iter().find(|line| line.kind == "console");
     let Some(own) = partition(&line.at) else {
         return false;
     };
     let first = build.modules.iter().find(|m| m.partition == Some(own));
     first.map(|m| &m.at) == line.at.as_ref()
-        && console.and_then(|line| partition(&line.at)) != Some(own)
+        && default_line(build).and_then(|line| partition(&line.at)) != Some(own)
 }
 
 /// A serial line a console can use.
@@ -73,7 +83,7 @@ pub fn default_console(build: &Build) -> Result<&str> {
     console_ports(build)
         .find(|(_, _, primary)| *primary)
         .map(|(_, name, _)| name)
-        .ok_or_else(|| format!("{} lists no node 0 console", build.product).into())
+        .ok_or_else(|| format!("{} lists no console", build.product).into())
 }
 
 /// The `-serial` index of a console port, by default the machine list's.
@@ -99,6 +109,7 @@ pub fn console_line(build: &Build, port: Option<&str>) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::console_moved;
     use crate::{preset, test_machines};
 
     #[test]
@@ -123,7 +134,7 @@ mod tests {
         );
         assert_eq!(console_line(fuel, Some("ioc3_a")).unwrap(), 1);
 
-        // Only node 0 lines of console kinds are offered.
+        // Another node's ports are not offered.
         let mut origin2000 = preset(&machines, "origin2000-8").unwrap().clone();
         origin2000.consoles.push(SerialLine {
             kind: "second-port".into(),
@@ -141,6 +152,22 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("ioc3_a or ioc3_b"), "{error}");
+    }
+
+    #[test]
+    fn a_console_on_a_later_module_is_the_default() {
+        let build = &console_moved("origin300", "l1_node1");
+        assert_eq!(default_console(build).unwrap(), "l1_node1");
+        assert_eq!(console_line(build, None).unwrap(), 5);
+        let ports: Vec<_> = console_ports(build).collect();
+        let expected = [
+            (1, "ioc3_a", false),
+            (2, "ioc3_b", false),
+            (5, "l1_node1", true),
+            (6, "ioc3_a_node1", false),
+            (7, "ioc3_b_node1", false),
+        ];
+        assert_eq!(ports, expected);
     }
 
     #[test]

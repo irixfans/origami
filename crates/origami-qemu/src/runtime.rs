@@ -405,7 +405,7 @@ impl RunSockets {
         })
     }
 
-    /// Socket path for an additional node-0 serial line beside `console`.
+    /// Socket path for an additional serial line beside `console`.
     pub fn serial_socket(&self, index: usize) -> PathBuf {
         let parent = self.console.parent().unwrap_or_else(|| Path::new("."));
         let file = self
@@ -2059,9 +2059,9 @@ pub struct Launched {
     pub sockets: RunSockets,
     /// Discovered loopback TCP port for QEMU's `-gdb` stub, when enabled.
     pub gdb_port: Option<u16>,
-    /// Name of the primary node-0 console line (`l1`, `ioc3_a`, ...).
+    /// Name of the primary console line (`l1`, `ioc3_a`, ...).
     pub primary_console: String,
-    /// Non-primary node-0 serial lines: `(name, tcp_port, unix_socket)`.
+    /// Other brokered serial lines: `(name, tcp_port, unix_socket)`.
     pub extra_consoles: Vec<(String, u16, Option<PathBuf>)>,
     #[cfg(unix)]
     pub private: Option<run_record::PrivatePaths>,
@@ -4302,7 +4302,7 @@ mod tests {
             assert!(routed.windows(2).any(|p| p == ["-chardev", chardev]));
         }
 
-        // Only node 0 lines of console kinds are offered.
+        // Another node's ports are not offered.
         let mut origin2000 = preset(&machines, "origin2000-8").unwrap().clone();
         origin2000
             .consoles
@@ -4365,6 +4365,30 @@ mod tests {
     }
 
     #[test]
+    fn a_console_on_a_later_module_is_the_one_a_run_opens() {
+        let machines = test_machines();
+        let mut build = preset(&machines, "origin300-2").unwrap().clone();
+        build.consoles.retain(|line| line.kind != "record");
+        let mut later = build.consoles[0].clone();
+        build.consoles[0].kind = "system-controller".into();
+        (later.node, later.serial) = (1, Some(5));
+        later.chardev = Some("l1_node1".into());
+        build.consoles.push(later);
+        let mut args = Vec::new();
+        let sockets = RunSockets::of(Path::new("/state")).unwrap();
+        let file = machine(&build);
+        background_arguments(&mut args, &file, &build, &[], &sockets, false, "vm", false).unwrap();
+        let serial = args.windows(2).filter(|p| p[0] == "-serial");
+        let serial: Vec<_> = serial.map(|p| &*p[1]).collect();
+        let [a, b] = [
+            "chardev:origami-serial-ioc3_a",
+            "chardev:origami-serial-ioc3_b",
+        ];
+        let console = "chardev:origami-console";
+        assert_eq!(serial, ["none", a, b, "none", "none", console]);
+    }
+
+    #[test]
     fn foreground_serial_keeps_console_and_logs_output() {
         let machines = test_machines();
         let offer = &preset(&machines, "origin200-1").unwrap();
@@ -4414,7 +4438,7 @@ mod tests {
     }
 
     #[test]
-    fn background_arguments_broker_every_node0_uart_without_serial_none() {
+    fn background_arguments_broker_every_uart_without_serial_none() {
         let machines = test_machines();
         let fuel = &preset(&machines, "fuel-1").unwrap();
         let file = machine(fuel);

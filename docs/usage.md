@@ -790,6 +790,8 @@ line. That is the system controller, called `l1`, on a Fuel, Tezro,
 Onyx4, Altix and every Origin or Onyx 300, 350 and 3000, and the first serial port
 on the others. On a machine with graphics, the PROM and IRIX may use the
 graphics head as the console instead, and the serial line stays quiet.
+On a machine of several modules, `l1` is that of the module QEMU says the PROM
+uses, which need not be the first one listed.
 
 An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`

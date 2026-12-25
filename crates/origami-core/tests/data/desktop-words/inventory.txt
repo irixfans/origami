@@ -2096,7 +2096,7 @@
 == origami-machine/src/serial.rs
 " or "
 "{} has no {port} console; choose {}"
-"{} lists no node 0 console"
+"{} lists no console"
 
 == origami-machine/src/settings.rs
 " or not at all"
