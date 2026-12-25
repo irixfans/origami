@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 /// What one engine makes of a machine.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EngineOption {
     pub engine: String,
     /// Why it cannot run the machine; empty when it can.
@@ -243,6 +243,9 @@ impl<'a> View<'a> {
             return;
         };
         let name = &self.file.machine.product;
+        let Some(processor) = &self.file.machine.processor else {
+            return;
+        };
         let current = self.current.as_ref().ok().and_then(Option::as_ref);
         let theirs = current.and_then(|theirs| theirs.machine(name));
         let (Some(theirs), Some(ours)) = (theirs, machines.machine(name)) else {
@@ -258,16 +261,17 @@ impl<'a> View<'a> {
                 ours.processors.iter().any(same)
             })
             .collect();
-        if !shared.is_empty() {
-            problem.message.push_str(&format!(
-                "; {} and {} both have {}",
-                engine_name(&self.file.engine.id),
-                engine_name(&option.engine),
-                shared.join(", ")
-            ));
-            if vocabulary::get().replaceable_processor(name) {
-                option.shared_processors = shared.into_iter().map(str::to_string).collect();
-            }
+        let (from, to) = (
+            engine_name(&self.file.engine.id),
+            engine_name(&option.engine),
+        );
+        let both = match shared.is_empty() {
+            true => format!("{from} and {to} have no processor for it in common"),
+            false => format!("{from} and {to} both have {}", shared.join(", ")),
+        };
+        problem.message = format!("{to} has no {name} with the processor {processor}; {both}");
+        if vocabulary::get().replaceable_processor(name) {
+            option.shared_processors = shared.into_iter().map(str::to_string).collect();
         }
     }
 
@@ -635,6 +639,31 @@ pub fn check_guest_writes(engines: &[&dyn Engine], dir: &Path, engine: &str) -> 
     if option.problems.is_empty() {
         return Ok(());
     }
+    Err(Box::new(Refused {
+        options: vec![option],
+        able: None,
+    }))
+}
+
+/// Refuse to run the machine in `dir` on `engine`, which none of `engines` is, where
+/// `machines`, what that one builds, lack the processor the machine has.
+pub fn check_processor(
+    engines: &[&dyn Engine],
+    dir: &Path,
+    engine: &str,
+    machines: &Description,
+) -> Result<()> {
+    let view = View::read(engines, dir, &[])?;
+    let mut option = EngineOption {
+        engine: engine.into(),
+        problems: machines.check(&view.file),
+        ..EngineOption::default()
+    };
+    option.problems.retain(|p| p.code == "processor");
+    if option.problems.is_empty() || view.file.engine.id == engine {
+        return Ok(());
+    }
+    view.name_shared_processors(machines, &mut option);
     Err(Box::new(Refused {
         options: vec![option],
         able: None,

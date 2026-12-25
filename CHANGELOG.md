@@ -102,6 +102,8 @@ Fixed:
   other cabling than its own.
 - A separate iris refuses a machine with a tape drive, or with a network mode iris lacks.
   It left out the tape and used NAT.
+- A machine whose processor the other engine lacks is refused with the processors both have
+  and the command that fits one. An `--iris BIN` listed only what iris has.
 - What iris finds wrong with a machine is said of the machine's own part, such as
   `drive/disk1`, before the machine starts.
 - `run --iris BIN` on a QEMU machine is refused without `--engine iris`. It

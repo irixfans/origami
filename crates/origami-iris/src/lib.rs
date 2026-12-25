@@ -27,7 +27,7 @@ pub mod runner;
 /// The engine id, and the key of this engine's data in its description.
 pub const ENGINE: &str = "iris";
 
-pub use describe::Iris;
+pub use describe::{description, Iris};
 pub use engine::IrisEngine;
 
 /// Launch options for an Iris machine hosted by the runner.

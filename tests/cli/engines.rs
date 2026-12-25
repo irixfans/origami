@@ -230,3 +230,38 @@ fn an_external_iris_does_not_start_on_a_disk_with_writes_it_cannot_see() {
     };
     assert!(error.contains(said), "{error}");
 }
+
+/// The O2's preset has a processor that iris lacks, and only one is on both.
+#[cfg(unix)]
+#[test]
+fn a_machine_iris_has_no_processor_for_is_told_which_one_both_have() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = support::create(root, "my o2", "o2", &[]);
+    let path = dir.to_str().unwrap();
+    let iris = root.join("iris");
+    std::fs::write(&iris, "#!/bin/sh\necho '--config --machine --device'\n").unwrap();
+    std::fs::set_permissions(&iris, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let own = ["--iris", iris.to_str().unwrap()];
+    for iris in [
+        &own[..],
+        #[cfg(feature = "iris")]
+        &[],
+    ] {
+        let run = [&["run", "-m", path, "--engine", "iris"], iris].concat();
+        let error = support::schema_5(root, &run).unwrap_err();
+        for said in [
+            "Iris has no o2 with the processor r10000-195mhz-1mb; \
+             QEMU (Origami) and Iris both have r12000-400mhz-2mb\n",
+            &format!("`origami config set -m '{path}' --processor r12000-400mhz-2mb`"),
+        ] {
+            assert!(error.contains(said), "{error}");
+        }
+    }
+    let both = "r12000-400mhz-2mb";
+    support::schema_5(root, &["config", "set", "-m", path, "--processor", both]).unwrap();
+    let run = [&["run", "-m", path, "--engine", "iris"][..], &own].concat();
+    let error = support::schema_5(root, &run).unwrap_err();
+    assert!(!error.contains("r12000-400mhz-2mb"), "{error}");
+}

@@ -484,8 +484,13 @@ fn refuse_qemu_clock(icount: bool, rtc: Option<&str>) -> Result<()> {
 }
 
 /// Refuse a machine that the iris program `bin` cannot run, before anything in it is changed.
-fn check_external_iris(engine: &dyn Engine, dir: &Path, bin: &Path) -> Result<()> {
-    let mut loaded = origami_core::open(engine, dir)?;
+fn check_external_iris(
+    engines: &Engines,
+    machine: Option<&str>,
+    dir: &Path,
+    bin: &Path,
+) -> Result<()> {
+    let mut loaded = origami_core::open(engines.of(dir), dir)?;
     let offer = loaded.build()?;
     loaded.file.record_processor(&offer);
     let flags = origami_iris::external::FlagSet::probe(bin)?;
@@ -493,6 +498,9 @@ fn check_external_iris(engine: &dyn Engine, dir: &Path, bin: &Path) -> Result<()
     if let Some(warning) = iris.warning() {
         eprintln!("warning: {warning}");
     }
+    let builds = origami_iris::description(&iris);
+    origami_core::check_processor(&engines.all(), dir, origami_iris::ENGINE, &builds)
+        .map_err(|error| engines::with_hints(machine, error))?;
     let build = origami_iris::external::resolve(&iris, &loaded.file)?;
     if let Some(moved) = iris.moved(&build) {
         eprintln!("warning: {moved}");
@@ -1043,7 +1051,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 }));
             } else {
                 emit(&report, false);
-                emit(&engines::report(&options), false);
+                emit(&engines::report(&options, machine_arg), false);
                 if let Some(summary) = status["summary"].as_str() {
                     println!("status: {summary}");
                 }
@@ -1077,7 +1085,8 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 } else {
                     origami_core::put_on_engine
                 };
-                let put = put(&all, dir, wanted, &args.stand_ins).map_err(engines::with_hints)?;
+                let put = put(&all, dir, wanted, &args.stand_ins)
+                    .map_err(|error| engines::with_hints(machine_arg, error))?;
                 let put = chosen.insert(put);
                 for difference in &put.differences {
                     eprintln!("note: {}", difference.message);
@@ -1086,11 +1095,11 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 return Err("--stand-in does not apply to an external iris".into());
             } else {
                 origami_core::check_guest_writes(&all, dir, origami_iris::ENGINE)
-                    .map_err(engines::with_hints)?;
+                    .map_err(|error| engines::with_hints(machine_arg, error))?;
             }
             if let Some(bin) = &iris_bin {
                 refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
-                check_external_iris(engines.of(dir), dir, bin)?;
+                check_external_iris(&engines, machine_arg, dir, bin)?;
             }
             if !args.ephemeral {
                 match origami_core::apply_first_boot(engines.of(dir), dir) {
@@ -1310,7 +1319,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
             let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
             if let Some(bin) = &iris_bin {
                 refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
-                check_external_iris(engines.of(&dir), &dir, bin)?;
+                check_external_iris(&engines, dir.to_str(), &dir, bin)?;
             }
             if !args.ephemeral && args.ephemeral_dir.is_none() {
                 match origami_core::apply_first_boot(engines.of(&dir), &dir) {
@@ -1536,7 +1545,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                             let all = engines.all();
                             let wanted = Some(choice.as_str());
                             let put = origami_core::put_on_engine(&all, dir, wanted, &[])
-                                .map_err(engines::with_hints)?;
+                                .map_err(|error| engines::with_hints(machine_arg, error))?;
                             let put = chosen.insert(put);
                             let name = origami_core::facade::engine_name(choice.as_str());
                             report.result(format!("runs on {name}"));
@@ -1614,7 +1623,10 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 },
                 ConfigAction::Validate => {
                     let report = origami_core::validate(engines.of(dir), dir);
-                    emit(&report.map_err(engines::with_hints)?, json_out);
+                    emit(
+                        &report.map_err(|error| engines::with_hints(machine_arg, error))?,
+                        json_out,
+                    );
                 }
                 ConfigAction::Upgrade { prom, io_prom } => {
                     match origami_core::upgrade(

@@ -115,7 +115,6 @@
 
 == origami-core/src/engines.rs
 "; Origami cannot copy it on this system"
-"; {} and {} both have {}"
 "An iris of your own (--iris)"
 "changing its engine"
 "missing drive image {} of {name}"
@@ -127,11 +126,14 @@
 "this Origami does not have it"
 "this Origami has no engine {wanted}; it has {}"
 "warning: could not put the machine back on {before}: {error}"
+"{from} and {to} both have {}"
+"{from} and {to} have no processor for it in common"
 "{id} cannot read the {format} image of {name} as a {}"
 "{id} has no {} drive for {name}"
 "{name} can run it"
 "{name} cannot run it: {}"
 "{other} holds what the guest wrote to {} outside its image, where {name} would not see it"
+"{to} has no {name} with the processor {processor}; {both}"
 "{} can run it"
 "{} is {} bytes, and {} needs {}"
 "{} leaves out the setting {name}={value}"

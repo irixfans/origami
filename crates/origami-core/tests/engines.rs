@@ -749,6 +749,10 @@ fn a_switch_keeps_the_processor_the_machine_had() {
     let (part, message) = f.problem();
     assert_eq!(part, "processor");
     assert!(message.contains("fake-cpu"), "{message}");
+    assert!(
+        message.contains("have no processor for it in common"),
+        "{message}"
+    );
 
     // One they both have is named.
     let mut f = fixture(|machines| {
