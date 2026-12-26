@@ -139,11 +139,12 @@ public static class NewMachineDialog
             release.ItemsSource = found.Select(d => d.Label).ToList();
             release.SelectedIndex = preferred is null ? (found.Count > 0 ? 0 : -1) : found.ToList().FindIndex(d => d.Name == preferred);
         }
-        async void SyncReady()
+        async void SyncReady(bool selectDefault = true)
         {
-            if (modelIndex < 0 || loadingDisks) return;
+            if (modelIndex < 0 || engine.SelectedIndex < 0 || loadingDisks) return;
             var turn = ++asked;
             var offering = models[modelIndex].Id;
+            var engineId = engines[engine.SelectedIndex];
             var seed = ready;
             loadingDisks = true;
             diskFault = false;
@@ -151,7 +152,7 @@ public static class NewMachineDialog
             FillDisks(Chosen());
             IReadOnlyList<ReadyDisk> found;
             bool failed = false;
-            try { found = await core.ReadyDisksAsync(offering); }
+            try { found = await core.ReadyDisksAsync(offering, engineId); }
             catch (Exception) { found = seed; failed = seed.Count == 0; }
             if (turn != asked) return;
             var previous = Chosen();
@@ -160,7 +161,7 @@ public static class NewMachineDialog
             diskFault = failed;
             readyLoaded = !failed;
             SetReady(found, preferred);
-            FillDisks(previous ?? (SelectedDisk() is null ? null : OrigamiDiskChoice.Ready));
+            FillDisks(previous ?? (selectDefault && SelectedDisk() is not null ? OrigamiDiskChoice.Ready : null));
             Show(diskStatus, failed ? "Connect to the internet to see ready-made disks."
                 : found.Count == 0 && models[modelIndex].RunsIrix ? "No ready-made disk for this machine. Choose another disk option." : null);
             SyncRetry();
@@ -284,11 +285,26 @@ public static class NewMachineDialog
         promChoose.Click += async (_, _) => { if (await PathPicker.PickFileAsync() is { } p) { SetProm(p); Sync(); } };
         engine.SelectionChanged += (_, _) =>
         {
-            if (switching) return;
+            if (switching || engine.SelectedIndex < 0) return;
             recommendations.SelectedIndex = -1;
             Show(selectedModel, NewMachine.Label(models[modelIndex]));
+            var choice = Chosen();
+            var wasReady = choice == OrigamiDiskChoice.Ready;
+            ++asked;
+            readyLoaded = loadingDisks = diskFault = false;
+            SetReady(Array.Empty<ReadyDisk>(), null);
+            Show(diskStatus, null);
+            FillDisks(wasReady ? null : choice);
+            if (wasReady)
+            {
+                switching = true;
+                diskDetails.IsExpanded = true;
+                switching = false;
+            }
+            if (diskDetails.IsExpanded) SyncReady(selectDefault: false);
             AskProm();
             RefreshIdentity();
+            SyncRetry();
         };
         name.TextChanged += (_, _) => { Show(nameError, null); Sync(); };
         picture.Changed += Sync;

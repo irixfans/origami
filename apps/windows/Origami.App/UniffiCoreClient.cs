@@ -236,8 +236,8 @@ public sealed class UniffiCoreClient : ICoreClient
 
     static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label);
 
-    public Task<IReadOnlyList<ReadyDisk>> ReadyDisksAsync(string offeringId) => Task.Run(() =>
-        (IReadOnlyList<ReadyDisk>)_core.ReadyDisks(offeringId).Select(ToReadyDisk).ToList());
+    public Task<IReadOnlyList<ReadyDisk>> ReadyDisksAsync(string offeringId, string? engine = null) => Task.Run<IReadOnlyList<ReadyDisk>>(() =>
+        _core.ReadyDisksFor(offeringId, engine).Select(ToReadyDisk).ToList());
 
     public IReadOnlyList<CachedDisk> CachedDisks() =>
         _core.CachedDisks().Select(d => new CachedDisk(d.Key, d.Label, d.Bytes)).ToList();
