@@ -17,8 +17,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request merged unchanged puts a commit on main whose checks have passed. The jobs that
+  # save no cache for pull requests skip it.
+  passed:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      checks: ${{ steps.passed.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: passed
+        uses: ./.github/actions/already-passed
+        with:
+          token: ${{ github.token }}
+
   test:
-    if: github.server_url != 'https://github.com'
+    needs: passed
+    if: ${{ !cancelled() && github.server_url != 'https://github.com' && !contains(fromJSON(needs.passed.outputs.checks || '[]'), 'CLI tests / test (pull_request)') }}
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:

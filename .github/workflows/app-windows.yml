@@ -76,6 +76,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request merged unchanged puts a commit on main whose checks have passed. The jobs that
+  # save no cache for pull requests skip it.
+  passed:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      checks: ${{ steps.passed.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: passed
+        uses: ./.github/actions/already-passed
+        with:
+          token: ${{ github.token }}
+
   native:
     if: github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
@@ -156,7 +173,8 @@ jobs:
 
   # The workspace's unit tests, natively, as the GitHub build's unit job runs them.
   unit:
-    if: github.server_url != 'https://github.com'
+    needs: passed
+    if: ${{ !cancelled() && github.server_url != 'https://github.com' && !contains(fromJSON(needs.passed.outputs.checks || '[]'), 'app-windows / unit (pull_request)') }}
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -184,8 +202,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'unit tests failed' }
 
   windows:
-    if: github.server_url != 'https://github.com'
-    needs: native
+    if: ${{ !cancelled() && github.server_url != 'https://github.com' && needs.native.result == 'success' && !contains(fromJSON(needs.passed.outputs.checks || '[]'), 'app-windows / windows (pull_request)') }}
+    needs: [passed, native]
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

@@ -25,6 +25,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request merged unchanged puts a commit on main whose checks have passed. The jobs that
+  # save no cache for pull requests skip it.
+  passed:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      checks: ${{ steps.passed.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: passed
+        uses: ./.github/actions/already-passed
+        with:
+          token: ${{ github.token }}
+
   # The shards are listed once, so the matrix and every job's shard count agree. Forgejo's runner
   # sets no strategy.job-total and has no length().
   build:
@@ -69,14 +86,14 @@ jobs:
           retention-days: 1
 
   linux:
-    needs: build
-    if: github.server_url != 'https://github.com'
+    needs: [passed, build]
+    if: ${{ !cancelled() && github.server_url != 'https://github.com' && needs.build.result == 'success' && !(contains(fromJSON(needs.passed.outputs.checks || '[]'), 'Linux app / linux (0) (pull_request)') && contains(fromJSON(needs.passed.outputs.checks || '[]'), 'Linux app / linux (1) (pull_request)') && contains(fromJSON(needs.passed.outputs.checks || '[]'), 'Linux app / linux (2) (pull_request)')) }}
     # The scenarios take most of the time and are independent; each job runs its share of them.
     # They share one build: three copies of it at once helped fill the runner's disk.
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2] # SHARD below repeats the count
+        shard: [0, 1, 2] # SHARD below repeats the count, and the condition above lists them
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     container:
       image: docker.io/library/node:22-trixie
