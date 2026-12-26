@@ -326,6 +326,8 @@ fn start_inner(
         },
         addressing,
     });
+    #[cfg(windows)]
+    let is_tcp_endpoint = guest_path.is_none();
     cfg.guest = guest;
     cfg.guest_path = guest_path;
     cfg.shared = private && file.network.endpoint.is_some();
@@ -377,6 +379,31 @@ fn start_inner(
             hosted: private,
         })),
         Err(error) if private && error.kind() == io::ErrorKind::AddrInUse => {
+            #[cfg(windows)]
+            if is_tcp_endpoint {
+                match origami_net::peer::check_tcp_listener(guest) {
+                    origami_net::peer::Verdict::Allow { .. } => {}
+                    origami_net::peer::Verdict::DenyDifferentUser { pid } => {
+                        eprintln!(
+                            "origami: refused existing listener at {guest} (pid {pid}): different user"
+                        );
+                        return Err(format!(
+                            "private network endpoint {guest} is already in use by another user (pid {pid})"
+                        )
+                        .into());
+                    }
+                    origami_net::peer::Verdict::DenyUnchecked { pid, reason } => {
+                        let pid_text = pid.map_or_else(|| "unknown".into(), |p| p.to_string());
+                        eprintln!(
+                            "origami: refused existing listener at {guest} (pid {pid_text}): couldn't be checked ({reason})"
+                        );
+                        return Err(format!(
+                            "private network endpoint {guest} is already in use and its owner couldn't be checked: {reason}"
+                        )
+                        .into());
+                    }
+                }
+            }
             if !file.share.is_empty() {
                 eprintln!(
                     "a server is listening at the private network endpoint; \

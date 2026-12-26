@@ -7,6 +7,7 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::time::Duration;
 
@@ -53,16 +54,63 @@ impl Listener {
         }
     }
 
-    pub fn accept(&self) -> io::Result<Conn> {
+    pub fn accept(&self, stop: &AtomicBool) -> io::Result<Conn> {
         match self {
             Listener::Tcp(l) => {
-                let (s, _) = l.accept()?;
+                let (s, peer_addr) = l.accept()?;
+                if stop.load(Ordering::Relaxed) {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "listener stopping",
+                    ));
+                }
+                #[cfg(windows)]
+                {
+                    let local_addr = s.local_addr()?;
+                    match crate::peer::check_tcp_peer(local_addr, peer_addr) {
+                        crate::peer::Verdict::Allow { .. } => {}
+                        crate::peer::Verdict::DenyDifferentUser { pid } => {
+                            eprintln!(
+                                "origami-net: refused loopback peer {peer_addr} (pid {pid}): different user"
+                            );
+                            let _ = s.shutdown(Shutdown::Both);
+                            return Err(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                format!("loopback peer {peer_addr} (pid {pid}) belongs to a different user"),
+                            ));
+                        }
+                        crate::peer::Verdict::DenyUnchecked { pid, reason } => {
+                            let pid_text = pid.map_or_else(|| "unknown".into(), |p| p.to_string());
+                            eprintln!(
+                                "origami-net: refused loopback peer {peer_addr} (pid {pid_text}): couldn't be checked ({reason})"
+                            );
+                            let _ = s.shutdown(Shutdown::Both);
+                            return Err(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                format!("loopback peer {peer_addr} couldn't be checked: {reason}"),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = peer_addr;
                 // Frames are sent as soon as they are whole.
                 let _ = s.set_nodelay(true);
                 Ok(Conn::Tcp(s))
             }
             #[cfg(unix)]
-            Listener::Unix(l, _) => Ok(Conn::Unix(l.accept()?.0)),
+            Listener::Unix(l, _) => {
+                let (s, _) = l.accept()?;
+                if stop.load(Ordering::Relaxed) {
+                    let _ = s.shutdown(Shutdown::Both);
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "listener stopping",
+                    ));
+                }
+                Ok(Conn::Unix(s))
+            }
         }
     }
 }

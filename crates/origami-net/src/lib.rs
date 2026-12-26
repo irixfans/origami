@@ -21,6 +21,7 @@ mod frame;
 mod host;
 mod hub;
 pub mod pcap;
+pub mod peer;
 mod stack;
 mod switch;
 mod transport;

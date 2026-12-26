@@ -715,7 +715,7 @@ fn spawn_accept(
         let current = Arc::new(AtomicU64::new(0));
         let waiting = Arc::new(Mutex::new(Waiting::default()));
         loop {
-            let conn = listener.accept();
+            let conn = listener.accept(&stop);
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
             }
