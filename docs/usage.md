@@ -390,12 +390,11 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
 
-## The Indigo and the Magnum
+## The Indigo
 
 ```sh
 origami create my-indigo --product indigo --prom ip20prom.bin
 origami create my-r3000 --product indigo --processor r3000a-33-0m --prom ip12prom.bin
-origami create my-magnum --product magnum --prom ntprom.raw
 ```
 
 Origami does not download these PROMs, so `create` needs `--prom`.
@@ -409,9 +408,9 @@ login. `--graphics` takes others: with XS24 the picture in Origami's window free
 once X starts, and a disk installed for Entry shows a black screen.
 
 Its NVRAM keeps the Ethernet address it first started with, and QEMU refuses to start it
-with another. The MIPS Magnum R4000 runs Windows NT, and its display is on the
-board. It needs `qemu-system-mips64el` beside `qemu-system-mips64`. QEMU
-sgi-origami 11.1.90-19 comes without it, and `create` then says so.
+with another.
+
+The Indigo runs on Linux, macOS and Windows, not in the Android app.
 
 ## Install IRIX
 

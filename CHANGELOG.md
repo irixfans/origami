@@ -18,10 +18,8 @@ New:
   under Modules in the machine's settings. This needs a newer QEMU than
   sgi-origami 11.1.90-19.
 - `origami info` says whether SGI sold the machine as it is.
-- **The Indigo and the MIPS Magnum.** `origami create DIR --product indigo --prom
-  FILE` makes an R4000 or R3000 Indigo with Entry graphics, and `--product magnum`
-  a Magnum for Windows NT. You supply the PROM. The Magnum needs a QEMU that comes with
-  `qemu-system-mips64el`, which sgi-origami 11.1.90-19 does not.
+- **The Indigo.** `origami create DIR --product indigo --prom FILE` makes an R4000
+  or R3000 Indigo with Entry graphics. You supply the PROM.
 - `origami drive fold` puts what a guest wrote to an `--overlay` disk in a new
   image that both engines read, so that machine can change engine too. In the app,
   Copy the disks and move… does both, and Copy the disks… brings what an iris of
