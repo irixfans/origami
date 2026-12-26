@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -43,7 +43,8 @@ class App:
         self.proc = subprocess.Popen(
             [app, "--library", lib, "--config-dir", os.path.join(work, "config"), "--automation", sock_path] + extra,
             stdout=self.log, stderr=subprocess.STDOUT, env={**os.environ, "ORIGAMI_STOP_ON_CRASH": "1", **(env or {})})
-        threading.Thread(target=self.report_crash, daemon=True).start()
+        self.watcher = threading.Thread(target=self.report_crash, daemon=True)
+        self.watcher.start()
         t = time.time()
         self.s = socket.socket(socket.AF_UNIX)
         while True:
@@ -62,6 +63,12 @@ class App:
         r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
         if r.si_code != os.CLD_STOPPED:
             return
+        try:
+            self.print_stacks()
+        finally:
+            self.proc.send_signal(signal.SIGCONT)
+
+    def print_stacks(self):
         path = os.path.join(out, "backtrace.txt")
         try:
             with open(path, "w") as f:
@@ -71,8 +78,6 @@ class App:
                 print("---- " + p, open(p, errors="replace").read(), sep="\n", flush=True)
         except (OSError, subprocess.TimeoutExpired) as e:
             print("no backtrace:", e, flush=True)
-        finally:
-            self.proc.send_signal(signal.SIGCONT)
 
     def req(self, line):
         try:
@@ -88,7 +93,19 @@ class App:
             except subprocess.TimeoutExpired:
                 rc = "still running"
             raise SystemExit("the app stopped answering %r (exit status %s; a negative one is a signal)" % (line, rc))
-        return json.loads(answer)
+        answer = json.loads(answer)
+        if answer == {"error": "timed out"}:
+            # The app is stuck: keep its stacks, and end it, since it would not answer "quit" either.
+            print("FAIL the app did not answer %r in 3 minutes" % line, flush=True)
+            self.print_stacks()
+            self.proc.kill()
+            self.watcher.join()
+            # Whether it was changing a disk: the originals are in WORK, copies in the machine's folder.
+            for p in sorted(glob.glob(os.path.join(work, "*.img")) + glob.glob(os.path.join(lib, "*", "drives", "**"), recursive=True)):
+                st = os.stat(p)
+                print("%s: %d bytes, %d on disk, written %s" % (p, st.st_size, st.st_blocks * 512, time.ctime(st.st_mtime)), flush=True)
+            raise SystemExit(1)
+        return answer
 
     def state(self):
         for _ in range(3):
@@ -116,7 +133,8 @@ class App:
 
     def stop(self):
         try:
-            self.req("quit")
+            if self.proc.poll() is None:
+                self.req("quit")
         except Exception:
             pass
         try:
