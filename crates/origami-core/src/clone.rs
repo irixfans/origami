@@ -650,6 +650,15 @@ mod tests {
         file.drive[0].image = "drives/disk.raw".into();
         assert_eq!(cloned_file.drive, file.drive);
 
+        // A header without a table says nothing of the guest's writes: keep and refuse.
+        let torn = root.path().join("torn");
+        qcow2[39] = 0;
+        fs::write(empty.join("disk.qcow2"), qcow2).unwrap();
+        let refused = clone_machine(&engine, &src, &torn, false).unwrap_err();
+        assert!(refused.to_string().ends_with("identity"), "{refused}");
+        assert!(!torn.exists());
+        fs::remove_dir_all(&empty).unwrap();
+
         // Clone with --keep-mac preserves MAC and emu-id.
         clone_machine(&engine, &src, &kept, true).unwrap();
         assert_eq!(read_machine(&kept).unwrap().identity, file.identity);

@@ -969,7 +969,20 @@ mod tests {
                 .unwrap();
         assert!(rebound.matches(&restored.join("drives/disk.raw")).unwrap());
         assert_eq!(fs::read(restored.join(writes)).unwrap(), b"guest writes");
-        assert!(!restored.join(empty).exists());
+        assert!(!restored.join(&empty).exists());
+
+        // A header without a table says nothing of the guest's writes: keep and refuse.
+        qcow2[39] = 0;
+        fs::write(exported.join(&empty).join("disk.qcow2"), qcow2).unwrap();
+        let other = root.path().join("other");
+        let third =
+            Core::new(Config::new(&other), vec![Arc::new(FakeEngine::new())], None).unwrap();
+        let op = third.import_snapshot(&exported, "torn").unwrap();
+        let OperationState::Failed(refused) = op.wait(None) else {
+            panic!("imported without the overlay");
+        };
+        assert!(refused.message.ends_with("identity"), "{refused:?}");
+        assert!(!other.join("torn").exists());
     }
 
     #[test]
