@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import uniffi.origami_ffi.OrigamiFirmwareSource
 import uniffi.origami_ffi.OrigamiOffering
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.OrigamiReadyDisk
@@ -134,6 +135,9 @@ internal fun MediaSetupDialog(onDismiss: () -> Unit, content: @Composable () -> 
         ) { content() }
     }
 }
+
+internal fun OrigamiOffering.needsLocalProm(): Boolean =
+    firmware?.let { it == OrigamiFirmwareSource.USER_SUPPLIED } ?: origamiRequiresLocalProm(engine)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -215,7 +219,7 @@ internal fun MediaSetup(
     val memoryAllowed = memoryChoices.isEmpty() || selectedMemory != null &&
         memoryChoices.firstOrNull { it.mib == selectedMemory }?.allowed == true
     val needsProm = selectedDiskChoice != OrigamiDiskChoice.INSTALL &&
-        selected?.let { origamiRequiresLocalProm(it.engine) } == true
+        selected?.needsLocalProm() == true
     val diskReady = when (selectedDiskChoice) {
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
         OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null

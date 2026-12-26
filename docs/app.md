@@ -539,16 +539,21 @@ newest three full releases (not release candidates), the same APKs as the releas
 page, so either source updates the other. The fingerprint is of the
 key that signs the repository's index, not of the APK's key.
 
-Machines live in the app's private storage, so other apps cannot read them.
-New machine offers the Indy and the Octane2, with the memory sizes the
-device can spare. A model that does not fit stays in the list, dimmed, with the
-reason. For the disk, choose a ready-made IRIX disk, which the app downloads
-and checks (it asks first on mobile data), or a disk image from Files. A
-ready-made Octane2 disk brings its firmware, which the app downloads and checks.
-The Indy carries its own PROM, so the app does not ask for one. Anything you
-pick is copied into the app first, with a progress bar you can cancel, and the
-original is never changed. Leave room for both copies. Settings can add a disk or change the CD later. **Import** and
-Export in the library move a whole machine through Files.
+Machines live in the app's private storage. **New Machine** lists the
+configurations described by the installed engines. Pick an engine and model.
+A configuration stays visible with a reason when the device cannot run it.
+Iris configurations with a TCP-only console, including Fuel, need a desktop.
+When a device cannot spare the usual amount of memory, the picker defaults
+to a smaller supported size that fits. The app checks memory again before
+starting a machine.
+
+Choose a compatible ready-made disk or pick a disk image from Files. Origami
+downloads and verifies ready-made disks and asks before using mobile data.
+Iris includes its PROM. For QEMU, Origami downloads the firmware where
+available. If the configuration asks for a ROM file, choose it from Files.
+The app copies a chosen image into private storage, leaving the original
+intact. Leave room for both copies. Settings can add a disk or change the CD
+later. **Import** and **Export** in the library move a machine through Files.
 
 A running machine fills the screen, with a toolbar over the picture. Touch
 works as a trackpad, where dragging moves the pointer and a tap clicks, or as

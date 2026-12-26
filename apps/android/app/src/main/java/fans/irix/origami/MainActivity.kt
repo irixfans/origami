@@ -160,7 +160,6 @@ import uniffi.origami_ffi.origamiLibraryLabel
 import uniffi.origami_ffi.origamiMachineReady
 import uniffi.origami_ffi.origamiSettingsLabel
 import uniffi.origami_ffi.origamiTransferLabel
-import uniffi.origami_ffi.origamiRequiresLocalProm
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
@@ -979,6 +978,7 @@ class MainActivity : ComponentActivity() {
         identityGeneration++
         pendingMetered = null
         diskProblem = null
+        promUri = null
         firmwareProblem = null
         useReadyDisk = false
         noSystemDisk = false
@@ -1070,7 +1070,7 @@ class MainActivity : ComponentActivity() {
         creationFailed = false
         val staged = externalSelection?.takeIf { externalForSetup }
         if (staged != null) {
-            val prom = if (origamiRequiresLocalProm(offering.engine)) promUri ?: return else null
+            val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val started = try {
                 machineImport.startExternalMachine(newName, offering.id, offering.engine, prom, staged.id,
                     identityRequest(), setupMemoryMib)
@@ -1087,7 +1087,7 @@ class MainActivity : ComponentActivity() {
                 setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
             } else if (error == null) error = origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER)
         } else if (noSystemDisk) {
-            val prom = if (origamiRequiresLocalProm(offering.engine)) promUri ?: return else null
+            val prom = if (offering.needsLocalProm()) promUri ?: return else null
             if (machineImport.start(newName, offering.id, offering.engine, prom, null, identityRequest(), setupMemoryMib)) {
                 importing = true
                 setupProgress = null
@@ -1095,7 +1095,7 @@ class MainActivity : ComponentActivity() {
             } else error = origamiAndroidError(OrigamiAndroidError.COULD_NOT_TRANSFER_THE_MACHINE)
         } else if (useReadyDisk) {
             val disk = readyDisks.selected ?: return
-            val prom = if (origamiRequiresLocalProm(offering.engine)) promUri ?: return else null
+            val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val metered = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
             if (readyDisks.needsConfirmation(metered)) {
                 pendingMetered = Triple(offering.engine + ":" + offering.id, disk.name, prom)
@@ -1103,7 +1103,7 @@ class MainActivity : ComponentActivity() {
             }
             startReadyMachine(offering, disk.name, prom)
         } else {
-            val rom = if (origamiRequiresLocalProm(offering.engine)) promUri ?: return else null
+            val rom = if (offering.needsLocalProm()) promUri ?: return else null
             val disk = diskUri ?: return
             importing = true
             setupProgress = null
@@ -1117,7 +1117,7 @@ class MainActivity : ComponentActivity() {
             selectedOffering?.let { it.engine + ":" + it.id } != offering.engine + ":" + offering.id ||
             !selectedMemoryAllowed(offering) || readyDisks.selected?.name != disk || newName.isBlank() ||
             nameValidationPending || nameProblem != null || firmwareProblem != null || identityPreview?.problem != null || identityPreview == null ||
-            (origamiRequiresLocalProm(offering.engine) && (prom == null || promUri != prom))) return
+            (offering.needsLocalProm() && (prom == null || promUri != prom))) return
         importing = true
         setupProgress = null
         setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)

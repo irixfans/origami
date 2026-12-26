@@ -20,10 +20,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiOffering
+import uniffi.origami_ffi.OrigamiFirmwareSource
 import uniffi.origami_ffi.OrigamiMemoryChoice
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiIdentityField
@@ -306,6 +308,20 @@ class MediaSetupDialogTest {
         }
         compose.onNodeWithTag("setup-model").performClick()
         compose.onNodeWithText(origamiModelWithMemory("Indy", 128u)).assertIsEnabled()
+    }
+
+    @Test fun onlyTheSelectedConfigurationAsksForItsLocalFirmware() {
+        val withoutSource = OrigamiOffering("o2.1", "O2", "qemu", "o2", "o2", "O2",
+            true, true, 1u, 1u, 128u, listOf(128u))
+        val localSource = withoutSource.copy(firmware = OrigamiFirmwareSource.USER_SUPPLIED)
+        assertFalse(withoutSource.needsLocalProm())
+        assertTrue(localSource.needsLocalProm())
+        compose.setContent {
+            MediaSetup(listOf(localSource), localSource, "O2", null, null, false, null,
+                onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {})
+        }
+        val chooseRom = origamiTransferLabel(OrigamiTransferLabel.CHOOSE_ROM)
+        compose.onNodeWithText(chooseRom).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun changingEngineKeepsTheSameConfigurationWhenItFits() {
