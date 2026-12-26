@@ -122,6 +122,25 @@ fn every_configuration_keeps_its_command_line() {
     assert_eq!(text.lines().count(), recorded.lines().count());
 }
 
+/// QEMU takes the last of two values for an option, without a word.
+#[test]
+fn no_launch_gives_a_machine_option_twice() {
+    let machines = test_machines();
+    for (name, build) in machines.builds.iter().flat_map(forms) {
+        let text = launches(&machines, &name, &build);
+        let mut args = text.split_whitespace();
+        for launch in ["plain", "full"] {
+            args.find(|arg| *arg == "-M").expect(launch);
+            let machine = args.next().unwrap();
+            let mut seen = std::collections::HashSet::new();
+            for option in machine.split(',').skip(1) {
+                let key = option.split('=').next().unwrap();
+                assert!(seen.insert(key), "{name} {launch}: {key} twice");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_indigo_and_the_o2_count_as_the_description_says() {
     let machines = test_machines();
