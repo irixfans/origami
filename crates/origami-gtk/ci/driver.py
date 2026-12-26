@@ -1086,6 +1086,7 @@ def new_machine(a, name, disk, picks=(), place=None):
     a.req("invoke machine.new")
     ok = lambda r: r.get("ok")
     radio = {"Empty disk": "install", "Your own image": "image", "No disk": "none", "Ready-made disk": "ready"}[disk]
+    a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
     a.wait("the dialog", lambda: a.req("widget new.disk." + radio).get("found"), 30, 0.5)
     # A ready-made disk, once offered, is the default; let it arrive so the pick below sticks.
     a.wait("the ready-made disk", lambda: a.req("widget new.disk.ready").get("mapped"), 20, 0.5)
@@ -1272,17 +1273,11 @@ def settings():
         disks(a)
         a.req("invoke machine.new")
         time.sleep(2)
-        png = shot("new-machine")
-        # A single engine's row is greyed out: darken light text for the OCR.
-        sh("convert", png, "-colorspace", "Gray", "-threshold", "75%", os.path.join(out, "new-machine-bw.png"))
-        text = ocr(os.path.join(out, "new-machine-bw.png"))
-        check("New Machine asks for an engine", "Engine" in text, text[-300:])
-        # Pick iris from the Engine list and create a machine on it.
-        key("Return")
-        time.sleep(0.5)
-        key("Down")
-        key("Return")
-        time.sleep(1)
+        shot("new-machine")
+        check("New Machine shows a collapsed machine browser", a.req("widget new.all-machines").get("mapped"))
+        a.req("activate new.advanced open")
+        check("Advanced can choose Iris", a.req("activate new.engine Iris").get("ok"))
+        a.req("activate new.disk-details open")
         focused = a.wait("the name field", lambda: a.req("focus new.name").get("ok"), 30, 0.5)
         a.req("activate new.name irisbox")
         a.req("activate new.disk.none")
@@ -1291,6 +1286,7 @@ def settings():
         shot("new-machine-iris")
         ready = check("Create is enabled for the iris machine", focused and ready, a.req("widget new.create"))
         if ready:
+            a.req("focus new.name")
             key("Return")
         listed = a.wait("created", lambda: "irisbox" in a.state()["library"], 120, 1) if ready else None
         check("a machine is created on the iris engine", listed is not None, a.state()["library"])
@@ -1636,6 +1632,7 @@ def install():
         check("the assistant says the machine stopped and holds Continue", banner and widget("install.continue").get("sensitive") is False, [banner, widget("install.continue")])
         # New Machine offers the install only with an empty disk.
         a.req("invoke machine.new")
+        a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
         shown = a.wait("the install row", lambda: widget("new.disk.install").get("mapped"), 30, 0.5)
         check("New Machine offers Install IRIX from discs for a machine that runs IRIX", shown, widget("new.disk.install"))
         a.req("activate new.dialog")
@@ -1772,6 +1769,7 @@ def forms():
     try:
         a.wait("library", lambda: a.state()["library"], 30)
         a.req("invoke machine.new")
+        a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
         a.wait("the dialog", lambda: a.req("widget new.disk.install").get("found"), 30, 0.5)
         rows = lambda p: {r["name"]: r for r in a.req("rows " + p).get("rows", [])}
         disk = rows("new.disk-row")
@@ -3127,8 +3125,9 @@ def docs():
         a.wait("the Octane2 model", lambda: a.req("activate new.model Octane2").get("ok"), 60, 0.5)
         # A model change reloads the disk list and resets the choice, so let that finish first.
         time.sleep(8)
+        a.req("activate new.disk-details open")
         a.wait("Ready-made disk", lambda: a.req("activate new.disk.ready").get("ok"), 60, 1)
-        a.wait("IRIX 6.5.30, 1.1 GB", lambda: a.req("activate new.release IRIX 6.5.30, 1.1").get("ok"), 60, 1)
+        a.wait("plain IRIX 6.5.30", lambda: a.req("activate new.release IRIX 6.5.30,").get("ok"), 60, 1)
         a.req("activate new.name octane2")
         time.sleep(2)
         doc_shot("linux-ready-disk")

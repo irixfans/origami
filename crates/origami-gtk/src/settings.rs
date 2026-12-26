@@ -1890,6 +1890,130 @@ fn for_engine(
         .collect()
 }
 
+fn machine_search(
+    dialog: &adw::Dialog,
+    browser: &adw::ExpanderRow,
+    mut offerings: Vec<origami_core::facade::OfferingSummary>,
+    choose: impl Fn(&str, &str) + 'static,
+) {
+    offerings.sort_by(|a, b| (&a.family, &a.product_label).cmp(&(&b.family, &b.product_label)));
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text("Search by name, processor or board")
+        .margin_start(12)
+        .margin_end(12)
+        .margin_top(6)
+        .margin_bottom(6)
+        .build();
+    search.set_widget_name("new.search");
+    browser.add_row(&search);
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .build();
+    let scroller = gtk::ScrolledWindow::builder()
+        .min_content_height(160)
+        .max_content_height(320)
+        .propagate_natural_height(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&list)
+        .build();
+    browser.add_row(&scroller);
+    let rows = Rc::new(offerings);
+    for offering in rows.iter() {
+        let row = adw::ActionRow::builder()
+            .title(&offering.label)
+            .activatable(true)
+            .build();
+        row.set_subtitle(&engine_name(&offering.engine));
+        list.append(&row);
+    }
+    let (terms, query) = (rows.clone(), search.clone());
+    list.set_filter_func(move |row| {
+        let Some(o) = terms.get(row.index() as usize) else {
+            return false;
+        };
+        let terms = format!("{} {}", o.label, o.search_terms).to_lowercase();
+        query
+            .text()
+            .to_lowercase()
+            .split_whitespace()
+            .all(|part| terms.contains(part))
+    });
+    let families = rows.clone();
+    list.set_header_func(move |row, before| {
+        let family = &families[row.index() as usize].family;
+        let previous = before.map(|row| &families[row.index() as usize].family);
+        let label = (previous != Some(family)).then(|| {
+            gtk::Label::builder()
+                .label(family)
+                .xalign(0.0)
+                .margin_start(12)
+                .margin_top(6)
+                .css_classes(["heading"])
+                .build()
+        });
+        row.set_header(label.as_ref());
+    });
+    let select = {
+        let (rows, browser) = (rows.clone(), browser.downgrade());
+        Rc::new(move |row: &gtk::ListBoxRow| {
+            if let Some(o) = rows.get(row.index() as usize) {
+                choose(&o.engine, &o.id);
+                if let Some(browser) = browser.upgrade() {
+                    browser.set_expanded(false);
+                }
+            }
+        })
+    };
+    {
+        let select = select.clone();
+        list.connect_row_activated(move |_, row| select(row));
+    }
+    {
+        let list = list.clone();
+        search.connect_search_changed(move |_| list.invalidate_filter());
+    }
+    search.connect_activate(move |_| {
+        let mut row = list.row_at_index(0);
+        while let Some(item) = row {
+            if item.is_child_visible() {
+                select(&item);
+                break;
+            }
+            row = list.row_at_index(item.index() + 1);
+        }
+    });
+    let keys = gtk::EventControllerKey::new();
+    {
+        let (dialog, browser) = (dialog.downgrade(), browser.downgrade());
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            let Some(browser) = browser.upgrade() else {
+                return glib::Propagation::Proceed;
+            };
+            let ctrl = gtk::gdk::ModifierType::CONTROL_MASK;
+            let focus = dialog.upgrade().and_then(|window| window.focus());
+            if mods.contains(ctrl) && key == gtk::gdk::Key::f {
+                browser.set_expanded(true);
+                search.grab_focus();
+                return glib::Propagation::Stop;
+            }
+            if !browser.is_expanded()
+                && !mods.intersects(ctrl | gtk::gdk::ModifierType::ALT_MASK)
+                && !focus.is_some_and(|widget| widget.is::<gtk::Editable>())
+            {
+                if let Some(c) = key.to_unicode().filter(|c| c.is_alphanumeric()) {
+                    browser.set_expanded(true);
+                    search.set_text(&c.to_string());
+                    search.grab_focus();
+                    search.set_position(-1);
+                    return glib::Propagation::Stop;
+                }
+            }
+            glib::Propagation::Proceed
+        });
+    }
+    dialog.add_controller(keys);
+}
+
 fn new_machine_dialog(
     app: &Rc<App>,
     parent: &adw::ApplicationWindow,
@@ -1899,13 +2023,12 @@ fn new_machine_dialog(
     let dialog = adw::Dialog::builder()
         .title(UiString::NewMachine.text())
         .content_width(460)
-        .content_height(880)
+        .content_height(620)
         .build();
     dialog.set_widget_name("new.dialog");
     let page = adw::PreferencesPage::new();
-    let g = adw::PreferencesGroup::builder()
-        .title(UiString::Machine.text())
-        .build();
+    let catalogue = offerings.clone();
+    let g = adw::PreferencesGroup::new();
     // The engine comes first: it decides which models are offered.
     let known = app.core.engines();
     let engines: Vec<String> = known.iter().map(|e| e.id.clone()).collect();
@@ -1916,9 +2039,11 @@ fn new_machine_dialog(
         ))
         .sensitive(engines.len() > 1)
         .build();
+    engine.set_widget_name("new.engine");
     let shown_offerings = Rc::new(RefCell::new(Vec::new()));
     let combo = adw::ComboRow::builder()
         .title(UiString::Model.text())
+        .enable_search(true)
         .build();
     combo.set_widget_name("new.model");
     let fill = {
@@ -1927,50 +2052,92 @@ fn new_machine_dialog(
         move |engine: &adw::ComboRow, combo: &adw::ComboRow| {
             let id = engines.get(engine.selected() as usize).map(String::as_str);
             let list = for_engine(&offerings, id);
-            let labels: Vec<&str> = list.iter().map(|o| o.label.as_str()).collect();
-            combo.set_model(Some(&gtk::StringList::new(&labels)));
             let at = origami_core::facade::default_offering(
                 list.iter().map(|o| (o.id.as_str(), o.product.as_str())),
             );
-            combo.set_selected(at.unwrap_or(0) as u32);
+            let model =
+                gtk::StringList::new(&list.iter().map(|o| o.label.as_str()).collect::<Vec<_>>());
             *shown.borrow_mut() = list;
+            combo.set_model(Some(&model));
+            combo.set_selected(at.unwrap_or(0) as u32);
         }
     };
     fill(&engine, &combo);
+    {
+        let combo = combo.clone();
+        engine.connect_selected_notify(move |engine| fill(engine, &combo));
+    }
     let offerings = shown_offerings;
     let name = adw::EntryRow::builder()
         .title(UiString::Name.text())
         .activates_default(true)
         .build();
     name.set_widget_name("new.name");
-    let preview = gtk::Box::builder().halign(gtk::Align::Center).build();
-    let show = {
-        let (preview, offerings) = (preview.clone(), offerings.clone());
-        move |combo: &adw::ComboRow| {
-            let o = offerings.borrow().get(combo.selected() as usize).cloned();
-            let o = o.as_ref();
-            let id = o.and_then(|o| crate::art::of(&o.product));
-            let card = id.and_then(|id| crate::art::framed(id, "card"));
-            if let Some(old) = preview.first_child() {
-                preview.remove(&old);
+    let picks_group = adw::PreferencesGroup::builder()
+        .title("Choose a machine")
+        .visible(false)
+        .build();
+    page.add(&picks_group);
+    let all_machines = adw::ExpanderRow::builder()
+        .title("All machines")
+        .subtitle("Search by name, processor or board.")
+        .build();
+    all_machines.set_widget_name("new.all-machines");
+    g.add(&all_machines);
+    let suggested_name = {
+        let (core, name) = (app.core.clone(), name.clone());
+        let last = RefCell::new(String::new());
+        Rc::new(move |product: &str| {
+            if name.text().is_empty() || name.text().as_str() == last.borrow().as_str() {
+                let candidate = core.suggested_machine_name(product);
+                name.set_text(&candidate);
+                *last.borrow_mut() = candidate;
             }
-            preview.set_visible(card.is_some());
-            if let Some(card) = card {
-                preview.append(&card);
-            }
-        }
+        })
     };
-    show(&combo);
-    combo.connect_selected_notify(show);
+    let select_model = {
+        let (engine, combo, known, catalogue, suggested_name) = (
+            engine.clone(),
+            combo.clone(),
+            engines.clone(),
+            catalogue.clone(),
+            suggested_name.clone(),
+        );
+        Rc::new(move |id: &str, offering: &str| {
+            if let Some(engine_at) = known.iter().position(|engine| engine == id) {
+                engine.set_selected(engine_at as u32);
+                if let Some((model_at, model)) = catalogue
+                    .iter()
+                    .filter(|o| o.engine == id)
+                    .enumerate()
+                    .find(|(_, o)| o.id == offering)
+                {
+                    combo.set_selected(model_at as u32);
+                    suggested_name(&model.product);
+                }
+            }
+        })
+    };
+    let preferred_disk = Rc::new(RefCell::new(None::<String>));
+    let used_browser = Rc::new(std::cell::Cell::new(false));
+    let picked_radio = Rc::new(glib::WeakRef::<gtk::CheckButton>::new());
     {
-        let combo = combo.clone();
-        engine.connect_selected_notify(move |e| fill(e, &combo));
+        let (select, preferred_disk, used_browser, picked_radio) = (
+            select_model.clone(),
+            preferred_disk.clone(),
+            used_browser.clone(),
+            picked_radio.clone(),
+        );
+        machine_search(&dialog, &all_machines, catalogue, move |engine, id| {
+            used_browser.set(true);
+            if let Some(radio) = picked_radio.upgrade() {
+                radio.set_active(false);
+            }
+            preferred_disk.borrow_mut().take();
+            select(engine, id);
+        });
     }
-    let shown = adw::PreferencesGroup::new();
-    shown.add(&preview);
-    page.add(&shown);
-    g.add(&engine);
-    g.add(&combo);
+    all_machines.set_expanded(image.is_none() && app.prefs.borrow().new_machine_browse);
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
         .title(UiString::BootProm.text())
@@ -1980,7 +2147,6 @@ fn new_machine_dialog(
     prom_row.set_widget_name("new.prom");
     let prom = Rc::new(RefCell::new(None::<std::path::PathBuf>));
     g.add(&prom_row);
-    g.add(&name);
     page.add(&g);
 
     // The disk: one radio row per way to get one, in the core's order and words.
@@ -1988,6 +2154,17 @@ fn new_machine_dialog(
         .title(UiString::Disk.text())
         .build();
     disk_group.set_widget_name("new.disk-group");
+    let disk_details = adw::ExpanderRow::builder().title("Change disk").build();
+    disk_details.set_widget_name("new.disk-details");
+    disk_group.add(&disk_details);
+    let retry = adw::ActionRow::builder()
+        .title("Try again")
+        .subtitle("Connect to the internet to download it.")
+        .activatable(true)
+        .visible(false)
+        .build();
+    retry.set_widget_name("new.disk-retry");
+    disk_group.add(&retry);
     let labels = origami_core::facade::disk_labels();
     let choice = Rc::new(std::cell::Cell::new(DiskChoice::Install));
     let mut radios: Vec<(DiskChoice, adw::ActionRow, gtk::CheckButton)> = Vec::new();
@@ -2023,7 +2200,7 @@ fn new_machine_dialog(
                     .build(),
             );
         }
-        disk_group.add(&row);
+        disk_details.add_row(&row);
         radios.push((o.choice, row, radio));
     }
     let row_of = |c: DiskChoice| {
@@ -2064,11 +2241,19 @@ fn new_machine_dialog(
         size.upcast_ref(),
         choose.upcast_ref(),
     ] {
-        disk_group.add(w);
+        disk_details.add_row(w);
     }
     page.add(&disk_group);
+    let name_group = adw::PreferencesGroup::new();
+    name_group.add(&name);
+    page.add(&name_group);
+    let ready_chosen = Rc::new(std::cell::Cell::new(false));
+    let ready_disks = Rc::new(RefCell::new(Vec::<origami_core::facade::ReadyDisk>::new()));
+    let creating = Rc::new(std::cell::Cell::new(false));
     let image_ok = Rc::new(std::cell::Cell::new(false));
     let identity = IdentityForm::new();
+    identity.advanced.add_row(&engine);
+    identity.advanced.add_row(&combo);
     let create = gtk::Button::builder()
         .label(UiString::Create.text())
         .css_classes(["suggested-action"])
@@ -2076,7 +2261,7 @@ fn new_machine_dialog(
         .build();
     create.set_widget_name("new.create");
     let ready = {
-        let (create, name, choice, image_ok, id_ok, prom_row, prom) = (
+        let (create, name, choice, image_ok, id_ok, prom_row, prom, ready_chosen, creating) = (
             create.clone(),
             name.clone(),
             choice.clone(),
@@ -2084,14 +2269,18 @@ fn new_machine_dialog(
             identity.ok.clone(),
             prom_row.clone(),
             prom.clone(),
+            ready_chosen.clone(),
+            creating.clone(),
         );
         Rc::new(move || {
             let named = !name.text().trim().is_empty();
             let has_prom = !prom_row.get_visible() || prom.borrow().is_some();
             create.set_sensitive(
                 named
+                    && !creating.get()
                     && has_prom
                     && id_ok.get()
+                    && (choice.get() != DiskChoice::Ready || ready_chosen.get())
                     && (choice.get() != DiskChoice::Image || image_ok.get()),
             );
         })
@@ -2177,14 +2366,42 @@ fn new_machine_dialog(
     };
     form.group.set_visible(false);
     // Which rows the chosen way shows; the rows' own radios set it.
+    let disk_summary = {
+        let (choice, release, ready_disks, details) = (
+            choice.clone(),
+            release.clone(),
+            ready_disks.clone(),
+            disk_details.clone(),
+        );
+        Rc::new(move || {
+            let chosen = choice.get();
+            let title = match chosen {
+                DiskChoice::Ready => "Ready-made IRIX disk",
+                DiskChoice::Install => "Install IRIX from discs",
+                DiskChoice::Image => "Use a disk image I already have",
+                DiskChoice::NoDisk => "No disk",
+            };
+            let disks = ready_disks.borrow();
+            let disk = (chosen == DiskChoice::Ready)
+                .then(|| disks.get(release.selected() as usize))
+                .flatten();
+            details.set_title(title);
+            details.set_subtitle(disk.map_or("", |d| d.label.as_str()));
+        })
+    };
+    {
+        let update = disk_summary.clone();
+        release.connect_selected_notify(move |_| update());
+    }
     let sync = {
-        let (choice, release, size, choose, form, ready) = (
+        let (choice, release, size, choose, form, ready, disk_summary) = (
             choice.clone(),
             release.clone(),
             size.clone(),
             choose.clone(),
             form.clone(),
             ready.clone(),
+            disk_summary.clone(),
         );
         Rc::new(move || {
             let c = choice.get();
@@ -2192,6 +2409,7 @@ fn new_machine_dialog(
             size.set_visible(c == DiskChoice::Install);
             choose.set_visible(c == DiskChoice::Image);
             form.group.set_visible(c == DiskChoice::Image);
+            disk_summary();
             ready();
         })
     };
@@ -2231,39 +2449,58 @@ fn new_machine_dialog(
             auto.set(false);
         })
     };
+    ready_row.set_visible(true);
     set_default();
     {
         let (form, parent) = (form.clone(), parent.clone());
         choose.connect_activated(move |_| form.choose(&parent));
     }
     // The disks that fit the chosen model, asked of the server off the UI thread.
-    let ready_disks = Rc::new(RefCell::new(Vec::<origami_core::facade::ReadyDisk>::new()));
     let asked = Rc::new(std::cell::Cell::new(0u32));
-    let refresh = {
-        let (app, offerings, ready_disks, asked) = (
+    let refresh_disks = {
+        let (app, offerings, ready_disks, asked, preferred_disk) = (
             app.clone(),
             offerings.clone(),
             ready_disks.clone(),
             asked.clone(),
+            preferred_disk.clone(),
         );
-        let (release, ready_row, install_row, radios, choice, touched) = (
+        let (release, ready_row, install_row, radios, choice, touched, ready_chosen, ready) = (
             release.clone(),
             ready_row.clone(),
             install_row.clone(),
             radios.clone(),
             choice.clone(),
             touched.clone(),
+            ready_chosen.clone(),
+            ready.clone(),
         );
-        move |combo: &adw::ComboRow| {
+        let (retry, disk_details, set_default, disk_summary) = (
+            retry.clone(),
+            disk_details.clone(),
+            set_default.clone(),
+            disk_summary.clone(),
+        );
+        Rc::new(move |combo: &adw::ComboRow| {
             let Some(offering) = offerings.borrow().get(combo.selected() as usize).cloned() else {
                 return;
             };
-            // Install IRIX applies only to machines that run IRIX.
             install_row.set_visible(offering.runs_irix);
-            let id = offering.id;
             asked.set(asked.get() + 1);
             let (turn, core) = (asked.get(), app.core.clone());
-            let (asked, ready_disks, release, ready_row, radios, choice, touched) = (
+            ready_chosen.set(false);
+            ready();
+            let (
+                asked,
+                ready_disks,
+                release,
+                ready_row,
+                radios,
+                choice,
+                touched,
+                ready_chosen,
+                ready,
+            ) = (
                 asked.clone(),
                 ready_disks.clone(),
                 release.clone(),
@@ -2271,41 +2508,182 @@ fn new_machine_dialog(
                 radios.clone(),
                 choice.clone(),
                 touched.clone(),
+                ready_chosen.clone(),
+                ready.clone(),
             );
-            let set_default = set_default.clone();
+            let (retry, disk_details, preferred_disk, set_default, disk_summary) = (
+                retry.clone(),
+                disk_details.clone(),
+                preferred_disk.clone(),
+                set_default.clone(),
+                disk_summary.clone(),
+            );
             glib::spawn_future_local(async move {
-                let found =
-                    gtk::gio::spawn_blocking(move || core.ready_disks(&id).unwrap_or_default())
-                        .await
-                        .unwrap_or_default();
-                // A later model choice has asked again.
+                let result = gtk::gio::spawn_blocking(move || {
+                    core.ready_disks_for(&offering.id, Some(&offering.engine))
+                })
+                .await;
                 if turn != asked.get() {
                     return;
                 }
-                ready_row.set_visible(!found.is_empty());
-                release.set_model(Some(&gtk::StringList::new(
+                let (found, failed) = match result {
+                    Ok(Ok(found)) => (found, false),
+                    _ => (Vec::new(), true),
+                };
+                retry.set_visible(failed);
+                ready_row.set_visible(failed || !found.is_empty());
+                let selected = preferred_disk
+                    .borrow()
+                    .as_ref()
+                    .and_then(|preferred| found.iter().position(|disk| &disk.name == preferred))
+                    .unwrap_or(0);
+                ready_chosen.set(found.get(selected).is_some());
+                let labels = gtk::StringList::new(
                     &found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
-                )));
+                );
                 *ready_disks.borrow_mut() = found;
+                release.set_model(Some(&labels));
+                release.set_selected(selected as u32);
+                if !ready_chosen.get() {
+                    disk_details.set_expanded(true);
+                }
                 let gone = radios
                     .iter()
                     .any(|(c, row, _)| *c == choice.get() && !row.is_visible());
-                // A ready-made disk leads once it is offered, unless the person chose; a way that went away falls back.
                 if gone || !touched.get() {
                     set_default();
                 }
+                disk_summary();
+                ready();
             });
-        }
+        })
     };
-    refresh(&combo);
-    combo.connect_selected_notify(refresh);
+    refresh_disks(&combo);
+    {
+        let refresh = refresh_disks.clone();
+        combo.connect_selected_notify(move |combo| refresh(combo));
+    }
+    {
+        let (combo, refresh) = (combo.clone(), refresh_disks.clone());
+        retry.connect_activated(move |_| refresh(&combo));
+    }
+    {
+        let (combo, refresh) = (combo.clone(), refresh_disks.clone());
+        engine.connect_selected_notify(move |_| refresh(&combo));
+    }
+    if image.is_none() {
+        let (app, combo, name, all_machines) = (
+            app.clone(),
+            combo.clone(),
+            name.clone(),
+            all_machines.clone(),
+        );
+        let (group, touched, used_browser) =
+            (picks_group.clone(), touched.clone(), used_browser.clone());
+        let loading = Rc::new(std::cell::Cell::new(false));
+        let load_picks = Rc::new(move || {
+            if loading.replace(true) {
+                return;
+            }
+            let (core, loading) = (app.core.clone(), loading.clone());
+            let (combo, name, all_machines, group, touched) = (
+                combo.clone(),
+                name.clone(),
+                all_machines.clone(),
+                group.clone(),
+                touched.clone(),
+            );
+            let (
+                used_browser,
+                preferred_disk,
+                refresh_disks,
+                set_default,
+                select_model,
+                picked_radio,
+            ) = (
+                used_browser.clone(),
+                preferred_disk.clone(),
+                refresh_disks.clone(),
+                set_default.clone(),
+                select_model.clone(),
+                picked_radio.clone(),
+            );
+            glib::spawn_future_local(async move {
+                let Ok(Ok(picks)) =
+                    gtk::gio::spawn_blocking(move || core.new_machine_picks()).await
+                else {
+                    loading.set(false);
+                    return;
+                };
+                let mut first: Option<gtk::CheckButton> = None;
+                for pick in picks {
+                    let radio = gtk::CheckButton::builder()
+                        .valign(gtk::Align::Center)
+                        .build();
+                    if let Some(first) = first.as_ref() {
+                        radio.set_group(Some(first));
+                    }
+                    let row = adw::ActionRow::builder()
+                        .title(&pick.title)
+                        .subtitle(&pick.detail)
+                        .activatable_widget(&radio)
+                        .build();
+                    row.set_widget_name(&format!("new.pick.{}", pick.product));
+                    if let Some(art) =
+                        crate::art::of(&pick.product).and_then(|id| crate::art::framed(id, "card"))
+                    {
+                        art.set_size_request(64, 48);
+                        row.add_prefix(&art);
+                    }
+                    row.add_prefix(&radio);
+                    if first.is_none() {
+                        row.add_suffix(&gtk::Label::new(Some(UiString::Recommended.text())));
+                    }
+                    group.add(&row);
+                    group.set_visible(true);
+                    let (combo, touched, used_browser) =
+                        (combo.clone(), touched.clone(), used_browser.clone());
+                    let (preferred_disk, refresh_disks, set_default, select_model) = (
+                        preferred_disk.clone(),
+                        refresh_disks.clone(),
+                        set_default.clone(),
+                        select_model.clone(),
+                    );
+                    let autoselect = first.is_none()
+                        && name.text().is_empty()
+                        && !all_machines.is_expanded()
+                        && !touched.get();
+                    let picked_radio = picked_radio.clone();
+                    radio.connect_toggled(move |radio| {
+                        if radio.is_active() {
+                            picked_radio.set(Some(radio));
+                            used_browser.set(false);
+                            touched.set(false);
+                            *preferred_disk.borrow_mut() = Some(pick.disk.name.clone());
+                            select_model(&pick.engine, &pick.offering);
+                            set_default();
+                            refresh_disks(&combo);
+                        }
+                    });
+                    if first.is_none() {
+                        if autoselect {
+                            radio.set_active(true);
+                        }
+                        first = Some(radio);
+                    }
+                }
+            });
+        });
+        load_picks();
+        retry.connect_activated(move |_| load_picks());
+    }
     let err = gtk::Label::builder()
         .wrap(true)
         .css_classes(["error"])
         .visible(false)
         .xalign(0.0)
         .build();
-    g.add(&err);
+    name_group.add(&err);
     // The chosen image stays beside the choice that shows it, above Advanced.
     page.add(&form.group);
     page.add(&identity.group);
@@ -2353,7 +2731,7 @@ fn new_machine_dialog(
     view.set_content(Some(&page));
     dialog.set_child(Some(&view));
     dialog.set_default_widget(Some(&create));
-    dialog.set_focus(Some(&engine));
+    dialog.set_focus(Some(&all_machines));
     {
         let engines = engines.clone();
         let (app, dialog, engine, combo, name, err) = (
@@ -2368,8 +2746,20 @@ fn new_machine_dialog(
             (choice.clone(), size.clone(), form.clone(), identity.clone());
         let (release, ready_disks) = (release.clone(), ready_disks.clone());
         let (bar, line, stop) = (bar.clone(), line.clone(), stop.clone());
-        let parent = parent.clone();
+        let (parent, used_browser) = (parent.clone(), used_browser.clone());
+        let controls = [
+            picks_group.clone(),
+            g.clone(),
+            disk_group.clone(),
+            name_group.clone(),
+            identity.group.clone(),
+            form.group.clone(),
+        ];
+        let ready = ready.clone();
         create.connect_clicked(move |b| {
+            if creating.get() {
+                return;
+            }
             let Some(o) = offerings.borrow().get(combo.selected() as usize).cloned() else {
                 return;
             };
@@ -2414,7 +2804,18 @@ fn new_machine_dialog(
                     boot_prom: prom.borrow().clone(),
                     ..Default::default()
                 };
+            creating.set(true);
             b.set_sensitive(false);
+            controls.iter().for_each(|group| group.set_sensitive(false));
+            let resume = {
+                let (controls, creating, ready) =
+                    (controls.clone(), creating.clone(), ready.clone());
+                Rc::new(move || {
+                    creating.set(false);
+                    controls.iter().for_each(|group| group.set_sensitive(true));
+                    ready();
+                })
+            };
             let (app, dialog, err, b, name) = (
                 app.clone(),
                 dialog.clone(),
@@ -2424,7 +2825,8 @@ fn new_machine_dialog(
             );
             let (install, parent) = (choice.get() == DiskChoice::Install, parent.clone());
             let fail = {
-                let (err, b, name) = (err.clone(), b.clone(), name.clone());
+                let (err, b, name, resume) = (err.clone(), b.clone(), name.clone(), resume.clone());
+                let download = choice.get() == DiskChoice::Ready;
                 move |e: &origami_core::facade::CoreError| {
                     // A taken name belongs on the Name row; anything else under the group.
                     if e.message.starts_with("A machine named") {
@@ -2432,14 +2834,23 @@ fn new_machine_dialog(
                     }
                     err.set_label(&e.message);
                     err.set_visible(true);
-                    b.set_sensitive(true);
+                    if download && !e.message.starts_with("A machine named") {
+                        b.set_label("Try again");
+                    }
+                    resume();
                 }
             };
             match app.core.create_machine(request) {
                 Ok(op) => {
                     let finished = op.clone();
+                    let browse = used_browser.get();
                     disks::follow(op, &bar, &line, &stop, move |state| match state {
                         OperationState::Succeeded => {
+                            {
+                                let mut prefs = app.prefs.borrow_mut();
+                                prefs.new_machine_browse = browse;
+                                prefs.save();
+                            }
                             app::rescan(&app);
                             dialog.close();
                             let opened = finished.result_machine();
@@ -2455,7 +2866,7 @@ fn new_machine_dialog(
                             app::rescan(&app);
                             dialog.close();
                         }
-                        OperationState::Cancelled => b.set_sensitive(true),
+                        OperationState::Cancelled => resume(),
                         OperationState::Failed(e) => fail(&e),
                         OperationState::Running => {}
                     });
@@ -2468,6 +2879,7 @@ fn new_machine_dialog(
     if let Some(path) = image {
         if let Some((_, _, radio)) = radios.iter().find(|r| r.0 == DiskChoice::Image) {
             disks::queue_pick(path);
+            disk_details.set_expanded(true);
             radio.set_active(true);
             form.choose(parent);
         }
@@ -2479,6 +2891,7 @@ fn new_machine_dialog(
 #[derive(Clone)]
 struct IdentityForm {
     group: adw::PreferencesGroup,
+    advanced: adw::ExpanderRow,
     id: adw::EntryRow,
     id_note: gtk::Label,
     shown: adw::ActionRow,
@@ -2567,6 +2980,7 @@ impl IdentityForm {
         group.add(&advanced);
         let this = Self {
             group,
+            advanced,
             id,
             id_note,
             shown,

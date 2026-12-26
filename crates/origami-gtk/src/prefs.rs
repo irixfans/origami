@@ -41,6 +41,8 @@ pub struct Prefs {
     /// The selection, machine windows and sidebar, as the core writes them.
     #[serde(default)]
     pub workspace: Option<String>,
+    #[serde(default)]
+    pub new_machine_browse: bool,
     #[serde(skip)]
     path: PathBuf,
 }
