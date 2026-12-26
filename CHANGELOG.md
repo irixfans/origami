@@ -3,6 +3,7 @@
 ## 0.9.0 - 2026-12-DD
 
 A machine is defined by its hardware, and runs on whichever engine can build it.
+This release comes with QEMU sgi-origami 11.1.90-20.
 
 New:
 - **Move a machine between QEMU and iris.** `origami run --engine` and
@@ -22,11 +23,8 @@ New:
 - **Build an Origin or Onyx from its modules.** `origami create --product origin3400
   --module 001c10=c-brick:4 ...` takes the bricks, node boards and cables, and
   `origami config modules` changes those of a stopped machine. The desktop apps change
-  them under Modules in the settings of a machine you have made. This needs a newer QEMU
-  than sgi-origami 11.1.90-19.
+  them under Modules in the settings of a machine you have made.
 - `origami info` says whether SGI sold the machine as it is.
-- **The Indigo.** `origami create DIR --product indigo --prom FILE` makes an R4000
-  or R3000 Indigo with Entry graphics. You supply the PROM. New Machine does not list it.
 - `origami drive fold` puts what a guest wrote to an `--overlay` disk in a new
   image that both engines read, so that machine can change engine too. In the app,
   Copy the disks and move… does both, and Copy the disks… brings what an iris of
@@ -96,7 +94,7 @@ Fixed:
 - `origami ps` lists a machine that is too busy to answer.
 - `origami info` says `stopping` for a machine that has ended and is not free yet. It
   said `running: foreground or starting`.
-- A new Indigo, Tezro or Onyx 350 made by its product has graphics, and `create` says
+- A new Tezro or Onyx 350 made by its product has graphics, and `create` says
   when a machine has none.
 - The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.
 - An input that a machine takes per board, such as Prism's `l1-type-code`, reaches QEMU.
@@ -137,9 +135,9 @@ Fixed:
   running. They reported unmapped memory.
 - Onyx2: live video preview from a DIVO board shows a picture instead of
   staying black.
-- Origin 300, Origin 3000 and Onyx 3000: IOC3 serial ports A and B can be
-  read, bound to a socket or chosen as the console. Only the L1 line was
-  offered, so anything IRIX wrote to them was lost.
+- Origin 300: IOC3 serial ports A and B can be read, bound to a socket or chosen
+  as the console, and so can port A of an Origin 3000 or Onyx 3000. Only the L1
+  line was offered, so anything IRIX wrote to them was lost.
   If you connected one yourself with `--engine-arg`, remove it: Origami's
   connection wins and yours receives nothing.
 - `guest interact` scenarios and the MCP console no longer skip the output
@@ -174,8 +172,6 @@ Fixed:
   prompt.
 - `guest boot --to desktop` says that windowsystem is off, and how to turn
   it on, instead of failing to start a display manager.
-
-This release comes with QEMU sgi-origami 11.1.90-19.
 
 ## 0.8.2 - 2026-12-24
 

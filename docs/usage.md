@@ -391,29 +391,6 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
 
-## The Indigo
-
-```sh
-origami create my-indigo --product indigo --prom ip20prom.bin
-origami create my-r3000 --product indigo --processor r3000a-33-0m --prom ip12prom.bin
-```
-
-New Machine in the apps does not list the Indigo, and neither does `create` when it
-lists the products. Origami does not download these PROMs, so `create` needs `--prom`.
-QEMU reads it at every start. Origami keeps a copy in the machine's `state`
-directory, records its SHA-256 in `machine.toml`, and `origami config validate`
-refuses a copy that has changed. `origami config upgrade --prom FILE` puts back
-one that is lost.
-
-An Indigo gets Entry graphics (LG1), the only board known to work as far as the IRIX
-login. `--graphics` takes others: with XS24 the picture in Origami's window freezes
-once X starts, and a disk installed for Entry shows a black screen.
-
-Its NVRAM keeps the Ethernet address it first started with, and QEMU refuses to start it
-with another.
-
-The Indigo runs on Linux, macOS and Windows, not in the Android app.
-
 ## Install IRIX
 
 Origami installs IRIX 6.5.30 over a private network from Instigator, a
@@ -452,9 +429,8 @@ at start.
   `--profile minimal` installs the six overlay, foundation and NFS discs.
 - `--release 6.5.22` installs IRIX 6.5.22 instead, standard profile only. Use
   `6.5.22` where this guide says `6.5.30`, in paths and `--media-root`.
-- `--release 6.2` and `--release 5.3` install on the Indy, Indigo and Indigo2,
-  standard profile only, with no add-ons. An Indigo with an R3000 takes 5.3 alone.
-  They differ from 6.5 at the steps below.
+- `--release 6.2` and `--release 5.3` install on the Indy and Indigo2,
+  standard profile only, with no add-ons. They differ from 6.5 at the steps below.
 - `--media-root DIR` reads local discs from `DIR/6.5.30/` and
   `DIR/6.5-base/`, named `.image`.
 
@@ -557,14 +533,10 @@ window manager gives keyboard focus to the window under the pointer.
 
 ### IRIX 5.3 and 6.2
 
-On an Indy, Indigo or Indigo2 the steps differ from the ones above:
+On an Indy or Indigo2 the steps differ from the ones above:
 
 - The formatter is `boot -f bootp():/5.3/stand/fx.ARCS` (`/6.2/` for 6.2), and
   Remote Directory is menu entry `2`.
-- On an Indigo with an R3000 the formatter is
-  `boot -f bootp():/5.3/stand/fx.IP12 --x`, which does not ask for extended mode, and
-  menu entry `2` asks for a CD. Type `n` for a remote tape, then
-  `10.98.0.2:/5.3/dist`.
 - For IRIX 5.3, type `/r/ro` at `fx>`, answer `y`, then `/l/sy`, then `/exi`. That
   makes one partition. The default label cuts a separate `/usr`, and the miniroot then
   asks about two file systems. For IRIX 6.2, type `/l/sy`, then `/exi`.
@@ -578,8 +550,7 @@ On an Indy, Indigo or Indigo2 the steps differ from the ones above:
   were successful.`, then `quit` and `y`. `install apply` types all of this.
 - The first boot reaches a serial or graphics login as `root`, with no password.
 
-These steps have installed both releases on an Indy. On an Indigo, IRIX 5.3 over the
-network has been followed as far as the list of packages, and IRIX 6.2 not at all.
+These steps have installed both releases on an Indy.
 
 ### 7. After installation
 
@@ -796,7 +767,9 @@ uses, which need not be the first one listed.
 
 An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
-connects `l1` to a socket of yours: then you have to send it.
+connects `l1` to a socket of yours: then you have to send it. Origami's packages do
+not include QEMU's program for the Altix and Prism, `qemu-system-ia64`. To run one,
+build QEMU yourself and name its build directory in `ORIGAMI_QEMU`.
 
 A Fuel whose PROM has `console=d` set talks on IOC3 port A. Choose the line
 while the machine is stopped:
@@ -809,8 +782,8 @@ origami config set -m my-fuel --console default
 The second form returns to the default. An unknown name lists the lines the
 machine has.
 
-Fuel, Origin 300, Origin 3000 and Onyx 3000 also have IOC3 ports A and B
-(`ioc3_a`, `ioc3_b`) beside the L1. In a detached run, read one with
+Fuel and Origin 300 also have IOC3 ports A and B (`ioc3_a`, `ioc3_b`) beside the L1.
+An Origin 3000 or Onyx 3000 has port A only. In a detached run, read one with
 `origami serial read -m DIR --line ioc3_a`, or give it a socket with
 `origami port bind -m DIR ioc3_a PATH` while the machine is stopped.
 
@@ -830,7 +803,7 @@ run the two side by side.
 that lists its modules, or has several, a slot has its module's location first:
 `2/io5`. The board stays with that module when others come and go. The apps have no
 page for these boards. Boards need a QEMU that describes its slots. sgi-origami
-11.1.90-19 does not, so Origami refuses the board with it.
+11.1.90-19 and older do not, so Origami refuses the board with them.
 
 `[[peripheral]]` entries in `machine.toml` say what is plugged into a serial line:
 

@@ -1300,8 +1300,6 @@ def settings():
 def modules():
     """The bricks of an Origin 3200 are added, moved and taken out in Settings."""
     create_machine("o3200", "origin3200")
-    if "no modules to list" in sh(origami, "config", "modules", "-m", os.path.join(lib, "o3200")).stdout:
-        return skip("modules", "this QEMU lists none")
     a = App()
     read = lambda: open(os.path.join(lib, "o3200", "machine.toml")).read()
     row = lambda at: a.req("widget module.row." + at).get("found")
