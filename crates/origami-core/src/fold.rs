@@ -2,6 +2,7 @@
 //! new raw image, which every engine reads. The files it reads stay as they are.
 
 use disk_detect::image;
+use origami_machine::control::HeldLock;
 use origami_machine::dir::{iris_disk_record, MachineDir};
 #[cfg(unix)]
 use origami_machine::protected_media::BaseIdentity;
@@ -29,7 +30,7 @@ pub(crate) struct Held {
     /// An overlay's folder in the machine, or a file beside the image.
     pub at: PathBuf,
     /// Held until the machine uses the new image, so nothing is written to the old one.
-    _lock: Option<File>,
+    _lock: Option<HeldLock>,
 }
 
 impl Held {
@@ -423,7 +424,7 @@ fn remove_if_there(path: &Path) -> Result<()> {
 /// Take the lock an iris takes on `file` before it writes there: `FILE.lock`,
 /// which stays, as another may hold it by then. None where there is no such file and
 /// none can be made.
-fn lock_iris_out(file: &Path) -> Result<Option<File>> {
+fn lock_iris_out(file: &Path) -> Result<Option<HeldLock>> {
     let mut path = file.as_os_str().to_owned();
     path.push(".lock");
     let open = |writable| {
@@ -446,7 +447,7 @@ fn lock_iris_out(file: &Path) -> Result<Option<File>> {
         }
     };
     match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(HeldLock::new(lock))),
         Err(TryLockError::WouldBlock) => Err(format!(
             "{} is in use by another iris; stop it first",
             file.display()
@@ -590,6 +591,34 @@ mod tests {
             let _ = fs::remove_file(dir.join("state/disks/disk-1.raw.base/base.json"));
         }
         assert!(held.receipt().exists());
+    }
+
+    /// A child forked by another thread holds the lock's descriptor until it execs.
+    #[cfg(unix)]
+    #[test]
+    fn a_fold_lets_iris_in_while_a_forked_child_holds_its_lock() {
+        use std::os::unix::process::CommandExt;
+        let root = tempfile::tempdir().unwrap();
+        let writes = root.path().join("disk.chd.diff.chd");
+        fs::write(&writes, b"writes").unwrap();
+        let held = lock_iris_out(&writes).unwrap().unwrap();
+        let (mut forked, forked_tx) = std::io::pipe().unwrap();
+        let (go_rx, mut go) = std::io::pipe().unwrap();
+        let mut command = std::process::Command::new("true");
+        // SAFETY: the hook only reads and writes pipes.
+        unsafe {
+            command.pre_exec(move || {
+                (&forked_tx).write_all(b"x")?;
+                (&go_rx).read_exact(&mut [0])
+            });
+        }
+        let child = std::thread::spawn(move || command.status());
+        forked.read_exact(&mut [0]).unwrap();
+        drop(held);
+        let again = lock_iris_out(&writes);
+        go.write_all(b"x").unwrap();
+        assert!(child.join().unwrap().unwrap().success());
+        again.unwrap();
     }
 
     #[test]
