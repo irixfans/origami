@@ -415,6 +415,7 @@ ui_strings! {
     ImportingCd => "Importing CD",
     ImportingMachine => "Importing machine",
     InsertAsCd => "Insert as CD",
+    MachinesBuiltFromModulesRunOnly => "Machines built from modules, such as an Origin 3400, run only in Origami on a computer.",
     RepairingDisk => "Repairing disk",
     RepairingFirmware => "Repairing firmware",
     RomSelected => "ROM selected",

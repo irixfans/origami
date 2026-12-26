@@ -427,6 +427,7 @@ mirror!(
     ImportingCd,
     ImportingMachine,
     InsertAsCd,
+    MachinesBuiltFromModulesRunOnly,
     RepairingDisk,
     RepairingFirmware,
     RomSelected,

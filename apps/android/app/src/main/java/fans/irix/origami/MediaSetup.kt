@@ -304,6 +304,8 @@ internal fun MediaSetup(
                             Text(origamiAndroidError(OrigamiAndroidError.NO_SUPPORTED_MACHINES_ARE_AVAILABLE))
                         } else {
                             OfferingPicker(selected, models, ::selectOffering)
+                            Text(origamiTransferLabel(OrigamiTransferLabel.MACHINES_BUILT_FROM_MODULES_RUN_ONLY),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (memoryChoices.isEmpty()) {
                                 selected?.let { Text(origamiMib(it.memoryDefaultMib), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }

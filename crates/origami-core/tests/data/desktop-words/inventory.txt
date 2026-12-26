@@ -1251,6 +1251,7 @@
 "Machine details"
 "Machine folder"
 "Machines"
+"Machines built from modules, such as an Origin 3400, run only in Origami on a computer."
 "Machines use a lot of power"
 "Manage shared folders in Origami."
 "Manage storage"
