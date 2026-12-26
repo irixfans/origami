@@ -65,6 +65,7 @@ jobs:
         with:
           name: gtk-built
           path: ${{ runner.temp }}/gtk/built.tar
+          if-no-files-found: error
           retention-days: 1
 
   linux:
