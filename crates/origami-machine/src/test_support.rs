@@ -52,20 +52,26 @@ pub fn step() {
     }
 }
 
-/// The first recorded `product` of several modules, had QEMU said that its
-/// PROM uses `line`.
-pub(crate) fn console_moved(product: &str, line: &str) -> crate::Build {
-    let text = include_str!("../../../tests/fixtures/describe-mips64.json");
-    let mut reply: serde_json::Value = serde_json::from_str(text).unwrap();
-    let configs = reply["configurations"].as_array_mut().unwrap();
-    configs.retain(|config| config["machine"] == product && config["modules"][1].is_object());
-    for known in configs[0]["serial-lines"].as_array_mut().unwrap() {
-        if known["chardev"] == line {
-            known["kind"] = "console".into();
-        } else if known["kind"] == "console" && known["serial"].is_u64() {
-            known["kind"] = "system-controller".into();
-        }
-    }
-    let machines = crate::Description::read(crate::model::QEMU_ENGINE, reply).unwrap();
-    machines.builds[0].clone()
+/// The recorded machine of `product` that lists the modules `at`.
+fn listed(product: &str, at: &[&str]) -> Build {
+    let builds = crate::test_machines().builds;
+    let found = builds.into_iter().find(|build| {
+        let modules: Vec<_> = build.modules.iter().map(|module| &*module.at).collect();
+        build.product == product && modules == at
+    });
+    found.unwrap()
+}
+
+/// An Origin 300 that lists module 2 before module 1, whose PROM uses module 1.
+pub(crate) fn origin300_module_1_last() -> Build {
+    listed("origin300", &["2", "1"])
+}
+
+/// Origin 3200s whose console's C-brick is cabled to the later I-brick, and
+/// that I-brick.
+pub(crate) fn origin3200_crossed() -> [(Build, &'static str); 2] {
+    [("001i14", "001i17"), ("001i11", "001i14")].map(|(first, second)| {
+        let build = listed("origin3200", &["001c04", "001c07", first, second]);
+        (build, second)
+    })
 }

@@ -848,9 +848,7 @@ mod tests {
 
     #[test]
     fn a_setting_the_pipe_already_spells_out_is_left_out() {
-        let v3 = include_str!("../../../tests/fixtures/sgi-machines.json");
-        let v3 = read(&serde_json::from_str(v3).unwrap()).unwrap();
-        for machines in [crate::test_machines(), v3] {
+        for machines in [crate::test_machines(), crate::test_released()] {
             let build = crate::test_build(&machines, "onyx2-rack.2-1");
             let names: Vec<_> = build.settings.iter().map(|s| s.name.as_str()).collect();
             assert!(names.contains(&"pixel-depth"), "{names:?}");

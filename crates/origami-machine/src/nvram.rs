@@ -799,13 +799,20 @@ mod tests {
     }
 
     #[test]
-    fn every_recorded_machine_keeps_its_first_console_and_nvram() {
+    fn every_other_recorded_machine_keeps_its_first_console_and_nvram() {
+        let crossed = crate::test_support::origin3200_crossed().map(|(build, _)| build.id);
         for build in &crate::test_machines().builds {
             let line = build.consoles.iter().find(|line| line.kind == "console");
             let line = line.unwrap();
+            if line.at.as_deref() == Some("1") && build.modules[0].at == "2" {
+                continue;
+            }
             assert_eq!(line.node, 0, "{}", build.id);
             let name = line.chardev.as_deref();
             assert_eq!(serial::default_console(build).ok(), name, "{}", build.id);
+            if crossed.contains(&build.id) {
+                continue;
+            }
             let first = build.stores.iter().find(|store| store.name == STORE);
             let names = [environment(build), first].map(|store| store.map(|store| &store.name));
             assert_eq!(names[0], names[1], "{}", build.id);
@@ -814,14 +821,14 @@ mod tests {
 
     #[test]
     fn the_environment_is_in_the_consoles_module() {
-        let moved = |product, line| crate::test_support::console_moved(product, line);
-        let file = |build: &Build| environment(build).unwrap().file();
-        let origin300 = moved("origin300", "l1_node1");
-        assert_eq!(file(&origin300), "nvram1.raw");
-        assert_eq!(file(&moved("origin300", "l1")), "nvram0.raw");
-        // The one NVRAM of an Origin 3200 is in its I-brick, whichever C-brick has the console.
-        assert_eq!(file(&moved("origin3200", "l1_node1")), "nvram0.raw");
-        assert_eq!(file(&octane()), "nvram0.raw");
+        let origin300 = crate::test_support::origin300_module_1_last();
+        assert_eq!(environment(&origin300).unwrap().file(), "1-nvram0.raw");
+        // The C-brick with the console has no store; its I-brick does.
+        for (build, i_brick) in crate::test_support::origin3200_crossed() {
+            assert_eq!(serial::default_console(&build).unwrap(), "001c04/l1");
+            let file = environment(&build).unwrap().file();
+            assert_eq!(file, format!("{i_brick}-nvram0.raw"));
+        }
 
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("state")).unwrap();
@@ -832,8 +839,8 @@ mod tests {
         nvram.set("AutoLoad", "No").unwrap();
         save(dir.path(), &origin300, &nvram).unwrap();
         let bytes = |name: &str| fs::read(dir.path().join("state").join(name)).unwrap();
-        assert_eq!(bytes("nvram0.raw"), ORIGIN3200);
-        assert_eq!(bytes("nvram1.raw"), nvram.bytes());
+        assert_eq!(bytes("2-nvram0.raw"), ORIGIN3200);
+        assert_eq!(bytes("1-nvram0.raw"), nvram.bytes());
     }
 
     fn octane() -> Build {

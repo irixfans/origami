@@ -42,6 +42,8 @@ USAGE = [
     {"type": "i-brick", "at": "001i14"},
     {"type": "r-brick", "at": "001r19"},
 ]
+# Pairs of I-bricks, the first of them cabled to the second C-brick.
+CROSSED = [("001i14", "001i17"), ("001i11", "001i14")]
 ONYX2 = [{"type": "onyx2", "at": at, "nodes": [2, 2]} for at in "123"]
 # Machines that list their modules.
 LISTED = [
@@ -70,6 +72,7 @@ LISTED = [
     ("origin3400", USAGE + [{"type": "i-brick", "at": "001i11"}]),
     ("origin3400", USAGE + [{"type": "i-brick", "at": "001i17"}]),
     ("origin300", [{"type": "origin300-module", "at": "2", "nodes": [2]}]),
+    ("origin300", [{"type": "origin300-module", "at": at, "nodes": [2]} for at in "21"]),
     ("onyx2-rack", ONYX2),
     ("onyx2-rack", ONYX2[:2]),
     ("onyx2-rack", ONYX2[:1]),
@@ -116,6 +119,13 @@ def main():
         for name, modules in LISTED
         if name in known
     ]
+    if "origin3200" in known:
+        for pair in CROSSED:
+            modules = C_BRICKS + [{"type": "i-brick", "at": at} for at in pair]
+            ends = [("001c04/link", "001c07/link"), ("001c07/xio", f"{pair[0]}/a"), ("001c04/xio", f"{pair[1]}/a")]
+            cables = [{"ends": list(two)} for two in ends]
+            crossed = configuration(machine="origin3200", modules=modules, cables=cables)
+            configurations.append({"listed": True, **crossed})
     child.kill()
     child.wait()
 

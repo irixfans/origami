@@ -6,6 +6,7 @@ use crate::runtime::{self, Display};
 use crate::test_machines;
 use origami_machine::graphics::{self, Request};
 use origami_machine::{mac, model, Build, Description, Drive, Identity};
+use serde_json::json;
 use std::fmt::Write;
 use std::path::Path;
 
@@ -27,9 +28,38 @@ fn drive(bus: u32, target: u32) -> Drive {
     }
 }
 
+/// The shift with which some releases of QEMU have the product count instructions.
+fn counted_shift(product: &str) -> Option<u32> {
+    match product {
+        "indigo" => Some(5),
+        "o2" | "o2plus" => Some(3),
+        _ => None,
+    }
+}
+
+/// `build` as it is, or both with and without counting where QEMU has had it so.
+fn forms(build: &Build) -> Vec<(String, Build)> {
+    let Some(shift) = counted_shift(&build.product) else {
+        return vec![(build.id.to_string(), build.clone())];
+    };
+    let clocks = [
+        json!({"default-icount-shift": shift, "default-icount-sleep": true, "default-rtc": "vm",
+            "icount-off": true, "icount-shifts": [shift], "rtc": ["vm"]}),
+        json!({"default-rtc": "vm", "icount-off": true, "icount-shifts": [],
+            "rtc": ["host", "vm"]}),
+    ];
+    let with = |(clock, form): (serde_json::Value, &str)| {
+        let mut build = build.clone();
+        build.clock = Some(serde_json::from_value(clock).unwrap());
+        (format!("{} {form}", build.id), build)
+    };
+    let names = ["counting", "not counting"];
+    clocks.into_iter().zip(names).map(with).collect()
+}
+
 /// Two launches of `build`: as created, and with a disk on every bus, the
 /// last console line and one VNC server.
-fn launches(machines: &Description, build: &Build) -> String {
+fn launches(machines: &Description, name: &str, build: &Build) -> String {
     let request = Request::default();
     let pipes = graphics::select(build, &request).unwrap();
     let mut machine = model::Machine::from_build(
@@ -40,7 +70,7 @@ fn launches(machines: &Description, build: &Build) -> String {
         Default::default(),
     );
     let dir = Path::new("/m");
-    let mut out = format!("{}\n", build.id);
+    let mut out = format!("{name}\n");
     let mut write = |name: &str, args: &[String]| {
         // Windows joins paths with a backslash.
         writeln!(out, "  {name}: {}", args.join(" ").replace('\\', "/")).unwrap();
@@ -76,9 +106,10 @@ fn every_configuration_keeps_its_command_line() {
         .builds
         .iter()
         .filter(|build| build.nodes <= 16)
-        .map(|build| launches(&machines, build))
+        .flat_map(forms)
+        .map(|(name, build)| launches(&machines, &name, &build))
         .collect();
-    assert_eq!(all.len(), 66);
+    assert_eq!(all.len(), 75);
     all.sort();
     let text = all.concat();
     if std::env::var_os("ORIGAMI_UPDATE_SNAPSHOT").is_some() {
@@ -89,4 +120,22 @@ fn every_configuration_keeps_its_command_line() {
         assert_eq!(now, then);
     }
     assert_eq!(text.lines().count(), recorded.lines().count());
+}
+
+#[test]
+fn the_indigo_and_the_o2_count_as_the_description_says() {
+    let machines = test_machines();
+    let ids = [("indigo.1", 5), ("indigo.1.r3000a-33-0m", 5), ("o2.1", 3)];
+    for (id, shift) in ids {
+        let build = crate::test_build(&machines, id);
+        let lines = forms(&build).into_iter().map(|(name, build)| {
+            let launches = launches(&machines, &name, &build);
+            launches.lines().nth(2).unwrap().to_owned()
+        });
+        let [counting, plain] = lines.collect::<Vec<_>>().try_into().unwrap();
+        let count = format!(" -icount shift={shift},align=on,sleep=on -rtc clock=vm");
+        assert!(counting.contains(&count), "{counting}");
+        let uncounted = counting.replace(&count, "");
+        assert_eq!(uncounted.replace("tcg,thread=single", "tcg"), plain);
+    }
 }

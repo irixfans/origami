@@ -870,7 +870,7 @@ pub fn launch(
         })
         .ok();
 
-    let sockets = names.serial().into_iter().zip(&serial);
+    let sockets = names.serial().zip(&serial);
     let mut lines: Vec<_> = sockets
         .map(|(name, socket)| Line {
             name: name.into(),

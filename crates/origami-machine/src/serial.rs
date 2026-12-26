@@ -109,7 +109,7 @@ pub fn console_line(build: &Build, port: Option<&str>) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::console_moved;
+    use crate::test_support::origin300_module_1_last;
     use crate::{preset, test_machines};
 
     #[test]
@@ -156,16 +156,16 @@ mod tests {
 
     #[test]
     fn a_console_on_a_later_module_is_the_default() {
-        let build = &console_moved("origin300", "l1_node1");
-        assert_eq!(default_console(build).unwrap(), "l1_node1");
+        let build = &origin300_module_1_last();
+        assert_eq!(default_console(build).unwrap(), "1/l1");
         assert_eq!(console_line(build, None).unwrap(), 5);
         let ports: Vec<_> = console_ports(build).collect();
         let expected = [
-            (1, "ioc3_a", false),
-            (2, "ioc3_b", false),
-            (5, "l1_node1", true),
-            (6, "ioc3_a_node1", false),
-            (7, "ioc3_b_node1", false),
+            (1, "2/ioc3_a", false),
+            (2, "2/ioc3_b", false),
+            (5, "1/l1", true),
+            (6, "1/ioc3_a", false),
+            (7, "1/ioc3_b", false),
         ];
         assert_eq!(ports, expected);
     }

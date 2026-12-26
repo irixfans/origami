@@ -85,6 +85,12 @@ pub(crate) fn test_machines() -> Description {
     machines
 }
 
+/// The machines of the last release whose O2 counts instructions.
+#[cfg(test)]
+pub(crate) fn test_released() -> Description {
+    test_reply(include_str!("../../../tests/fixtures/sgi-machines.json"))
+}
+
 /// The whole list of a released QEMU, in version 3.
 #[cfg(test)]
 pub(crate) fn test_list_v3() -> serde_json::Value {

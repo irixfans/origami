@@ -135,7 +135,7 @@ pub(crate) struct Names {
     /// on TCP only, and not the first serial line.
     pub l1: bool,
     /// The lines on `serial1` and `serial2`, with what each is.
-    lines: [(&'static str, &'static str); 2],
+    lines: &'static [(&'static str, &'static str)],
     /// What the guest calls its Ethernet.
     interface: &'static str,
     /// Each store by iris's role for the file, with how a new one starts.
@@ -161,8 +161,10 @@ enum Graphics {
 const V12: Option<(&str, &str)> = Some(("odyssey", "v12"));
 const SI: Option<(&str, &str)> = Some(("mgras", "si"));
 const NVRAM: (&str, &str, &str) = ("nvram0", "clock_ram", "zero");
-const ORIGIN_LINES: [(&str, &str); 2] = [("ioc3_a", "console"), ("ioc3_b", "tablet")];
-const FUEL_LINES: [(&str, &str); 2] = [("ioc3_a", "second-port"), ("ioc3_b", "tablet")];
+const ORIGIN_LINES: &[(&str, &str)] = &[("ioc3_a", "console"), ("ioc3_b", "tablet")];
+const FUEL_LINES: &[(&str, &str)] = &[("ioc3_a", "second-port"), ("ioc3_b", "tablet")];
+/// The I-brick has port A only.
+const I_BRICK_LINES: &[(&str, &str)] = &[("ioc3_a", "second-port")];
 
 const fn slot(name: &'static str, default: Option<(&'static str, &'static str)>) -> Graphics {
     Graphics::Slot {
@@ -187,7 +189,7 @@ const INDY: Names = Names {
     },
     buses: &["scsi.0"],
     l1: false,
-    lines: [("tty1", "console"), ("tty2", "second-port")],
+    lines: &[("tty1", "console"), ("tty2", "second-port")],
     interface: "ec0",
     stores: &[("nvram", "clock_ram", "indy-nvram")],
 };
@@ -211,7 +213,7 @@ const OCTANE: Names = Names {
         bare: true,
     },
     buses: &["scsi.0", "scsi.1"],
-    lines: [("ioc3_a", "console"), ("ioc3_b", "second-port")],
+    lines: &[("ioc3_a", "console"), ("ioc3_b", "second-port")],
     interface: "ef0",
     stores: &[NVRAM],
     ..INDY
@@ -249,6 +251,7 @@ const ORIGIN3200: Names = Names {
     default_mib: Some(1024),
     graphics: Graphics::None,
     buses: &["scsi.0"],
+    lines: I_BRICK_LINES,
     ..FUEL
 };
 
@@ -273,7 +276,7 @@ const PRODUCTS: &[Names] = &[
         product: "o2",
         graphics: Graphics::BuiltIn,
         buses: &["aic0.0", "aic1.0"],
-        lines: [("mace_a", "console"), ("mace_b", "second-port")],
+        lines: &[("mace_a", "console"), ("mace_b", "second-port")],
         interface: "ec0",
         stores: &[("node0-flash", "flash", "boot-prom"), NVRAM],
         ..OCTANE
@@ -300,7 +303,7 @@ const PRODUCTS: &[Names] = &[
         product: "tezro",
         module: Some(("tezro", "1")),
         graphics: slot("widget-12", None),
-        lines: [
+        lines: &[
             ("ioc4_serial_0", "second-port"),
             ("ioc4_serial_1", "second-port"),
         ],
@@ -332,9 +335,9 @@ impl Names {
         }
     }
 
-    /// The names of `serial1` and `serial2`.
-    pub fn serial(&self) -> [&'static str; 2] {
-        self.lines.map(|(name, _)| name)
+    /// The names of `serial1` and, where the machine has it, `serial2`.
+    pub fn serial(&self) -> impl Iterator<Item = &'static str> {
+        self.lines.iter().map(|(name, _)| *name)
     }
 }
 

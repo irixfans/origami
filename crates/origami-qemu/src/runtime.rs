@@ -3505,7 +3505,7 @@ mod tests {
     }
 
     #[test]
-    fn the_o2_launch_counts_instructions_and_names_its_flash_image() {
+    fn the_o2_launch_names_its_flash_image() {
         let machines = test_machines();
         let launch = |name: &str| {
             let offer = &preset(&machines, name).unwrap();
@@ -3539,10 +3539,6 @@ mod tests {
             (args, option)
         };
         let (args, option) = launch("o2");
-        let has = |pair: [&str; 2]| args.windows(2).any(|w| w == pair);
-        assert!(has(["-accel", "tcg,thread=single"]));
-        assert!(has(["-icount", "shift=3,align=on,sleep=on"]));
-        assert!(has(["-rtc", "clock=vm"]));
         // The flash store stands for the image.
         let flash = Path::new("/machine").join("state").join("node0-flash.raw");
         let image = format!(",rom-image={}", flash.display());
@@ -3560,7 +3556,7 @@ mod tests {
 
     #[test]
     fn a_description_that_paces_the_count_launches_with_align_and_sleep_on() {
-        let machines = test_machines();
+        let machines = crate::test_released();
         let mut offer = preset(&machines, "o2").unwrap().clone();
         offer.clock.as_mut().unwrap().default_icount_sleep = true;
         let args = arguments(
@@ -3578,7 +3574,7 @@ mod tests {
 
     #[test]
     fn counting_off_turns_on_the_engines_setting_and_counting_on_refuses_it() {
-        let machines = test_machines();
+        let machines = crate::test_released();
         let offer = preset(&machines, "o2").unwrap().clone();
         let launch = |offer: &Build, file: &MachineFile, icount| {
             launch_arguments(
@@ -3858,7 +3854,7 @@ mod tests {
 
     #[test]
     fn instruction_counting_drops_the_idle_park() {
-        let machines = test_machines();
+        let machines = crate::test_released();
         let build = &crate::test_build(&machines, "octane.1");
         let file = machine(build);
         let launch = |file: &MachineFile, once: &[String]| {
