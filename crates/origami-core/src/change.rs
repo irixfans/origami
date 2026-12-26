@@ -854,6 +854,10 @@ impl Staged<'_> {
     }
 
     fn add_share(&mut self, name: &str, host_dir: &Path) -> Result<()> {
+        let guest = crate::inspect::share_guest_os(self.dir, &self.file);
+        if guest == shares::GuestOs::Windows {
+            return Err(shares::WINDOWS_UNSUPPORTED.into());
+        }
         let path = std::path::absolute(host_dir)?;
         if !path.is_dir() {
             return Err(format!("{} is not a directory", host_dir.display()).into());
@@ -873,7 +877,7 @@ impl Staged<'_> {
         self.check()?;
         let share = self.file.share.last().expect("share just added");
         self.report.result(format!("share added: {name}"));
-        for line in shares::mount_lines(&self.file, share)? {
+        for line in shares::mount_lines_for(&self.file, share, guest)? {
             self.report.detail(line);
         }
         self.dirty = true;

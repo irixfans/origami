@@ -217,6 +217,15 @@ pub(crate) fn cached_label(path: &Path) -> Option<String> {
         .map(|(_, label)| label.clone())
 }
 
+#[cfg(test)]
+pub(crate) fn seed_label_for_test(path: &Path, label: &str) {
+    let key = key_of(path).unwrap();
+    cache()
+        .lock()
+        .unwrap()
+        .insert(path.to_path_buf(), (key, label.into()));
+}
+
 const UNKNOWN: &str = "Unknown";
 
 /// A label for people, or none when the disk was not recognised.

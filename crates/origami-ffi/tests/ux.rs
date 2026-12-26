@@ -155,6 +155,10 @@ fn a_drop_is_classified() {
         origami_disk_options_for(false, false)[0].choice,
         OrigamiDiskChoice::Empty
     );
+    let machine = lab.core.open_machine(lab.key.clone()).unwrap();
+    let policy = machine.shares_policy().unwrap();
+    assert!(policy.can_add);
+    assert!(policy.note.contains("nfs.sw.nfs"));
 }
 
 #[test]

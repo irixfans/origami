@@ -100,6 +100,16 @@ pub struct MachineFile {
     pub engine: model::EngineChoice,
 }
 
+impl MachineFile {
+    /// The primary system disk drive (`0:1`), or the first disk drive.
+    pub fn system_drive(&self) -> Option<&Drive> {
+        let disks = || self.drive.iter().filter(|d| d.kind == "disk");
+        disks()
+            .find(|d| d.bus == 0 && d.target == 1)
+            .or_else(|| disks().next())
+    }
+}
+
 /// An option board in an I/O slot.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

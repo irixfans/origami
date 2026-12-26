@@ -89,11 +89,18 @@ pub struct OrigamiForward {
 pub struct OrigamiShare {
     pub name: String,
     pub host_dir: String,
-    /// What to run as root in IRIX to mount it; empty when `mount_problem` says why not.
+    /// What to run as root in the guest to mount it; empty when `mount_problem` says why not.
     pub mount_lines: Vec<String>,
     pub mount_problem: Option<String>,
     /// Whether an address for shared folders in the Network settings fixes the problem.
     pub needs_address: bool,
+}
+
+/// Whether this machine's guest OS supports shared folders, and the note to show.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OrigamiSharesPolicy {
+    pub can_add: bool,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -1316,6 +1323,15 @@ impl OrigamiMachine {
 
     pub fn settings(&self) -> Res<OrigamiMachineSettings> {
         Ok(self.0.settings()?.into())
+    }
+
+    /// Whether this machine's guest OS supports shared folders, and the note to show.
+    pub fn shares_policy(&self) -> Res<OrigamiSharesPolicy> {
+        let p = self.0.shares_policy()?;
+        Ok(OrigamiSharesPolicy {
+            can_add: p.can_add,
+            note: p.note,
+        })
     }
 
     /// Move the stopped machine to `mode`; the core builds the whole change from

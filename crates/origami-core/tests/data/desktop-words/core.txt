@@ -217,6 +217,10 @@ settings: MachineSettings {
     },
     forwards: [],
     shares: [],
+    shares_policy: SharesPolicy {
+        can_add: true,
+        note: "Run these as root in IRIX once it is up with nfs.sw.nfs installed. Files you write land on this computer as you.",
+    },
     console_port: "ttyS0",
     console_ports: [
         ConsolePortSetting {

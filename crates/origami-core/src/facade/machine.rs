@@ -1266,12 +1266,22 @@ impl Machine {
         self.inner.run.lock().unwrap().power_button = Some(at);
     }
 
+    /// Whether this machine's guest OS supports shared folders, and the note to show.
+    pub fn shares_policy(&self) -> CoreResult<super::SharesPolicy> {
+        let dir = self.inner.dir.path();
+        let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
+        let live = self.inner.live(&self.inner.run.lock().unwrap());
+        let guest = settings::shares_guest_os(dir, &file, !live);
+        Ok(settings::shares_policy_for(guest))
+    }
+
     /// What the machine's file says. Reads the disk and may start the
     /// engine's program: off the UI thread.
     pub fn settings(&self) -> CoreResult<MachineSettings> {
         let loaded = crate::open(self.inner.engine().as_ref(), self.inner.dir.path())
             .map_err(CoreError::machine)?;
-        let mut settings = settings::read(&loaded).map_err(CoreError::machine)?;
+        let live = self.inner.live(&self.inner.run.lock().unwrap());
+        let mut settings = settings::read_for(&loaded, !live).map_err(CoreError::machine)?;
         let info = self.inner.engine().info();
         let engine = info.id;
         settings.network.host_dns =
@@ -1333,6 +1343,14 @@ impl Machine {
 
     /// The changes in order, all or none, under the same guard.
     fn edit(&self, changes: &[Change]) -> CoreResult<crate::Report> {
+        if changes.iter().any(|c| matches!(c, Change::AddShare { .. }))
+            && !self.shares_policy()?.can_add
+        {
+            return Err(CoreError::new(
+                ErrorKind::Invalid,
+                origami_machine::shares::WINDOWS_UNSUPPORTED,
+            ));
+        }
         self.inner.claim_edit()?;
         let _editing = Editing(&self.inner.run);
         self.inner.apply_locked(changes)

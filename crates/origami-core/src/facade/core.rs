@@ -1486,10 +1486,7 @@ fn is_legacy(dir: &Path) -> bool {
 
 /// The disk a machine boots from: the one on target 1, else the first disk.
 pub(crate) fn system_drive(file: &origami_machine::MachineFile) -> Option<&origami_machine::Drive> {
-    let disks = || file.drive.iter().filter(|d| d.kind == "disk");
-    disks()
-        .find(|d| d.bus == 0 && d.target == 1)
-        .or_else(|| disks().next())
+    file.system_drive()
 }
 
 fn entry_name(path: &Path) -> String {

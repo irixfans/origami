@@ -1131,7 +1131,7 @@ fn moving_a_non_irix_machine_gives_generic_network_restart_advice() {
 #[test]
 fn non_irix_new_machine_offers_empty_disk_checks_firmware_and_creates_disk() {
     let root = tempfile::tempdir().unwrap();
-    let core = altix_core(root.path(), true);
+    let (core, _) = altix_core(root.path(), true);
     let mut form = NewMachineForm {
         offering: Some(("altix350.1".into(), "altix".into())),
         name: "linuxbox".into(),
@@ -1195,6 +1195,74 @@ fn non_irix_new_machine_offers_empty_disk_checks_firmware_and_creates_disk() {
         .find(|m| m.name == "linuxbox")
         .unwrap();
     assert!(!summary.runs_irix);
+}
+
+#[test]
+fn shares_policy_and_mount_lines_adapt_to_irix_linux_and_windows() {
+    let f = fixture();
+    let irix = f.core.open_machine(&f.create("irix", "fake.1")).unwrap();
+    let irix_policy = irix.shares_policy().unwrap();
+    assert!(irix_policy.can_add);
+    assert!(irix_policy.note.contains("nfs.sw.nfs"));
+
+    let altix_root = tempfile::tempdir().unwrap();
+    let (core, engine) = altix_core(altix_root.path(), false);
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let altix = core.open_machine(&key).unwrap();
+    let linux_policy = altix.shares_policy().unwrap();
+    assert!(linux_policy.can_add);
+    assert!(linux_policy.note.contains("in Linux"));
+    altix
+        .apply_change(&Change::AddShare {
+            name: "src".into(),
+            host_dir: altix_root.path().to_path_buf(),
+        })
+        .unwrap();
+    let shown = crate::show(engine.as_ref(), Path::new(&key)).unwrap();
+    assert!(shown.lines.iter().any(|l| l
+        .text
+        .contains("mount -t nfs -o vers=3,nolock 10.98.0.4:/src /mnt/src")));
+    let settings = altix.settings().unwrap();
+    assert_eq!(settings.shares_policy, linux_policy);
+    assert_eq!(
+        settings.shares[0].mount_lines,
+        [
+            "mkdir -p /mnt/src",
+            "mount -t nfs -o vers=3,nolock 10.98.0.4:/src /mnt/src",
+        ]
+    );
+
+    let disk_path = Path::new(&key).join(&settings.drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Windows NT 4.0");
+    let win_policy = altix.shares_policy().unwrap();
+    assert!(!win_policy.can_add);
+    assert_eq!(
+        win_policy.note,
+        "Windows can't use Origami's shared folders yet. To bring files in, attach a CD image."
+    );
+    let win_settings = altix.settings().unwrap();
+    assert_eq!(win_settings.shares_policy, win_policy);
+    assert!(win_settings.shares[0].mount_lines.is_empty());
+    assert_eq!(
+        win_settings.shares[0].mount_problem.as_deref(),
+        Some(win_policy.note.as_str())
+    );
+    let err = altix
+        .apply_change(&Change::AddShare {
+            name: "more".into(),
+            host_dir: altix_root.path().to_path_buf(),
+        })
+        .unwrap_err();
+    assert_eq!(err.message, win_policy.note);
 }
 
 #[test]

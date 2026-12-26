@@ -124,10 +124,27 @@ fn check_prom(dir: &Path, file: &MachineFile, build: &Build) -> Result<()> {
     }
 }
 
+/// Resolves the guest OS that governs share mount commands and support.
+pub(crate) fn share_guest_os(dir: &Path, file: &MachineFile) -> shares::GuestOs {
+    let detected = file.system_drive().and_then(|d| {
+        let path = origami_machine::resolve(dir, &d.image);
+        match disk_detect::detect_path(&path).ok()? {
+            disk_detect::Detected::Irix { .. } => Some(shares::GuestOs::Irix),
+            disk_detect::Detected::Linux { .. } => Some(shares::GuestOs::Linux),
+            _ => None,
+        }
+    });
+    shares::resolve_guest_os(&file.machine.product, detected)
+}
+
 /// What `origami show` says about the machine in `dir`.
 pub fn show(engine: &dyn Engine, dir: &Path) -> std::result::Result<Report, Incomplete> {
     collect(|report| {
-        let Loaded { file, machines, .. } = open(engine, dir)?;
+        let Loaded {
+            dir,
+            file,
+            machines,
+        } = open(engine, dir)?;
         let offer = &machines.build(&file.machine)?;
         report.detail(format!(
             "{}: {}, {}, {} per node",
@@ -190,9 +207,12 @@ pub fn show(engine: &dyn Engine, dir: &Path) -> std::result::Result<Report, Inco
                     .join(" ")
             ));
         }
+        let guest = share_guest_os(&dir, &file);
         for share in &file.share {
             report.detail(format!("share {}: {}", share.name, share.path.display()));
-            if let Ok(lines) = shares::mount_lines(&file, share) {
+            if guest == shares::GuestOs::Windows {
+                report.detail(format!("  {}", shares::WINDOWS_UNSUPPORTED));
+            } else if let Ok(lines) = shares::mount_lines_for(&file, share, guest) {
                 report.detail(format!("  {}", lines[1]));
             }
         }

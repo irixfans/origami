@@ -130,13 +130,48 @@ fn parse_address(text: &str) -> Result<(Ipv4Addr, u8)> {
     Ok((ip.parse().map_err(|_| bad())?, prefix))
 }
 
+/// Guest OS family for shared-folder mount instructions and support policy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestOs {
+    Irix,
+    Linux,
+    Windows,
+}
+
+pub const WINDOWS_UNSUPPORTED: &str =
+    "Windows can't use Origami's shared folders yet. To bring files in, attach a CD image.";
+
+/// Picks the guest OS that governs share mount commands and support.
+pub fn resolve_guest_os(product: &str, detected: Option<GuestOs>) -> GuestOs {
+    if let Some(os) = detected {
+        return os;
+    }
+    if crate::vocabulary::get().runs_irix(product) {
+        return GuestOs::Irix;
+    }
+    GuestOs::Linux
+}
+
+/// The commands that mount a share in `guest`.
+pub fn mount_lines_for(file: &MachineFile, share: &Share, guest: GuestOs) -> Result<[String; 2]> {
+    if guest == GuestOs::Windows {
+        return Err(WINDOWS_UNSUPPORTED.into());
+    }
+    let address = address(file)?;
+    let mount = match guest {
+        GuestOs::Irix => format!("mount {}:/{} /mnt/{}", address.ip, share.name, share.name),
+        GuestOs::Linux => format!(
+            "mount -t nfs -o vers=3,nolock {}:/{} /mnt/{}",
+            address.ip, share.name, share.name
+        ),
+        GuestOs::Windows => unreachable!(),
+    };
+    Ok([format!("mkdir -p /mnt/{}", share.name), mount])
+}
+
 /// The commands that mount a share in IRIX.
 pub fn mount_lines(file: &MachineFile, share: &Share) -> Result<[String; 2]> {
-    let address = address(file)?;
-    Ok([
-        format!("mkdir -p /mnt/{}", share.name),
-        format!("mount {}:/{} /mnt/{}", address.ip, share.name, share.name),
-    ])
+    mount_lines_for(file, share, GuestOs::Irix)
 }
 
 /// Checks the machine's shares and the network they need.
@@ -861,6 +896,47 @@ mod tests {
         assert!(
             err.contains(&bad_file.display().to_string()),
             "error must name the runtime directory: {err}"
+        );
+    }
+
+    #[test]
+    fn mount_lines_follow_the_resolved_guest_os() {
+        let f = file("user");
+        let share = &f.share[0];
+        assert_eq!(
+            mount_lines_for(&f, share, GuestOs::Irix).unwrap(),
+            ["mkdir -p /mnt/src", "mount 10.98.0.4:/src /mnt/src"]
+        );
+        assert_eq!(
+            mount_lines_for(&f, share, GuestOs::Linux).unwrap(),
+            [
+                "mkdir -p /mnt/src",
+                "mount -t nfs -o vers=3,nolock 10.98.0.4:/src /mnt/src",
+            ]
+        );
+        let err = mount_lines_for(&f, share, GuestOs::Windows)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(err, WINDOWS_UNSUPPORTED);
+    }
+
+    #[test]
+    fn guest_os_policy_falls_back_from_detected_os_to_product() {
+        assert_eq!(resolve_guest_os("octane2", None), GuestOs::Irix);
+        assert_eq!(
+            resolve_guest_os("octane2", Some(GuestOs::Linux)),
+            GuestOs::Linux
+        );
+        assert_eq!(resolve_guest_os("altix350", None), GuestOs::Linux);
+        assert_eq!(resolve_guest_os("prism", None), GuestOs::Linux);
+        assert_eq!(resolve_guest_os("magnum", None), GuestOs::Linux);
+        assert_eq!(
+            resolve_guest_os("magnum", Some(GuestOs::Windows)),
+            GuestOs::Windows
+        );
+        assert_eq!(
+            resolve_guest_os("magnum", Some(GuestOs::Linux)),
+            GuestOs::Linux
         );
     }
 }

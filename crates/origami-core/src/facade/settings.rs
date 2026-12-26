@@ -26,11 +26,18 @@ pub struct DriveSetting {
 pub struct ShareSetting {
     pub name: String,
     pub host_dir: String,
-    /// What to run as root in IRIX to mount it; empty when `mount_problem` says why not.
+    /// What to run as root in the guest to mount it; empty when `mount_problem` says why not.
     pub mount_lines: Vec<String>,
     pub mount_problem: Option<String>,
     /// Whether the problem is fixed by an address for shared folders in the Network settings.
     pub needs_address: bool,
+}
+
+/// Whether this machine's guest OS supports shared folders, and the note to show.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharesPolicy {
+    pub can_add: bool,
+    pub note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +70,7 @@ pub struct MachineSettings {
     pub network: NetworkSetting,
     pub forwards: Vec<PortForward>,
     pub shares: Vec<ShareSetting>,
+    pub shares_policy: SharesPolicy,
     /// The serial line in use: the file's choice, else the machine's default.
     pub console_port: String,
     pub console_ports: Vec<ConsolePortSetting>,
@@ -237,14 +245,76 @@ fn free_targets(
         .unwrap_or_default()
 }
 
+fn detected_guest_os(label: Option<&str>) -> Option<shares::GuestOs> {
+    let label = label?;
+    if label.starts_with("IRIX") {
+        Some(shares::GuestOs::Irix)
+    } else if label.starts_with("Linux") {
+        Some(shares::GuestOs::Linux)
+    } else if label.starts_with("Windows") {
+        Some(shares::GuestOs::Windows)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn shares_guest_os(
+    dir: &std::path::Path,
+    file: &origami_machine::MachineFile,
+    read_disk: bool,
+) -> shares::GuestOs {
+    let label = super::core::system_drive(file).and_then(|d| {
+        let image = origami_machine::resolve(dir, &d.image);
+        super::disks::cached_label(&image)
+            .or_else(|| {
+                read_disk
+                    .then(|| super::disks::label(&image).ok())
+                    .flatten()
+            })
+            .or_else(|| {
+                (!read_disk)
+                    .then(|| super::disks::last_label(&image))
+                    .flatten()
+            })
+    });
+    shares::resolve_guest_os(&file.machine.product, detected_guest_os(label.as_deref()))
+}
+
+pub(crate) fn shares_policy_for(guest: shares::GuestOs) -> SharesPolicy {
+    match guest {
+        shares::GuestOs::Irix => SharesPolicy {
+            can_add: true,
+            note: super::UiString::RunTheseAsRootIn.text().into(),
+        },
+        shares::GuestOs::Linux => SharesPolicy {
+            can_add: true,
+            note: "Run these as root in Linux once it is up with NFS client support installed. Files you write land on this computer as you.".into(),
+        },
+        shares::GuestOs::Windows => SharesPolicy {
+            can_add: false,
+            note: shares::WINDOWS_UNSUPPORTED.into(),
+        },
+    }
+}
+
 fn share_setting(
     file: &origami_machine::MachineFile,
     share: &origami_machine::Share,
+    guest: shares::GuestOs,
 ) -> ShareSetting {
+    if guest == shares::GuestOs::Windows {
+        return ShareSetting {
+            name: share.name.clone(),
+            host_dir: share.path.to_string_lossy().into_owned(),
+            mount_lines: vec![],
+            mount_problem: Some(shares::WINDOWS_UNSUPPORTED.into()),
+            needs_address: false,
+        };
+    }
     let bridged = matches!(file.network.mode.as_str(), "tap" | "vmnet");
     let needs_address = bridged && file.network.share_address.is_none();
     let problem = |text: &str| (vec![], Some(text.to_string()));
-    let (mount_lines, mount_problem) = match shares::mount_lines(file, share) {
+    let (mount_lines, mount_problem) = match shares::mount_lines_for(file, share, guest) {
         Ok(lines) => (lines.to_vec(), None),
         Err(_) if file.network.mode == "none" => {
             problem("Turn the network on to use shared folders.")
@@ -298,8 +368,9 @@ pub fn suggest_share_name(dir: &str) -> String {
     }
 }
 
-pub(crate) fn read(loaded: &Loaded) -> Result<MachineSettings> {
+pub(crate) fn read_for(loaded: &Loaded, read_disk: bool) -> Result<MachineSettings> {
     let (file, offer) = (&loaded.file, loaded.build()?);
+    let guest = shares_guest_os(&loaded.dir, file, read_disk);
     Ok(MachineSettings {
         nodes: offer.nodes,
         processor: offer.processor.id.clone(),
@@ -341,7 +412,12 @@ pub(crate) fn read(loaded: &Loaded) -> Result<MachineSettings> {
             .copied(),
         network: NetworkSetting::read(file, &offer)?,
         forwards: file.network.forward.clone(),
-        shares: file.share.iter().map(|s| share_setting(file, s)).collect(),
+        shares: file
+            .share
+            .iter()
+            .map(|s| share_setting(file, s, guest))
+            .collect(),
+        shares_policy: shares_policy_for(guest),
         console_port: match &file.machine.console {
             Some(port) => port.clone(),
             None => serial::default_console(&offer)?.into(),

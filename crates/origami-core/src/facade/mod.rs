@@ -105,7 +105,7 @@ pub use rename::NameDialog;
 pub(crate) use settings::drive_title;
 pub use settings::{
     check_share_name, startup_value, suggest_share_name, ConsolePortSetting, DriveRow,
-    DriveSetting, EngineRow, MachineSettings, Named, PipeSetting, ShareSetting,
+    DriveSetting, EngineRow, MachineSettings, Named, PipeSetting, ShareSetting, SharesPolicy,
 };
 pub use shown::{
     file_manager, in_own_window, library_line, library_line_for, machine_card, monitors,
