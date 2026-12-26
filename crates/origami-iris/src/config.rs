@@ -641,8 +641,9 @@ mod tests {
                 guest_port: 22,
             });
         }
-        let read =
-            |file, host| toml::from_str::<toml::Table>(&text(&build, file, host).unwrap()).unwrap();
+        let read = |file: &MachineFile, host: &Host<'_>| {
+            toml::from_str::<toml::Table>(&text(&build, file, host).unwrap()).unwrap()
+        };
         let config = read(&file, &private());
         let rules = config["port_forward"].as_array().unwrap();
         assert_eq!(rules.len(), 2);
