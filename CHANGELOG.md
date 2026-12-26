@@ -9,6 +9,13 @@ New:
   `config set --engine` run a machine on the other engine with its disks and
   NVRAM. `origami info` says why an engine cannot run it. In the app the
   choice is in the machine's settings, under General.
+- **Run a machine on an iris of your own.** `origami run --engine iris --iris BIN` uses
+  the program BIN in place of the built-in iris, and offers what BIN says it can build.
+  One that cannot say, such as iris's main branch, runs with a warning. One too old to
+  take a list of devices is refused. So is a machine with something that iris would leave
+  out: an option board, a partition, a tape drive, a network mode it lacks, or port
+  forwards beside shared folders. An iris that takes no list of modules also refuses node
+  boards that differ, and cabling other than its own.
 - **Create a machine by its product.** `origami create DIR --product origin200`
   takes the processors, memory and graphics you name, where a preset fixed
   them. A wrong choice lists the right ones.
@@ -74,8 +81,6 @@ Changed:
 Fixed:
 - `--ephemeral` runs are safe in a home folder that several computers share. Any
   `origami` command on one computer could delete the files of a run on another.
-- A QEMU run that wrote nothing to a disk no longer stops the machine moving to
-  iris, or coming back after iris has changed that disk.
 - New Machine on Linux, macOS and Windows asks for the boot PROM of a model that
   needs one of yours, such as the Indigo.
 - `origami input move` and `click X Y` say so when the machine's pointer cannot be
@@ -86,7 +91,7 @@ Fixed:
 - `origami console` always says when another client holds the console. It could
   miss that right after it connected.
 - A disk or CD goes on the next SCSI bus when the first is full, and a CD changed on
-  another bus stays there. On iris, a CD change on the second bus went to the first.
+  another bus stays there.
 - iris refuses a drive with a vendor, product or serial of its own. It ignored them.
 - `origami ps` lists a machine that is too busy to answer.
 - `origami info` says `stopping` for a machine that has ended and is not free yet. It
@@ -95,29 +100,13 @@ Fixed:
   when a machine has none.
 - The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.
 - An input that a machine takes per board, such as Prism's `l1-type-code`, reaches QEMU.
-- `run --iris BIN` offers what that iris says it can build. One that cannot say, such as
-  iris's main branch, runs with a warning. One from before `[[devices]]` is refused.
-- A separate iris refuses option boards and partitions, which it left out. One that takes no
-  list of modules refuses unequal node boards, which all got the first one's processors, and
-  other cabling than its own.
-- A separate iris refuses a machine with a tape drive, or with a network mode iris lacks.
-  It left out the tape and used NAT.
-- A machine whose processor the other engine lacks is refused with the processors both have
-  and the command that fits one. An `--iris BIN` listed only what iris has.
 - What iris finds wrong with a machine is said of the machine's own part, such as
   `drive/disk1`, before the machine starts.
-- `run --iris BIN` on a QEMU machine is refused without `--engine iris`. It
-  used to start QEMU without saying so.
 - `origami logs --stream serial` works on machines that run on iris. No serial
   log was written for them.
-- An O2 on a separate iris keeps its PROM settings, and port forwards on a
-  separate iris use the machine's subnet.
 - The built-in iris uses the machine's subnet too, `10.98.0.0/24` unless it names
   another. It used `192.168.0.0/24` on a machine without shared folders. Such a
   machine keeps that network, unless its file names one, which it now gets.
-- On a separate iris, `debug mem --physical` no longer returns zeros,
-  `debug regs` prints the registers and refuses a processor it cannot reach,
-  and `debug raw` fails for a command iris does not know.
 - Installing IRIX on a busy computer no longer fails with "no reply from
   the runner in time" when the machine takes more than two seconds to
   answer.
@@ -130,8 +119,6 @@ Fixed:
   `overlay` on. It was refused, and the message blamed the disk's format.
 - `guest boot --to desktop` logs in on a very busy computer. When the login
   window took over a second to show a key, it tried again until it timed out.
-- A separate iris puts a drive of the second SCSI bus on that bus. It attached
-  the drive to bus 0 without saying so.
 - `config upgrade` removes `timer-cpu-time` from a machine when QEMU no longer
   takes it, and refusals over that setting say to run it.
 - O2: a new machine starts with the right date.
@@ -187,21 +174,6 @@ Fixed:
   prompt.
 - `guest boot --to desktop` says that windowsystem is off, and how to turn
   it on, instead of failing to start a display manager.
-- Separate iris: a machine runs again after `origami reset`. The CPU stayed
-  halted while `info` said running.
-- Separate iris: a disk whose changes QEMU keeps in an overlay is refused
-  with the file's name. It started from the older base image without saying so.
-- Separate iris, Origin 200, Origin 2000 and Onyx2: PROM settings saved under
-  iris are kept, and QEMU sees them. Each start overwrote them with QEMU's.
-- `origami run` on iris refuses `--icount` and `--rtc`. They are QEMU's clock
-  settings and iris did not act on them.
-- Separate iris: port forwards are connected. They were dropped while `ps`
-  listed them. A machine with shares cannot have both, and is refused.
-- Separate iris: a start that fails shows iris's exit status and last lines.
-  It could say only that the process exited.
-- Separate iris: `--overlay` writes stay with their image, and a disposable run
-  starts from them. For a raw image, `screen shot` and changing a CD do not
-  work on those runs.
 
 This release comes with QEMU sgi-origami 11.1.90-19.
 
