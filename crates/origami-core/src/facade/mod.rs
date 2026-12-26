@@ -100,7 +100,9 @@ pub use new_machine::{
 };
 pub use operation::{InstallFailure, Operation, OperationState};
 pub use osview::{Osview, OsviewBar, OsviewKey, OsviewSegment, CAPTION as OSVIEW_CAPTION};
-pub use ready::{CachedDisk, NewMachineMedia, NewMachinePick, ReadyDisk, ReadyOffering, ReadyRefresh};
+pub use ready::{
+    CachedDisk, NewMachineMedia, NewMachinePick, ReadyDisk, ReadyOffering, ReadyRefresh,
+};
 pub use rename::NameDialog;
 pub(crate) use settings::drive_title;
 pub use settings::{

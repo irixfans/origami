@@ -195,7 +195,7 @@ struct NewMachineSheet: View {
                     if model.disk == .ready, let readyDisk = model.readyDisk { under(readyDisk.label) }
                 }
             }
-            if let problem = model.readyProblem {
+            if let problem = model.catalogueProblem {
                 HStack {
                     under(problem)
                     Spacer()

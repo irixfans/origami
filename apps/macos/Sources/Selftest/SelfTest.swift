@@ -812,7 +812,7 @@ func runSelfTest(library: String, out: String) {
         nm.disk = .noDisk
         check("new-machine-ready-disk-needs-a-listed-disk", readyBlocked && (try? host.core.cachedDisks()) != nil, [:])
         if fake {
-            let offline = NewMachineModel(app: app, readyLookup: { _, _, _ in throw URLError(.notConnectedToInternet) })
+            let offline = NewMachineModel(app: app, readyLookup: { _, _, _, _ in throw URLError(.notConnectedToInternet) })
             offline.load()
             let failed = waitFor(30) { offline.readyProblem != nil }
             offline.name = "offline"

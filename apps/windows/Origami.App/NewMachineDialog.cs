@@ -137,7 +137,8 @@ public static class NewMachineDialog
         {
             ready = found;
             release.ItemsSource = found.Select(d => d.Label).ToList();
-            release.SelectedIndex = preferred is null ? (found.Count > 0 ? 0 : -1) : found.ToList().FindIndex(d => d.Name == preferred);
+            var selected = preferred is null ? -1 : found.ToList().FindIndex(d => d.Name == preferred);
+            release.SelectedIndex = selected >= 0 ? selected : found.Count > 0 ? 0 : -1;
         }
         async void SyncReady(bool selectDefault = true)
         {
@@ -145,15 +146,20 @@ public static class NewMachineDialog
             var turn = ++asked;
             var offering = models[modelIndex].Id;
             var engineId = engines[engine.SelectedIndex];
-            var seed = ready;
+            var bootProm = prom;
             loadingDisks = true;
             diskFault = false;
             Show(diskStatus, "Checking for ready-made disks…");
             FillDisks(Chosen());
             IReadOnlyList<ReadyDisk> found;
             bool failed = false;
-            try { found = await core.ReadyDisksAsync(offering, engineId); }
-            catch (Exception) { found = seed; failed = seed.Count == 0; }
+            try
+            {
+                var refresh = await core.ChooserDisksAsync(offering, engineId, bootProm);
+                found = refresh.Entries;
+                failed = !refresh.Fetched;
+            }
+            catch (Exception) { found = Array.Empty<ReadyDisk>(); failed = true; }
             if (turn != asked) return;
             var previous = Chosen();
             var preferred = SelectedDisk()?.Name;
@@ -162,7 +168,7 @@ public static class NewMachineDialog
             readyLoaded = !failed;
             SetReady(found, preferred);
             FillDisks(previous ?? (selectDefault && SelectedDisk() is not null ? OrigamiDiskChoice.Ready : null));
-            Show(diskStatus, failed ? "Connect to the internet to see ready-made disks."
+            Show(diskStatus, failed ? "Connect to the internet to refresh ready-made disks."
                 : found.Count == 0 && models[modelIndex].RunsIrix ? "No ready-made disk for this machine. Choose another disk option." : null);
             SyncRetry();
         }
@@ -234,11 +240,11 @@ public static class NewMachineDialog
         var catalogueFault = false;
         var loadingPicks = false;
         var manualSelection = false;
-        void SyncRetry() => retry.Visibility = (catalogueFault && modelIndex < 0 || diskFault) ? Visibility.Visible : Visibility.Collapsed;
+        void SyncRetry() => retry.Visibility = (catalogueFault || diskFault) ? Visibility.Visible : Visibility.Collapsed;
         void Sync() => dlg.IsPrimaryButtonEnabled = !busy && !identityPending && !namePending && choices.Visibility == Visibility.Visible
             && engine.SelectedIndex >= 0 && NewMachine.CanCreate(name.Text, modelIndex, NeedsProm(), prom) && identityProblem is null
             && Chosen() is { } choice && (choice != OrigamiDiskChoice.Image || picture.Choice.Ready)
-            && (choice != OrigamiDiskChoice.Ready || SelectedDisk() is { Name.Length: > 0 });
+            && (choice != OrigamiDiskChoice.Ready || !loadingDisks && SelectedDisk() is { Name.Length: > 0 });
         int round = 0;
         bool writing = false;
         string? TypedAddress() => custom.IsChecked == true && typed.Text.Trim() is { Length: > 0 } a ? a : null;
@@ -282,7 +288,15 @@ public static class NewMachineDialog
         custom.Checked += (_, _) => { typed.IsEnabled = true; RefreshIdentity(); };
         fromId.Checked += (_, _) => { typed.IsEnabled = false; RefreshIdentity(); };
         void AskProm() { SetProm(null); promRow.Visibility = NeedsProm() ? Visibility.Visible : Visibility.Collapsed; Sync(); }
-        promChoose.Click += async (_, _) => { if (await PathPicker.PickFileAsync() is { } p) { SetProm(p); Sync(); } };
+        promChoose.Click += async (_, _) =>
+        {
+            if (await PathPicker.PickFileAsync() is not { } path) return;
+            SetProm(path);
+            ++asked;
+            loadingDisks = false;
+            SyncReady();
+            Sync();
+        };
         engine.SelectionChanged += (_, _) =>
         {
             if (switching || engine.SelectedIndex < 0) return;
@@ -352,7 +366,7 @@ public static class NewMachineDialog
             FillDisks(useImage ? OrigamiDiskChoice.Image : pick is null ? null : OrigamiDiskChoice.Ready);
             switching = false;
             AskProm();
-            if (pick is null) SyncReady();
+            SyncReady();
             SuggestName(offering.Product);
             RefreshIdentity();
             SyncRetry();
@@ -428,7 +442,9 @@ public static class NewMachineDialog
             Show(status, "Checking for ready-made disks…");
             try
             {
-                picks = (await core.NewMachinePicksAsync()).Where(p => offerings.Any(o => NewMachine.Matches(p, o))).ToList();
+                var refresh = await core.NewMachinePicksAsync();
+                catalogueFault = !refresh.Fetched;
+                picks = refresh.Entries.Where(p => offerings.Any(o => NewMachine.Matches(p, o))).ToList();
                 recommendations.Fill(picks.Select((p, i) =>
                 {
                     var header = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = p.Title, TextWrapping = TextWrapping.Wrap } } };
@@ -437,16 +453,21 @@ public static class NewMachineDialog
                     return ((UIElement)header, "new.pick." + p.Offering);
                 }));
                 if (!manualSelection && picks.Count > 0) recommendations.SelectedIndex = 0;
-                Show(status, modelIndex < 0 && picks.Count == 0 ? "Choose a model from All machines." : null);
+                Show(status, catalogueFault ? "Connect to the internet to refresh ready-made disks."
+                    : modelIndex < 0 && picks.Count == 0 ? "Choose a model from All machines." : null);
             }
             catch (Exception)
             {
                 catalogueFault = true;
-                Show(status, modelIndex < 0 ? "Connect to the internet to see ready-made disks." : null);
+                Show(status, modelIndex < 0 ? "Connect to the internet to refresh ready-made disks." : null);
             }
             finally { loadingPicks = false; SyncRetry(); }
         }
-        retry.Click += (_, _) => { if (modelIndex >= 0) SyncReady(); else LoadPicks(); };
+        retry.Click += (_, _) =>
+        {
+            if (modelIndex >= 0) SyncReady();
+            if (image is null) LoadPicks();
+        };
         diskDetails.Visibility = Visibility.Collapsed;
         if (image is not null)
         {

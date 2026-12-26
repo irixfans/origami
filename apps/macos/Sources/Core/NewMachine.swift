@@ -28,6 +28,8 @@ final class NewMachineModel: ObservableObject {
     @Published private(set) var offerings: [OrigamiOffering] = []
     @Published private(set) var picks: [OrigamiNewMachinePick] = []
     private var loadingPicks = false
+    @Published private var picksProblem: String?
+    var catalogueProblem: String? { readyProblem ?? picksProblem }
     private var preferredDisk: String?
     private var suggestedName = ""
     private var selecting = false
@@ -91,13 +93,15 @@ final class NewMachineModel: ObservableObject {
     @Published private(set) var creating = false
     @Published private(set) var loading = true
     private let app: AppModel
-    private let readyLookup: @Sendable (OrigamiCore, String, String) throws -> [OrigamiReadyDisk]
+    private let readyLookup: @Sendable (OrigamiCore, String, String, String?) throws -> OrigamiReadyDiskRefresh
     /// The boot PROM file the person picked, for a model whose PROM nobody can download.
-    @Published var bootProm: String?
+    @Published var bootProm: String? {
+        didSet { if bootProm != oldValue, bootProm != nil { loadReady() } }
+    }
     var needsProm: Bool { offerings.indices.contains(selected) && offerings[selected].firmware == .userSupplied }
 
-    init(app: AppModel, readyLookup: @escaping @Sendable (OrigamiCore, String, String) throws -> [OrigamiReadyDisk] = {
-        try $0.readyDisksFor(offering: $1, engine: $2)
+    init(app: AppModel, readyLookup: @escaping @Sendable (OrigamiCore, String, String, String?) throws -> OrigamiReadyDiskRefresh = {
+        try $0.chooserDisks(offering: $1, engine: $2, bootProm: $3)
     }) {
         self.app = app
         self.readyLookup = readyLookup
@@ -119,7 +123,7 @@ final class NewMachineModel: ObservableObject {
     var sheetHeight: CGFloat {
         var height: CGFloat = 330 + 68 * CGFloat(picks.count)
         if needsProm { height += 44 }
-        if readyProblem != nil { height += 56 }
+        if catalogueProblem != nil { height += 56 }
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }
@@ -188,20 +192,22 @@ final class NewMachineModel: ObservableObject {
     private func loadReady(seed: OrigamiReadyDisk? = nil) {
         guard let core = app.host?.core, offerings.indices.contains(selected) else { return }
         asked += 1
-        let turn = asked, offering = offerings[selected], lookup = readyLookup
+        let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
         readyDisks = seed.map { [$0] } ?? []
         readyPick = 0
         readyProblem = nil
         readyLoading = true
         useDefaultDisk()
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try lookup(core, offering.id, offering.engine) }
+            let result = Result { try lookup(core, offering.id, offering.engine, prom) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard turn == self.asked else { return }
                     self.readyLoading = false
                     switch result {
-                    case .success(let found):
+                    case .success(let refresh):
+                        let found = refresh.entries
+                        self.readyProblem = refresh.fetched ? nil : "Connect to the internet to refresh ready-made disks."
                         self.readyDisks = found
                         let preferred = self.preferredDisk
                         self.readyPick = found.firstIndex { $0.name == preferred } ?? 0
@@ -210,6 +216,7 @@ final class NewMachineModel: ObservableObject {
                             self.diskExpanded = true
                         }
                     case .failure:
+                        self.readyDisks = []
                         self.readyProblem = "Connect to the internet to download it."
                     }
                     self.useDefaultDisk()
@@ -224,14 +231,16 @@ final class NewMachineModel: ObservableObject {
     }
 
     private func loadPicks() {
-        guard !loadingPicks, picks.isEmpty, let core = app.host?.core else { return }
+        guard !loadingPicks, let core = app.host?.core else { return }
         loadingPicks = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = (try? core.newMachinePicks()) ?? []
+            let refresh = try? core.chooserPicks()
+            let found = refresh?.entries ?? []
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.loadingPicks = false
                     self.picks = found
+                    self.picksProblem = refresh?.fetched == true ? nil : "Connect to the internet to refresh ready-made disks."
                     if !self.selectedByPerson, self.name.isEmpty, !self.diskTouched, let first = found.first {
                         self.choose(first)
                     }
@@ -242,7 +251,7 @@ final class NewMachineModel: ObservableObject {
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var canCreate: Bool {
-        !trimmedName.isEmpty && !creating && offerings.indices.contains(selected) && (!needsProm || bootProm != nil) && (disk != .image || image.ready) && (disk != .ready || readyDisks.indices.contains(readyPick)) && identityProblem == nil
+        !trimmedName.isEmpty && !creating && offerings.indices.contains(selected) && (!needsProm || bootProm != nil) && (disk != .image || image.ready) && (disk != .ready || !readyLoading && readyDisks.indices.contains(readyPick)) && identityProblem == nil
     }
 
     /// Why the ID or address cannot be used, in the core's words.

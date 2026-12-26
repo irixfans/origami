@@ -174,8 +174,12 @@ public sealed class UniffiCoreClient : ICoreClient
     public IReadOnlyList<Offering> Catalogue() => _core.Catalogue()
         .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms)).ToList();
 
-    public Task<IReadOnlyList<MachinePick>> NewMachinePicksAsync() => Task.Run<IReadOnlyList<MachinePick>>(() =>
-        _core.NewMachinePicks().Select(p => new MachinePick(p.Offering, p.Engine, p.Title, p.Detail, ToReadyDisk(p.Disk))).ToList());
+    public Task<ReadyRefresh<MachinePick>> NewMachinePicksAsync() => Task.Run(() =>
+    {
+        var refresh = _core.ChooserPicks();
+        return new ReadyRefresh<MachinePick>(refresh.Entries.Select(p =>
+            new MachinePick(p.Offering, p.Engine, p.Title, p.Detail, ToReadyDisk(p.Disk))).ToList(), refresh.Fetched);
+    });
 
     public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 
@@ -235,6 +239,12 @@ public sealed class UniffiCoreClient : ICoreClient
     });
 
     static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label);
+
+    public Task<ReadyRefresh<ReadyDisk>> ChooserDisksAsync(string offeringId, string engine, string? bootProm) => Task.Run(() =>
+    {
+        var refresh = _core.ChooserDisks(offeringId, engine, bootProm);
+        return new ReadyRefresh<ReadyDisk>(refresh.Entries.Select(ToReadyDisk).ToList(), refresh.Fetched);
+    });
 
     public Task<IReadOnlyList<ReadyDisk>> ReadyDisksAsync(string offeringId, string? engine = null) => Task.Run<IReadOnlyList<ReadyDisk>>(() =>
         _core.ReadyDisksFor(offeringId, engine).Select(ToReadyDisk).ToList());

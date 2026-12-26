@@ -3,6 +3,8 @@ namespace Origami.Logic;
 /// <summary>One catalogue entry: a machine the core can create.</summary>
 public sealed record Offering(string Id, string Engine, string Product, string Topology, int Nodes, int Cpus, bool RunsIrix = true, string Label = "", bool NeedsProm = false, string Family = "", string SearchTerms = "");
 
+public sealed record ReadyRefresh<T>(IReadOnlyList<T> Entries, bool Fetched);
+
 public sealed record MachinePick(string Offering, string Engine, string Title, string Detail, ReadyDisk Disk);
 
 /// <summary>What the New Machine sheet shows, matching the Linux app.</summary>

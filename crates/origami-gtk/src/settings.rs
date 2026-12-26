@@ -2159,12 +2159,18 @@ fn new_machine_dialog(
     disk_group.add(&disk_details);
     let retry = adw::ActionRow::builder()
         .title("Try again")
-        .subtitle("Connect to the internet to download it.")
+        .subtitle("Connect to the internet to refresh ready-made disks.")
         .activatable(true)
         .visible(false)
         .build();
     retry.set_widget_name("new.disk-retry");
     disk_group.add(&retry);
+    let picks_fault = Rc::new(std::cell::Cell::new(false));
+    let disks_fault = Rc::new(std::cell::Cell::new(false));
+    let show_retry = {
+        let (retry, picks, disks) = (retry.clone(), picks_fault.clone(), disks_fault.clone());
+        Rc::new(move || retry.set_visible(picks.get() || disks.get()))
+    };
     let labels = origami_core::facade::disk_labels();
     let choice = Rc::new(std::cell::Cell::new(DiskChoice::Install));
     let mut radios: Vec<(DiskChoice, adw::ActionRow, gtk::CheckButton)> = Vec::new();
@@ -2309,18 +2315,6 @@ fn new_machine_dialog(
         combo.connect_selected_notify(move |_| again());
         engine.connect_selected_notify(move |_| ask());
     }
-    {
-        let (parent, prom, ready) = (parent.clone(), prom.clone(), ready.clone());
-        prom_row.connect_activated(move |row| {
-            let (row, prom, ready) = (row.clone(), prom.clone(), ready.clone());
-            disks::pick_path(&parent, UiString::ChooseTheBootProm.text(), move |file| {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                row.set_subtitle(&name);
-                *prom.borrow_mut() = Some(file);
-                ready();
-            });
-        });
-    }
     // The preview follows the model, the engine and what is typed in Advanced.
     let refresh = {
         let (app, identity, offerings, engine, combo, ready) = (
@@ -2440,7 +2434,7 @@ fn new_machine_dialog(
         Rc::new(move || {
             let at = radios
                 .iter()
-                .find(|(_, row, _)| row.is_visible())
+                .find(|(_, row, _)| row.is_visible() && row.is_sensitive())
                 .map(|(_, _, r)| r.clone());
             auto.set(true);
             if let Some(r) = at {
@@ -2475,12 +2469,13 @@ fn new_machine_dialog(
             ready_chosen.clone(),
             ready.clone(),
         );
-        let (retry, disk_details, set_default, disk_summary) = (
-            retry.clone(),
+        let (disk_details, set_default, disk_summary) = (
             disk_details.clone(),
             set_default.clone(),
             disk_summary.clone(),
         );
+        let (prom, disks_fault, show_retry) =
+            (prom.clone(), disks_fault.clone(), show_retry.clone());
         Rc::new(move |combo: &adw::ComboRow| {
             let Some(offering) = offerings.borrow().get(combo.selected() as usize).cloned() else {
                 return;
@@ -2488,6 +2483,7 @@ fn new_machine_dialog(
             install_row.set_visible(offering.runs_irix);
             asked.set(asked.get() + 1);
             let (turn, core) = (asked.get(), app.core.clone());
+            let prom = prom.borrow().clone();
             ready_chosen.set(false);
             ready();
             let (
@@ -2511,26 +2507,27 @@ fn new_machine_dialog(
                 ready_chosen.clone(),
                 ready.clone(),
             );
-            let (retry, disk_details, preferred_disk, set_default, disk_summary) = (
-                retry.clone(),
+            let (disk_details, preferred_disk, set_default, disk_summary) = (
                 disk_details.clone(),
                 preferred_disk.clone(),
                 set_default.clone(),
                 disk_summary.clone(),
             );
+            let (disks_fault, show_retry) = (disks_fault.clone(), show_retry.clone());
             glib::spawn_future_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
-                    core.ready_disks_for(&offering.id, Some(&offering.engine))
+                    core.chooser_disks(&offering.id, &offering.engine, prom.as_deref())
                 })
                 .await;
                 if turn != asked.get() {
                     return;
                 }
                 let (found, failed) = match result {
-                    Ok(Ok(found)) => (found, false),
+                    Ok(Ok(refresh)) => (refresh.entries, !refresh.fetched),
                     _ => (Vec::new(), true),
                 };
-                retry.set_visible(failed);
+                disks_fault.set(failed);
+                show_retry();
                 ready_row.set_visible(failed || !found.is_empty());
                 let selected = preferred_disk
                     .borrow()
@@ -2538,6 +2535,7 @@ fn new_machine_dialog(
                     .and_then(|preferred| found.iter().position(|disk| &disk.name == preferred))
                     .unwrap_or(0);
                 ready_chosen.set(found.get(selected).is_some());
+                ready_row.set_sensitive(ready_chosen.get());
                 let labels = gtk::StringList::new(
                     &found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
                 );
@@ -2571,6 +2569,24 @@ fn new_machine_dialog(
         let (combo, refresh) = (combo.clone(), refresh_disks.clone());
         engine.connect_selected_notify(move |_| refresh(&combo));
     }
+    {
+        let (parent, prom, combo, refresh) = (
+            parent.clone(),
+            prom.clone(),
+            combo.clone(),
+            refresh_disks.clone(),
+        );
+        prom_row.connect_activated(move |row| {
+            let (row, prom, combo, refresh) =
+                (row.clone(), prom.clone(), combo.clone(), refresh.clone());
+            disks::pick_path(&parent, UiString::ChooseTheBootProm.text(), move |file| {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                row.set_subtitle(&name);
+                *prom.borrow_mut() = Some(file);
+                refresh(&combo);
+            });
+        });
+    }
     if image.is_none() {
         let (app, combo, name, all_machines) = (
             app.clone(),
@@ -2581,6 +2597,7 @@ fn new_machine_dialog(
         let (group, touched, used_browser) =
             (picks_group.clone(), touched.clone(), used_browser.clone());
         let loading = Rc::new(std::cell::Cell::new(false));
+        let rows = Rc::new(RefCell::new(Vec::<adw::ActionRow>::new()));
         let load_picks = Rc::new(move || {
             if loading.replace(true) {
                 return;
@@ -2608,13 +2625,20 @@ fn new_machine_dialog(
                 select_model.clone(),
                 picked_radio.clone(),
             );
+            let (rows, picks_fault, show_retry) =
+                (rows.clone(), picks_fault.clone(), show_retry.clone());
             glib::spawn_future_local(async move {
-                let Ok(Ok(picks)) =
-                    gtk::gio::spawn_blocking(move || core.new_machine_picks()).await
-                else {
-                    loading.set(false);
-                    return;
+                let result = gtk::gio::spawn_blocking(move || core.chooser_picks()).await;
+                loading.set(false);
+                let (picks, failed) = match result {
+                    Ok(Ok(refresh)) => (refresh.entries, !refresh.fetched),
+                    _ => (Vec::new(), true),
                 };
+                picks_fault.set(failed);
+                show_retry();
+                for row in rows.borrow_mut().drain(..) {
+                    group.remove(&row);
+                }
                 let mut first: Option<gtk::CheckButton> = None;
                 for pick in picks {
                     let radio = gtk::CheckButton::builder()
@@ -2641,6 +2665,7 @@ fn new_machine_dialog(
                     }
                     group.add(&row);
                     group.set_visible(true);
+                    rows.borrow_mut().push(row);
                     let (combo, touched, used_browser) =
                         (combo.clone(), touched.clone(), used_browser.clone());
                     let (preferred_disk, refresh_disks, set_default, select_model) = (

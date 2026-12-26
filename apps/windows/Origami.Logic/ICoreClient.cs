@@ -26,7 +26,7 @@ public interface ICoreClient : IDisposable
 
     /// <summary>What can be created. The first call may start an engine's program: call it off the UI thread.</summary>
     IReadOnlyList<Offering> Catalogue();
-    Task<IReadOnlyList<MachinePick>> NewMachinePicksAsync();
+    Task<ReadyRefresh<MachinePick>> NewMachinePicksAsync();
     Task<string> SuggestedMachineNameAsync(string model);
     /// <summary>Creates a machine from an offering and returns its key; the core fetches any firmware. <paramref name="engine"/> null takes the first engine that offers it.</summary>
     /// <param name="disk">The system disk to start with; a copy reports <paramref name="progress"/> and stops when <paramref name="ct"/> is cancelled, leaving a machine with no disk.</param>
@@ -37,6 +37,7 @@ public interface ICoreClient : IDisposable
     /// <summary>Whether a file can be attached and what a copy needs. <paramref name="machineKey"/> is the machine it is for; without it the library folder stands in.</summary>
     Task<DiskImageCheck> CheckDiskImageAsync(string path, string? machineKey);
     /// <summary>The ready-made disks that fit an offering. Asks the disk server, or uses its last list: off the UI thread.</summary>
+    Task<ReadyRefresh<ReadyDisk>> ChooserDisksAsync(string offeringId, string engine, string? bootProm);
     Task<IReadOnlyList<ReadyDisk>> ReadyDisksAsync(string offeringId, string? engine = null);
     /// <summary>The disks downloaded so far.</summary>
     IReadOnlyList<CachedDisk> CachedDisks();
