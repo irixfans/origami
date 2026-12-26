@@ -15,7 +15,10 @@ pub struct Disk {
     pub url: String,
     pub sha256: String,
     pub size: u64,
-    /// The IRIX release.
+    /// Operating system name; omitted in older catalogues, which carry IRIX.
+    #[serde(default)]
+    pub os: Option<String>,
+    /// The OS release.
     pub version: String,
     /// The board, which tells apart disks for one product such as the Indigo2.
     pub board: String,
@@ -690,12 +693,31 @@ mod tests {
         assert!(disks[0].games.is_empty());
     }
 
+    #[test]
+    fn the_index_reads_optional_os_and_defaults_to_none() {
+        let sha = "a".repeat(64);
+        let without = entry("irix/a.chd", &sha);
+        let with_linux = without.replace(
+            r#""version":"6.5.22""#,
+            r#""os":"Linux","version":"2026.1""#,
+        );
+        let disks = parse(
+            &format!(r#"{{"format":1,"disks":[{without},{with_linux}]}}"#),
+            BASE,
+        )
+        .unwrap();
+        assert_eq!(disks.len(), 2);
+        assert_eq!(disks[0].os, None);
+        assert_eq!(disks[1].os.as_deref(), Some("Linux"));
+    }
+
     fn disk(sha: &str) -> Disk {
         Disk {
             name: "irix/a.chd".into(),
             url: format!("{BASE}irix/a.chd"),
             sha256: sha.into(),
             size: 3,
+            os: None,
             version: "6.5.22".into(),
             board: "ip30".into(),
             machines: vec!["octane".into()],

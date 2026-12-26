@@ -495,7 +495,6 @@
 "Copy it into the machine's folder (recommended)"
 "Empty disk"
 "IRIX installed and ready to start."
-"IRIX release"
 "IRIX {}"
 "Install IRIX from discs"
 "Keep changes apart"
@@ -509,6 +508,7 @@
 "QFIxfb"
 "Ready-made IRIX disk"
 "Ready-made disk"
+"Release"
 "Save into the image"
 "Start with an empty disk and run the install assistant."
 "The copy stopped because the disk is full. The partial file was deleted."
@@ -987,7 +987,7 @@
 "Checking the download"
 "Checking {}"
 "Downloading {} of {}"
-"IRIX {}{with}"
+"IRIX"
 "That disk is not for the machine you chose. Pick the disk again."
 "The check was cancelled."
 "The download needs {} and the download folder has {} free"
@@ -995,6 +995,7 @@
 "The machine's copy needs {} and the library folder has {} free"
 "no ready-made disk {name}"
 "the download was cancelled"
+"{os} {version}{with}"
 "{} ({file})"
 
 == origami-core/src/facade/rename.rs

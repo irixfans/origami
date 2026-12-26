@@ -155,7 +155,7 @@ pub fn disk_labels() -> DiskLabels {
         keep: list(&["Keep changes apart", "Save into the image"]),
         same_kind: "Use a disk made for the same kind of machine.".into(),
         ready: "Ready-made disk".into(),
-        release: "IRIX release".into(),
+        release: "Release".into(),
         default_gb: 4,
     }
 }

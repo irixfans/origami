@@ -607,7 +607,7 @@ disk labels: DiskLabels {
     ],
     same_kind: "Use a disk made for the same kind of machine.",
     ready: "Ready-made disk",
-    release: "IRIX release",
+    release: "Release",
     default_gb: 4,
 }
 size 0: "0 MB"

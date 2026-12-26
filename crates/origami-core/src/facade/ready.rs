@@ -12,7 +12,7 @@ use std::path::PathBuf;
 pub struct ReadyDisk {
     /// Pass to `SystemDisk::Ready`.
     pub name: String,
-    /// The IRIX release.
+    /// The OS release.
     pub version: String,
     pub bytes: u64,
     /// Already downloaded, so Create needs no download.
@@ -38,12 +38,22 @@ fn fits(disk: &ready::Disk, machine: (&str, &str)) -> bool {
 
 /// The release, with a mark when the disk adds games to its base disk.
 fn release_label(d: &ready::Disk) -> String {
+    let os =
+        d.os.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("IRIX");
+    let version = d.version.trim();
     let with = if d.games.is_empty() {
         ""
     } else {
         " with games"
     };
-    format!("IRIX {}{with}", d.version)
+    if version.is_empty() {
+        format!("{os}{with}")
+    } else {
+        format!("{os} {version}{with}")
+    }
 }
 
 /// The list label, such as `IRIX 6.5.22, 835 MB`.
@@ -290,6 +300,7 @@ mod tests {
             url: String::new(),
             sha256: String::new(),
             size: 1,
+            os: None,
             version: "6.5.22".into(),
             board: board.into(),
             machines: machines.iter().map(|m| m.to_string()).collect(),
@@ -350,6 +361,32 @@ mod tests {
             ready_label(&games, true),
             "IRIX 6.5.22 with games, 1.5 GB, downloaded"
         );
+    }
+
+    #[test]
+    fn release_label_defaults_to_irix_and_uses_explicit_os() {
+        let irix = disk("ip30", &["octane2"]);
+        assert_eq!(release_label(&irix), "IRIX 6.5.22");
+        let linux = ready::Disk {
+            os: Some("Linux".into()),
+            version: "Debian 12".into(),
+            size: 2_000_000_000,
+            ..disk("ia64", &["altix350"])
+        };
+        assert_eq!(release_label(&linux), "Linux Debian 12");
+        assert_eq!(ready_label(&linux, false), "Linux Debian 12, 2.0 GB");
+        let bare = ready::Disk {
+            os: Some("Linux".into()),
+            version: "  ".into(),
+            ..linux.clone()
+        };
+        assert_eq!(release_label(&bare), "Linux");
+        let blank_os = ready::Disk {
+            os: Some("  ".into()),
+            version: " 6.5.22 ".into(),
+            ..linux
+        };
+        assert_eq!(release_label(&blank_os), "IRIX 6.5.22");
     }
 
     #[test]

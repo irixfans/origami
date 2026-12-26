@@ -7,7 +7,7 @@ use super::*;
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiReadyDisk {
     pub name: String,
-    /// The IRIX release.
+    /// The OS release.
     pub version: String,
     pub bytes: u64,
     /// Already downloaded, so Create needs no download.
