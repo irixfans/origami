@@ -331,6 +331,22 @@ impl BaseIdentity {
     }
 }
 
+/// Remove QEMU's overlays without guest data from the copied machine `copy`. The next
+/// start makes them again, also when iris has written to their images since.
+pub fn drop_empty_overlays(copy: &Path) -> Result<()> {
+    let folders = match std::fs::read_dir(copy.join("state/overlays")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        folders => folders?,
+    };
+    for folder in folders {
+        let folder = folder?.path();
+        if crate::is_empty_overlay(&folder.join("disk.qcow2")) {
+            std::fs::remove_dir_all(folder)?;
+        }
+    }
+    Ok(())
+}
+
 /// Refuse multiple attachments of the same underlying protected base.
 pub fn check_unique(paths: &[PathBuf]) -> Result<()> {
     let mut seen = std::collections::HashSet::new();

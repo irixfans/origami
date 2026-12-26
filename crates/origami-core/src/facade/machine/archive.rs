@@ -936,6 +936,20 @@ mod tests {
         .unwrap();
         let writes = "state/disks/disk-1.raw.overlay";
         fs::write(source.join(writes), b"guest writes").unwrap();
+        // QEMU's overlay without guest data, made before iris wrote to the image,
+        // and one that a start was stopped while removing.
+        let slot = origami_machine::sha256_hex(b"0:1");
+        let empty = format!("state/overlays/{slot}");
+        let mut qcow2 = [0; 80];
+        qcow2[..4].copy_from_slice(b"QFI\xfb");
+        (qcow2[39], qcow2[47]) = (1, 72);
+        for folder in [&empty, "state/overlay.outdated"] {
+            fs::create_dir_all(source.join(folder)).unwrap();
+            fs::write(source.join(folder).join("disk.qcow2"), qcow2).unwrap();
+        }
+        let old = serde_json::to_string(&identity).unwrap();
+        let old = old.replace(r#""sha256":""#, r#""sha256":"0"#);
+        fs::write(source.join(&empty).join("base.json"), old).unwrap();
         let exported = root.path().join("staged/Indy");
         assert_eq!(
             machine.export_snapshot(&exported).unwrap().wait(None),
@@ -955,6 +969,7 @@ mod tests {
                 .unwrap();
         assert!(rebound.matches(&restored.join("drives/disk.raw")).unwrap());
         assert_eq!(fs::read(restored.join(writes)).unwrap(), b"guest writes");
+        assert!(!restored.join(empty).exists());
     }
 
     #[test]

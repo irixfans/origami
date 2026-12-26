@@ -121,6 +121,8 @@ impl Core {
                     model.engine = file.engine.clone();
                     origami_machine::write_machine(&stage, &file).map_err(CoreError::machine)?;
                 }
+                origami_machine::protected_media::drop_empty_overlays(&stage)
+                    .map_err(CoreError::machine)?;
                 rebind_overlays(&file, &stage, &destination, engine.as_ref(), control)?;
                 let machines = inner.describe(index)?;
                 let missing_external = file.drive.iter().any(|drive| {

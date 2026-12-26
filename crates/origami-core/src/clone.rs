@@ -169,6 +169,7 @@ fn rebind_overlays_and_receipts(
     final_dst: &Path,
     drive_images: &[String],
 ) -> Result<()> {
+    origami_machine::protected_media::drop_empty_overlays(stage)?;
     let mut receipt_targets: HashSet<PathBuf> = HashSet::new();
     for image in drive_images {
         let p = Path::new(image);
@@ -626,11 +627,24 @@ mod tests {
         let file_of = |dir: &Path| fs::File::options().write(true).open(dir.join(chip));
         file_of(&src).unwrap().set_modified(saved).unwrap();
 
+        // An overlay without guest data, whose image iris has written to since.
+        let empty = src.join("state/overlays/empty");
+        create_private_dir(&empty).unwrap();
+        let mut qcow2 = [0; 80];
+        qcow2[..4].copy_from_slice(b"QFI\xfb");
+        (qcow2[39], qcow2[47]) = (1, 72);
+        fs::write(empty.join("disk.qcow2"), qcow2).unwrap();
+        let record = fs::read_to_string(slot.join("base.json")).unwrap();
+        let old = record.replace(r#""sha256":""#, r#""sha256":"0"#);
+        assert_ne!(old, record);
+        fs::write(empty.join("base.json"), old).unwrap();
+
         // Clone with fresh MAC, then verify it survives removing src.
         clone_machine(&engine, &src, &dst, false).unwrap();
         let copied = file_of(&dst).unwrap().metadata().unwrap();
         assert_eq!(copied.modified().unwrap(), saved);
         assert_eq!(engine.rebound.lock().unwrap().len(), 1);
+        assert!(!dst.join("state/overlays/empty").exists() && empty.exists());
         let cloned_file = read_machine(&dst).unwrap();
         assert_ne!(cloned_file.identity.as_ref().unwrap().mac, old_mac);
         file.drive[0].image = "drives/disk.raw".into();

@@ -84,6 +84,7 @@
 
 == origami-core/src/clone.rs
 "LS123"
+"QFIxfb"
 "SGI"
 "SGI-1"
 "ST39103LC"
