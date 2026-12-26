@@ -19,6 +19,8 @@ pub struct ReadyDisk {
     pub cached: bool,
     /// What to show in the list, such as `IRIX 6.5.22, 835 MB`.
     pub label: String,
+    /// Sign-in guidance when the publisher verified this exact disk.
+    pub login_hint: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +136,22 @@ fn ready_label(d: &ready::Disk, cached: bool) -> String {
     )
 }
 
+fn login_hint(disk: &ready::Disk) -> Option<String> {
+    let login = disk.login.as_ref()?;
+    let screen = match login.screen {
+        ready::LoginScreen::Greeter => "the sign-in screen",
+        ready::LoginScreen::Console => "the console",
+    };
+    let password = match login.password {
+        ready::LoginPassword::None => "There is no password.",
+        ready::LoginPassword::Required => "A password is required.",
+    };
+    Some(format!(
+        "At {screen}, sign in as {}. {password}",
+        login.user
+    ))
+}
+
 fn ready_disk(disk: &ready::Disk, cache: &ready::Cache) -> ReadyDisk {
     let cached = cache.cached_path(disk).is_some();
     ReadyDisk {
@@ -142,6 +160,7 @@ fn ready_disk(disk: &ready::Disk, cache: &ready::Cache) -> ReadyDisk {
         bytes: disk.size,
         cached,
         label: ready_label(disk, cached),
+        login_hint: login_hint(disk),
     }
 }
 
@@ -597,6 +616,35 @@ mod tests {
             board: board.into(),
             machines: machines.iter().map(|m| m.to_string()).collect(),
             games: Vec::new(),
+            login: None,
+        }
+    }
+
+    #[test]
+    fn ready_disks_describe_only_their_verified_sign_in() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = ready::Cache::new(root.path());
+        let mut item = disk("ip30", &["octane2"]);
+        assert_eq!(ready_disk(&item, &cache).login_hint, None);
+
+        for (screen, at) in [
+            (ready::LoginScreen::Greeter, "the sign-in screen"),
+            (ready::LoginScreen::Console, "the console"),
+        ] {
+            for (password, status) in [
+                (ready::LoginPassword::None, "There is no password."),
+                (ready::LoginPassword::Required, "A password is required."),
+            ] {
+                item.login = Some(ready::DiskLogin {
+                    user: "operator".into(),
+                    screen,
+                    password,
+                });
+                assert_eq!(
+                    ready_disk(&item, &cache).login_hint,
+                    Some(format!("At {at}, sign in as operator. {status}"))
+                );
+            }
         }
     }
 

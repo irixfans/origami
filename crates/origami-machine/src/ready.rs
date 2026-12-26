@@ -27,6 +27,56 @@ pub struct Disk {
     /// The games a disk adds to its base disk; empty on a base disk.
     #[serde(default, rename = "contents", deserialize_with = "games_of")]
     pub games: Vec<String>,
+    #[serde(default, deserialize_with = "verified_login")]
+    pub login: Option<DiskLogin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskLogin {
+    pub user: String,
+    pub password: LoginPassword,
+    pub screen: LoginScreen,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LoginPassword {
+    None,
+    Required,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum LoginScreen {
+    Greeter,
+    Console,
+}
+
+fn verified_login<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<DiskLogin>, D::Error> {
+    #[derive(Deserialize)]
+    struct Entry {
+        user: String,
+        password: LoginPassword,
+        screen: LoginScreen,
+        verified: String,
+    }
+
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value::<Entry>(value)
+        .ok()
+        .and_then(|entry| {
+            let account = |c: u8| c.is_ascii_alphanumeric() || b"_.-".contains(&c);
+            (!entry.verified.trim().is_empty()
+                && !entry.user.is_empty()
+                && entry.user.bytes().all(account))
+            .then_some(DiskLogin {
+                user: entry.user,
+                password: entry.password,
+                screen: entry.screen,
+            })
+        }))
 }
 
 /// The `games` list of a disk's `contents`; anything else reads as no games.
@@ -575,6 +625,61 @@ mod tests {
     }
 
     #[test]
+    fn invalid_or_unverified_login_leaves_the_disk_in_the_index() {
+        use serde_json::json;
+
+        let legacy: serde_json::Value =
+            serde_json::from_str(&entry("irix/example.chd", &"a".repeat(64))).unwrap();
+        let complete = json!({"user": "operator", "password": "none", "screen": "greeter", "verified": "recipe-1"});
+        let invalid = [
+            None,
+            Some(serde_json::Value::Null),
+            Some(json!([])),
+            Some(json!({"user": "operator", "password": "none", "screen": "greeter"})),
+            Some(
+                json!({"user": "operator", "password": "unknown", "screen": "greeter", "verified": "recipe-1"}),
+            ),
+            Some(
+                json!({"user": "operator", "password": "none", "screen": "unknown", "verified": "recipe-1"}),
+            ),
+            Some(
+                json!({"user": "operator", "password": "none", "screen": "greeter", "verified": " "}),
+            ),
+            Some(
+                json!({"user": "bad name", "password": "none", "screen": "greeter", "verified": "recipe-1"}),
+            ),
+        ];
+        let listed = |login: Option<serde_json::Value>| {
+            let mut item = legacy.clone();
+            if let Some(login) = login {
+                item["login"] = login;
+            }
+            parse(&json!({"format": 1, "disks": [item]}).to_string(), BASE)
+                .unwrap()
+                .remove(0)
+        };
+        for login in invalid {
+            assert!(listed(login).login.is_none());
+        }
+        let mut console = complete.clone();
+        console["password"] = json!("required");
+        console["screen"] = json!("console");
+        for (login, password, screen) in [
+            (complete, LoginPassword::None, LoginScreen::Greeter),
+            (console, LoginPassword::Required, LoginScreen::Console),
+        ] {
+            assert_eq!(
+                listed(Some(login)).login,
+                Some(DiskLogin {
+                    user: "operator".into(),
+                    password,
+                    screen
+                })
+            );
+        }
+    }
+
+    #[test]
     fn cache_check_reports_unreadable_directory_and_missing_catalogue() {
         let root = tempfile::tempdir().unwrap();
         let cache = Cache::new(root.path());
@@ -747,6 +852,7 @@ mod tests {
             board: "ip30".into(),
             machines: vec!["octane".into()],
             games: Vec::new(),
+            login: None,
         }
     }
 

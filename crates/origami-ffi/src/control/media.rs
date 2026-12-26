@@ -14,6 +14,8 @@ pub struct OrigamiReadyDisk {
     pub cached: bool,
     /// What to show in the list, such as `IRIX 6.5.22, 835 MB`.
     pub label: String,
+    #[uniffi(default = None)]
+    pub login_hint: Option<String>,
 }
 
 impl From<f::ReadyDisk> for OrigamiReadyDisk {
@@ -24,6 +26,7 @@ impl From<f::ReadyDisk> for OrigamiReadyDisk {
             bytes: disk.bytes,
             cached: disk.cached,
             label: disk.label,
+            login_hint: disk.login_hint,
         }
     }
 }
