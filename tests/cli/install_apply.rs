@@ -159,10 +159,17 @@ fn the_guest_network_reaches_install_serve() {
         Duration::from_secs(20),
         || fake_log(&machine).contains(&"netdev net0 connected".to_string()),
     );
-    let log = fs::read_dir(&logs)
-        .unwrap()
-        .flatten()
-        .find_map(|entry| fs::read_to_string(entry.path().join("server.log")).ok())
-        .unwrap();
-    assert!(log.contains("peer connected"), "{log}");
+    let peer_connected = || {
+        fs::read_dir(&logs)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| fs::read_to_string(entry.path().join("server.log")).ok())
+            .any(|log| log.contains("peer connected"))
+    };
+    wait_until(
+        "Instigator to log peer connection",
+        Duration::from_secs(20),
+        peer_connected,
+    );
 }

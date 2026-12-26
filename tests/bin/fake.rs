@@ -837,21 +837,16 @@ fn connect(endpoint: &Endpoint) -> io::Result<Connection> {
 /// Serve the clients of `listener` with `serve`, one at a time as QEMU's
 /// socket chardev does: a second client connects into the backlog and gets
 /// nothing until the first leaves.
-fn accept_loop(listener: Listener, serve: impl Fn(TcpStream) + Send + Sync + 'static) {
+fn accept_loop(listener: Listener, serve: impl Fn(Sock) + Send + Sync + 'static) {
     match listener {
         Listener::Tcp(listener) => {
             for stream in listener.incoming().flatten() {
-                serve(stream);
+                serve(Sock::Tcp(stream));
             }
         }
         Listener::Unix(listener) => {
-            // Only the console chardev carries a script; hold the others open.
             for stream in listener.incoming().flatten() {
-                thread::spawn(move || {
-                    let mut stream = stream;
-                    let mut sink = [0u8; 4096];
-                    while stream.read(&mut sink).is_ok_and(|count| count > 0) {}
-                });
+                serve(Sock::Unix(stream));
             }
         }
     }
@@ -1562,6 +1557,10 @@ fn instigator(args: &[String]) -> Result<(), String> {
                 }
                 std::process::exit(7);
             }
+            // Instigator 0.6.0 does not replace a socket that is already there.
+            if matches!(&endpoint, Endpoint::Unix { path, .. } if path.exists()) {
+                return Err("cannot listen: address already in use".into());
+            }
             let listener = bind(&endpoint).map_err(|error| format!("cannot listen: {error}"))?;
             let lifetime = Duration::from_secs(switches.number("lifetime").unwrap_or(120));
             thread::spawn(move || {
@@ -1575,6 +1574,7 @@ fn instigator(args: &[String]) -> Result<(), String> {
             let _ = io::stdout().flush();
             accept_loop(listener, |stream| {
                 println!("peer connected");
+                let _ = io::stdout().flush();
                 let mut stream = stream;
                 let mut sink = [0u8; 4096];
                 while stream.read(&mut sink).is_ok_and(|count| count > 0) {}

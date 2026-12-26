@@ -341,6 +341,34 @@ pub struct Initialised {
     pub assigned_mac: Option<String>,
 }
 
+/// Where Instigator listens for the machine, and a loopback port kept free
+/// for it where a socket cannot be used.
+fn private_endpoint(dir: &Path) -> Result<(String, Option<TcpListener>)> {
+    const SOCKET: &str = "install/network.sock";
+    // macOS takes 103 bytes, the shortest of the systems with these sockets.
+    if cfg!(unix) && dir.join(SOCKET).as_os_str().len() <= 103 {
+        return Ok((SOCKET.into(), None));
+    }
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    Ok((format!("tcp:{}", listener.local_addr()?), Some(listener)))
+}
+
+/// Create `dir/install` (mode 0700 on Unix so its socket is private to this user).
+fn ensure_install_dir(dir: &Path) -> Result<PathBuf> {
+    let install_dir = dir.join("install");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mut b = fs::DirBuilder::new();
+        b.recursive(true).mode(0o700);
+        b.create(&install_dir)?;
+        fs::set_permissions(&install_dir, fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    fs::create_dir_all(&install_dir)?;
+    Ok(install_dir)
+}
+
 pub fn init_profile(
     machines: &Description,
     dir: &Path,
@@ -415,8 +443,7 @@ fn init_sources(
     };
     let old_network = file.network.clone();
     let old_identity = file.identity.clone();
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let endpoint = format!("tcp:{}", listener.local_addr()?);
+    let (endpoint, _port) = private_endpoint(dir)?;
     file.network = crate::Network {
         mode: "private".into(),
         endpoint: Some(endpoint),
@@ -437,7 +464,7 @@ fn init_sources(
             return Err(error);
         }
     };
-    fs::create_dir_all(&install_dir)?;
+    ensure_install_dir(dir)?;
     fs::write(&manifest_path, toml::to_string_pretty(&manifest)?)?;
     crate::write_machine(dir, file)?;
     Ok(Initialised {
@@ -684,7 +711,8 @@ pub fn check_command(
     let media = read_media(dir)?;
     let config = config(dir, file, &media)?;
     config.write_addon_files()?;
-    fs::create_dir_all(dir.join("install").join("cache"))?;
+    let install_dir = ensure_install_dir(dir)?;
+    fs::create_dir_all(install_dir.join("cache"))?;
     let mut command = Command::new(instigator()?);
     command.arg("check");
     if full {
@@ -746,7 +774,7 @@ pub fn serve_setup(
 ) -> Result<ServeSetup> {
     let media = read_media(dir)?;
     let config = config(dir, file, &media)?;
-    let install_dir = dir.join("install");
+    let install_dir = ensure_install_dir(dir)?;
     fs::create_dir_all(install_dir.join("cache"))?;
     config.write_addon_files()?;
     let config_path = install_dir.join("instigator.json");
@@ -764,6 +792,8 @@ pub fn serve_setup(
     if let Some(address) = tcp_endpoint(endpoint)? {
         command.arg("--network-tcp").arg(address.to_string());
     } else {
+        // A server that was killed leaves its socket, which would stop this one.
+        crate::shares::unused_socket(dir, endpoint);
         command.arg("--network-socket").arg(resolve(dir, endpoint));
     }
     let capture_dir = install_dir.join(format!(
@@ -1960,12 +1990,15 @@ mod tests {
         .unwrap();
         add_known_addon(&machine, "mipspro", Some(&media_root)).unwrap();
         let manifest = read_media(&machine).unwrap();
-        assert!(file
-            .network
-            .endpoint
-            .as_deref()
-            .unwrap()
-            .starts_with("tcp:127.0.0.1:"));
+        let endpoint = file.network.endpoint.as_deref().unwrap();
+        if cfg!(unix) {
+            assert_eq!(endpoint, "install/network.sock");
+            let deep = machine.join("d".repeat(100));
+            let (endpoint, _port) = private_endpoint(&deep).unwrap();
+            assert!(endpoint.starts_with("tcp:127.0.0.1:"), "{endpoint}");
+        } else {
+            assert!(endpoint.starts_with("tcp:127.0.0.1:"), "{endpoint}");
+        }
         let expected_root = dunce::canonicalize(&media_root).unwrap();
         assert_eq!(
             manifest.media["overlays1"],
@@ -2595,5 +2628,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(media.release, "6.5.30");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_install_dir_sets_mode_0700() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let dir = ensure_install_dir(root.path()).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
     }
 }

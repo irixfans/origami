@@ -565,16 +565,52 @@ fn fake_instigator(dir: &Path, switches: &str) -> PathBuf {
 
 /// The machine's end of its private network, as the guest's QEMU connects to it.
 #[cfg(unix)]
-fn join_network(machine: &Path) -> std::net::TcpStream {
+fn join_network(machine: &Path) -> origami_protocol::Stream {
+    use origami_protocol::{Address, Stream};
     let file = origami_machine::read_machine(machine).unwrap();
-    let address = file.network.endpoint.unwrap();
-    let address = address.strip_prefix("tcp:").unwrap().to_owned();
+    let endpoint = file.network.endpoint.unwrap();
+    let address = match origami_machine::tcp_endpoint(&endpoint).unwrap() {
+        Some(address) => Address::Tcp(address.port()),
+        None => Address::Unix(machine.join(endpoint)),
+    };
     let mut stream = None;
     wait_until("the server to listen", TIMEOUT, || {
-        stream = std::net::TcpStream::connect(&address).ok();
+        stream = Stream::connect(&address, TIMEOUT).ok();
         stream.is_some()
     });
     stream.unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_media_server_starts_after_one_that_was_killed() {
+    let machine = machine("serve-stale");
+    let socket = machine.join("install/network.sock");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    // Another test's child can hold it open until it runs its own program.
+    wait_until("the socket to have no listener", TIMEOUT, || {
+        std::os::unix::net::UnixStream::connect(&socket).is_err()
+    });
+    let core = core_with(Some(fake_instigator(machine.parent().unwrap(), "json")));
+    let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
+    drop(join_network(&machine));
+    assert_eq!(serve.wait(Some(TIMEOUT)), OperationState::Succeeded);
+}
+
+/// install-init of an older version named a loopback port.
+#[cfg(unix)]
+#[test]
+fn the_media_server_still_serves_a_machine_file_that_names_a_port() {
+    let machine = machine("serve-tcp");
+    let mut file = origami_machine::read_machine(&machine).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    file.network.endpoint = Some(format!("tcp:{}", port.local_addr().unwrap()));
+    drop(port);
+    origami_machine::write_machine(&machine, &file).unwrap();
+    let core = core_with(Some(fake_instigator(machine.parent().unwrap(), "json")));
+    let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
+    drop(join_network(&machine));
+    assert_eq!(serve.wait(Some(TIMEOUT)), OperationState::Succeeded);
 }
 
 #[cfg(unix)]
