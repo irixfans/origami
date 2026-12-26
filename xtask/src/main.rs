@@ -239,11 +239,7 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     if tree.exists() {
         fs::remove_dir_all(&tree)?;
     }
-    // Origami starts no Itanium machine yet, and this program adds about 50 MB.
-    let itanium = qemu_dir.join("bin").join(exe("qemu-system-ia64", platform));
-    if itanium.exists() {
-        fs::remove_file(itanium)?;
-    }
+    leave_out_unused_emulators(&qemu_dir.join("bin"), platform)?;
     archive::copy_tree(&qemu_dir.join("bin"), &tree.join("libexec/origami"))?;
     archive::copy_tree(&keymaps, &tree.join("share/origami/qemu/keymaps"))?;
     let licenses = tree.join("share/origami/licenses");
@@ -263,6 +259,18 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
     fs::remove_dir_all(&raw)?;
     fs::write(&stamp_file, stamp)?;
     Ok(tree)
+}
+
+/// Drops the programs for the Altix and Prism and for the Magnum. Origami offers
+/// what the programs beside it can build, and each adds about 20 MB to a download.
+fn leave_out_unused_emulators(bin: &Path, platform: &str) -> Result<()> {
+    for name in ["qemu-system-ia64", "qemu-system-mips64el"] {
+        let program = bin.join(exe(name, platform));
+        if program.exists() {
+            fs::remove_file(program)?;
+        }
+    }
+    Ok(())
 }
 
 fn native(options: &Options) -> Result<&'static str> {
@@ -1003,6 +1011,29 @@ mod tests {
         let unpacked = dir.join("unpacked");
         archive::unpack(&archive, &unpacked).unwrap();
         unpacked.join("qemu-1")
+    }
+
+    #[test]
+    fn leaves_out_the_emulators_of_machines_it_does_not_offer() {
+        let dir = std::env::temp_dir().join(format!("xtask-emulators-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for platform in ["linux-x86_64", "windows-x86_64"] {
+            let bin = dir.join(platform);
+            fs::create_dir_all(&bin).unwrap();
+            let path = |name| bin.join(exe(name, platform));
+            for name in [
+                "qemu-system-mips64",
+                "qemu-system-mips64el",
+                "qemu-system-ia64",
+            ] {
+                fs::write(path(name), b"").unwrap();
+            }
+            leave_out_unused_emulators(&bin, platform).unwrap();
+            assert!(path("qemu-system-mips64").exists());
+            assert!(!path("qemu-system-mips64el").exists());
+            assert!(!path("qemu-system-ia64").exists());
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
