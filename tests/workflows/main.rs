@@ -8,6 +8,7 @@
 //!
 //! Optional env vars:
 //! - `ORIGAMI_WORKFLOW_DISK`: local raw/qcow2/chd IP27 disk (read-only)
+//! - `ORIGAMI_WORKFLOW_IP35_DISK`: local IP35 disk (read-only), for the machines given a module
 //! - `ORIGAMI_WORKFLOW_PROM`: local IP27 boot PROM image
 //! - `ORIGAMI_RUNTIME_DIR`: directory containing `qemu-system-mips64` and tools
 //! - `ORIGAMI_WORKFLOW_GFX_DISK`: local graphical IRIX disk for Tier B desktop/VNC
@@ -15,6 +16,7 @@
 //! - `ORIGAMI_IRIS`: path to an external `iris` binary for dual-engine comparison
 //! - `ORIGAMI_PRODUCT`: optional product tree providing `bin/origami`
 
+mod modules;
 mod support;
 mod tier_a;
 mod tier_b;
@@ -195,6 +197,38 @@ fn main() {
             "tier-a",
             build_skip,
             Box::new(move || tier_a::boots_on_a_qemu_build_directory(c.as_deref().unwrap())),
+        );
+    }
+
+    for (offering, ip35) in [
+        ("origin2000-rack.2-2-2-2", false),
+        ("origin300.2", true),
+        ("origin350.4", true),
+        ("onyx350.4", true),
+    ] {
+        let c = cfg.clone();
+        let disk = move |c: &WorkflowConfig| {
+            if ip35 {
+                c.ip35_disk.clone()
+            } else {
+                c.disk.clone()
+            }
+        };
+        let skip = match &cfg {
+            Some(c) if disk(c).is_some() => None,
+            _ if ip35 => Some("ORIGAMI_WORKFLOW_IP35_DISK is not set".into()),
+            _ => Some("ORIGAMI_WORKFLOW_DISK is not set".into()),
+        };
+        add_trial(
+            &mut trials,
+            &mut skipped,
+            &format!("workflow::irix_sees_a_second_module::{offering}"),
+            "modules",
+            skip,
+            Box::new(move || {
+                let c = c.as_deref().unwrap();
+                modules::irix_sees_a_second_module(c, disk(c).as_deref(), offering)
+            }),
         );
     }
 

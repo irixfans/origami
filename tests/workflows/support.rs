@@ -21,6 +21,7 @@ pub struct WorkflowConfig {
     pub origami_bin: PathBuf,
     pub runtime_dir: Option<PathBuf>,
     pub disk: Option<PathBuf>,
+    pub ip35_disk: Option<PathBuf>,
     pub prom: Option<PathBuf>,
     pub gfx_disk: Option<PathBuf>,
     pub gfx_prom: Option<PathBuf>,
@@ -95,6 +96,7 @@ pub fn resolve_config() -> Option<WorkflowConfig> {
             .map(|d| d.join(CACHED_IP27_CHD))
             .filter(|p| p.is_file())
     });
+    let ip35_disk = env_path("ORIGAMI_WORKFLOW_IP35_DISK");
     let prom = env_path("ORIGAMI_WORKFLOW_PROM").or_else(|| {
         env_path("HOME")
             .map(|h| h.join(DEFAULT_IP27_PROM))
@@ -105,7 +107,10 @@ pub fn resolve_config() -> Option<WorkflowConfig> {
     let iris_bin = env_path("ORIGAMI_IRIS");
     let qemu_build = env_path("ORIGAMI_WORKFLOW_QEMU_BUILD");
 
-    if disk.is_none() && gfx_disk.is_none() && iris_bin.is_none() {
+    if [&disk, &ip35_disk, &gfx_disk, &iris_bin]
+        .iter()
+        .all(|p| p.is_none())
+    {
         return None;
     }
 
@@ -114,6 +119,7 @@ pub fn resolve_config() -> Option<WorkflowConfig> {
         origami_bin,
         runtime_dir,
         disk,
+        ip35_disk,
         prom,
         gfx_disk,
         gfx_prom,

@@ -598,6 +598,10 @@ ORIGAMI_WORKFLOW_DISK=/path/to/ip27-irix.qcow2 \
 `ORIGAMI_IRIS` (an iris executable) adds the comparison of the two engines.
 `ORIGAMI_WORKFLOW_QEMU_BUILD` (a QEMU Meson build directory) adds a boot on that
 build with `--qemu`.
+An Origin 2000 rack is given a second module, as the Modules page of the apps
+does it, and IRIX must then count twice the processors. `ORIGAMI_WORKFLOW_IP35_DISK`
+(a disk that boots an Origin 300, an Origin 350 and an Onyx 350) does the same on
+those three. They need a QEMU newer than 11.1.90-19.
 Without a disk every test is listed as ignored.
 
 ## Display protocol version 4
