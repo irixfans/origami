@@ -28,7 +28,8 @@ fn drive(bus: u32, target: u32) -> Drive {
     }
 }
 
-/// The shift an O2 counts instructions with, and an Indigo did in builds that were never released.
+/// The shift QEMU gives a machine that counts instructions by default. 11.1.90-19
+/// describes the Indigo as counting too; later builds do not.
 fn counted_shift(product: &str) -> Option<u32> {
     match product {
         "indigo" => Some(5),
