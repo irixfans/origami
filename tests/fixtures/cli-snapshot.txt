@@ -1572,12 +1572,12 @@ origami: unknown or unimplemented preset: no-such-preset
 exit 1
 --- stdout
 --- stderr
-origami: origin200 has no no-such-port console; choose ioc3_a or ioc3_b
+origami: origin200 has no no-such-port console; choose ioc3_a or ioc3_b. `origami config set --console default` replaces a saved one
 === origami config set -m <ROOT>/origin200_1 --console l1
 exit 1
 --- stdout
 --- stderr
-origami: origin200 has no l1 console; choose ioc3_a or ioc3_b
+origami: origin200 has no l1 console; choose ioc3_a or ioc3_b. `origami config set --console default` replaces a saved one
 === origami config nvram -m <ROOT>/origin200_1
 exit 1
 --- stdout

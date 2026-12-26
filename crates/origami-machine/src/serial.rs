@@ -98,7 +98,8 @@ pub fn console_line(build: &Build, port: Option<&str>) -> Result<usize> {
         .ok_or_else(|| {
             let names: Vec<_> = console_ports(build).map(|(_, name, _)| name).collect();
             format!(
-                "{} has no {port} console; choose {}",
+                "{} has no {port} console; choose {}. `origami config set --console default` \
+                 replaces a saved one",
                 build.product,
                 names.join(" or ")
             )
@@ -151,7 +152,8 @@ mod tests {
         let error = console_line(&origin2000, Some("elsc"))
             .unwrap_err()
             .to_string();
-        assert!(error.contains("ioc3_a or ioc3_b"), "{error}");
+        let fix = "ioc3_a or ioc3_b. `origami config set --console default` replaces";
+        assert!(error.contains(fix), "{error}");
     }
 
     #[test]

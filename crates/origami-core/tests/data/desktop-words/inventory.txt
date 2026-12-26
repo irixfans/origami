@@ -1894,7 +1894,7 @@
 "{error}. Change [identity] mac in {}"
 "{memory} MiB per node is not offered for {} with {} MHz {}; choose {}"
 "{mode} networking needs the machine's MAC; supply --mac"
-"{} has no port '{}'; choose {}"
+"{} has no port '{}'; choose {}. `origami port unbind {}` removes a saved one"
 "{} has {unit}-byte units, not 512-byte sectors; only hard disk CHDs are supported"
 "{} is CHD version {version}; only version 5 is supported"
 "{} is a CHD image, which attaches as a disk only; CD-ROM and tape CHDs are not supported"
@@ -2095,7 +2095,7 @@
 
 == origami-machine/src/serial.rs
 " or "
-"{} has no {port} console; choose {}"
+"{} has no {port} console; choose {}. `origami config set --console default` replaces a saved one"
 "{} lists no console"
 
 == origami-machine/src/settings.rs

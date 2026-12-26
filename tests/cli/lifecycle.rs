@@ -768,6 +768,31 @@ fn a_port_binding_can_be_removed_stopped_or_running() {
     assert!(refused.contains("port ioc3_b is not bound; see origami port ls"));
 }
 
+#[test]
+fn a_console_and_a_port_that_are_both_gone_come_off_one_at_a_time() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machine = create(root, "machine", "origin200-1", &[]);
+    let path = machine.to_str().unwrap();
+    let console = &["config", "set", "-m", path, "--console", "default"][..];
+    let unbind = &["port", "unbind", "-m", path, "ioc3_z"][..];
+    for order in [[console, unbind], [unbind, console]] {
+        let mut file = origami_machine::read_machine(&machine).unwrap();
+        file.machine.console = Some("ioc3_z".into());
+        file.port = vec![origami_machine::PortBinding {
+            name: "ioc3_z".into(),
+            socket: "z.sock".into(),
+            protocol: "raw".into(),
+        }];
+        origami_machine::write_machine(&machine, &file).unwrap();
+        fail(root, &["config", "validate", "-m", path]);
+        for change in order {
+            ok(root, change);
+        }
+        ok(root, &["config", "validate", "-m", path]);
+    }
+}
+
 #[cfg(not(feature = "iris"))]
 #[test]
 fn an_iris_machine_is_not_created_without_iris() {

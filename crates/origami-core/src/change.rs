@@ -240,9 +240,12 @@ struct Staged<'a> {
 
 impl Staged<'_> {
     fn check(&self) -> Result<Arc<Description>> {
+        self.check_file(self.file.clone())
+    }
+
+    fn check_file(&self, mut file: MachineFile) -> Result<Arc<Description>> {
         // A machine whose images are elsewhere can still be changed, and has
         // to be, to be given them.
-        let mut file = self.file.clone();
         file.drive.retain(|drive| !drive.image.is_empty());
         if self.moves.is_empty() {
             return check(self.engine, self.dir, &file);
@@ -270,7 +273,12 @@ impl Staged<'_> {
             Change::SetGraphics(request) => self.set_graphics(request),
             Change::SetConsole(port) => {
                 self.file.machine.console = port.clone();
-                let machines = self.check()?;
+                let mut checked = self.file.clone();
+                if port.is_none() {
+                    // A port that is wrong too is taken out by a change of its own.
+                    checked.port.clear();
+                }
+                let machines = self.check_file(checked)?;
                 let offer = self.build(&machines)?;
                 let console = self.file.machine.console.as_deref();
                 let line = format!(
@@ -314,7 +322,10 @@ impl Staged<'_> {
                 if self.file.port.len() == before {
                     return Err(format!("port {name} is not bound; see origami port ls").into());
                 }
-                self.check()?;
+                let mut checked = self.file.clone();
+                checked.port.clear();
+                checked.machine.console = None;
+                self.check_file(checked)?;
                 self.report.result(format!("unbound {name}"));
                 self.dirty = true;
                 Ok(())

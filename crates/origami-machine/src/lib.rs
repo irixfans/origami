@@ -724,10 +724,11 @@ pub fn validate_ports(build: &Build, ports: &[PortBinding]) -> Result<()> {
                 .collect();
             choices.push("plp0".into());
             return Err(format!(
-                "{} has no port '{}'; choose {}",
+                "{} has no port '{}'; choose {}. `origami port unbind {}` removes a saved one",
                 build.product,
                 port.name,
-                choices.join(", ")
+                choices.join(", "),
+                port.name
             )
             .into());
         }
@@ -1465,15 +1466,18 @@ mod tests {
             }]
         )
         .is_err());
-        assert!(validate_ports(
+        let error = validate_ports(
             fuel,
             &[PortBinding {
                 name: "bogus".into(),
                 socket: "/tmp/a".into(),
                 protocol: "raw".into(),
-            }]
+            }],
         )
-        .is_err());
+        .unwrap_err()
+        .to_string();
+        let fix = "`origami port unbind bogus` removes a saved one";
+        assert!(error.ends_with(fix), "{error}");
     }
 
     #[test]
