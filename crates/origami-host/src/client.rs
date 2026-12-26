@@ -569,14 +569,17 @@ pub(crate) const CP_TIMEOUT: Duration = Duration::from_secs(120);
 /// The slowest copy off a CD to wait for, in bytes a second: an emulated O2 does 3 MB/s.
 const CD_COPY_RATE: u64 = 500_000;
 
+/// How many seconds the guest waits for mediad to mount a CD.
+pub(crate) const CD_MOUNT_WAIT_SECS: u64 = 120;
+
 /// How long the guest has to mount a CD, copy `bytes` off it and check them.
 pub(crate) fn cd_script_limit(bytes: u64) -> Duration {
-    Duration::from_secs(60 + bytes / CD_COPY_RATE)
+    Duration::from_secs(60 + CD_MOUNT_WAIT_SECS + bytes / CD_COPY_RATE)
 }
 
 /// [`CP_TIMEOUT`], longer by the time `bytes` take to copy.
 fn cp_wait(bytes: u64) -> Duration {
-    CP_TIMEOUT + Duration::from_secs(bytes / CD_COPY_RATE)
+    CP_TIMEOUT + Duration::from_secs(CD_MOUNT_WAIT_SECS + bytes / CD_COPY_RATE)
 }
 
 /// Push a local file to a guest path via `PUT /v1/guest/files`.
@@ -1371,7 +1374,7 @@ mod tests {
     fn a_larger_file_gets_longer_to_copy_and_the_client_outwaits_the_guest() {
         // A 98 MB file gets at least the 98 s it needs at 1 MB/s.
         let bytes = 98_000_000;
-        assert!(cd_script_limit(bytes) >= Duration::from_secs(60 + 98));
+        assert!(cd_script_limit(bytes) >= Duration::from_secs(CD_MOUNT_WAIT_SECS + 60 + 98));
         assert!(cp_wait(bytes) >= cd_script_limit(bytes) + Duration::from_secs(60));
     }
 

@@ -1030,36 +1030,15 @@ impl Host {
         let (crc, bytes) = origami_media::cksum::cksum_bytes(data);
         let parent_stmt = mkdir_parent_stmt(remote_path);
         let q_dst = sh_quote(remote_path);
-        // IRIX's mediad mounts the disc on /CDROM itself, a few seconds after it
-        // arrives, and the drive stays locked until the disc is ejected.
-        let script = format!(
-                "_mp=/tmp/.origami-cd; _at=; _n=0\n\
-                 mkdir -p \"$_mp\"\n\
-                 while [ -z \"$_at\" ] && [ $_n -lt 10 ]; do\n\
-                   for _d in /dev/rdsk/dks*d*vol /dev/cdrom /dev/sr*; do\n\
-                     [ -f /CDROM/{iso_name} ] && _at=/CDROM && break\n\
-                     [ -b \"$_d\" ] || [ -c \"$_d\" ] || continue\n\
-                     mount -r -t iso9660 \"$_d\" \"$_mp\" >/dev/null 2>&1 || continue\n\
-                     [ -f \"$_mp/{iso_name}\" ] && _at=$_mp && break\n\
-                     umount \"$_mp\" 2>/dev/null\n\
-                   done\n\
-                   _n=`expr $_n + 1`; [ -n \"$_at\" ] || sleep 1\n\
-                 done\n\
-                 if [ -z \"$_at\" ]; then rmdir \"$_mp\"; echo no disc could be mounted; exit 1; fi\n\
-                 {parent_stmt}\
-                 cp \"$_at/{iso_name}\" {q_dst}; _rc=$?\n\
-                 umount \"$_at\"\n\
-                 rmdir \"$_mp\" 2>/dev/null\n\
-                 eject >/dev/null 2>&1\n\
-                 [ \"$_rc\" -eq 0 ] || exit \"$_rc\"\n\
-                 cksum {q_dst}\n"
-            );
+        let script = cd_copy_script(iso_name, &parent_stmt, &q_dst);
         // A script cut short may still be copying, so only a finished one gives up the disc.
         let limit = crate::client::cd_script_limit(bytes);
         let out = crate::guest::exec(&mut sess, &script, opts, limit).map_err(|e| {
             let mut reply = e.into_reply();
             if let Some(error) = &mut reply.error {
-                error.push_str(&format!("; the disc is left in {drive}"));
+                error.push_str(&format!(
+                    "; the disc is left in {drive}; if the guest no longer answers, restart the machine"
+                ));
             }
             reply
         })?;
@@ -2263,6 +2242,42 @@ fn nfs_mount_snippet(share_name: &str, q_share: &str) -> String {
     )
 }
 
+/// The guest's side of a copy by CD: mount the disc, copy the file off it and check it.
+fn cd_copy_script(iso_name: &str, parent_stmt: &str, q_dst: &str) -> String {
+    let wait = crate::client::CD_MOUNT_WAIT_SECS;
+    // IRIX's mediad mounts the disc on /CDROM itself. A mount of ours while it still
+    // probes the drive can hang an O2 or read wrong data, so only wait for its mount.
+    format!(
+        "_mp=/tmp/.origami-cd; _at=; _n=0; _md=; _max=10\n\
+         ps -e | grep ' mediad *$' >/dev/null && _md=1 _max={wait}\n\
+         mkdir -p \"$_mp\"\n\
+         while [ -z \"$_at\" ] && [ $_n -lt $_max ]; do\n\
+           for _d in /dev/rdsk/dks*d*vol /dev/cdrom /dev/sr*; do\n\
+             [ -f /CDROM/{iso_name} ] && _at=/CDROM && break\n\
+             [ -n \"$_md\" ] && break\n\
+             [ -b \"$_d\" ] || [ -c \"$_d\" ] || continue\n\
+             mount -r -t iso9660 \"$_d\" \"$_mp\" >/dev/null 2>&1 || continue\n\
+             [ -f \"$_mp/{iso_name}\" ] && _at=$_mp && break\n\
+             umount \"$_mp\" 2>/dev/null\n\
+           done\n\
+           _n=`expr $_n + 1`; [ -n \"$_at\" ] || sleep 1\n\
+         done\n\
+         if [ -z \"$_at\" ]; then\n\
+           rmdir \"$_mp\"\n\
+           if [ -n \"$_md\" ]; then echo mediad did not mount the disc on /CDROM\n\
+           else echo no disc could be mounted; fi\n\
+           exit 1\n\
+         fi\n\
+         {parent_stmt}\
+         cp \"$_at/{iso_name}\" {q_dst}; _rc=$?\n\
+         umount \"$_at\"\n\
+         rmdir \"$_mp\" 2>/dev/null\n\
+         eject >/dev/null 2>&1\n\
+         [ \"$_rc\" -eq 0 ] || exit \"$_rc\"\n\
+         cksum {q_dst}\n"
+    )
+}
+
 fn verify_remote_cksum(stdout: &str, crc: u32, bytes: u64, remote_path: &str) -> Result<(), Reply> {
     for line in stdout.lines() {
         let mut parts = line.split_whitespace();
@@ -2338,6 +2353,30 @@ mod multi_uart_tests {
     use origami_protocol::{Client, Server};
     use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
+
+    #[test]
+    fn a_cd_copy_waits_for_mediad_instead_of_mounting() {
+        // Shell functions stand in for the guest's commands; no disc ever appears.
+        // IRIX's ps prints a space after the name.
+        let script = format!(
+            "ps() {{ echo '        966 ?       0:00 mediad '; }}; sleep() {{ echo slept; }}\n\
+             mount() {{ echo mounted; }}; mkdir() {{ :; }}; rmdir() {{ :; }}\n{}",
+            cd_copy_script("payload.bin", "", "/dev/null")
+        );
+        let out = std::process::Command::new("sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(!text.contains("mounted"), "{text}");
+        let waited = text.matches("slept").count() as u64;
+        assert_eq!(waited, crate::client::CD_MOUNT_WAIT_SECS);
+        assert!(
+            text.ends_with("mediad did not mount the disc on /CDROM\n"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn a_file_too_large_for_the_serial_console_is_refused_before_typing() {
