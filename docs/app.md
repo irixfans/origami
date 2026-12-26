@@ -540,7 +540,10 @@ page, so either source updates the other. The fingerprint is of the
 key that signs the repository's index, not of the APK's key.
 
 Machines live in the app's private storage. **New Machine** lists the
-configurations described by the installed engines. Pick an engine and model.
+configurations described by the installed engines. The first usable
+suggestion starts with its ready-made disk and a name you can change. Open
+**All machines** to search by model, processor, or board. Where a model has
+several configurations or engines, choose among them under **Advanced**.
 A configuration stays visible under **Needs a computer** if it needs more
 than two guest CPUs or the device cannot run it. Configurations without a
 compatible ready-made disk also appear there until you choose a disk image

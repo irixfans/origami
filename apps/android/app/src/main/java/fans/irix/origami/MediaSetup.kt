@@ -1,6 +1,13 @@
 package fans.irix.origami
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Button
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onKeyEvent
 import android.content.ContentResolver
 import android.provider.OpenableColumns
 import android.os.CancellationSignal
@@ -9,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,6 +69,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -128,8 +137,9 @@ private suspend fun documentDisplayName(resolver: ContentResolver, uri: Uri): St
 @Composable
 internal fun MediaSetupDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val width = if (LocalConfiguration.current.screenWidthDp >= 720) 820.dp else 560.dp
         Surface(
-            modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().fillMaxHeight(0.9f).testTag("setup-dialog"),
+            modifier = Modifier.widthIn(max = width).fillMaxWidth().fillMaxHeight(0.9f).testTag("setup-dialog"),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) { content() }
@@ -197,6 +207,7 @@ internal fun MediaSetup(
     readyDiskKeys: Set<String>? = null,
     readyCatalogueLoading: Boolean = false,
     readyCatalogueError: String? = null,
+    chooser: AndroidChooser? = null,
 ) {
     var localIdentityDraft by rememberSaveable { mutableStateOf(AndroidIdentityDraft()) }
     var localMemoryPerNodeMib by rememberSaveable { mutableStateOf<UInt?>(null) }
@@ -244,6 +255,15 @@ internal fun MediaSetup(
     val selectedMemory = currentMemoryPerNodeMib ?: selected?.memoryDefaultMib
     val memoryAllowed = memoryChoices.isEmpty() || selectedMemory != null &&
         memoryChoices.firstOrNull { it.mib == selectedMemory }?.allowed == true
+    val diskOfflineReason = if (chooser?.offline == true && ready?.disks.isNullOrEmpty()) origamiUiString(
+        if (selected != null && !chooser.firmwareOffline &&
+            readyDiskKeys?.contains(selected.setupKey()) == true && selected.firmware != OrigamiFirmwareSource.BUNDLED)
+            OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_FIRMWARE else OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK
+    ) else null
+    var diskExpanded by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(selected?.setupKey(), readyDiskKeys) {
+        if (selected != null && readyDiskKeys?.contains(selected.setupKey()) == false) diskExpanded = true
+    }
     val needsProm = selectedDiskChoice != OrigamiDiskChoice.INSTALL &&
         selected?.needsLocalProm() == true
     val diskReady = when (selectedDiskChoice) {
@@ -268,28 +288,80 @@ internal fun MediaSetup(
             else -> onCreate()
         }
     }
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    val memoryField: @Composable () -> Unit = {
+        if (memoryChoices.isNotEmpty()) {
+            val selectedMemoryProblem = memoryChoices
+                .firstOrNull { it.mib == selectedMemory }
+                ?.takeUnless { it.allowed }
+                ?.problem
+            SetupPicker(
+                settingText(OrigamiUiString.MEMORY_PER_NODE),
+                selectedMemory?.let { origamiMib(it) }.orEmpty(),
+                memoryChoices.map { memory ->
+                    SettingOption(memory.mib, origamiMib(memory.mib), memory.allowed, memory.problem)
+                },
+                enabled = memoryChoices.size > 1,
+                isError = selectedMemoryProblem != null,
+                onSelect = ::changeMemoryPerNode,
+            )
+            selectedMemoryProblem?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("setup-memory-error"))
+            }
+        }
+    }
+    val browsing = chooser?.browsing == true && !busy
+    BackHandler(browsing) { chooser?.onBack?.invoke() }
+    val formFocus = remember { FocusRequester() }
+    LaunchedEffect(browsing, busy) {
+        if (chooser != null && !browsing && !busy) formFocus.requestFocus()
+    }
+    val keyboard = if (chooser == null || browsing || busy) Modifier else Modifier
+        .focusRequester(formFocus)
+        .onKeyEvent { event ->
+            val key = event.nativeKeyEvent
+            val code = key.unicodeChar
+            if (key.action == android.view.KeyEvent.ACTION_DOWN && !key.isCtrlPressed &&
+                !key.isAltPressed && !key.isMetaPressed && code > 0 &&
+                (Character.isLetterOrDigit(code) || code == '-'.code)) {
+                chooser.onBrowse(String(Character.toChars(code)))
+                true
+            } else false
+        }.focusable()
+    BoxWithConstraints(Modifier.fillMaxSize().then(keyboard), contentAlignment = Alignment.Center) {
         val dialog = maxWidth >= 600.dp
+        val split = chooser != null && maxWidth >= 720.dp
+        val bottomCreate = chooser != null && !dialog && !browsing && !busy
         Surface(
-            modifier = Modifier.widthIn(max = if (dialog) 560.dp else maxWidth).fillMaxWidth().fillMaxHeight(if (dialog) 0.9f else 1f),
+            modifier = Modifier.widthIn(max = if (split) 820.dp else if (dialog) 560.dp else maxWidth).fillMaxWidth().fillMaxHeight(if (dialog) 0.9f else 1f),
             shape = if (dialog) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.extraSmall,
             color = if (dialog) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface,
         ) {
             Column(Modifier.fillMaxSize()) {
                 OrigamiTopBar(
-                    title = origamiUiString(OrigamiUiString.NEW_MACHINE),
-                    navigation = if (busy) null else TopBarNavigation.CANCEL,
-                    onNavigate = onCancel,
+                    title = origamiUiString(if (browsing) OrigamiUiString.ALL_MACHINES else OrigamiUiString.NEW_MACHINE),
+                    navigation = if (busy) null else if (browsing) TopBarNavigation.BACK else TopBarNavigation.CANCEL,
+                    onNavigate = if (browsing && chooser != null) chooser.onBack else onCancel,
                     windowInsets = if (dialog) WindowInsets(0) else TopAppBarDefaults.windowInsets,
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     actions = {
-                        if (!busy) TextButton(onClick = create, enabled = canCreate,
+                        if (!busy && !browsing && !bottomCreate) TextButton(onClick = create, enabled = canCreate,
                             modifier = Modifier.padding(end = 8.dp).testTag("setup-create")) {
                             Text(origamiUiString(OrigamiUiString.CREATE))
                         }
                     },
                 )
-                if (busy) {
+                if (browsing && chooser != null) {
+                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    if (catalogueError != null) {
+                        Text(catalogueError, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
+                    }
+                    if (chooser.offline || readyCatalogueError != null) {
+                        TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
+                    }
+                    BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, Modifier.weight(1f))
+                } else if (busy) {
                     Column(Modifier.fillMaxWidth().weight(1f).padding(24.dp), verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(origamiTransferLabel(OrigamiTransferLabel.CREATING_MACHINE), style = MaterialTheme.typography.titleLarge,
@@ -304,7 +376,7 @@ internal fun MediaSetup(
                         OutlinedButton(onClick = onCancel) { Text(origamiUiString(OrigamiUiString.CANCEL)) }
                     }
                 } else {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SetupFormLayout(Modifier.weight(1f), split, chooser, selected, ready?.selectedName.takeIf { useReady }) {
                         if (message != null) {
                             Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                 shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
@@ -318,9 +390,17 @@ internal fun MediaSetup(
                                 }
                             }
                         }
-                        SetupSection(origamiUiString(OrigamiUiString.MACHINE))
+                        if (chooser == null) SetupSection(origamiUiString(OrigamiUiString.MACHINE))
+                        else selected?.let {
+                            SetupSection(it.topologyName)
+                            if (split) MachineArtwork(it.product, it.topology, hero = true,
+                                modifier = Modifier.fillMaxWidth().height(90.dp))
+                            Text(it.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (!it.hasDisplay) Text(origamiUiString(OrigamiUiString.THIS_MACHINE_HAS_NO_SCREEN),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         val engines = offerings.map { it.engine }.distinct()
-                        if (catalogueError == null && !loading && engines.size > 1) {
+                        if (chooser == null && catalogueError == null && !loading && engines.size > 1) {
                             EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected?.engine.orEmpty(), engines) { engine ->
                                 val choices = offerings.filter { it.engine == engine }
                                 val available = choices.filter { androidSetupProblem(it, readyDiskKeys, hasLocalDisk) == null }
@@ -342,7 +422,7 @@ internal fun MediaSetup(
                         } else if (models.isEmpty()) {
                             Text(origamiAndroidError(OrigamiAndroidError.NO_SUPPORTED_MACHINES_ARE_AVAILABLE))
                         } else {
-                            OfferingPicker(selected, models, readyDiskKeys, hasLocalDisk, ::selectOffering)
+                            if (chooser == null) OfferingPicker(selected, models, readyDiskKeys, hasLocalDisk, ::selectOffering)
                             offeringProblem?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
@@ -350,26 +430,7 @@ internal fun MediaSetup(
                                 selected?.let { Text(origamiMib(it.memoryDefaultMib), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                         }
-                        if (memoryChoices.isNotEmpty()) {
-                            val selectedMemoryProblem = memoryChoices
-                                .firstOrNull { it.mib == selectedMemory }
-                                ?.takeUnless { it.allowed }
-                                ?.problem
-                            SetupPicker(
-                                settingText(OrigamiUiString.MEMORY_PER_NODE),
-                                selectedMemory?.let { origamiMib(it) }.orEmpty(),
-                                memoryChoices.map { memory ->
-                                    SettingOption(memory.mib, origamiMib(memory.mib), memory.allowed, memory.problem)
-                                },
-                                enabled = memoryChoices.size > 1,
-                                isError = selectedMemoryProblem != null,
-                                onSelect = ::changeMemoryPerNode,
-                            )
-                            selectedMemoryProblem?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.testTag("setup-memory-error"))
-                            }
-                        }
+                        if (chooser == null) memoryField()
                         OutlinedTextField(value = name, onValueChange = {
                             onName(it)
                             onValidateName?.invoke(it)
@@ -388,41 +449,59 @@ internal fun MediaSetup(
                             Text(problem, color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
                         }
-                        val options = origamiDiskOptions(!ready?.disks.isNullOrEmpty()).filter {
-                            it.choice == OrigamiDiskChoice.READY || it.choice == OrigamiDiskChoice.IMAGE ||
-                                (it.choice == OrigamiDiskChoice.NO_DISK && onDiskChoice != null)
-                        }
-                        Card(Modifier.fillMaxWidth().selectableGroup(),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                            options.forEach { option ->
-                                val chosen = option.choice == selectedDiskChoice
-                                OrigamiListItem(
-                                    modifier = Modifier.selectable(selected = chosen, role = Role.RadioButton,
-                                        onClick = { chooseDisk(option.choice) }),
-                                    leadingContent = { RadioButton(selected = chosen, onClick = null) },
-                                    headlineContent = { Text(option.title) },
-                                    supportingContent = {
-                                        Column {
-                                            Text(option.caption)
-                                            if (option.recommended) Text(origamiUiString(OrigamiUiString.RECOMMENDED),
-                                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                        }
-                                    },
-                                )
+                        val expandedDisk = chooser == null || diskExpanded || selectedDiskChoice != OrigamiDiskChoice.READY
+                        if (!expandedDisk) {
+                            OrigamiListItem(
+                                headlineContent = { Text(origamiUiString(OrigamiUiString.READY_MADE_DISK)) },
+                                supportingContent = { ready?.selected?.let { Text(it.label) } },
+                                trailingContent = { TextButton(onClick = { diskExpanded = true }) {
+                                    Text(origamiUiString(OrigamiUiString.CHANGE))
+                                } },
+                            )
+                        } else {
+                            val readyUnavailable = chooser != null && ready?.disks.isNullOrEmpty() &&
+                                (readyCatalogueError != null || chooser.offline)
+                            val options = origamiDiskOptions(!ready?.disks.isNullOrEmpty() || readyUnavailable).filter {
+                                it.choice == OrigamiDiskChoice.READY || it.choice == OrigamiDiskChoice.IMAGE ||
+                                    (it.choice == OrigamiDiskChoice.NO_DISK && onDiskChoice != null)
                             }
-                        }
-                        if (selectedDiskChoice == OrigamiDiskChoice.READY) {
-                            if (ready != null && ready.disks.isNotEmpty()) {
-                                ReadyDiskPicker(ready.selected, ready.disks, onReadyDisk)
+                            Card(Modifier.fillMaxWidth().selectableGroup(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                                options.forEach { option ->
+                                    val enabled = option.choice != OrigamiDiskChoice.READY || !readyUnavailable
+                                    val chosen = enabled && option.choice == selectedDiskChoice
+                                    OrigamiListItem(
+                                        modifier = Modifier.selectable(selected = chosen, enabled = enabled, role = Role.RadioButton,
+                                            onClick = { chooseDisk(option.choice) }),
+                                        leadingContent = { RadioButton(selected = chosen, onClick = null, enabled = enabled) },
+                                        headlineContent = { Text(option.title) },
+                                        supportingContent = {
+                                            Column {
+                                                Text(if (enabled) option.caption else diskOfflineReason
+                                                    ?: origamiUiString(OrigamiUiString.CHECK_AGAIN))
+                                                if (option.recommended && enabled) Text(origamiUiString(OrigamiUiString.RECOMMENDED),
+                                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                            }
+                                        },
+                                    )
+                                }
                             }
-                        }
-                        if (selectedDiskChoice == OrigamiDiskChoice.IMAGE) {
-                            val selectedImageName = externalDiskName?.takeIf { it.isNotBlank() }
-                                ?: disk?.let { setupMediaName(diskName, disk.lastPathSegment, origamiTransferLabel(OrigamiTransferLabel.DISK_SELECTED)) }
-                            FileChoice(selectedImageName, R.drawable.ic_hard_drive,
-                                origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
-                                onDisk)
-                            Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (diskOfflineReason != null && readyCatalogueError == null) {
+                                TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
+                            }
+                            if (selectedDiskChoice == OrigamiDiskChoice.READY) {
+                                if (ready != null && ready.disks.isNotEmpty()) {
+                                    ReadyDiskPicker(ready.selected, ready.disks, onReadyDisk)
+                                }
+                            }
+                            if (selectedDiskChoice == OrigamiDiskChoice.IMAGE) {
+                                val selectedImageName = externalDiskName?.takeIf { it.isNotBlank() }
+                                    ?: disk?.let { setupMediaName(diskName, disk.lastPathSegment, origamiTransferLabel(OrigamiTransferLabel.DISK_SELECTED)) }
+                                FileChoice(selectedImageName, R.drawable.ic_hard_drive,
+                                    origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
+                                    onDisk)
+                                Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         if (needsProm || firmwareProblem != null) {
                             SetupSection(origamiTransferLabel(OrigamiTransferLabel.FIRMWARE))
@@ -443,6 +522,21 @@ internal fun MediaSetup(
                                 Modifier.size(ButtonDefaults.IconSize))
                         }
                         if (advanced) {
+                            if (chooser != null) memoryField()
+                            if (chooser != null && selected != null) {
+                                val sameModel = offerings.filter { it.product == selected.product }
+                                val modelEngines = sameModel.map { it.engine }.distinct()
+                                if (modelEngines.size > 1) {
+                                    EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected.engine, modelEngines) { engine ->
+                                        val variants = sameModel.filter { it.engine == engine }
+                                        val allowed = variants.filter { androidSetupProblem(it, readyDiskKeys, hasLocalDisk) == null }
+                                        (allowed.firstOrNull { it.id == selected.id } ?: allowed.minByOrNull { it.cpus }
+                                            ?: variants.minByOrNull { it.cpus })?.let(::selectOffering)
+                                    }
+                                }
+                                val variants = sameModel.filter { it.engine == selected.engine }
+                                if (variants.size > 1) OfferingPicker(selected, variants, readyDiskKeys, hasLocalDisk, ::selectOffering)
+                            }
                             SettingChoice(
                                 settingText(OrigamiUiString.MACHINE_ID),
                                 if (currentIdentity.mode == AndroidIdentityMode.AUTOMATIC) origamiSettingsLabel(OrigamiSettingsLabel.DEFAULT) else settingText(OrigamiUiString.CUSTOM),
@@ -501,8 +595,32 @@ internal fun MediaSetup(
                         }
                         Spacer(Modifier.height(24.dp))
                     }
+                    if (bottomCreate) Button(onClick = create, enabled = canCreate,
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 8.dp).testTag("setup-create")) {
+                        Text(origamiUiString(OrigamiUiString.CREATE))
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupFormLayout(
+    modifier: Modifier, split: Boolean, chooser: AndroidChooser?, selected: OrigamiOffering?, diskName: String?,
+    fields: @Composable ColumnScope.() -> Unit,
+) {
+    Row(modifier) {
+        if (split && chooser != null) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                SetupSuggestions(chooser, selected, diskName)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!split && chooser != null) SetupSuggestions(chooser, selected, diskName)
+            fields()
         }
     }
 }

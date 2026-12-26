@@ -162,6 +162,7 @@ import uniffi.origami_ffi.origamiSettingsLabel
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiReadyDisk
+import uniffi.origami_ffi.OrigamiNewMachinePick
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiSharesPolicy
@@ -313,6 +314,14 @@ class MainActivity : ComponentActivity() {
     private var readyCatalogueLoading by mutableStateOf(false)
     private var readyCatalogueError by mutableStateOf<String?>(null)
     private var readyCatalogueGeneration = 0L
+    private var setupPicks by mutableStateOf(emptyList<OrigamiNewMachinePick>())
+    private var setupBrowse by mutableStateOf(false)
+    private var setupSearch by mutableStateOf("")
+    private var setupFromBrowse = false
+    private var setupAutoPick = false
+    private var setupNameEdited = false
+    private var setupOnline by mutableStateOf(true)
+    private var offlineFirmwareKeys = emptySet<String>()
     private var useReadyDisk by mutableStateOf(false)
     private var noSystemDisk by mutableStateOf(false)
     private var setupMemoryMib by mutableStateOf<UInt?>(null)
@@ -937,6 +946,7 @@ class MainActivity : ComponentActivity() {
         closeDetail()
         setup = true
         if (importing) return
+        setupBrowse = prefs().getBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, false)
         setupMessage = null
         loadSetupOfferings()
     }
@@ -983,9 +993,57 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun suggestSetupName(offering: OrigamiOffering) {
+        val local = session ?: return
+        if (setupNameEdited) return
+        val generation = ++nameValidationGeneration
+        nameValidationPending = true
+        local.withCore(onFailure = { runOnUiThread {
+            if (generation == nameValidationGeneration) nameValidationPending = false
+        } }) { core ->
+            val name = core.suggestedMachineName(offering.product)
+            runOnUiThread {
+                if (!isDestroyed && setup && local === session && !setupNameEdited &&
+                    generation == nameValidationGeneration && selectedOffering?.setupKey() == offering.setupKey()) {
+                    newName = name
+                    validateMachineName(name)
+                }
+            }
+        }
+    }
+
+    private fun chooseSetupPick(pick: OrigamiNewMachinePick) {
+        applySetupPick(pick, automatic = false)
+    }
+
+    private fun applySetupPick(pick: OrigamiNewMachinePick, automatic: Boolean) {
+        val offering = offerings.firstOrNull { it.id == pick.offering && it.engine == pick.engine } ?: return
+        setupFromBrowse = false
+        selectSetupOffering(offering)
+        setupAutoPick = automatic
+        readyDisks.select(pick.disk.name)
+        useReadyDisk = readyDisks.selected != null
+        noSystemDisk = false
+        pendingMetered = null
+    }
+
+    private fun backToSetupPicks() {
+        setupBrowse = false
+        if (selectedOffering == null && !externalForSetup && diskUri == null)
+            setupPicks.firstOrNull()?.let { applySetupPick(it, automatic = true) }
+    }
+
+    private fun chooseBrowseOffering(offering: OrigamiOffering) {
+        setupBrowse = false
+        setupFromBrowse = true
+        setupAutoPick = false
+        selectSetupOffering(offering)
+    }
+
     private fun selectSetupOffering(offering: OrigamiOffering) {
         if (selectedOffering?.let { it.id == offering.id && it.engine == offering.engine } == true) return
         selectedOffering = offering
+        setupAutoPick = false
         restoreOfferingKey = null
         restoreReadyDisk = null
         setupMemoryMib = offering.memoryDefaultMib
@@ -1001,6 +1059,7 @@ class MainActivity : ComponentActivity() {
         noSystemDisk = false
         diskChoiceTouched = externalForSetup || diskUri != null
         loadReadyDisks(offering)
+        suggestSetupName(offering)
     }
 
     private fun clearReadyCatalogue() {
@@ -1010,6 +1069,15 @@ class MainActivity : ComponentActivity() {
         readyCatalogue = null
         readyCatalogueLoading = false
         readyCatalogueError = null
+        setupPicks = emptyList()
+        offlineFirmwareKeys = emptySet()
+    }
+
+    private fun setupHasInternet(): Boolean {
+        return getSystemService(ConnectivityManager::class.java)?.let { manager ->
+            val active = manager.activeNetwork ?: return@let false
+            manager.getNetworkCapabilities(active)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        } ?: false
     }
 
     private fun loadReadyCatalogue() {
@@ -1018,17 +1086,30 @@ class MainActivity : ComponentActivity() {
         readyLookup?.cancel()
         readyCatalogueLoading = true
         readyCatalogueError = null
-        readyLookup = local.readyCatalogue { result ->
+        val online = setupHasInternet()
+        setupOnline = online
+        readyLookup = local.readyCatalogue(online) { result ->
             runOnUiThread {
                 if (!isDestroyed && setup && session === local && readyCatalogueGeneration == generation) {
                     readyCatalogueLoading = false
-                    result.fold(onSuccess = { entries ->
-                        readyCatalogue = entries.associate { entry -> (entry.engine + ":" + entry.offering) to entry.disks }
-                        selectedOffering?.let { loadReadyDisks(it, restoreReadyDisk ?: readyDisks.selectedName) }
+                    result.fold(onSuccess = { media ->
+                        readyCatalogue = media.offerings.associate { entry ->
+                            (entry.engine + ":" + entry.offering) to entry.disks
+                        }
+                        offlineFirmwareKeys = media.offerings.filter { it.firmwareOffline }
+                            .map { it.engine + ":" + it.offering }.toSet()
+                        setupPicks = media.picks
+                        val current = selectedOffering
+                        if (current != null) {
+                            loadReadyDisks(current, restoreReadyDisk ?: readyDisks.selectedName)
+                        } else if (!setupBrowse && restoreOfferingKey == null && !externalForSetup && diskUri == null) {
+                            media.picks.firstOrNull()?.let { applySetupPick(it, automatic = true) }
+                        }
                         restoreReadyDisk = null
                     }, onFailure = { failure ->
                         readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
-                        if (readyCatalogue == null) {
+                        if (readyCatalogue == null || !online) {
+                            setupPicks = emptyList()
                             readyDisks.clear()
                             useReadyDisk = false
                         }
@@ -1047,7 +1128,9 @@ class MainActivity : ComponentActivity() {
         }
         val key = offering.engine + ":" + offering.id
         val request = readyDisks.load(key, restore)
-        val disks = catalogue[key].orEmpty()
+        val listed = catalogue[key].orEmpty()
+        val firmwareAvailable = key in offlineFirmwareKeys || offering.needsLocalProm()
+        val disks = if (setupOnline) listed else listed.filter { it.cached && firmwareAvailable }
         readyDisks.complete(request, disks)
         if (!diskChoiceTouched) useReadyDisk = disks.isNotEmpty()
         if (disks.isEmpty()) useReadyDisk = false
@@ -1168,6 +1251,10 @@ class MainActivity : ComponentActivity() {
             !selectedMemoryAllowed(offering) || readyDisks.selected?.name != disk || newName.isBlank() ||
             nameValidationPending || nameProblem != null || firmwareProblem != null || identityPreview?.problem != null || identityPreview == null ||
             (offering.needsLocalProm() && (prom == null || promUri != prom))) return
+        if (setupOnline && !setupHasInternet()) {
+            loadReadyCatalogue()
+            return
+        }
         importing = true
         setupProgress = null
         setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
@@ -1193,6 +1280,7 @@ class MainActivity : ComponentActivity() {
                         when (val result = status.result) {
                             is MachineImportResult.Created -> {
                                 val wasVisible = setup || transferVisible
+                                if (setupFromBrowse) prefs().edit().putBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, true).apply()
                                 clearSetupDraft()
                                 transferVisible = false
                                 if (wasVisible) navigation.select(result.key)
@@ -1305,13 +1393,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hasSetupDraft(): Boolean = newName.isNotBlank() || promUri != null || diskUri != null ||
-        selectedOffering != null || restoreOfferingKey != null || restoreReadyDisk != null ||
-        identityDraft != AndroidIdentityDraft() || setupMemoryMib != null || diskChoiceTouched ||
-        noSystemDisk || useReadyDisk || externalForSetup
+    private fun hasSetupDraft(): Boolean = setupNameEdited || promUri != null || diskUri != null ||
+        identityDraft != AndroidIdentityDraft() || diskChoiceTouched || noSystemDisk || externalForSetup ||
+        (!setupAutoPick && (newName.isNotBlank() || selectedOffering != null || restoreOfferingKey != null ||
+            restoreReadyDisk != null || setupMemoryMib != null || useReadyDisk))
 
     private fun dismissSetup() {
-        if (importing) {
+        if (setupBrowse && !importing) {
+            backToSetupPicks()
+        } else if (importing) {
             setup = false
         } else if (hasSetupDraft()) {
             discardSetup = true
@@ -1325,6 +1415,11 @@ class MainActivity : ComponentActivity() {
         setup = false
         clearReadyCatalogue()
         readyDisks.clear()
+        setupBrowse = false
+        setupSearch = ""
+        setupFromBrowse = false
+        setupAutoPick = false
+        setupNameEdited = false
         useReadyDisk = false
         noSystemDisk = false
         diskChoiceTouched = false
@@ -2149,7 +2244,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         MediaSetup(offerings, selectedOffering, newName, promUri, diskUri, importing, setupMessage,
-            onSelect = ::selectSetupOffering, onName = { newName = it },
+            onSelect = ::selectSetupOffering, onName = { setupNameEdited = true; newName = it },
             nameProblem = nameProblem, nameValidationPending = nameValidationPending,
             diskProblem = diskProblem, firmwareProblem = firmwareProblem,
             onValidateName = ::validateMachineName,
@@ -2176,17 +2271,35 @@ class MainActivity : ComponentActivity() {
             loading = setupLoading, catalogueError = setupCatalogueError, onRetry = ::loadSetupOfferings,
             ready = readyDisks, useReady = useReadyDisk,
             onDiskMode = { useReadyDisk = it; diskChoiceTouched = true; pendingMetered = null },
-            onReadyDisk = { readyDisks.select(it); pendingMetered = null },
+            onReadyDisk = { readyDisks.select(it); diskChoiceTouched = true; pendingMetered = null },
             onReadyRetry = ::loadReadyCatalogue,
             readyDiskKeys = readyCatalogue?.keys,
             readyCatalogueLoading = readyCatalogueLoading,
             readyCatalogueError = readyCatalogueError,
+            chooser = AndroidChooser(
+                picks = setupPicks,
+                browsing = setupBrowse,
+                query = setupSearch,
+                onSearch = { setupSearch = it },
+                onBrowse = { query -> setupSearch = query; setupBrowse = true },
+                onBack = ::backToSetupPicks,
+                onPick = ::chooseSetupPick,
+                onChoose = ::chooseBrowseOffering,
+                offline = !setupOnline,
+                firmwareOffline = selectedOffering?.let {
+                    it.setupKey() in offlineFirmwareKeys || it.needsLocalProm()
+                } == true,
+                offlineReadyKeys = readyCatalogue.orEmpty().filter { (key, disks) ->
+                    disks.any { it.cached } &&
+                        (key in offlineFirmwareKeys || offerings.any { it.setupKey() == key && it.needsLocalProm() })
+                }.keys,
+            ),
             identityDraft = identityDraft, identityPreview = identityPreview, identityCaption = identityCaption,
             onIdentityDraftChange = { identityDraft = it; identityPreview = null; identityGeneration++ },
             onPreviewIdentity = ::previewIdentity,
             onCreateWithIdentity = { draft -> if (draft == identityDraft) createMachine() },
             memoryPerNodeMib = setupMemoryMib,
-            onMemoryPerNode = { setupMemoryMib = it; pendingMetered = null },
+            onMemoryPerNode = { setupMemoryMib = it; setupAutoPick = false; pendingMetered = null },
             onCreateWithOptions = { draft, memory ->
                 if (draft == identityDraft && memory == (setupMemoryMib ?: selectedOffering?.memoryDefaultMib)) createMachine()
             })
@@ -3210,7 +3323,7 @@ class MainActivity : ComponentActivity() {
                     ?.let { local?.startCancellation(it) }
                 if (setup && !expanded) {
                     val clean = importing || !hasSetupDraft()
-                    val backMotion = predictivePaneBack(previewLibrary = clean && navigation.selectedKey == null) { dismissSetup() }
+                    val backMotion = predictivePaneBack(previewLibrary = !setupBrowse && clean && navigation.selectedKey == null) { dismissSetup() }
                     Box(Modifier.fillMaxSize()) {
                         PredictiveLibraryBackdrop()
                         Box(Modifier.fillMaxSize().then(backMotion)) { SetupContent() }
@@ -3380,6 +3493,11 @@ class MainActivity : ComponentActivity() {
         )
         promUri = savedInstanceState?.getString("setup-prom")?.let(Uri::parse)
         diskUri = savedInstanceState?.getString("setup-disk")?.let(Uri::parse)
+        setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
+        setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
+        setupFromBrowse = savedInstanceState?.getBoolean("setup-from-browse") ?: false
+        setupAutoPick = savedInstanceState?.getBoolean("setup-auto-pick") ?: false
+        setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
         restoreOfferingKey = savedInstanceState?.getString("setup-offering")
         restoreReadyDisk = savedInstanceState?.getString("setup-ready-disk")
         useReadyDisk = savedInstanceState?.getBoolean("setup-use-ready") == true
@@ -3580,6 +3698,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (setup && !importing && event.keyCode == KeyEvent.KEYCODE_F && event.isCtrlPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN) setupBrowse = true
+            return true
+        }
         val active = hasWindowFocus() && powerKey == null && resetKey == null && forceConfirmation == null && error == null && screen != null
         if (guestFullscreenKeys.handle(event, active) { fullScreen = !fullScreen }) return true
         val physical = event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 && event.deviceId >= 0
@@ -3658,6 +3780,11 @@ class MainActivity : ComponentActivity() {
         outState.putString("identity-address", identityDraft.address)
         outState.putString("setup-prom", promUri?.toString())
         outState.putString("setup-disk", diskUri?.toString())
+        outState.putBoolean("setup-browse", setupBrowse)
+        outState.putString("setup-search", setupSearch)
+        outState.putBoolean("setup-from-browse", setupFromBrowse)
+        outState.putBoolean("setup-auto-pick", setupAutoPick)
+        outState.putBoolean("setup-name-edited", setupNameEdited)
         outState.putString("setup-offering", selectedOffering?.let { it.engine + ":" + it.id } ?: restoreOfferingKey)
         outState.putString("setup-ready-disk", readyDisks.selectedName ?: restoreReadyDisk)
         outState.putBoolean("setup-use-ready", useReadyDisk)
