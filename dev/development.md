@@ -607,6 +607,22 @@ does it, and IRIX must then count twice the processors. `ORIGAMI_WORKFLOW_IP35_D
 those three. They need a QEMU newer than 11.1.90-19.
 Without a disk every test is listed as ignored.
 
+### Linux app scenarios
+
+The Linux app's scenarios drive the real app and need no IRIX disk. CI splits
+them over three jobs, so run the one that covers your change before you push.
+With Podman, this builds the image, the app and the pinned runtime, then runs
+the named scenario:
+
+```sh
+SHOTS_ONLY=1 crates/origami-gtk/ci/linux.sh /path/to/scratch engines
+```
+
+Keep the scratch directory to make the next run faster. Without `SHOTS_ONLY=1`
+the unit tests and the pointer scenario run too. `SCENARIOS` at the end of
+`crates/origami-gtk/ci/driver.py` lists the names, and
+[the app's README](../crates/origami-gtk/README.md#checks) describes them.
+
 ## Display protocol version 4
 
 `origami-display` holds the version 4 viewer library (`v4`),
