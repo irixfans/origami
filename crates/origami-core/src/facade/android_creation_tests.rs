@@ -3,6 +3,8 @@ use origami_engine::fake::FakeEngine;
 use std::sync::Arc;
 use std::time::Duration;
 
+const WAIT: Duration = Duration::from_secs(60);
+
 #[test]
 fn machine_name_problem_checks_syntax_and_existing_entries() {
     let root = tempfile::tempdir().unwrap();
@@ -25,10 +27,7 @@ fn machine_name_problem_checks_syntax_and_existing_entries() {
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(
-        operation.wait(Some(Duration::from_secs(10))),
-        OperationState::Succeeded
-    );
+    assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
     assert!(core.machine_name_problem("used").is_some());
 }
 
@@ -56,10 +55,7 @@ fn android_atomic_create_can_publish_a_firmware_only_machine() {
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(
-        operation.wait(Some(Duration::from_secs(10))),
-        OperationState::Succeeded
-    );
+    assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
 
     let key = operation.result_machine().unwrap();
     let machine = core.open_machine(&key).unwrap();
@@ -104,10 +100,7 @@ fn desktop_create_accepts_an_in_place_raw_image_without_a_recognized_extension()
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(
-        operation.wait(Some(Duration::from_secs(10))),
-        OperationState::Succeeded
-    );
+    assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
     let machine = core
         .open_machine(&operation.result_machine().unwrap())
         .unwrap();

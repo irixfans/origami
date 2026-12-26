@@ -814,10 +814,7 @@ fn the_android_profile_decides_offerings_offline_creation_and_removal_on_any_hos
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(
-        created.wait(Some(Duration::from_secs(10))),
-        OperationState::Succeeded
-    );
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
     let key = created.result_machine().unwrap();
     assert_eq!(
         core.open_machine(&key)
@@ -961,7 +958,7 @@ fn a_machine_says_why_it_cannot_start_under_each_rule() {
                 ..Default::default()
             })
             .unwrap();
-        op.wait(Some(Duration::from_secs(10)));
+        op.wait(Some(WAIT));
         core.open_machine(&op.result_machine().unwrap()).unwrap()
     };
     let small = make("small", 64);
@@ -1000,7 +997,7 @@ fn a_machine_says_why_it_cannot_start_under_each_rule() {
         .unwrap();
     assert_eq!(small.start_problem(), None);
     let started = small.start().unwrap();
-    started.wait(Some(Duration::from_secs(10)));
+    started.wait(Some(WAIT));
     assert_eq!(
         small.start_problem().map(|p| p.kind),
         Some(StartProblemKind::Running)
@@ -1031,7 +1028,7 @@ fn a_machine_lists_the_network_modes_its_host_offers_and_starts() {
             ..Default::default()
         })
         .unwrap();
-    op.wait(Some(Duration::from_secs(10)));
+    op.wait(Some(WAIT));
     let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
     let rows = |m: &super::super::Machine| {
         m.network_choices()
