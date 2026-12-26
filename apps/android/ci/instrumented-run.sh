@@ -1,5 +1,6 @@
 #!/bin/sh
 # usage: instrumented-run.sh OUT_DIR [CLASS...]: each class alone, then all in one, on ANDROID_SERIAL's device.
+# TOGETHER_ONLY=1 leaves out the first part and runs alone only the tests the shared run skipped.
 # Fails on a failure, hang, dead process or class with no tests; CLASS_TIMEOUT (default 1500 s) bounds each run.
 # A silent adb call is a STALLED phase and a run past DEADLINE_SECONDS a DEADLINE one; either saves evidence in OUT and fails.
 set -eu
@@ -38,6 +39,8 @@ adbt 30 shell cmd overlay enable com.android.internal.systemui.navbar.gestural >
 adbt 30 shell settings put secure immersive_mode_confirmations confirmed
 adbt 30 shell input keyevent KEYCODE_WAKEUP
 adbt 30 shell wm dismiss-keyguard
+# All classes together run for over 10 minutes; keep enough log to reach back to a failure.
+adbt 30 logcat -G 16M
 
 # The classes that own @Test methods: a file can hold several, named apart from it.
 [ $# -gt 0 ] || set -- $(awk '/^(open |abstract |internal )?class [A-Za-z0-9_]+/ { match($0, /class [A-Za-z0-9_]+/); c = substr($0, RSTART + 6, RLENGTH - 6) } /^ *@Test/ { print c }' \
@@ -76,6 +79,8 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   timeout -k 30 "$secs" $adb shell am instrument -w -r $opts "$@" $runner > "$log" 2>&1 || status=$?
   # 137 after the bound is that KILL; sooner, something else (the OOM killer) ended it and it is DIED, not TIMEOUT.
   [ "$status" != 137 ] || [ $(( $(date +%s) - start )) -lt "$secs" ] || status=124
+  # First, so a run cut off at the deadline still names its finished tests and the one it was in.
+  tally < "$log" | sed "s|$pkg\.||; s|^|$label |" | tee -a "$out/results.txt" "$out/tally.tmp"
   [ "$status" != 124 ] || [ -z "$capped" ] || adb_fail DEADLINE "$label was still running at the deadline"
   if [ "$status" = 124 ]; then
     # A hung process holds the device; stop it so the next class starts clean.
@@ -83,18 +88,21 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
     adbt 60 shell am force-stop $pkg.test > /dev/null 2>&1 || true
   fi
   adbt 60 logcat -d -b crash > "$out/$label${alone:+.$alone}.crash.txt" 2>&1 || true
-  tally < "$log" | sed "s|$pkg\.||; s|^|$label |" | tee -a "$out/results.txt" "$out/tally.tmp"
   if [ "$status" = 124 ]; then echo "$label TIMEOUT" | tee -a "$out/results.txt"
   # A process that died before the first test leaves no status lines at all.
   elif ! grep -q '^INSTRUMENTATION_CODE:' "$log"; then echo "$label DIED" | tee -a "$out/results.txt"
   # A class name that matches nothing runs zero tests and would otherwise pass.
   elif [ ! -s "$out/tally.tmp" ]; then echo "$label NOTESTS" | tee -a "$out/results.txt"
   fi
+  # The log is cleared below, so evidence gathered at the end of the job is too late for a failed test.
+  if [ ! -s "$out/tally.tmp" ] || grep -qE ' (FAIL|CRASH) ' "$out/tally.tmp"; then
+    adbt 60 logcat -d > "$out/$label${alone:+.$alone}.logcat.txt" 2>&1 || true
+  fi
   rm -f "$out/tally.tmp"
   adbt 30 logcat -c
 }
 
-for class in "$@"; do
+[ -n "${TOGETHER_ONLY:-}" ] || for class in "$@"; do
   adb_phase=$class
   adbt 60 shell pm clear $pkg > /dev/null
   run "$class" -e class "$pkg.$class"
@@ -109,6 +117,12 @@ adb_phase=together
 adbt 60 shell pm clear $pkg > /dev/null
 classes=$(for class in "$@"; do printf '%s,' "$pkg.$class"; done)
 run together -e class "${classes%,}"
+[ -z "${TOGETHER_ONLY:-}" ] || for test in $(awk '$1 == "together" && $2 == "SKIP" { print $3 }' "$out/results.txt"); do
+  class=${test%%#*} alone=${test#*#}
+  adb_phase=$class
+  adbt 60 shell pm clear $pkg > /dev/null
+  run "$class" -e class "$pkg.$test"
+done
 
 # The last result for a test stands: a rerun of a skipped test replaces its skip.
 awk '{ key = $1 " " $3; if ($2 == "DIED" || $2 == "TIMEOUT" || $2 == "NOTESTS") key = $0; if (!(key in seen)) order[++n] = key; seen[key] = $0 } END { for (i = 1; i <= n; i++) print seen[order[i]] }' \

@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -33,7 +34,18 @@ pub fn sha256_file(path: &Path) -> Result<String> {
 }
 
 pub fn http_get(url: &str) -> Result<Vec<u8>> {
-    let mut response = ureq::get(url)
+    get_within(url, Duration::from_secs(600))
+}
+
+fn get_within(url: &str, limit: Duration) -> Result<Vec<u8>> {
+    // ureq waits for ever by default, so a stalled download would never be retried.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(Some(limit))
+        .build()
+        .into();
+    let mut response = agent
+        .get(url)
         .header("User-Agent", "sgi-emulator-xtask")
         .call()
         .map_err(|error| format!("GET {url}: {error}"))?;
@@ -55,7 +67,7 @@ fn get_with_retries(url: &str) -> Result<Vec<u8>> {
             Ok(body) => return Ok(body),
             Err(error) => eprintln!("{error}; trying again in {pause}s"),
         }
-        std::thread::sleep(std::time::Duration::from_secs(pause));
+        std::thread::sleep(Duration::from_secs(pause));
         pause *= 2;
     }
     http_get(url)
@@ -216,6 +228,24 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_download_that_stalls_fails_instead_of_hanging() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", server.local_addr().unwrap());
+        let (failed, wait) = std::sync::mpsc::channel::<()>();
+        let stalled = std::thread::spawn(move || {
+            let (mut peer, _) = server.accept().unwrap();
+            let _ = peer.read(&mut [0; 4096]).unwrap();
+            peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npart")
+                .unwrap();
+            let _ = wait.recv();
+        });
+        let error = get_within(&url, Duration::from_secs(1)).unwrap_err();
+        assert!(error.to_string().contains("timeout"), "{error}");
+        drop(failed);
+        stalled.join().unwrap();
     }
 
     #[test]

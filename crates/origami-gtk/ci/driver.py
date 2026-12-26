@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -43,7 +43,8 @@ class App:
         self.proc = subprocess.Popen(
             [app, "--library", lib, "--config-dir", os.path.join(work, "config"), "--automation", sock_path] + extra,
             stdout=self.log, stderr=subprocess.STDOUT, env={**os.environ, "ORIGAMI_STOP_ON_CRASH": "1", **(env or {})})
-        threading.Thread(target=self.report_crash, daemon=True).start()
+        self.watcher = threading.Thread(target=self.report_crash, daemon=True)
+        self.watcher.start()
         t = time.time()
         self.s = socket.socket(socket.AF_UNIX)
         while True:
@@ -62,6 +63,12 @@ class App:
         r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
         if r.si_code != os.CLD_STOPPED:
             return
+        try:
+            self.print_stacks()
+        finally:
+            self.proc.send_signal(signal.SIGCONT)
+
+    def print_stacks(self):
         path = os.path.join(out, "backtrace.txt")
         try:
             with open(path, "w") as f:
@@ -71,8 +78,6 @@ class App:
                 print("---- " + p, open(p, errors="replace").read(), sep="\n", flush=True)
         except (OSError, subprocess.TimeoutExpired) as e:
             print("no backtrace:", e, flush=True)
-        finally:
-            self.proc.send_signal(signal.SIGCONT)
 
     def req(self, line):
         try:
@@ -88,7 +93,19 @@ class App:
             except subprocess.TimeoutExpired:
                 rc = "still running"
             raise SystemExit("the app stopped answering %r (exit status %s; a negative one is a signal)" % (line, rc))
-        return json.loads(answer)
+        answer = json.loads(answer)
+        if answer == {"error": "timed out"}:
+            # The app is stuck: keep its stacks, and end it, since it would not answer "quit" either.
+            print("FAIL the app did not answer %r in 3 minutes" % line, flush=True)
+            self.print_stacks()
+            self.proc.kill()
+            self.watcher.join()
+            # Whether it was changing a disk: the originals are in WORK, copies in the machine's folder.
+            for p in sorted(glob.glob(os.path.join(work, "*.img")) + glob.glob(os.path.join(lib, "*", "drives", "**"), recursive=True)):
+                st = os.stat(p)
+                print("%s: %d bytes, %d on disk, written %s" % (p, st.st_size, st.st_blocks * 512, time.ctime(st.st_mtime)), flush=True)
+            raise SystemExit(1)
+        return answer
 
     def state(self):
         for _ in range(3):
@@ -116,7 +133,8 @@ class App:
 
     def stop(self):
         try:
-            self.req("quit")
+            if self.proc.poll() is None:
+                self.req("quit")
         except Exception:
             pass
         try:
@@ -1183,14 +1201,6 @@ def settings():
             return a.wait("the file", f, 60, 0.5)
         check("GPU-accelerated graphics is switched on in Settings", gpu("on", lambda: "host-gpu = true" in read()), read()[:400])
         check("switching it off clears the file's choice", gpu("off", lambda: "host-gpu" not in read()), read()[:400])
-        # A refused edit puts the switch back: the core turns it down while the file names another engine.
-        host_path = os.path.join(lib, "octane2", "host.toml")
-        saved = open(host_path).read()
-        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
-        a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
-        back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
-        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
-        open(host_path, "w").write(saved)
         # An edit rebuilds the dialog; wait until its build count settles before the next one.
         def quiet():
             last, since = None, time.time()
@@ -1200,6 +1210,16 @@ def settings():
                     last, since = now, time.time()
                 time.sleep(0.4)
             return last
+        # The dialog from before the last edit still takes "on" for the file's value, and would send no edit.
+        quiet()
+        # A refused edit puts the switch back: the core turns it down while the file names another engine.
+        host_path = os.path.join(lib, "octane2", "host.toml")
+        saved = open(host_path).read()
+        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
+        a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
+        back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
+        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
+        open(host_path, "w").write(saved)
         def act(cmd):
             quiet()
             got = {}
@@ -1378,7 +1398,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(2 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:

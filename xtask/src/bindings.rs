@@ -235,7 +235,9 @@ pub fn run_bindings(args: &[String]) -> Result<()> {
             generate.args(["--bin", "uniffi-bindgen", "--", "generate", "--library"]);
             generate
                 .arg(&library)
-                .args(["--language", if kotlin { "kotlin" } else { "swift" }]);
+                .args(["--language", if kotlin { "kotlin" } else { "swift" }])
+                // Else cargo downloads every platform's crates to look for their uniffi.toml.
+                .arg("--metadata-no-deps");
             if kotlin {
                 generate.arg("--no-format");
             }

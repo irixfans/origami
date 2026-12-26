@@ -169,7 +169,13 @@ class ConcurrentSessionServiceTest {
             step()
             Thread.sleep(70)
         }
-        await("only the second machine's paused notification is left, and it is foreground") {
+        await("only the second machine's paused notification is left, and it is foreground", {
+            "first machine owned=${binder.owns(first)}; shown: " + own().joinToString { shown ->
+                val actions = shown.notification.actions?.map { it.title }.orEmpty()
+                "${shown.notification.extras.getCharSequence(Notification.EXTRA_TITLE)} " +
+                    "flags=0x${shown.notification.flags.toString(16)} actions=$actions"
+            }
+        }) {
             notification(firstName) == null && foreground(secondName) && !summaryShown() &&
                 offers(secondName, origamiUiString(OrigamiUiString.RESUME))
         }
@@ -720,12 +726,12 @@ class ConcurrentSessionServiceTest {
         return result.get(10, TimeUnit.SECONDS)
     }
 
-    private fun await(description: String, condition: () -> Boolean) {
+    private fun await(description: String, detail: () -> String = { "" }, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
         do {
             if (condition()) return
             Thread.sleep(50)
         } while (System.nanoTime() < deadline)
-        error("Timed out waiting for $description")
+        error("Timed out waiting for $description. ${detail()}".trim())
     }
 }

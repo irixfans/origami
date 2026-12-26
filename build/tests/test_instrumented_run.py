@@ -37,22 +37,26 @@ case "$*" in
   *"wm density"*) echo "Physical density: 420" ;;
   *"devices -l"*) echo "List of devices attached" ;;
   *"logcat -d -t"*) echo "fake logcat line" ;;
+  *"logcat -d") echo "fake failed run log" ;;
   *"cat /data/anr"*) echo "fake anr trace" ;;
   *"ps -A"*) echo "4242 1 S futex_wait_queue 00:07 fake-qemu" ;;
   *"am instrument"*)
+    code=0
+    case "$*" in *"#works"*) ;; *) code=${FAKE_TEST_CODE:-0} ;; esac
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
     echo "INSTRUMENTATION_STATUS_CODE: 1"
+    [ -z "${FAKE_TEST_HANG:-}" ] || exec sleep 600
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
-    echo "INSTRUMENTATION_STATUS_CODE: 0"
+    echo "INSTRUMENTATION_STATUS_CODE: $code"
     echo "INSTRUMENTATION_CODE: -1" ;;
 esac
 exit 0
 """
 
 # Slower than the 1 s bound plus the 5 s grace before a hung adb is killed, and far below the job's limit.
-HARNESS_SECONDS = 30
+HARNESS_SECONDS = 60
 
 
 class InstrumentedRun(unittest.TestCase):
@@ -113,6 +117,28 @@ class InstrumentedRun(unittest.TestCase):
         self.assertIn("together PASS FooTest#works", self.read("final.txt"))
         self.assertNotIn("STALLED", stdout + stderr)
         self.assertEqual(self.read("evidence.txt"), "")
+        self.assertEqual(self.read("together.logcat.txt"), "")
+
+    def test_a_failed_test_keeps_the_device_log_of_its_run(self):
+        rc, stdout, stderr = self.run_script(FAKE_TEST_CODE="-2")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("together FAIL FooTest#works", self.read("final.txt"))
+        self.assertIn("fake failed run log", self.read("FooTest.logcat.txt"))
+        self.assertIn("fake failed run log", self.read("together.logcat.txt"))
+
+    def test_together_only_runs_each_test_once(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1")
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(self.read("results.txt"), "together PASS FooTest#works\n")
+
+    def test_together_only_runs_a_skipped_test_alone(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-4")
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(self.read("results.txt"), "together SKIP FooTest#works\nFooTest PASS FooTest#works\n")
+
+    def test_together_only_fails_on_a_failure(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-2")
+        self.assertNotEqual(rc, 0)
 
     def test_a_logcat_clear_that_never_answers_is_a_stall(self):
         rc, stdout, stderr = self.run_script(hang="*logcat -c*")
@@ -139,9 +165,15 @@ class InstrumentedRun(unittest.TestCase):
         self.assert_stalled(rc, stderr, "setup", "wait-for-device", answering=False)
 
     def test_a_class_running_past_the_deadline_ends_the_script_at_the_deadline(self):
-        rc, stdout, stderr = self.run_script(hang="*am instrument*", CLASS_TIMEOUT="600", DEADLINE_SECONDS="3")
+        # Long enough for the setup calls to finish first on a busy host.
+        rc, stdout, stderr = self.run_script(hang="*am instrument*", CLASS_TIMEOUT="600", DEADLINE_SECONDS="10")
         self.assert_stalled(rc, stderr, "FooTest", "FooTest was still running", kind="DEADLINE")
-        self.assertGreaterEqual(self.elapsed, 2)  # the deadline counts whole seconds
+        self.assertGreaterEqual(self.elapsed, 9)  # the deadline counts whole seconds
+
+    def test_a_run_ended_by_the_deadline_names_the_test_it_was_in(self):
+        rc, stdout, stderr = self.run_script(FAKE_TEST_HANG="1", CLASS_TIMEOUT="600", DEADLINE_SECONDS="10")
+        self.assert_stalled(rc, stderr, "FooTest", "FooTest was still running", kind="DEADLINE")
+        self.assertIn("FooTest CRASH FooTest#works", stdout)
 
     def test_a_deadline_that_passed_between_calls_ends_the_script_before_the_next_one(self):
         rc, stdout, stderr = self.run_script(DEADLINE_SECONDS="0")

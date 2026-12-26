@@ -107,6 +107,22 @@ jobs:
         with:
           shared-key: app-android
           save-if: ${{ github.event_name != 'pull_request' }}
+      - if: github.event_name != 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/app/gradle.lockfile') }}
+          restore-keys: android-gradle-
+      - if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/app/gradle.lockfile') }}
+          restore-keys: android-gradle-
       # Built apart, as the APK's are: together, iris's native-activity glue reaches the JNI library.
       - name: Lint the runner and the JNI library for Android
         run: |
@@ -210,6 +226,8 @@ jobs:
         timeout-minutes: 48
         env:
           DEADLINE_SECONDS: 2700
+          # One runner has a device, so a pull request runs each test once; main also runs each class alone.
+          TOGETHER_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: apps/android/ci/instrumented-run.sh "$RUNNER_TEMP/instrumented"
       # The emulator runs the app's arm64 code through a translator, and a child forked from it could hang before
       # exec. This starts children while other threads run cold arm64 code; it builds its own arm64 app.

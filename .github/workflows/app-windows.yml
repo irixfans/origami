@@ -139,6 +139,8 @@ jobs:
           cargo xtask stills
           mkdir -p out/stills && cp -r resources/identity/stills/*/ out/stills/
           ls -la out out/*
+          # One file: Forgejo stores and confirms every uploaded file separately.
+          tar -cf windows-native.tar -C out .
       - uses: actions/upload-artifact@v3
         with:
           name: windows-iris-runner
@@ -148,7 +150,7 @@ jobs:
       - uses: actions/upload-artifact@v3
         with:
           name: windows-native
-          path: out
+          path: windows-native.tar
           if-no-files-found: error
           retention-days: 3
 
@@ -196,11 +198,13 @@ jobs:
       - uses: actions/download-artifact@v3
         with:
           name: windows-native
-          path: apps/windows/Origami.App
+          path: native
       - uses: actions/download-artifact@v3
         with:
           name: windows-iris-runner
           path: iris-runner
+      - name: Unpack the native files
+        run: tar -xf native/windows-native.tar -C apps/windows/Origami.App
       - name: The runner with iris starts
         run: iris-runner/origami.exe --version
       - uses: ./.github/actions/windows-dotnet

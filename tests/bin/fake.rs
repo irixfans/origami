@@ -1006,20 +1006,25 @@ fn play(mut stream: Sock, script: &str, log: &Log) {
                 pending.extend_from_slice(&chunk[..count]);
                 true
             }
-            Err(error) => matches!(
-                error.kind(),
-                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-            ),
+            Err(error) => {
+                let idle = matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
+                );
+                if !idle {
+                    log.line(format!("console read failed: {error}"));
+                }
+                idle
+            }
         }
     };
     for step in steps {
         match step {
             Step::Out(bytes) => {
-                if stream
-                    .write_all(&bytes)
-                    .and_then(|_| stream.flush())
-                    .is_err()
-                {
+                if let Err(error) = stream.write_all(&bytes).and_then(|_| stream.flush()) {
+                    log.line(format!("console write failed: {error}"));
                     return;
                 }
             }

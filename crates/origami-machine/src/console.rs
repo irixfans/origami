@@ -93,7 +93,9 @@ impl Console {
         let mut chunk = [0u8; 4096];
         while Instant::now() < deadline {
             match self.read_some(&mut chunk)? {
-                Some(0) => return Err("guest serial console closed".into()),
+                Some(0) => {
+                    return Err("lost the machine's console; logs/runner.log may say why".into())
+                }
                 Some(count) => {
                     out.write_all(&chunk[..count])?;
                     out.flush()?;
@@ -130,7 +132,9 @@ impl Console {
         let mut chunk = [0u8; 4096];
         while Instant::now() < deadline {
             match self.read_some(&mut chunk)? {
-                Some(0) => return Err("guest serial console closed".into()),
+                Some(0) => {
+                    return Err("lost the machine's console; logs/runner.log may say why".into())
+                }
                 Some(count) => {
                     out.write_all(&chunk[..count])?;
                     out.flush()?;
