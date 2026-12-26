@@ -206,6 +206,59 @@ fn shared_qemu_machine(root: &Path) -> (Core, Core, String) {
 }
 
 #[test]
+fn the_android_cpu_limit_applies_to_create_and_imported_start() {
+    let root = tempfile::tempdir().unwrap();
+    let mut engine = QemuTestEngine::new();
+    let builds = &mut Arc::make_mut(&mut engine.machines).builds;
+    let mut oversized = builds[0].clone();
+    oversized.cpus = super::super::android_machines::MAX_GUEST_CPUS + 1;
+    oversized.cpus_per_node = vec![oversized.cpus];
+    oversized.id.population = oversized.cpus_per_node.clone();
+    builds.push(oversized.clone());
+    let core = Core::new(android_config(root.path()), vec![Arc::new(engine)], None).unwrap();
+    core.set_android_memory_info(host_memory());
+    let id = oversized.id.to_string();
+    let reason = format!(
+        "{} guest CPUs. Android supports up to {}.",
+        oversized.cpus,
+        super::super::android_machines::MAX_GUEST_CPUS,
+    );
+    let catalogue = core.catalogue().unwrap();
+    let option = catalogue.iter().find(|option| option.id == id).unwrap();
+    assert!(option
+        .memory_choices
+        .iter()
+        .all(|c| !c.allowed && c.problem.as_deref() == Some(&reason)));
+    let request = CreateRequest {
+        name: "new".into(),
+        offering: id,
+        ..Default::default()
+    };
+    assert_eq!(core.create_machine(request).err().unwrap().message, reason);
+
+    let imported = root.path().join("imported");
+    std::fs::create_dir(&imported).unwrap();
+    let mut model = MachineModel::from_build(&oversized, None, None, vec![], Default::default());
+    model.network.mode = "none".into();
+    origami_machine::write_machine(&imported, &model.to_file()).unwrap();
+    let machine = core.open_machine("imported").unwrap();
+    assert_eq!(
+        machine.android_memory_admission().problem.as_deref(),
+        Some(reason.as_str())
+    );
+    let operation = machine.start().unwrap();
+    match operation.wait(Some(WAIT)) {
+        OperationState::Failed(error) => {
+            assert_eq!(error.kind, ErrorKind::Unsupported);
+            assert_eq!(error.message, reason);
+        }
+        other => panic!("the imported configuration passed admission: {other:?}"),
+    }
+    let persisted = origami_machine::read_machine(&imported).unwrap();
+    assert_eq!(persisted.machine.nodes, oversized.cpus_per_node);
+}
+
+#[test]
 fn core_create_rejects_an_engine_problem_on_a_listed_configuration() {
     let root = tempfile::tempdir().unwrap();
     let core = Core::new(

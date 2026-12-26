@@ -595,7 +595,7 @@ impl Machine {
             let model = model::Machine::from_file(&machines, &file).map_err(CoreError::machine)?;
             let problem = if self.inner.shared.android_memory.enforces(&file.engine.id) {
                 let build = machines.build(&file.machine).map_err(CoreError::machine)?;
-                self.inner.engine().private_launch_problem(&build)
+                android_machines::launch_problem(self.inner.engine().as_ref(), &build)
             } else {
                 None
             };
@@ -2613,7 +2613,9 @@ impl MachineInner {
                 let model =
                     model::Machine::from_file(&machines, &file).map_err(CoreError::machine)?;
                 let build = machines.build(&file.machine).map_err(CoreError::machine)?;
-                if let Some(problem) = self.engine().private_launch_problem(&build) {
+                if let Some(problem) =
+                    android_machines::launch_problem(self.engine().as_ref(), &build)
+                {
                     return Err(CoreError::new(ErrorKind::Unsupported, problem));
                 }
                 reservation = Some(

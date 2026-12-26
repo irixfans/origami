@@ -546,7 +546,9 @@ impl Core {
                         continue;
                     }
                 };
-                let problem = android.then(|| engine.private_launch_problem(o)).flatten();
+                let problem = android
+                    .then(|| android_machines::launch_problem(engine, o))
+                    .flatten();
                 let memory_choices: Vec<_> = o
                     .memory
                     .accepted
@@ -864,7 +866,7 @@ impl Core {
                     inner.find_offering(&request.offering, request.engine.as_deref())?;
                 let engine = inner.engines[index].as_ref();
                 if inner.android_memory.enforces(&engine.info().id) {
-                    if let Some(problem) = engine.private_launch_problem(&offering) {
+                    if let Some(problem) = android_machines::launch_problem(engine, &offering) {
                         return Err(CoreError::new(ErrorKind::Unsupported, problem));
                     }
                     let memory_mib = request
