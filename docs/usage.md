@@ -827,9 +827,9 @@ run the two side by side.
 
 `[[board]]` entries in `machine.toml` put an option board in a slot. In a machine
 that lists its modules, or has several, a slot has its module's location first:
-`2/io5`. The board stays with that module when others come and go. Boards need a
-QEMU that describes its slots. sgi-origami 11.1.90-19 does not, so Origami
-refuses the board with it.
+`2/io5`. The board stays with that module when others come and go. The apps have no
+page for these boards. Boards need a QEMU that describes its slots. sgi-origami
+11.1.90-19 does not, so Origami refuses the board with it.
 
 `[[peripheral]]` entries in `machine.toml` say what is plugged into a serial line:
 
@@ -931,7 +931,8 @@ Once you change a machine's modules, `machine.toml` lists them, and the files in
 go with it. Those of a module you take out stay in `state/` and are used again when
 it comes back. To swap two modules, move one to a free location first. A change
 that would leave a drive, a graphics pipe or a board in another module is refused.
-In the app the same is under Modules in the machine's settings.
+The desktop apps change the modules of a machine that exists, under Modules in its
+settings. Their New machine does not ask for modules.
 
 QEMU sgi-origami 11.1.90-19 and older build only the machines SGI sold, so they
 refuse a change of modules.

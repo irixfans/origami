@@ -384,7 +384,10 @@ The Modules page is there for a machine built from modules, such as an Origin
 3400. It lists each module with the processors on its node boards, and each
 cable. You can add, move and remove both, or go back to the standard cables. A
 change the engine refuses is not made, and the reason is on the module or cable
-it is about. This is [`origami config modules`](usage.md#modules).
+it is about. This is [`origami config modules`](usage.md#modules). New machine
+does not ask for modules: make the machine first, then change them here. The page
+is absent for a machine in one box, such as an Octane, and where the engine cannot
+change the modules, as QEMU sgi-origami 11.1.90-19 and older cannot.
 
 ![Settings at Network, with Bridged chosen and its fields open](images/app/linux-network.png)
 
@@ -500,7 +503,7 @@ licence with the components under each, and a search box.
 The Android app runs Iris's Indy and QEMU's Octane2 from an existing IRIX disk
 on an Android 11 or later phone or tablet with a 64-bit ARM processor. It is built on
 the same core as the desktop apps, with a layout for phones and one for tablets.
-The other models, the
+The other models, among them every machine built from modules, the
 `origami` command and the Install IRIX assistant are not part of it.
 
 To install it, download `origami-<version>-android-arm64.apk` from the
