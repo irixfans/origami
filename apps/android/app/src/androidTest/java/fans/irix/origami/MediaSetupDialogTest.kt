@@ -31,6 +31,7 @@ import uniffi.origami_ffi.OrigamiIdentityPreview
 import uniffi.origami_ffi.OrigamiReadyDisk
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiDiskOptions
+import uniffi.origami_ffi.origamiEngineName
 import uniffi.origami_ffi.OrigamiTransferLabel
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.origamiUiString
@@ -305,6 +306,21 @@ class MediaSetupDialogTest {
         }
         compose.onNodeWithTag("setup-model").performClick()
         compose.onNodeWithText(origamiModelWithMemory("Indy", 128u)).assertIsEnabled()
+    }
+
+    @Test fun changingEngineKeepsTheSameConfigurationWhenItFits() {
+        val octane = OrigamiOffering("octane2.1", "Octane2", "qemu", "octane2", "octane2", "Octane2",
+            true, true, 1u, 1u, 128u, listOf(128u))
+        val irisOctane = octane.copy(engine = "iris")
+        val indy = octane.copy(id = "indy.1", label = "Indy", engine = "iris", product = "indy")
+        var selected by mutableStateOf(octane)
+        compose.setContent {
+            MediaSetup(listOf(octane, indy, irisOctane), selected, "Octane2", null, null, false, null,
+                onSelect = { selected = it }, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {})
+        }
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.ENGINE)).performClick()
+        compose.onNodeWithText(origamiEngineName("iris")).performClick()
+        compose.runOnIdle { assertEquals(irisOctane, selected) }
     }
 
     @Test fun choosingAnotherOfferingResetsIdentityToAutomatic() {

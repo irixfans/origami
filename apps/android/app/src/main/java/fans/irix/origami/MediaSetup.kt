@@ -290,7 +290,14 @@ internal fun MediaSetup(
                         val engines = offerings.map { it.engine }.distinct()
                         if (catalogueError == null && !loading && engines.size > 1) {
                             EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected?.engine.orEmpty(), engines) { engine ->
-                                offerings.firstOrNull { it.engine == engine }?.let(::selectOffering)
+                                val choices = offerings.filter { it.engine == engine }
+                                val available = choices.filter { it.memoryChoices.isEmpty() || it.memoryChoices.any { choice -> choice.allowed } }
+                                val previous = selected
+                                val next = available.firstOrNull { it.product == previous?.product && it.id == previous?.id }
+                                    ?: available.filter { it.product == previous?.product }.minByOrNull { it.cpus }
+                                    ?: available.firstOrNull()
+                                    ?: choices.firstOrNull()
+                                next?.let(::selectOffering)
                             }
                         }
                         val models = offerings.filter { selected == null || it.engine == selected.engine }
@@ -557,7 +564,11 @@ private fun OfferingPicker(
             val enabled = memory.isEmpty() || memory.any { it.allowed }
             val problem = if (enabled) null else memory.firstNotNullOfOrNull { it.problem }
                 ?: origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_CHECK_THE_MEMORY_AVAILABLE)
-            SettingOption(offering, origamiModelWithMemory(offering.label, offering.memoryDefaultMib), enabled, problem)
+            val model = origamiModelWithMemory(offering.label, offering.memoryDefaultMib)
+            val label = if (selected == null && offerings.any { it.engine != offering.engine && it.id == offering.id }) {
+                "$model (" + origamiEngineName(offering.engine) + ")"
+            } else model
+            SettingOption(offering, label, enabled, problem)
         },
         Modifier.testTag("setup-model"),
         onSelect = onSelect,
