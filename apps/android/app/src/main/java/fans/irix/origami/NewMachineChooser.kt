@@ -71,7 +71,7 @@ internal fun androidBrowseRows(
     offerings: List<OrigamiOffering>, query: String, onlyReady: Boolean,
     readyKeys: Set<String>?, problem: (OrigamiOffering) -> String?,
 ): List<AndroidBrowseRow> {
-    val terms = query.trim().split(Regex("\s+")).filter { it.isNotEmpty() }
+    val terms = query.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
     return offerings.filter { offering ->
         (!onlyReady || readyKeys?.contains(offering.setupKey()) == true) &&
             terms.all { term ->

@@ -26,7 +26,7 @@ class NewMachineChooserTest {
     @Test fun searchGroupsVariantsAndPrefersAnAvailableSmallerConfiguration() {
         val larger = indy.copy(id = "indy.2", cpus = 2u)
         val unsupported = indy.copy(id = "indy.3", cpus = 3u)
-        val selected = androidBrowseRows(listOf(unsupported, larger, indy), "ip24 xl", true,
+        val selected = androidBrowseRows(listOf(unsupported, larger, indy), "  ip24\t xl  ", true,
             setOf(larger.setupKey(), unsupported.setupKey(), indy.setupKey())) {
             if (it.cpus > 2u) "Needs a computer" else null
         }
