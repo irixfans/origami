@@ -131,8 +131,7 @@ successful one shows a brief toast naming the machine.
 ## Create a machine
 
 Choose New machine (the `+` above the library, or Ctrl+N, Cmd+N on macOS).
-The dialog asks for an engine, a model, a name and a disk. **Boot PROM** is there
-for a model that needs a PROM file of yours, and **Advanced** has what most
+The dialog asks for an engine, a model, a name and a disk. **Advanced** has what most
 machines leave alone.
 
 ![The Engine list open in the New machine dialog, offering QEMU (Origami) and Iris](images/app/linux-engine.png)

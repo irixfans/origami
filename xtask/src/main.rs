@@ -262,7 +262,7 @@ fn runtime(platform: &str, qemu_archive: Option<&Path>) -> Result<PathBuf> {
 }
 
 /// Drops the programs for the Altix and Prism and for the Magnum. Origami offers
-/// what the programs beside it can build, and each adds about 20 MB to a download.
+/// what the programs beside it can build.
 fn leave_out_unused_emulators(bin: &Path, platform: &str) -> Result<()> {
     for name in ["qemu-system-ia64", "qemu-system-mips64el"] {
         let program = bin.join(exe(name, platform));
