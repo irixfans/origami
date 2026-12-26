@@ -1400,7 +1400,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(2 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
