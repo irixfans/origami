@@ -518,7 +518,8 @@ impl Core {
         for index in 0..self.inner.engines.len() {
             let id = self.inner.engines[index].info().id;
             let machines = self.inner.describe(index)?;
-            for o in &machines.builds {
+            let listed = |o: &&origami_machine::Build| !vocabulary::get().unlisted(&o.product);
+            for o in machines.builds.iter().filter(listed) {
                 // An engine with no graphics records says so in its own data.
                 let declared = o.engine.get(&id).and_then(|data| data["display"].as_bool());
                 // One configuration the description cannot describe must not hide the rest.

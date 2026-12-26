@@ -76,7 +76,7 @@ fn a_wrong_part_of_a_product_lists_the_right_ones() {
     let root = root.path();
     let dir = root.join("machine");
     for (options, message) in [
-        (&["--product", "cray"][..], ", indigo (needs --prom), "),
+        (&["--product", "cray"][..], ", octane2, "),
         #[cfg(not(feature = "iris"))]
         (
             &["--product", "indy"],
@@ -152,13 +152,15 @@ fn a_magnum_made_elsewhere_is_refused_and_left_alone() {
 }
 
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
-/// it, and nobody can download one.
+/// it, and nobody can download one. The list of products leaves it out.
 #[test]
 fn a_machine_that_reads_its_prom_at_each_start_keeps_it() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let dir = root.join("indigo");
     let path = dir.to_str().unwrap();
+    let listed = fail(root, &["create", path, "--product", "cray"]);
+    assert!(!listed.contains("indigo (needs"), "{listed}");
     let without = ["create", path, "--product", "indigo"];
     let error = fail(root, &without);
     assert!(error.contains("supply --prom FILE"), "{error}");

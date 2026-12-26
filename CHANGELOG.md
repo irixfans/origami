@@ -26,7 +26,7 @@ New:
   than sgi-origami 11.1.90-19.
 - `origami info` says whether SGI sold the machine as it is.
 - **The Indigo.** `origami create DIR --product indigo --prom FILE` makes an R4000
-  or R3000 Indigo with Entry graphics. You supply the PROM.
+  or R3000 Indigo with Entry graphics. You supply the PROM. New Machine does not list it.
 - `origami drive fold` puts what a guest wrote to an `--overlay` disk in a new
   image that both engines read, so that machine can change engine too. In the app,
   Copy the disks and move… does both, and Copy the disks… brings what an iris of
@@ -82,7 +82,7 @@ Fixed:
 - `--ephemeral` runs are safe in a home folder that several computers share. Any
   `origami` command on one computer could delete the files of a run on another.
 - New Machine on Linux, macOS and Windows asks for the boot PROM of a model that
-  needs one of yours, such as the Indigo.
+  needs one of yours.
 - `origami input move` and `click X Y` say so when the machine's pointer cannot be
   put at a position. They reported the move as sent.
 - An Origami killed while it asked QEMU what it can build left that QEMU running.

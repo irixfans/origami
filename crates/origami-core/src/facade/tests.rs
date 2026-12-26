@@ -2716,10 +2716,8 @@ fn an_older_release_guide_types_inst_commands_and_labels_5_3_as_one_partition() 
     assert_eq!(all.len(), guide.steps.len());
 }
 
-/// The Indigo's R3000 board has another PROM, which names the server as a tape.
-#[test]
-fn the_guide_of_an_r3000_indigo_follows_its_own_prom() {
-    let root = tempfile::tempdir().unwrap();
+/// An Indigo with the R3000 board, and the core that made it.
+fn r3000_indigo(root: &Path) -> (Core, String) {
     let r3000 = "r3000a-33-0m";
     let engine = FakeEngine::second("indigos", |machines| {
         for machine in machines.machines.iter_mut().filter(|m| m.name == "indy") {
@@ -2732,8 +2730,8 @@ fn the_guide_of_an_r3000_indigo_follows_its_own_prom() {
             build.processor.id = r3000.into();
         }
     });
-    let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
-    let prom = root.path().join("prom.bin");
+    let core = Core::new(Config::new(root), vec![Arc::new(engine)], None).unwrap();
+    let prom = root.join("prom.bin");
     std::fs::write(&prom, [0; 16]).unwrap();
     let request = CreateRequest {
         name: "r3000".into(),
@@ -2744,6 +2742,30 @@ fn the_guide_of_an_r3000_indigo_follows_its_own_prom() {
     let created = core.create_machine(request).unwrap();
     assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
     let key = created.result_machine().unwrap();
+    (core, key)
+}
+
+#[test]
+fn an_indigo_is_not_offered_and_an_existing_one_still_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let (core, key) = r3000_indigo(root.path());
+    let offered = core.catalogue().unwrap();
+    assert!(!offered.is_empty());
+    assert!(offered.iter().all(|o| o.product != "indigo"));
+
+    assert_eq!(core.list_machines().unwrap().len(), 1);
+    let machine = core.open_machine(&key).unwrap();
+    let change = Change::CreateDisk { size_mib: 64 };
+    machine.apply_change(&change).unwrap();
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+}
+
+/// The Indigo's R3000 board has another PROM, which names the server as a tape.
+#[test]
+fn the_guide_of_an_r3000_indigo_follows_its_own_prom() {
+    let root = tempfile::tempdir().unwrap();
+    let (core, key) = r3000_indigo(root.path());
     let machine = core.open_machine(&key).unwrap();
     machine
         .apply_change(&Change::CreateDisk { size_mib: 64 })

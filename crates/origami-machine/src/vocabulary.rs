@@ -16,6 +16,9 @@ pub struct Product {
     #[serde(default = "yes")]
     pub irix: bool,
     pub installer: Option<Installer>,
+    /// Left out of the machines to create, though one can be made by its name.
+    #[serde(default)]
+    pub unlisted: bool,
     /// The machine has no PS/2 ports, so keyboard and mouse are USB.
     #[serde(default)]
     pub usb_input_only: bool,
@@ -636,6 +639,10 @@ impl Vocabulary {
 
     pub fn board_name(&self, id: &str) -> Option<&str> {
         self.board(id).map(|b| b.name.as_str())
+    }
+
+    pub fn unlisted(&self, product: &str) -> bool {
+        self.product(product).is_some_and(|p| p.unlisted)
     }
 
     pub fn runs_irix(&self, product: &str) -> bool {

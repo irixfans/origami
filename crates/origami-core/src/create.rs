@@ -79,6 +79,7 @@ fn check_product(known: &[&Arc<Description>], product: &str) -> Result<()> {
     }
     let machines = known.iter().flat_map(|machines| &machines.machines);
     let mut products: Vec<_> = machines.map(|machine| &*machine.name).collect();
+    products.retain(|product| !vocabulary::get().unlisted(product));
     products.sort_unstable();
     products.dedup();
     let with_needs = |product: &str| {

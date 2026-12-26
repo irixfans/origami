@@ -3282,6 +3282,8 @@ def supplied_prom():
         ready = a.wait("Create", create, 30, 0.5)
         check("an Octane2 needs no PROM", ready and not a.req("widget new.prom").get("mapped"))
         r = a.req("activate new.model IRIS Indigo")
+        if not r.get("ok"):
+            return skip("an Indigo waits for its PROM", "New machine does not list the Indigo")
         shown = a.wait("the PROM row", lambda: a.req("widget new.prom").get("mapped"), 30, 0.5)
         time.sleep(2)
         check("an Indigo waits for its PROM", shown and not create(), [r, a.req("widget new.create")])

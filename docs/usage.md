@@ -398,7 +398,8 @@ origami create my-indigo --product indigo --prom ip20prom.bin
 origami create my-r3000 --product indigo --processor r3000a-33-0m --prom ip12prom.bin
 ```
 
-Origami does not download these PROMs, so `create` needs `--prom`.
+New Machine in the apps does not list the Indigo, and neither does `create` when it
+lists the products. Origami does not download these PROMs, so `create` needs `--prom`.
 QEMU reads it at every start. Origami keeps a copy in the machine's `state`
 directory, records its SHA-256 in `machine.toml`, and `origami config validate`
 refuses a copy that has changed. `origami config upgrade --prom FILE` puts back
