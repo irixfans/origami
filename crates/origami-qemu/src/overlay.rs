@@ -347,8 +347,15 @@ fn ensure(
     }
     let stage = root.join(format!(".{name}.pending"));
     reject_other_overlays(&root, &folder, &stage, base)?;
+    let aside = machine.join("state/overlay.outdated");
+    let discard = || match std::fs::remove_dir_all(&aside) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    };
+    discard()?;
     match std::fs::symlink_metadata(&folder) {
-        Ok(_) if outdated(&folder, base) => std::fs::remove_dir_all(&folder)?,
+        // Half removed in its own place, it would stop every later start.
+        Ok(_) if outdated(&folder, base) => std::fs::rename(&folder, &aside)?,
         Ok(_) => return validate(tool, &folder, base, base_format),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
         Err(e) => return Err(e.into()),
@@ -403,6 +410,7 @@ fn ensure(
     }
     std::fs::rename(&stage, &folder)?;
     std::fs::File::open(&root)?.sync_all()?;
+    discard()?;
     Ok(folder.join("disk.qcow2"))
 }
 
@@ -599,21 +607,52 @@ mod tests {
         }
     }
 
-    #[test]
-    fn an_empty_overlay_is_made_again_when_its_base_changes() {
+    /// A machine whose empty overlay is of a base that iris has written to since.
+    fn with_outdated_overlay(tool: &FakeTool) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path().join("disk.raw");
         std::fs::write(&base, b"before").unwrap();
         std::fs::create_dir(dir.path().join("state")).unwrap();
-        let tool = FakeTool(Default::default());
-        let start = || ensure(&tool, dir.path(), "0:1", &base, "raw");
-        let overlay = start().unwrap();
+        let overlay = ensure(tool, dir.path(), "0:1", &base, "raw").unwrap();
         // A qcow2 header whose one top-level entry, after it, is zero.
         let mut empty = [0; 80];
         empty[..4].copy_from_slice(b"QFI\xfb");
         (empty[39], empty[47]) = (1, 72);
         std::fs::write(&overlay, empty).unwrap();
         std::fs::write(&base, b"written by iris").unwrap();
+        (dir, base, overlay)
+    }
+
+    #[test]
+    fn a_start_stopped_while_it_replaces_an_empty_overlay_can_be_repeated() {
+        struct Stopped;
+        impl Tool for Stopped {
+            fn create(&self, _: &Path, _: &str, _: &Path) -> Result<()> {
+                panic!("stopped")
+            }
+            fn backing(&self, _: &Path, _: &str) -> Result<PathBuf> {
+                unreachable!()
+            }
+        }
+        let tool = FakeTool(Default::default());
+        let (dir, base, overlay) = with_outdated_overlay(&tool);
+        let stopped = || ensure(&Stopped, dir.path(), "0:1", &base, "raw");
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(stopped)).is_err());
+        // The old one is whole, out of the way, until the new one is there.
+        let aside = dir.path().join("state/overlay.outdated");
+        assert!(aside.join("disk.qcow2").is_file() && !overlay.exists());
+        // A removal that was stopped too.
+        std::fs::remove_file(aside.join("base.json")).unwrap();
+        let start = ensure(&tool, dir.path(), "0:1", &base, "raw");
+        assert_eq!(start.unwrap(), overlay);
+        assert!(!aside.exists());
+    }
+
+    #[test]
+    fn an_empty_overlay_is_made_again_when_its_base_changes() {
+        let tool = FakeTool(Default::default());
+        let (dir, base, overlay) = with_outdated_overlay(&tool);
+        let start = || ensure(&tool, dir.path(), "0:1", &base, "raw");
         assert_eq!(start().unwrap(), overlay);
         assert_eq!(std::fs::read(&overlay).unwrap(), b"overlay");
         // One with data keeps it, and the start is refused.
