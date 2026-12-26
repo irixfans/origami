@@ -2324,6 +2324,74 @@ fn an_image_check_reports_size_room_and_a_machine_that_already_uses_it() {
 }
 
 #[test]
+fn an_image_check_refuses_a_disk_whose_name_hides_its_format() {
+    use origami_engine::DiskFormat::{Qcow2, Raw};
+    let f = fixture();
+    let qcow2 = f.root.path().join("system.qcow2.old");
+    std::fs::write(&qcow2, b"QFI\xfb0000").unwrap();
+    let problem = f
+        .core
+        .check_disk_image(&qcow2, None)
+        .unwrap()
+        .problem
+        .unwrap();
+    assert!(
+        problem.contains("does not end in .qcow2") && problem.contains("raw"),
+        "{problem}"
+    );
+
+    let named = f.root.path().join("system.qcow2");
+    std::fs::write(&named, b"QFI\xfb0000").unwrap();
+    assert!(f
+        .core
+        .check_disk_image(&named, None)
+        .unwrap()
+        .problem
+        .is_none());
+
+    let chd_as_raw = f.root.path().join("irix.img");
+    std::fs::write(&chd_as_raw, b"MComprHD").unwrap();
+    let problem = f
+        .core
+        .check_disk_image(&chd_as_raw, None)
+        .unwrap()
+        .problem
+        .unwrap();
+    assert!(
+        problem.contains("does not end in .chd") && problem.contains("raw"),
+        "{problem}"
+    );
+
+    let chd_as_qcow2 = f.root.path().join("disk.qcow2");
+    std::fs::write(&chd_as_qcow2, b"MComprHD").unwrap();
+    let problem = f
+        .core
+        .check_disk_image(&chd_as_qcow2, None)
+        .unwrap()
+        .problem
+        .unwrap();
+    assert!(
+        problem.contains("does not end in .chd") && problem.contains("qcow2"),
+        "{problem}"
+    );
+
+    let qcow2_as_raw = f.root.path().join("disk.raw");
+    std::fs::write(&qcow2_as_raw, b"QFI\xfb0000").unwrap();
+    for (path, formats) in [
+        (&qcow2_as_raw, &[Raw][..]),
+        (&chd_as_raw, &[Raw][..]),
+        (&chd_as_qcow2, &[Qcow2][..]),
+    ] {
+        let error = super::core::check_private_disk(path, formats).unwrap_err();
+        assert!(
+            error.message.contains("does not end in"),
+            "{}",
+            error.message
+        );
+    }
+}
+
+#[test]
 fn an_image_verdict_says_the_same_words_for_every_app() {
     let check = |used_by: Option<&str>, problem: Option<&str>| DiskImageCheck {
         bytes: 9_000_000_000,

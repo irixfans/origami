@@ -739,12 +739,10 @@ impl Core {
             None
         };
         let mut problem = is_chd
-            .then(|| {
-                origami_machine::check_chd(path)
-                    .err()
-                    .map(|e| e.to_string())
-            })
-            .flatten();
+            .then(|| origami_machine::check_chd(path).err())
+            .flatten()
+            .or_else(|| crate::change::check_disk_name_matches_format(path).err())
+            .map(|e| e.to_string());
         if let Some(diff) = &diff {
             bytes = bytes.saturating_add(super::disks::regular_size(diff)?);
             if problem.is_none() {
@@ -1615,6 +1613,7 @@ pub(super) fn check_private_disk(
             ));
         }
     }
+    crate::change::check_disk_name_matches_format(disk).map_err(CoreError::machine)?;
     let mut header = [0u8; 124];
     use std::io::Read;
     let n = bytes.min(header.len() as u64) as usize;
@@ -1710,13 +1709,6 @@ pub(super) fn check_private_disk(
                 "The qcow2 image must not use a backing or external data file.",
             ));
         }
-    } else if format == origami_engine::DiskFormat::Raw
-        && (qcow || (n >= 8 && &header[..8] == b"MComprHD"))
-    {
-        return Err(CoreError::new(
-            ErrorKind::Invalid,
-            "The disk format does not match its filename.",
-        ));
     }
     Ok(())
 }

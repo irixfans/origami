@@ -8,6 +8,8 @@ Fixes:
   as IRIX starts its desktop.
 - An iris run that wrote nothing to a raw disk no longer stops the machine
   starting on QEMU or folding its disks.
+- `origami drive attach` and the apps refuse a qcow2 or CHD disk whose name does not
+  match its format. The guest was given the image file itself as its disk.
 
 ## 0.9.0 - 2026-12-26
 

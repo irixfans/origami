@@ -116,6 +116,29 @@ pub(crate) fn cpu_counts(machines: &Description, offer: &Build) -> Vec<u32> {
     counts
 }
 
+/// The engines choose a disk's format by its file name. Going by the contents
+/// would let a guest write a qcow2 header to a raw disk that names a host file.
+pub(crate) fn check_disk_name_matches_format(path: &Path) -> Result<()> {
+    use std::io::Read;
+    let mut start = Vec::new();
+    fs::File::open(path)?.take(8).read_to_end(&mut start)?;
+    let format = match start.as_slice() {
+        [b'Q', b'F', b'I', 0xfb, ..] => "qcow2",
+        b"MComprHD" => "chd",
+        _ => return Ok(()),
+    };
+    let as_format = origami_machine::disk_format(path);
+    if as_format == format {
+        return Ok(());
+    }
+    Err(format!(
+        "{} is a {format} image, but its name does not end in .{format}, so it would be read as \
+         a {as_format} image. Rename it to end in .{format}",
+        path.display()
+    )
+    .into())
+}
+
 /// What a guest runs, as root, to forget the address of its old network.
 pub const CLEAR_LEASE: &str = "rm /var/adm/proclaim.lease_info* /etc/resolv.conf";
 
@@ -439,6 +462,9 @@ impl Staged<'_> {
                     None => self.file.drive.push(drive),
                 }
                 self.check()?;
+                if request.kind == crate::DriveKind::Disk {
+                    check_disk_name_matches_format(&path)?;
+                }
                 if request.kind == crate::DriveKind::Tape && !origami_media::tap::is_tap(&path)? {
                     return Err(format!(
                         "{} is not a SIMH .tap tape image; a plain file such as a .tar must \

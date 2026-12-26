@@ -1034,6 +1034,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn imports_machine_with_misnamed_img_disks_and_opens_it() {
+        let (root, _core, machine) = fixture();
+        let source = std::path::Path::new(machine.key());
+        fs::create_dir_all(source.join("drives")).unwrap();
+        let mut file = origami_machine::read_machine(source).unwrap();
+        for (target, name, magic) in [
+            (1, "chd.img", &b"MComprHD"[..]),
+            (2, "qcow2.img", &b"QFI\xfb0000"[..]),
+        ] {
+            fs::write(source.join("drives").join(name), magic).unwrap();
+            file.drive.push(origami_machine::Drive {
+                name: format!("Disk{target}"),
+                kind: "disk".into(),
+                bus: 0,
+                target,
+                image: format!("drives/{name}"),
+                read_only: false,
+                overlay: false,
+                vendor: None,
+                product: None,
+                serial: None,
+                vendor_specific: None,
+            });
+        }
+        origami_machine::write_machine(source, &file).unwrap();
+        let exported = root.path().join("staged/Indy");
+        assert_eq!(
+            machine.export_snapshot(&exported).unwrap().wait(None),
+            OperationState::Succeeded
+        );
+        let second = Core::new(
+            Config::new(root.path().join("imported")),
+            vec![Arc::new(FakeEngine::new())],
+            None,
+        )
+        .unwrap();
+        let run = second.import_snapshot(&exported, "Restored").unwrap();
+        assert_eq!(run.wait(None), OperationState::Succeeded);
+        let key = run.result_machine().unwrap();
+        assert!(second.open_machine(&key).is_ok());
+    }
+
     /// The PROM of an Indigo or a Magnum is a file of the machine.
     #[test]
     fn a_prom_the_machine_reads_at_each_start_goes_with_it() {

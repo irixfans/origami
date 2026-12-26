@@ -79,6 +79,52 @@ fn a_chd_attaches_as_a_disk() {
 }
 
 #[test]
+fn an_image_whose_name_hides_its_format_is_refused_as_a_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let machine = machine(root.path());
+    let qcow2 = root.path().join("system.qcow2.old");
+    fs::write(&qcow2, b"QFI\xfb0000").unwrap();
+    let disk = ["--type", "disk", "--target", "1", "--overlay"];
+    for (image, expected, seen) in [
+        (&qcow2, ".qcow2", "raw"),
+        (&chd(root.path(), "irix.img", 512), ".chd", "raw"),
+        (&chd(root.path(), "disk.qcow2", 512), ".chd", "qcow2"),
+    ] {
+        let out = attach(root.path(), &machine, image, &disk);
+        assert!(!out.status.success());
+        let err = stderr(&out);
+        assert!(
+            err.contains("does not end in") && err.contains(expected) && err.contains(seen),
+            "{err}"
+        );
+    }
+
+    let named = root.path().join("system.qcow2");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&qcow2, &named).unwrap();
+        let out = attach(root.path(), &machine, &named, &disk);
+        assert!(!out.status.success());
+        assert!(stderr(&out).contains("does not end in"), "{}", stderr(&out));
+        fs::remove_file(&named).unwrap();
+    }
+
+    let folder = root.path().join("not-a-file");
+    fs::create_dir(&folder).unwrap();
+    let out = attach(root.path(), &machine, &folder, &disk);
+    assert!(!out.status.success());
+    let err = stderr(&out);
+    assert!(
+        err.contains("missing drive image") && err.contains("not-a-file"),
+        "{err}"
+    );
+
+    fs::hard_link(&qcow2, &named).unwrap();
+    let out = attach(root.path(), &machine, &named, &disk);
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+#[test]
 fn overlay_is_remembered_for_a_chd_disk() {
     let root = tempfile::tempdir().unwrap();
     let machine = machine(root.path());
