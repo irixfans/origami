@@ -145,6 +145,21 @@ internal fun OrigamiOffering.setupMemoryAfterRefresh(previous: UInt?): UInt =
             memoryChoices.none { it.allowed })
     } ?: memoryDefaultMib
 
+internal fun hasSetupDiskImage(disk: Uri?, externalDisk: String?, problem: String?, useImage: Boolean): Boolean =
+    useImage && problem == null && (disk != null || !externalDisk.isNullOrBlank())
+
+internal fun androidSetupProblem(offering: OrigamiOffering, readyDiskKeys: Set<String>?, hasLocalDisk: Boolean): String? {
+    val memory = offering.memoryChoices
+    return when {
+        memory.isNotEmpty() && memory.none { it.allowed } ->
+            memory.firstNotNullOfOrNull { it.problem }
+                ?: origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_CHECK_THE_MEMORY_AVAILABLE)
+        readyDiskKeys?.contains(offering.engine + ":" + offering.id) == false && !hasLocalDisk ->
+            origamiUiString(OrigamiUiString.CHOOSE_A_DISK_IMAGE_FOR_THIS_CONFIGURATION)
+        else -> null
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MediaSetup(
@@ -179,6 +194,9 @@ internal fun MediaSetup(
     memoryPerNodeMib: UInt? = null,
     onMemoryPerNode: ((UInt?) -> Unit)? = null,
     onCreateWithOptions: ((AndroidIdentityDraft, UInt?) -> Unit)? = null,
+    readyDiskKeys: Set<String>? = null,
+    readyCatalogueLoading: Boolean = false,
+    readyCatalogueError: String? = null,
 ) {
     var localIdentityDraft by rememberSaveable { mutableStateOf(AndroidIdentityDraft()) }
     var localMemoryPerNodeMib by rememberSaveable { mutableStateOf<UInt?>(null) }
@@ -218,6 +236,8 @@ internal fun MediaSetup(
     }
     val promName = promResult?.takeIf { it.first == prom }?.second
     val diskName = diskResult?.takeIf { it.first == disk }?.second
+    val hasLocalDisk = hasSetupDiskImage(disk, externalDiskName, diskProblem,
+        selectedDiskChoice == OrigamiDiskChoice.IMAGE)
     val validOffering = selected != null && offerings.any { it.id == selected.id && it.engine == selected.engine }
     val selectedOffering = selected
     val memoryChoices = selectedOffering?.memoryChoices.orEmpty()
@@ -232,7 +252,9 @@ internal fun MediaSetup(
         OrigamiDiskChoice.NO_DISK -> onDiskChoice != null
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
-    val canCreate = identityReady && nameProblem == null && !nameValidationPending && memoryAllowed && !loading &&
+    val offeringProblem = selected?.let { androidSetupProblem(it, readyDiskKeys, hasLocalDisk) }
+    val canCreate = offeringProblem == null && identityReady && nameProblem == null &&
+        !nameValidationPending && memoryAllowed && !loading &&
         catalogueError == null && selectedDiskProblem == null && firmwareProblem == null &&
         setupCanCreate(validOffering, name, !needsProm || prom != null, diskReady, busy)
     fun chooseDisk(choice: OrigamiDiskChoice) {
@@ -301,11 +323,11 @@ internal fun MediaSetup(
                         if (catalogueError == null && !loading && engines.size > 1) {
                             EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected?.engine.orEmpty(), engines) { engine ->
                                 val choices = offerings.filter { it.engine == engine }
-                                val available = choices.filter { it.memoryChoices.isEmpty() || it.memoryChoices.any { choice -> choice.allowed } }
+                                val available = choices.filter { androidSetupProblem(it, readyDiskKeys, hasLocalDisk) == null }
                                 val previous = selected
                                 val next = available.firstOrNull { it.product == previous?.product && it.id == previous?.id }
                                     ?: available.filter { it.product == previous?.product }.minByOrNull { it.cpus }
-                                    ?: available.firstOrNull()
+                                    ?: available.minByOrNull { it.cpus }
                                     ?: choices.firstOrNull()
                                 next?.let(::selectOffering)
                             }
@@ -320,9 +342,10 @@ internal fun MediaSetup(
                         } else if (models.isEmpty()) {
                             Text(origamiAndroidError(OrigamiAndroidError.NO_SUPPORTED_MACHINES_ARE_AVAILABLE))
                         } else {
-                            OfferingPicker(selected, models, ::selectOffering)
-                            Text(origamiTransferLabel(OrigamiTransferLabel.MACHINES_BUILT_FROM_MODULES_RUN_ONLY),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OfferingPicker(selected, models, readyDiskKeys, hasLocalDisk, ::selectOffering)
+                            offeringProblem?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
                             if (memoryChoices.isEmpty()) {
                                 selected?.let { Text(origamiMib(it.memoryDefaultMib), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
@@ -358,10 +381,10 @@ internal fun MediaSetup(
                         }
                         SetupSection(origamiUiString(OrigamiUiString.DISK))
                         selectedDiskProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-disk-error")) }
-                        if (ready?.loading == true) {
-                            Text(origamiLibraryLabel(OrigamiLibraryLabel.LOADING_MACHINES), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (ready?.loading == true || readyCatalogueLoading) {
+                            Text(origamiUiString(OrigamiUiString.CHECKING_READY_MADE_DISKS), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        ready?.error?.let { problem ->
+                        (readyCatalogueError ?: ready?.error)?.let { problem ->
                             Text(problem, color = MaterialTheme.colorScheme.error)
                             TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
                         }
@@ -528,6 +551,7 @@ private fun <T> SetupPicker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isError: Boolean = false,
+    limitedOptions: List<SettingOption<T>> = emptyList(),
     onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -539,7 +563,12 @@ private fun <T> SetupPicker(
             modifier = modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled),
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
+            (options + limitedOptions).forEachIndexed { index, option ->
+                if (index == options.size) {
+                    Text(origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER),
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
+                        style = MaterialTheme.typography.labelLarge)
+                }
                 DropdownMenuItem(
                     enabled = option.enabled,
                     text = {
@@ -565,23 +594,22 @@ private fun EnginePicker(label: String, selected: String, engines: List<String>,
 private fun OfferingPicker(
     selected: OrigamiOffering?,
     offerings: List<OrigamiOffering>,
+    readyDiskKeys: Set<String>?,
+    hasLocalDisk: Boolean,
     onSelect: (OrigamiOffering) -> Unit,
 ) {
+    val options = offerings.map { offering ->
+        val problem = androidSetupProblem(offering, readyDiskKeys, hasLocalDisk)
+        val model = origamiModelWithMemory(offering.label, offering.memoryDefaultMib)
+        val label = if (selected == null && offerings.any { it.engine != offering.engine && it.id == offering.id }) {
+            "$model (" + origamiEngineName(offering.engine) + ")"
+        } else model
+        SettingOption(offering, label, problem == null, problem)
+    }
+    val (available, limited) = options.partition { it.enabled }
     SetupPicker(
         origamiUiString(OrigamiUiString.MODEL), selected?.label.orEmpty(),
-        offerings.map { offering ->
-            val memory = offering.memoryChoices
-            val enabled = memory.isEmpty() || memory.any { it.allowed }
-            val problem = if (enabled) null else memory.firstNotNullOfOrNull { it.problem }
-                ?: origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_CHECK_THE_MEMORY_AVAILABLE)
-            val model = origamiModelWithMemory(offering.label, offering.memoryDefaultMib)
-            val label = if (selected == null && offerings.any { it.engine != offering.engine && it.id == offering.id }) {
-                "$model (" + origamiEngineName(offering.engine) + ")"
-            } else model
-            SettingOption(offering, label, enabled, problem)
-        },
-        Modifier.testTag("setup-model"),
-        onSelect = onSelect,
+        available, Modifier.testTag("setup-model"), limitedOptions = limited, onSelect = onSelect,
     )
 }
 

@@ -1,6 +1,5 @@
 package fans.irix.origami
 
-import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,10 +11,8 @@ import org.junit.Test
 import uniffi.origami_ffi.OrigamiMachineState
 import uniffi.origami_ffi.OrigamiMachineSummary
 import uniffi.origami_ffi.OrigamiOffering
-import uniffi.origami_ffi.OrigamiTransferLabel
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiEngineName
-import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.origamiUiString
 
 /** The words Android shows where the desktop shows the core's words. */
@@ -35,11 +32,6 @@ class ReviewWordingTest {
         compose.onNodeWithText(origamiEngineName("qemu")).assertIsDisplayed().performClick()
         compose.onNodeWithText(origamiEngineName("iris")).assertIsDisplayed()
         compose.onNodeWithText("qemu").assertDoesNotExist()
-    }
-
-    @Test fun newMachineSaysWhereMachinesBuiltFromModulesRun() {
-        setup()
-        compose.onNodeWithText(origamiTransferLabel(OrigamiTransferLabel.MACHINES_BUILT_FROM_MODULES_RUN_ONLY)).assertExists()
     }
 
     @Test fun newMachineIsDismissedWithCancel() {

@@ -161,6 +161,7 @@ import uniffi.origami_ffi.origamiMachineReady
 import uniffi.origami_ffi.origamiSettingsLabel
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.OrigamiEngineRow
+import uniffi.origami_ffi.OrigamiReadyDisk
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiSharesPolicy
@@ -308,6 +309,10 @@ class MainActivity : ComponentActivity() {
     private var diskUri: Uri? by mutableStateOf(null)
     private val readyDisks = ReadyDiskSelection()
     private var readyLookup: LookupCancellation? = null
+    private var readyCatalogue by mutableStateOf<Map<String, List<OrigamiReadyDisk>>?>(null)
+    private var readyCatalogueLoading by mutableStateOf(false)
+    private var readyCatalogueError by mutableStateOf<String?>(null)
+    private var readyCatalogueGeneration = 0L
     private var useReadyDisk by mutableStateOf(false)
     private var noSystemDisk by mutableStateOf(false)
     private var setupMemoryMib by mutableStateOf<UInt?>(null)
@@ -600,7 +605,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            readyLookup?.cancel()
+            clearReadyCatalogue()
             restoreReadyDisk = readyDisks.selectedName ?: restoreReadyDisk
             readyDisks.clear()
             session = null
@@ -963,15 +968,14 @@ class MainActivity : ComponentActivity() {
                         pendingMetered = null
                     }
                     selectedOffering = refreshed
+                    if (available.isNotEmpty()) loadReadyCatalogue() else clearReadyCatalogue()
                     if (refreshed != null) {
                         setupMemoryMib = refreshed.setupMemoryAfterRefresh(setupMemoryMib)
                         loadReadyDisks(refreshed, restoreReadyDisk ?: readyDisks.selectedName)
                         restoreOfferingKey = null
-                        restoreReadyDisk = null
                     } else {
                         restoreOfferingKey = saved
                         restoreReadyDisk = readyDisks.selectedName ?: restoreReadyDisk
-                        readyLookup?.cancel()
                         readyDisks.clear()
                     }
                 }
@@ -995,28 +999,58 @@ class MainActivity : ComponentActivity() {
         firmwareProblem = null
         useReadyDisk = false
         noSystemDisk = false
-        diskChoiceTouched = externalForSetup
+        diskChoiceTouched = externalForSetup || diskUri != null
         loadReadyDisks(offering)
     }
 
-    private fun loadReadyDisks(offering: OrigamiOffering, restore: String? = null) {
-        val local = session ?: return
-        val key = offering.engine + ":" + offering.id
-        val request = readyDisks.load(key, restore)
+    private fun clearReadyCatalogue() {
         readyLookup?.cancel()
-        readyLookup = local.readyDisks(offering.id, offering.engine) { result ->
+        readyLookup = null
+        readyCatalogueGeneration++
+        readyCatalogue = null
+        readyCatalogueLoading = false
+        readyCatalogueError = null
+    }
+
+    private fun loadReadyCatalogue() {
+        val local = session ?: return
+        val generation = ++readyCatalogueGeneration
+        readyLookup?.cancel()
+        readyCatalogueLoading = true
+        readyCatalogueError = null
+        readyLookup = local.readyCatalogue { result ->
             runOnUiThread {
-                if (!isDestroyed && setup && selectedOffering?.let { it.engine + ":" + it.id } == key && readyDisks.isCurrent(request)) {
-                    result.fold(onSuccess = { disks ->
-                        readyDisks.complete(request, disks)
-                        if (!diskChoiceTouched) useReadyDisk = disks.isNotEmpty()
-                        if (disks.isEmpty()) useReadyDisk = false
+                if (!isDestroyed && setup && session === local && readyCatalogueGeneration == generation) {
+                    readyCatalogueLoading = false
+                    result.fold(onSuccess = { entries ->
+                        readyCatalogue = entries.associate { entry -> (entry.engine + ":" + entry.offering) to entry.disks }
+                        selectedOffering?.let { loadReadyDisks(it, restoreReadyDisk ?: readyDisks.selectedName) }
+                        restoreReadyDisk = null
                     }, onFailure = { failure ->
-                        readyDisks.fail(request, failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE))
+                        readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
+                        if (readyCatalogue == null) {
+                            readyDisks.clear()
+                            useReadyDisk = false
+                        }
                     })
                 }
             }
         }
+    }
+
+    private fun loadReadyDisks(offering: OrigamiOffering, restore: String? = null) {
+        val catalogue = readyCatalogue
+        if (catalogue == null) {
+            readyDisks.clear()
+            restoreReadyDisk = restore
+            return
+        }
+        val key = offering.engine + ":" + offering.id
+        val request = readyDisks.load(key, restore)
+        val disks = catalogue[key].orEmpty()
+        readyDisks.complete(request, disks)
+        if (!diskChoiceTouched) useReadyDisk = disks.isNotEmpty()
+        if (disks.isEmpty()) useReadyDisk = false
     }
 
     private fun validateMachineName(name: String) {
@@ -1080,8 +1114,11 @@ class MainActivity : ComponentActivity() {
             firmwareProblem != null || (!useReadyDisk && !noSystemDisk && diskProblem != null) ||
             identityPreview == null || identityPreview?.problem != null ||
             !selectedMemoryAllowed(offering)) return
-        creationFailed = false
+        val key = offering.engine + ":" + offering.id
         val staged = externalSelection?.takeIf { externalForSetup }
+        if (readyCatalogue?.containsKey(key) == false &&
+            !hasSetupDiskImage(diskUri, staged?.id, diskProblem, !useReadyDisk && !noSystemDisk)) return
+        creationFailed = false
         if (staged != null) {
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val started = try {
@@ -1286,8 +1323,7 @@ class MainActivity : ComponentActivity() {
     private fun clearSetupDraft() {
         if (externalForSetup) discardExternalSelection()
         setup = false
-        readyLookup?.cancel()
-        readyLookup = null
+        clearReadyCatalogue()
         readyDisks.clear()
         useReadyDisk = false
         noSystemDisk = false
@@ -2141,7 +2177,10 @@ class MainActivity : ComponentActivity() {
             ready = readyDisks, useReady = useReadyDisk,
             onDiskMode = { useReadyDisk = it; diskChoiceTouched = true; pendingMetered = null },
             onReadyDisk = { readyDisks.select(it); pendingMetered = null },
-            onReadyRetry = { selectedOffering?.let { loadReadyDisks(it, readyDisks.selectedName) } },
+            onReadyRetry = ::loadReadyCatalogue,
+            readyDiskKeys = readyCatalogue?.keys,
+            readyCatalogueLoading = readyCatalogueLoading,
+            readyCatalogueError = readyCatalogueError,
             identityDraft = identityDraft, identityPreview = identityPreview, identityCaption = identityCaption,
             onIdentityDraftChange = { identityDraft = it; identityPreview = null; identityGeneration++ },
             onPreviewIdentity = ::previewIdentity,

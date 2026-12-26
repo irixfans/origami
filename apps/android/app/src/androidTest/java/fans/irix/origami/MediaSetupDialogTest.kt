@@ -292,6 +292,25 @@ class MediaSetupDialogTest {
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
     }
 
+    @Test fun anUnmatchedModelBecomesAvailableWhenTheUserBringsADisk() {
+        val o2plus = OrigamiOffering("o2plus.1", "O2+, 1 CPU", "qemu", "o2plus", "o2plus", "O2+",
+            true, true, 1u, 1u, 128u, listOf(128u))
+        var diskName by mutableStateOf<String?>(null)
+        compose.setContent {
+            MediaSetup(listOf(o2plus), null, "", null, null, false, null,
+                onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {},
+                readyDiskKeys = emptySet(), externalDiskName = diskName)
+        }
+        compose.onNodeWithTag("setup-model").performClick()
+        val group = origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER)
+        val model = origamiModelWithMemory(o2plus.label, 128u)
+        compose.onNodeWithText(group).assertIsDisplayed()
+        compose.onNodeWithText(model).assertIsNotEnabled()
+        compose.runOnIdle { diskName = "o2plus.chd" }
+        compose.onNodeWithText(group).assertDoesNotExist()
+        compose.onNodeWithText(model).assertIsEnabled()
+    }
+
     @Test fun refreshedOfferingRechecksIdentityAndReplacesUnavailableMemory() {
         val indy = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
             true, true, 1u, 1u, 128u, listOf(64u, 128u),

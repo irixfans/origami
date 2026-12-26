@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import uniffi.origami_ffi.OrigamiAndroidHostMemory
 import uniffi.origami_ffi.OrigamiControl
 import uniffi.origami_ffi.OrigamiCore
-import uniffi.origami_ffi.OrigamiReadyDisk
+import uniffi.origami_ffi.OrigamiReadyOffering
 import uniffi.origami_ffi.OrigamiShownState
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiAlert
@@ -653,14 +653,14 @@ class SessionService : Service() {
             }
         }
 
-        internal fun readyDisks(offering: String, engine: String, onResult: (Result<List<OrigamiReadyDisk>>) -> Unit): LookupCancellation {
+        internal fun readyCatalogue(onResult: (Result<List<OrigamiReadyOffering>>) -> Unit): LookupCancellation {
             val cancellation = LookupCancellation()
             withCore(onFailure = { failure ->
                 if (!destroyed && !cancellation.isCancelled()) onResult(Result.failure(failure))
             }) { current ->
                 if (!destroyed && !cancellation.isCancelled()) readyLookup.submit(cancellation) {
                     if (destroyed) return@submit
-                    val result = runCatching { current.readyDisksFor(offering, engine) }
+                    val result = runCatching { current.readyCatalogue() }
                     if (!destroyed && !cancellation.isCancelled()) onResult(result)
                 }
             }

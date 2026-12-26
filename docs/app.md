@@ -541,8 +541,10 @@ key that signs the repository's index, not of the APK's key.
 
 Machines live in the app's private storage. **New Machine** lists the
 configurations described by the installed engines. Pick an engine and model.
-A configuration stays visible with a reason when the device cannot run it.
-Iris configurations with a TCP-only console, including Fuel, need a desktop.
+A configuration stays visible under **Needs a computer** if it needs more
+than two guest CPUs or the device cannot run it. Configurations without a
+compatible ready-made disk also appear there until you choose a disk image
+from Files. Iris configurations with a TCP-only console, including Fuel, need a desktop.
 When a device cannot spare the usual amount of memory, the picker defaults
 to a smaller supported size that fits. The app checks memory again before
 starting a machine.
