@@ -1935,7 +1935,11 @@ impl MachineInner {
             match origami_machine::nvram::console_choice(dir, &offering, &loaded.file).as_deref() {
                 Some("g") => BootConsole::Screen,
                 Some(_) => BootConsole::Serial,
-                None if loaded.file.pipe.iter().any(shows_the_prom) => BootConsole::Screen,
+                None if loaded.file.pipe.iter().any(shows_the_prom)
+                    || vocabulary::get().onboard_display(&loaded.file.machine.product) =>
+                {
+                    BootConsole::Screen
+                }
                 None => BootConsole::Serial,
             },
         )

@@ -3345,6 +3345,42 @@ fn the_boot_console_is_serial_for_a_headless_machine_and_screen_for_one_with_gra
 }
 
 #[test]
+fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
+    let create = |root: &Path, product: &str| {
+        let product_name = product.to_string();
+        let engine = Arc::new(FakeEngine::second(product, move |machines| {
+            for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+                m.name = product_name.clone();
+            }
+            for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+                b.product = product_name.clone();
+                b.id.product = product_name.clone();
+            }
+        }));
+        let core = Core::new(Config::new(root), vec![engine], None).unwrap();
+        let op = core
+            .create_machine(CreateRequest {
+                name: format!("m-{product}"),
+                offering: format!("{product}.1"),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+        core.open_machine(&op.result_machine().unwrap()).unwrap()
+    };
+
+    let magnum_root = tempfile::tempdir().unwrap();
+    let magnum = create(magnum_root.path(), "magnum");
+    assert!(magnum.view().has_display);
+    assert_eq!(magnum.boot_console().unwrap(), BootConsole::Screen);
+
+    let altix_root = tempfile::tempdir().unwrap();
+    let altix = create(altix_root.path(), "altix350");
+    assert!(!altix.view().has_display);
+    assert_eq!(altix.boot_console().unwrap(), BootConsole::Serial);
+}
+
+#[test]
 fn a_stopped_install_names_how_far_it_got() {
     use super::install::failure_kind as kind;
     use origami_machine::install::ApplyStage::*;
