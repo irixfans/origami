@@ -2413,6 +2413,7 @@ fn machine_exposes_a_retained_interruption_without_clearing_it() {
     let rec = origami_machine::control::Record {
         name: "old".into(),
         control_socket: Some(dir.join("socket")),
+        private: true,
         ..Default::default()
     };
     origami_machine::control::write(dir, &rec).unwrap();
@@ -2436,6 +2437,7 @@ fn opening_an_interrupted_machine_reports_it_before_restart() {
     let rec = origami_machine::control::Record {
         name: "old".into(),
         control_socket: Some(dir.join("absent.sock")),
+        private: true,
         ..Default::default()
     };
     origami_machine::control::write(dir, &rec).unwrap();
