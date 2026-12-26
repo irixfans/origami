@@ -991,7 +991,7 @@ class MainActivity : ComponentActivity() {
         val key = offering.engine + ":" + offering.id
         val request = readyDisks.load(key, restore)
         readyLookup?.cancel()
-        readyLookup = local.readyDisks(offering.id) { result ->
+        readyLookup = local.readyDisks(offering.id, offering.engine) { result ->
             runOnUiThread {
                 if (!isDestroyed && setup && selectedOffering?.let { it.engine + ":" + it.id } == key && readyDisks.isCurrent(request)) {
                     result.fold(onSuccess = { disks ->

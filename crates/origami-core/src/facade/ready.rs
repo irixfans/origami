@@ -178,7 +178,15 @@ impl Core {
     /// not on a UI thread; the last list is used when it cannot be reached,
     /// and an error says there is none.
     pub fn ready_disks(&self, offering: &str) -> CoreResult<Vec<ReadyDisk>> {
-        let (_, offering) = self.inner.find_offering(offering, None)?;
+        self.ready_disks_for(offering, None)
+    }
+
+    pub fn ready_disks_for(
+        &self,
+        offering: &str,
+        engine: Option<&str>,
+    ) -> CoreResult<Vec<ReadyDisk>> {
+        let (_, offering) = self.inner.find_offering(offering, engine)?;
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         Ok(cache

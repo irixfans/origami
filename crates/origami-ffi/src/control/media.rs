@@ -153,9 +153,17 @@ impl OrigamiCore {
     /// The ready-made disks that fit an `OrigamiOffering::id`. Asks the
     /// disk server, or uses the last list: off the UI thread.
     pub fn ready_disks(&self, offering: String) -> Res<Vec<OrigamiReadyDisk>> {
+        self.ready_disks_for(offering, None)
+    }
+
+    pub fn ready_disks_for(
+        &self,
+        offering: String,
+        engine: Option<String>,
+    ) -> Res<Vec<OrigamiReadyDisk>> {
         Ok(self
             .core
-            .ready_disks(&offering)?
+            .ready_disks_for(&offering, engine.as_deref())?
             .into_iter()
             .map(|d| OrigamiReadyDisk {
                 name: d.name,

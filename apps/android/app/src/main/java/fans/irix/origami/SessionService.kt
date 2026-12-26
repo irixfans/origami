@@ -653,14 +653,14 @@ class SessionService : Service() {
             }
         }
 
-        internal fun readyDisks(offering: String, onResult: (Result<List<OrigamiReadyDisk>>) -> Unit): LookupCancellation {
+        internal fun readyDisks(offering: String, engine: String, onResult: (Result<List<OrigamiReadyDisk>>) -> Unit): LookupCancellation {
             val cancellation = LookupCancellation()
             withCore(onFailure = { failure ->
                 if (!destroyed && !cancellation.isCancelled()) onResult(Result.failure(failure))
             }) { current ->
                 if (!destroyed && !cancellation.isCancelled()) readyLookup.submit(cancellation) {
                     if (destroyed) return@submit
-                    val result = runCatching { current.readyDisks(offering) }
+                    val result = runCatching { current.readyDisksFor(offering, engine) }
                     if (!destroyed && !cancellation.isCancelled()) onResult(result)
                 }
             }

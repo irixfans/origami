@@ -182,6 +182,17 @@ fn the_library_lists_created_machines_and_the_catalogue_lists_offerings() {
 }
 
 #[test]
+fn ready_disks_require_the_selected_engine_before_fetching() {
+    let f = fixture_with(None, 1 << 20);
+    let error = f
+        .core
+        .ready_disks_for("fake.1", Some("unavailable"))
+        .unwrap_err();
+    assert_eq!(error.kind, ErrorKind::NotFound);
+    assert_eq!(error.message, "there is no engine unavailable");
+}
+
+#[test]
 fn a_started_machine_runs_has_a_head_and_reports_state_changes_as_events() {
     let recorder = Arc::new(Recorder::default());
     let f = fixture_with(Some(recorder.clone()), 1 << 20);
