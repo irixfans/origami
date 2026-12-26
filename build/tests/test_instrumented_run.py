@@ -41,13 +41,15 @@ case "$*" in
   *"cat /data/anr"*) echo "fake anr trace" ;;
   *"ps -A"*) echo "4242 1 S futex_wait_queue 00:07 fake-qemu" ;;
   *"am instrument"*)
+    code=0
+    case "$*" in *"#works"*) ;; *) code=${FAKE_TEST_CODE:-0} ;; esac
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
     echo "INSTRUMENTATION_STATUS_CODE: 1"
     [ -z "${FAKE_TEST_HANG:-}" ] || exec sleep 600
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
-    echo "INSTRUMENTATION_STATUS_CODE: ${FAKE_TEST_CODE:-0}"
+    echo "INSTRUMENTATION_STATUS_CODE: $code"
     echo "INSTRUMENTATION_CODE: -1" ;;
 esac
 exit 0
@@ -123,6 +125,20 @@ class InstrumentedRun(unittest.TestCase):
         self.assertIn("together FAIL FooTest#works", self.read("final.txt"))
         self.assertIn("fake failed run log", self.read("FooTest.logcat.txt"))
         self.assertIn("fake failed run log", self.read("together.logcat.txt"))
+
+    def test_together_only_runs_each_test_once(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1")
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(self.read("results.txt"), "together PASS FooTest#works\n")
+
+    def test_together_only_runs_a_skipped_test_alone(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-4")
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(self.read("results.txt"), "together SKIP FooTest#works\nFooTest PASS FooTest#works\n")
+
+    def test_together_only_fails_on_a_failure(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-2")
+        self.assertNotEqual(rc, 0)
 
     def test_a_logcat_clear_that_never_answers_is_a_stall(self):
         rc, stdout, stderr = self.run_script(hang="*logcat -c*")

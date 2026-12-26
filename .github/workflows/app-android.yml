@@ -226,6 +226,8 @@ jobs:
         timeout-minutes: 48
         env:
           DEADLINE_SECONDS: 2700
+          # One runner has a device, so a pull request runs each test once; main also runs each class alone.
+          TOGETHER_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: apps/android/ci/instrumented-run.sh "$RUNNER_TEMP/instrumented"
       # The emulator runs the app's arm64 code through a translator, and a child forked from it could hang before
       # exec. This starts children while other threads run cold arm64 code; it builds its own arm64 app.

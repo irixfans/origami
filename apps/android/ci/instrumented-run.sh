@@ -1,5 +1,6 @@
 #!/bin/sh
 # usage: instrumented-run.sh OUT_DIR [CLASS...]: each class alone, then all in one, on ANDROID_SERIAL's device.
+# TOGETHER_ONLY=1 leaves out the first part and runs alone only the tests the shared run skipped.
 # Fails on a failure, hang, dead process or class with no tests; CLASS_TIMEOUT (default 1500 s) bounds each run.
 # A silent adb call is a STALLED phase and a run past DEADLINE_SECONDS a DEADLINE one; either saves evidence in OUT and fails.
 set -eu
@@ -101,7 +102,7 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   adbt 30 logcat -c
 }
 
-for class in "$@"; do
+[ -n "${TOGETHER_ONLY:-}" ] || for class in "$@"; do
   adb_phase=$class
   adbt 60 shell pm clear $pkg > /dev/null
   run "$class" -e class "$pkg.$class"
@@ -116,6 +117,12 @@ adb_phase=together
 adbt 60 shell pm clear $pkg > /dev/null
 classes=$(for class in "$@"; do printf '%s,' "$pkg.$class"; done)
 run together -e class "${classes%,}"
+[ -z "${TOGETHER_ONLY:-}" ] || for test in $(awk '$1 == "together" && $2 == "SKIP" { print $3 }' "$out/results.txt"); do
+  class=${test%%#*} alone=${test#*#}
+  adb_phase=$class
+  adbt 60 shell pm clear $pkg > /dev/null
+  run "$class" -e class "$pkg.$test"
+done
 
 # The last result for a test stands: a rerun of a skipped test replaces its skip.
 awk '{ key = $1 " " $3; if ($2 == "DIED" || $2 == "TIMEOUT" || $2 == "NOTESTS") key = $0; if (!(key in seen)) order[++n] = key; seen[key] = $0 } END { for (i = 1; i <= n; i++) print seen[order[i]] }' \
