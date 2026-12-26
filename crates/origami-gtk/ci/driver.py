@@ -1123,7 +1123,7 @@ def disks(a):
     check("the library row's description names the OS on the disk", a.wait("the description", lambda: any("IRIX 6.5.30" in t for t in tips()), 60, 0.5) is not None, tips())
     _, note = new_machine(a, "placebox", "Your own image", [fixture], "Use it where it is")
     text = toml("placebox")
-    check("an image used in place warns that IRIX writes into the file", "IRIX will write into this file" in note, note)
+    check("an image used in place warns that the machine writes into the file", "The machine will write into this file" in note, note)
     check("an image used in place stays where it is", fixture in text and not os.path.exists(os.path.join(lib, "placebox", "drives", os.path.basename(fixture))), text[-300:])
     # The CD: attach one while stopped, swap it while the machine runs.
     cds = [os.path.join(work, n) for n in ("one.iso", "two.iso")]
@@ -1432,7 +1432,7 @@ def engines():
         asked = a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2) or {}
         words = json.dumps(asked)
         check("starting with stand-ins names the parts first", "processor 0" in words, asked)
-        check("starting on its own engine does not say the machine moves", "For this run IRIX sees" in words and "stays there" not in words, asked)
+        check("starting on its own engine does not say the machine moves", "For this run the machine sees" in words and "stays there" not in words, asked)
         shot("engines-stand-ins")
         a.req("activate alert.dialog 1")
         # The first start with --overlay reads the whole image.

@@ -51,12 +51,12 @@ pub fn image_verdict(check: &DiskImageCheck, copy: bool) -> ImageVerdict {
         (Some(text), true)
     } else if copy {
         (
-            Some("IRIX writes to this disk. The copy keeps your original safe.".into()),
+            Some("The machine writes to this disk. The copy keeps your original safe.".into()),
             false,
         )
     } else if !check.is_chd {
         (
-            Some("IRIX will write into this file. Keep a copy of the original.".into()),
+            Some("The machine will write into this file. Keep a copy of the original.".into()),
             true,
         )
     } else {

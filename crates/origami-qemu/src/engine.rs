@@ -949,8 +949,7 @@ pub(crate) fn change_medium(qmp: &mut Qmp, device: &str, image: Option<&Path>) -
     };
     match changed {
         Err(error) if error.to_string().contains("is locked") => Err(
-            "the guest has locked the drive; unmount and eject the disc in the guest first (on IRIX: umount /CDROM; eject)"
-                .into(),
+            "the guest has locked the drive; unmount and eject the disc in the guest first".into(),
         ),
         changed => Ok(changed.map(drop)?),
     }

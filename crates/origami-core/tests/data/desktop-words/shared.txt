@@ -113,7 +113,7 @@ Monitors: "Monitors"
 More: "More"
 Mute: "Mute"
 Name: "Name"
-NameInIrix: "Name in IRIX"
+NameInIrix: "Share name"
 NeedsAnInternetConnection: "Needs an internet connection until the install ends."
 NeedsUpgrade: "Needs upgrade"
 Network: "Network"
@@ -524,7 +524,7 @@ NoneSelected: EmptyState {
 }
 NoSharedFolders: EmptyState {
     title: "No shared folders",
-    sentence: "Share a folder to use it from IRIX.",
+    sentence: "Share a folder to use it from the machine.",
     button: Some(
         "Share a folder…",
     ),
@@ -623,14 +623,14 @@ drop DiskImage: Some(
 drop Other: None
 verdict fits copy=true: ImageVerdict {
     note: Some(
-        "IRIX writes to this disk. The copy keeps your original safe.",
+        "The machine writes to this disk. The copy keeps your original safe.",
     ),
     warning: false,
     ready: true,
 }
 verdict fits copy=false: ImageVerdict {
     note: Some(
-        "IRIX will write into this file. Keep a copy of the original.",
+        "The machine will write into this file. Keep a copy of the original.",
     ),
     warning: true,
     ready: true,
@@ -644,7 +644,7 @@ verdict too big copy=true: ImageVerdict {
 }
 verdict too big copy=false: ImageVerdict {
     note: Some(
-        "IRIX will write into this file. Keep a copy of the original.",
+        "The machine will write into this file. Keep a copy of the original.",
     ),
     warning: true,
     ready: true,

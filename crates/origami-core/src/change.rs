@@ -805,20 +805,27 @@ impl Staged<'_> {
             self.report.result(format!("assigned MAC {mac}"));
         }
         self.report.result(format!("network: {}", mode.as_str()));
+        let runs_irix = origami_machine::vocabulary::get().runs_irix(&self.file.machine.product);
         let mut advised = false;
         if matches!(mode, User | Private) {
             let subnet = addressing::Addresses::of(&self.file)?;
             self.report.detail(format!("subnet: {}", subnet.cidr()));
             if subnet != old_subnet {
                 advised = true;
-                self.report.push(
-                    crate::Kind::Advice,
+                let text = if runs_irix {
                     format!(
                         "A guest that booted on {} keeps its old address until, as root in IRIX, \
                          you run {CLEAR_LEASE} and restart it.",
                         old_subnet.cidr()
-                    ),
-                );
+                    )
+                } else {
+                    format!(
+                        "A guest that booted on {} keeps its old address until you renew its \
+                         lease or restart networking in the guest.",
+                        old_subnet.cidr()
+                    )
+                };
+                self.report.push(crate::Kind::Advice, text);
             }
         }
         if !advised
@@ -826,13 +833,17 @@ impl Staged<'_> {
             && !matches!(old_mode.as_str(), "none" | "")
             && old_mode != mode.as_str()
         {
-            self.report.push(
-                crate::Kind::Advice,
+            let text = if runs_irix {
                 format!(
                     "A guest that ran on the old network keeps its address until, as root in IRIX, \
                      you run {CLEAR_LEASE} and restart it."
-                ),
-            );
+                )
+            } else {
+                "A guest that ran on the old network keeps its address until you renew its \
+                 lease or restart networking in the guest."
+                    .into()
+            };
+            self.report.push(crate::Kind::Advice, text);
         }
         if mode != User && !self.file.network.forward.is_empty() {
             self.report

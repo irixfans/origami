@@ -2469,7 +2469,7 @@ fn an_image_verdict_says_the_same_words_for_every_app() {
             && v.warning
             && v.note
                 .unwrap()
-                .starts_with("IRIX will write into this file")
+                .starts_with("The machine will write into this file")
     );
     let v = image_verdict(&check(Some("Fuel"), None), false);
     assert_eq!(

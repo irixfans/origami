@@ -140,7 +140,7 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
         ),
         AlertKind::PowerOff { name } => (
             format!("Power off {name}?"),
-            "This is like pulling the power cord, so shut down IRIX first if it is running."
+            "This is like pulling the power cord, so shut down the system first if it is running."
                 .into(),
             vec![cancel(), button(UiString::PowerOff.text(), Destructive)],
         ),
@@ -204,11 +204,11 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
             "Start with stand-ins?".into(),
             match moves {
                 true => format!(
-                    "IRIX sees {engine}'s own parts, not the ones this machine records: {}. If the machine starts, it moves to {engine} and stays there.",
+                    "The machine sees {engine}'s own parts, not the ones this machine records: {}. If the machine starts, it moves to {engine} and stays there.",
                     parts.join(", ")
                 ),
                 false => format!(
-                    "For this run IRIX sees {engine}'s own parts, not the ones this machine records: {}.",
+                    "For this run the machine sees {engine}'s own parts, not the ones this machine records: {}.",
                     parts.join(", ")
                 ),
             },
@@ -253,7 +253,7 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
                 false => "Copy the disks?".into(),
             },
             format!(
-                "What IRIX wrote is kept apart from the disk image, where {engine} cannot read it. Origami copies both to a new image in the machine's folder, for: {}. This takes a while and as much space as the disk. The old image is not changed.",
+                "What the machine wrote is kept apart from the disk image, where {engine} cannot read it. Origami copies both to a new image in the machine's folder, for: {}. This takes a while and as much space as the disk. The old image is not changed.",
                 drives.join(", ")
             ),
             vec![cancel(), button(if *moves { "Copy and move" } else { "Copy" }, Destructive)],
@@ -364,7 +364,7 @@ pub fn empty_state(kind: EmptyKind) -> EmptyState {
         EmptyKind::NoneSelected => ("Choose a machine", "Pick one in the library.", None),
         EmptyKind::NoSharedFolders => (
             "No shared folders",
-            "Share a folder to use it from IRIX.",
+            "Share a folder to use it from the machine.",
             Some(UiString::ShareAFolder.text()),
         ),
         EmptyKind::NoDownloadedDisks => (
