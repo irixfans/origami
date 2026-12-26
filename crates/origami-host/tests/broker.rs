@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier, Mutex};
+use std::sync::{mpsc, Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,22 @@ impl InputSink for Sink {
         }
         Ok(())
     }
+}
+
+/// How long a busy computer may take over something that must happen.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// A raw port with one client that has its place in the output.
+fn port_with_client(b: &Arc<Broker<Sink>>) -> (RawPort, TcpStream) {
+    let (attached, wait) = mpsc::channel();
+    let port = RawPort::bind_with("127.0.0.1:0", b.clone(), move || {
+        let _ = attached.send(());
+    })
+    .unwrap();
+    let client = TcpStream::connect(port.local_addr()).unwrap();
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
+    wait.recv_timeout(PATIENCE).unwrap();
+    (port, client)
 }
 
 fn cfg(ring: usize) -> Config {
@@ -275,22 +291,27 @@ fn lease_ends_when_its_connection_closes() {
 fn lease_ends_when_the_holders_socket_dies() {
     let sink = Sink::default();
     let (b, _w) = Broker::new(cfg(64), b"", sink.clone());
-    let port = RawPort::bind("127.0.0.1:0", b.clone()).unwrap();
-    // A control-side holder whose peer vanishes is the same drop; here the
-    // lease holder is a pumped TCP connection.
     let holder = b.connect(None);
     holder.lease().unwrap();
-    let mut c = TcpStream::connect(port.local_addr()).unwrap();
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut c = TcpStream::connect(port.local_addr().unwrap()).unwrap();
+    let (server, _) = port.accept().unwrap();
+    let notices = Arc::new(Notices::default());
+    let typist = b.connect(Some(notices.clone()));
+    let reader = b.reader_live();
+    let served = thread::spawn(move || {
+        pump(typist, reader, &server, &server, || {
+            let _ = server.shutdown(Shutdown::Both);
+        })
+    });
     c.write_all(b"ignored").unwrap();
-    wait_until(|| sink.bytes().is_empty() && b.holder().is_some());
-    thread::sleep(Duration::from_millis(100));
-    assert!(
-        sink.bytes().is_empty(),
-        "legacy client typed over the lease"
-    );
+    wait_until(|| !notices.0.lock().unwrap().is_empty());
+    assert!(sink.bytes().is_empty(), "raw client typed over the lease");
     drop(holder);
     c.write_all(b"ok").unwrap();
     wait_until(|| sink.bytes() == b"ok");
+    drop(c);
+    served.join().unwrap();
 }
 
 #[test]
@@ -369,17 +390,10 @@ fn a_stalled_write_fails_the_holder_and_bounds_other_senders() {
 fn legacy_port_and_pumped_connection_see_the_same_bytes() {
     let sink = Sink::default();
     let (b, mut w) = Broker::new(cfg(4096), b"history\n", sink.clone());
-    let port = RawPort::bind("127.0.0.1:0", b.clone()).unwrap();
-    let mut legacy = TcpStream::connect(port.local_addr()).unwrap();
-    legacy
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    let (port, mut legacy) = port_with_client(&b);
     // A second path onto the broker, as the control socket's `console` would be.
     let conn = b.connect(None);
     let mut other = conn.broker().reader_live();
-    // Let the accept thread register its reader before output starts.
-    wait_until(|| true);
-    thread::sleep(Duration::from_millis(100));
 
     w.append(b"banner\r\nlogin: ");
     let mut got = [0u8; 15];
@@ -395,10 +409,7 @@ fn legacy_port_and_pumped_connection_see_the_same_bytes() {
 fn wait_until(mut f: impl FnMut() -> bool) {
     let t = Instant::now();
     while !f() {
-        assert!(
-            t.elapsed() < Duration::from_secs(5),
-            "condition never became true"
-        );
+        assert!(t.elapsed() < PATIENCE, "condition never became true");
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -406,10 +417,7 @@ fn wait_until(mut f: impl FnMut() -> bool) {
 #[test]
 fn producer_close_reaches_pumped_clients() {
     let (b, w) = Broker::new(cfg(256), b"", Sink::default());
-    let port = RawPort::bind("127.0.0.1:0", b.clone()).unwrap();
-    let mut c = TcpStream::connect(port.local_addr()).unwrap();
-    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    thread::sleep(Duration::from_millis(100));
+    let (_port, mut c) = port_with_client(&b);
     let t = thread::spawn(move || run_producer(w, &b"from engine"[..]));
     let mut all = Vec::new();
     c.read_to_end(&mut all).unwrap();
