@@ -12,21 +12,42 @@ use origami_engine::{
 };
 use origami_machine::dir::MachineDir;
 use origami_machine::{stores, Build, Drive, MachineFile, PortForward};
+use origami_protocol::{Address, Stream};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
+const NO_MONITOR: &str = "this needs iris's monitor, which is not open; start the machine again \
+                          with --iris-ports";
+
+/// Ports that browsers refuse to open for a page. NFS and X11 come last, as
+/// other programs may want theirs.
+const BROWSER_BLOCKED_PORTS: [u16; 17] = [
+    6665, 6666, 6667, 6668, 6669, 6697, 6566, 10080, 3659, 4045, 1719, 1720, 1723, 5060, 5061,
+    2049, 6000,
+];
+
+/// The next of `ports` that nothing uses. iris binds it later, so
+/// [`announced_port`] has to confirm that iris got it.
+fn next_free(ports: &mut impl Iterator<Item = u16>) -> Result<u16> {
+    ports
+        .find(|&port| std::net::TcpListener::bind(("127.0.0.1", port)).is_ok())
+        .ok_or_else(|| {
+            "cannot start this iris: every port that is safe for its monitor, debugger and \
+             console is taken. Stop another machine and try again"
+                .into()
+        })
+}
 
 /// CLI flags advertised by `<bin> --help`.
 #[derive(Clone, Debug, Default)]
@@ -121,6 +142,8 @@ pub struct ExternalOptions {
     pub ephemeral: bool,
     pub prom_only: bool,
     pub gdb_port: Option<u16>,
+    /// Serve the monitor, the GDB stub and the L1 console on loopback ports.
+    pub ports: bool,
     /// Optional network switch guest stream (`unix:...` or `tcp:...`).
     pub guest_stream: Option<String>,
     pub extra_args: Vec<String>,
@@ -138,7 +161,8 @@ pub struct ExternalLaunched {
     pub session: Arc<ExternalIrisSession>,
     /// The serial lines, the PROM's console first.
     pub lines: Vec<Line>,
-    pub monitor_port: Arc<AtomicU16>,
+    /// Empty where iris serves none, and once it has ended.
+    pub monitor: Arc<Mutex<Option<Address>>>,
     pub gdb_port: Option<u16>,
     pub pid: u32,
     pub command_line: Vec<String>,
@@ -377,18 +401,22 @@ fn pick_socket_dir(state_dir: &Path) -> Result<(PathBuf, Option<tempfile::TempDi
     Ok((tmp.path().to_path_buf(), Some(tmp)))
 }
 
-fn parse_monitor_port(line: &str) -> Option<u16> {
-    let rest = line.split("Monitor listening on ").nth(1)?;
-    let addr = rest.split_whitespace().next()?;
-    addr.rsplit(':').next()?.parse::<u16>().ok()
+/// The port that a line of iris's output says it serves something on.
+fn announced_port(line: &str) -> Option<u16> {
+    let (_, rest) = line.split_once(" on 127.0.0.1:")?;
+    rest.split_whitespace().next()?.parse().ok()
 }
 
-fn send_monitor_cmd(port: u16, cmd: &str) -> Result<String> {
-    if port == 0 {
-        return Err("Iris monitor port is not ready".into());
-    }
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let mut stream = TcpStream::connect_timeout(&addr, IO_TIMEOUT)?;
+/// The port that a line of iris's output says its monitor went without.
+fn refused_port(line: &str) -> Option<u16> {
+    let (_, rest) = line.split_once("no monitor: can't bind 127.0.0.1:")?;
+    rest.split_whitespace().next()?.parse().ok()
+}
+
+fn send_monitor_cmd(monitor: &Mutex<Option<Address>>, cmd: &str) -> Result<String> {
+    let address = monitor.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let address = address.ok_or(NO_MONITOR)?;
+    let mut stream = Stream::connect(&address, IO_TIMEOUT)?;
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
     read_until_prompt(&mut stream)?;
@@ -400,7 +428,7 @@ fn send_monitor_cmd(port: u16, cmd: &str) -> Result<String> {
     Ok(out)
 }
 
-fn read_until_prompt(stream: &mut TcpStream) -> Result<String> {
+fn read_until_prompt(stream: &mut Stream) -> Result<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let mut iac = 0u8;
@@ -468,7 +496,7 @@ struct Inner {
 /// Live session wrapping an external `iris` subprocess.
 pub struct ExternalIrisSession {
     inner: Arc<Inner>,
-    monitor_port: Arc<AtomicU16>,
+    monitor: Arc<Mutex<Option<Address>>>,
     ci_socket: Option<PathBuf>,
     removable: Vec<(String, u32)>,
     paused: Mutex<bool>,
@@ -524,23 +552,26 @@ impl Session for ExternalIrisSession {
     }
 
     fn control(&self, c: Control) -> Result<()> {
-        let port = self.monitor_port.load(Ordering::Acquire);
+        let monitor = &self.monitor;
         match c {
             Control::Pause => {
-                send_monitor_cmd(port, "machine-stop")?;
+                send_monitor_cmd(monitor, "machine-stop")?;
                 *self.paused.lock().unwrap_or_else(|e| e.into_inner()) = true;
                 (self.wake)(MachineId(0));
             }
             Control::Resume => {
-                send_monitor_cmd(port, "machine-start")?;
+                // The control socket can start a machine that was held.
+                if ci_call(self.ci_socket.as_deref(), "start", json!({})).is_err() {
+                    send_monitor_cmd(monitor, "machine-start")?;
+                }
                 *self.paused.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 (self.wake)(MachineId(0));
             }
             Control::Reset => {
-                send_monitor_cmd(port, "reset")?;
+                send_monitor_cmd(monitor, "reset")?;
                 // iris leaves the CPU stopped after a reset.
                 if !*self.paused.lock().unwrap_or_else(|e| e.into_inner()) {
-                    send_monitor_cmd(port, "machine-start")?;
+                    send_monitor_cmd(monitor, "machine-start")?;
                 }
                 self.resets.fetch_add(1, Ordering::Release);
             }
@@ -651,6 +682,13 @@ impl Session for ExternalIrisSession {
     }
 }
 
+/// Notes a port that iris says it has, or that it says it went without if that is `held`.
+fn note_port(announced: &Mutex<BTreeSet<u16>>, line: &str, held: Option<u16>) {
+    let mut announced = announced.lock().unwrap_or_else(|e| e.into_inner());
+    announced.extend(announced_port(line));
+    announced.extend(refused_port(line).filter(|port| held == Some(*port)));
+}
+
 /// Keep the newest lines of iris's output.
 fn keep_line(tail: &Mutex<VecDeque<String>>, line: String) {
     let mut tail = tail.lock().unwrap_or_else(|e| e.into_inner());
@@ -685,9 +723,32 @@ pub fn launch(
 
     prepare_stores(dir, state_dir, &build)?;
     let clocks = crate::clock::Clocks::take(dir, state_dir, &build, iris.assumed)?;
-    let l1_port = match names.l1 {
-        true => Some(origami_machine::control::free_port()?),
-        false => None,
+    let monitor_socket =
+        (cfg!(unix) && flags.has("--monitor-socket")).then(|| sock_dir.join("monitor.sock"));
+    if let Some(path) = &monitor_socket {
+        let _ = fs::remove_file(path);
+    }
+    let mut ports = BROWSER_BLOCKED_PORTS.into_iter();
+    // iris has no setting for no monitor, but does without when its port is taken.
+    let mut held = None;
+    let monitor_port = match (&monitor_socket, opts.ports) {
+        (Some(_), _) => 0,
+        (None, true) => next_free(&mut ports)?,
+        (None, false) => {
+            let taken = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+            held.insert(taken).local_addr()?.port()
+        }
+    };
+    let l1_port = match (names.l1, opts.ports) {
+        (true, true) => Some(next_free(&mut ports)?),
+        (true, false) => {
+            return Err(
+                "this iris serves this machine's console only on a loopback port, which other \
+                 users and some web pages can reach. To allow that, start it with --iris-ports"
+                    .into(),
+            )
+        }
+        (false, _) => None,
     };
     let mut file = file.clone();
     file.network.forward = resolve_forwards(&file, opts.guest_stream.as_deref())?;
@@ -705,8 +766,7 @@ pub fn launch(
             .each_ref()
             .map(|socket| Some(format!("unix:{}", socket.display()))),
         l1_port,
-        // Port 0 lets Iris bind a free loopback port and print it on stdout.
-        monitor_port: 0,
+        monitor_port,
         display: opts.display,
         no_audio: opts.no_audio,
         guest: opts.guest_stream.as_deref(),
@@ -729,14 +789,15 @@ pub fn launch(
         let _ = fs::remove_file(ci);
     }
 
-    // Allocate an ephemeral GDB port by default so `debug regs`/`mem` work out of the box.
-    let gdb_port = if flags.has("--gdb-port") {
-        match opts.gdb_port {
-            Some(0) | None => Some(origami_machine::control::free_port()?),
-            Some(p) => Some(p),
-        }
-    } else {
-        None
+    if opts.hold && held.is_some() && !(ci && flags.has("--ci")) {
+        return Err("this iris can only be held through its monitor; add --iris-ports".into());
+    }
+
+    let gdb_port = match opts.gdb_port {
+        _ if !flags.has("--gdb-port") => None,
+        Some(port) if port != 0 => Some(port),
+        None if !opts.ports => None,
+        _ => Some(next_free(&mut ports)?),
     };
 
     let mut cmd = Command::new(&opts.bin);
@@ -763,9 +824,9 @@ pub fn launch(
         push("--ci-socket".into());
         push(ci.display().to_string());
     }
-    if flags.has("--monitor-port") {
-        push("--monitor-port".into());
-        push("0".into());
+    if let Some(path) = &monitor_socket {
+        push("--monitor-socket".into());
+        push(path.display().to_string());
     }
     if let Some(port) = gdb_port {
         push("--gdb-port".into());
@@ -787,22 +848,25 @@ pub fn launch(
     let pid = child.id();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let monitor_port = Arc::new(AtomicU16::new(0));
+    let held_port = held.is_some().then_some(monitor_port);
+    let monitor = Arc::new(Mutex::new(match &monitor_socket {
+        Some(path) => Some(Address::Unix(path.clone())),
+        None => held.is_none().then_some(Address::Tcp(monitor_port)),
+    }));
+    let announced: Arc<Mutex<BTreeSet<u16>>> = Arc::default();
     let last_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     // For the report of a failed start; iris may say why on either stream.
     let tail: Arc<Mutex<VecDeque<String>>> = Arc::default();
     let mut readers = Vec::new();
 
     if let Some(out) = stdout {
-        let mon = monitor_port.clone();
+        let announced = announced.clone();
         let tail = tail.clone();
         let reader = thread::Builder::new()
             .name("iris-stdout".into())
             .spawn(move || {
                 for line in BufReader::new(out).lines().map_while(|l| l.ok()) {
-                    if let Some(p) = parse_monitor_port(&line) {
-                        mon.store(p, Ordering::Release);
-                    }
+                    note_port(&announced, &line, held_port);
                     eprintln!("[iris] {line}");
                     keep_line(&tail, line);
                 }
@@ -812,11 +876,13 @@ pub fn launch(
     }
     if let Some(err) = stderr {
         let le = last_err.clone();
+        let announced = announced.clone();
         let tail = tail.clone();
         let reader = thread::Builder::new()
             .name("iris-stderr".into())
             .spawn(move || {
                 for line in BufReader::new(err).lines().map_while(|l| l.ok()) {
+                    note_port(&announced, &line, held_port);
                     let trimmed = line.trim();
                     if !trimmed.is_empty() {
                         *le.lock().unwrap_or_else(|e| e.into_inner()) = Some(trimmed.to_owned());
@@ -837,6 +903,7 @@ pub fn launch(
     let watcher_inner = inner.clone();
     let watcher_wake = wake.clone();
     let watcher_err = last_err.clone();
+    let watcher_monitor = monitor.clone();
     thread::Builder::new()
         .name("iris-wait".into())
         .spawn(move || {
@@ -852,6 +919,8 @@ pub fn launch(
                     None => break None,
                 }
             };
+            // Another program may take its port now.
+            *watcher_monitor.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let code = status.and_then(|s| s.code());
             let err = if code == Some(0) {
                 None
@@ -932,13 +1001,69 @@ pub fn launch(
         .collect();
     let session = Arc::new(ExternalIrisSession {
         inner,
-        monitor_port: monitor_port.clone(),
+        monitor: monitor.clone(),
         ci_socket: ci_socket.clone(),
         removable: removable.clone(),
         paused: Mutex::new(opts.hold),
         resets: AtomicU32::new(0),
         wake,
     });
+    // iris runs on without a port that another program has taken, and Origami
+    // must not send that program what it means for iris.
+    let ports_used: Vec<u16> = [
+        (monitor_port != 0).then_some(monitor_port),
+        l1_port,
+        gdb_port,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    // The user may have asked for others.
+    let expected = |port: &u16| {
+        let asked = |arg: &String| arg.contains(&port.to_string());
+        ports_used.contains(port) || opts.extra_args.iter().any(asked)
+    };
+    let wait_for_monitor = || -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (missing, exposed) = {
+                let announced = announced.lock().unwrap_or_else(|e| e.into_inner());
+                (
+                    ports_used.iter().find(|p| !announced.contains(p)).copied(),
+                    announced.iter().find(|p| !expected(p)).copied(),
+                )
+            };
+            if let Some(port) = exposed {
+                let _ = session.stop(Stop::Force);
+                return Err(format!(
+                    "this iris opened port {port}, which web pages can reach; use a newer iris"
+                )
+                .into());
+            }
+            let socket = monitor_socket.as_ref().is_none_or(|path| path.exists());
+            if missing.is_none() && socket {
+                return Ok(());
+            }
+            if session.is_exited() {
+                return Err("external iris ended while it started".into());
+            }
+            if Instant::now() >= deadline {
+                let _ = session.stop(Stop::Force);
+                return Err(match missing {
+                    Some(port) if held_port == Some(port) => {
+                        "external iris did not say that it runs without its monitor".into()
+                    }
+                    Some(port) => format!(
+                        "external iris did not say that it serves port {port}, which another \
+                         program may have taken; start the machine again"
+                    ),
+                    None => "external iris did not open its monitor's socket".into(),
+                }
+                .into());
+            }
+            thread::sleep(Duration::from_millis(25));
+        }
+    };
     // Iris --ci boots into "starting" state and waits for explicit CI `start`.
     if let (false, Some(sock)) = (opts.hold, ci_socket.as_deref()) {
         let ci_deadline = Instant::now() + Duration::from_secs(10);
@@ -947,26 +1072,21 @@ pub fn launch(
         }
         ci_call(Some(sock), "start", json!({}))?;
     } else if opts.hold {
-        let port_deadline = Instant::now() + Duration::from_secs(5);
-        while monitor_port.load(Ordering::Acquire) == 0 && Instant::now() < port_deadline {
-            thread::sleep(Duration::from_millis(25));
-        }
-        let port = monitor_port.load(Ordering::Acquire);
-        if port != 0 {
-            let _ = send_monitor_cmd(port, "machine-stop");
-        }
+        wait_for_monitor()?;
+        let _ = send_monitor_cmd(&monitor, "machine-stop");
     }
+    wait_for_monitor()?;
 
     Ok(ExternalLaunched {
         forwards: file.network.forward.clone(),
         session,
         lines,
-        monitor_port,
+        monitor,
         gdb_port,
         pid,
         command_line: cmdline,
         removable: removable.into_iter().map(|(n, _)| n).collect(),
-        keep: Box::new((clocks, sock_tmp)),
+        keep: Box::new((clocks, sock_tmp, held)),
     })
 }
 
@@ -1490,7 +1610,7 @@ mod tests {
                 exit: Mutex::new(None),
                 exited: Condvar::new(),
             }),
-            monitor_port: Arc::new(AtomicU16::new(port)),
+            monitor: Arc::new(Mutex::new(Some(Address::Tcp(port)))),
             ci_socket: None,
             removable: vec![],
             paused: Mutex::new(false),
@@ -1583,6 +1703,7 @@ mod tests {
             ephemeral: false,
             prom_only: true,
             gdb_port: None,
+            ports: false,
             guest_stream: None,
             extra_args: vec![],
         };
@@ -1593,6 +1714,106 @@ mod tests {
             .to_string();
         assert!(error.contains("exit status: 3"), "{error}");
         assert!(error.contains("no PROM here"), "{error}");
+    }
+
+    /// An iris that did not get its port runs on without it.
+    #[cfg(unix)]
+    #[test]
+    fn iris_must_say_whether_it_has_the_monitor_port() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("disk.raw"), [0u8; 512]).unwrap();
+        let start = |says: &str, ports: bool| {
+            let script = format!(
+                "port=$(sed -n 's/^monitor_port = //p' \"$2\")\necho \"{says}\"\n\
+                 cd \"$(dirname \"$2\")\"\n: > serial-1.sock\n: > serial-2.sock\nexec sleep 60"
+            );
+            let bin = iris_that(dir.path(), &script);
+            let options = ExternalOptions {
+                bin,
+                display: false,
+                hold: false,
+                no_audio: true,
+                ephemeral: false,
+                prom_only: false,
+                gdb_port: None,
+                ports,
+                guest_stream: None,
+                extra_args: vec![],
+            };
+            let file = origin200_with_disk("disk.raw", true);
+            launch(dir.path(), dir.path(), &file, &options, Arc::new(|_| {}))
+        };
+        let launched = start("Monitor listening on 127.0.0.1:$port", true).unwrap();
+        let monitor = launched.monitor.lock().unwrap().clone();
+        assert!(
+            matches!(monitor, Some(Address::Tcp(port)) if BROWSER_BLOCKED_PORTS.contains(&port))
+        );
+        launched.session.stop(Stop::Force).unwrap();
+        assert_eq!(*launched.monitor.lock().unwrap(), None);
+
+        let without = "iris: no monitor: can't bind 127.0.0.1:$port (in use)";
+        let refused = start(without, true).err().unwrap();
+        assert!(refused.to_string().contains("another program"), "{refused}");
+
+        let both = "Monitor listening on 127.0.0.1:$port\niris: serial1 on 127.0.0.1:8881";
+        let refused = start(both, true).err().unwrap();
+        assert!(
+            refused.to_string().contains("opened port 8881"),
+            "{refused}"
+        );
+
+        // By default its port is held, so that it runs without a monitor.
+        let launched = start(without, false).unwrap();
+        assert_eq!(*launched.monitor.lock().unwrap(), None);
+        let config = fs::read_to_string(dir.path().join("state/iris.toml")).unwrap();
+        let config: toml::Table = config.parse().unwrap();
+        let port = config["monitor_port"].as_integer().unwrap() as u16;
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
+        for control in [Control::Pause, Control::Reset] {
+            let error = launched.session.control(control).unwrap_err().to_string();
+            assert!(error.contains("--iris-ports"), "{error}");
+        }
+        launched.session.stop(Stop::Force).unwrap();
+        let refused = start("Monitor listening on 127.0.0.1:8888", false)
+            .err()
+            .unwrap();
+        assert!(
+            refused.to_string().contains("opened port 8888"),
+            "{refused}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_needs_an_open_port_is_refused_without_the_option() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("disk.raw"), [0u8; 512]).unwrap();
+        let start = |file: &MachineFile, hold: bool| {
+            let options = ExternalOptions {
+                bin: iris_that(dir.path(), "exit 1"),
+                display: false,
+                hold,
+                no_audio: true,
+                ephemeral: false,
+                prom_only: false,
+                gdb_port: None,
+                ports: false,
+                guest_stream: None,
+                extra_args: vec![],
+            };
+            launch(dir.path(), dir.path(), file, &options, Arc::new(|_| {}))
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        let l1 = start(&machine("fuel", &[1], "r14000-500mhz-2mb"), false);
+        assert!(
+            l1.contains("console") && l1.contains("--iris-ports"),
+            "{l1}"
+        );
+        // A disk that keeps its writes runs without the control socket.
+        let held = start(&origin200_with_disk("disk.raw", true), true);
+        assert!(held.contains("--iris-ports"), "{held}");
     }
 
     #[cfg(unix)]
@@ -1686,6 +1907,7 @@ mod tests {
             ephemeral: false,
             prom_only: false,
             gdb_port: None,
+            ports: false,
             guest_stream: None,
             extra_args: vec![],
         };
@@ -1706,12 +1928,22 @@ mod tests {
     }
 
     #[test]
-    fn parses_the_monitor_port() {
-        assert_eq!(
-            parse_monitor_port("Monitor listening on 127.0.0.1:41234"),
-            Some(41234)
-        );
-        assert_eq!(parse_monitor_port("other line"), None);
+    fn a_port_counts_as_iriss_once_iris_says_it_serves_it() {
+        for (line, port) in [
+            ("Monitor listening on 127.0.0.1:6665", Some(6665)),
+            ("iris: Fuel L1 on 127.0.0.1:6666", Some(6666)),
+            (
+                "GDB stub: listening on 127.0.0.1:6667 (GDB: target remote 127.0.0.1:6667)",
+                Some(6667),
+            ),
+            ("iris: no monitor: can't bind 127.0.0.1:6665 (in use)", None),
+            (
+                "iris: Fuel L1: port 6666 unavailable; is another iris using it? (fuel.l1_port)",
+                None,
+            ),
+        ] {
+            assert_eq!(announced_port(line), port, "{line}");
+        }
     }
 
     #[cfg(all(unix, feature = "runner"))]

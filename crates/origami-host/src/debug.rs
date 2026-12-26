@@ -2,14 +2,13 @@
 //! plus multi-sample hang and livelock triage.
 
 use origami_machine::control::Record;
-use origami_protocol::{ErrorKind, Reply};
+use origami_protocol::{Address, ErrorKind, Reply, Stream};
 use origami_qemu::control::RawQmp;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::io::{BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -290,10 +289,10 @@ impl DebugBackend for QemuDebugBackend {
     }
 }
 
-/// Iris debug backend talking over Iris's passive telnet monitor port
+/// Iris debug backend talking over Iris's passive telnet monitor
 /// and, when enabled, its MIPS64 GDB RSP stub for registers and memory.
 pub struct IrisDebugBackend {
-    monitor_port: Arc<AtomicU16>,
+    monitor: Arc<Mutex<Option<Address>>>,
     gdb_port: Option<u16>,
     arch: String,
     lock: Mutex<()>,
@@ -301,27 +300,30 @@ pub struct IrisDebugBackend {
 
 impl IrisDebugBackend {
     pub fn new(monitor_port: u16, gdb_port: Option<u16>, arch: impl Into<String>) -> Self {
-        Self::new_shared(Arc::new(AtomicU16::new(monitor_port)), gdb_port, arch)
+        let monitor = Some(Address::Tcp(monitor_port));
+        Self::new_shared(Arc::new(Mutex::new(monitor)), gdb_port, arch)
     }
 
+    /// `monitor` is empty while iris serves none.
     pub fn new_shared(
-        monitor_port: Arc<AtomicU16>,
+        monitor: Arc<Mutex<Option<Address>>>,
         gdb_port: Option<u16>,
         arch: impl Into<String>,
     ) -> Self {
         Self {
-            monitor_port,
+            monitor,
             gdb_port,
             arch: arch.into(),
             lock: Mutex::new(()),
         }
     }
 
-    fn current_monitor_port(&self) -> u16 {
-        self.monitor_port.load(Ordering::Acquire)
+    fn monitor(&self) -> Option<Address> {
+        let monitor = self.monitor.lock().unwrap_or_else(|e| e.into_inner());
+        monitor.clone()
     }
 
-    fn read_until_prompt(stream: &mut TcpStream) -> Result<String, String> {
+    fn read_until_prompt(stream: &mut Stream) -> Result<String, String> {
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         // Strip telnet IAC triplets while scanning for the monitor's `> ` prompt.
@@ -359,13 +361,10 @@ impl IrisDebugBackend {
     }
 
     fn send_unlocked(&self, cmd: &str) -> Result<String, String> {
-        let port = self.current_monitor_port();
-        if port == 0 {
-            return Err("Iris monitor port is not enabled for this session".into());
-        }
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        let mut stream =
-            TcpStream::connect_timeout(&addr, DEBUG_TIMEOUT).map_err(|e| e.to_string())?;
+        let monitor = self
+            .monitor()
+            .ok_or("this needs iris's monitor; start the machine again with --iris-ports")?;
+        let mut stream = Stream::connect(&monitor, DEBUG_TIMEOUT).map_err(|e| e.to_string())?;
         let _ = stream.set_read_timeout(Some(DEBUG_TIMEOUT));
         let _ = stream.set_write_timeout(Some(DEBUG_TIMEOUT));
         // Drain ASCII banner and initial prompt.
@@ -419,11 +418,11 @@ impl IrisDebugBackend {
     ) -> Result<T, String> {
         let port = self
             .gdb_port
-            .ok_or_else(|| "Iris GDB stub is not enabled (pass --gdb)".to_owned())?;
+            .ok_or("this needs iris's GDB stub; start the machine again with --iris-ports")?;
         let _guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let was_running = self
-            .current_monitor_port()
-            .ne(&0)
+            .monitor()
+            .is_some()
             .then(|| {
                 self.send_unlocked("machine-status json")
                     .ok()
@@ -567,7 +566,7 @@ fn decode_hex_bytes(hex: &str) -> Result<Vec<u8>, String> {
 
 impl DebugBackend for IrisDebugBackend {
     fn status(&self) -> Result<Value, String> {
-        if self.current_monitor_port() == 0 {
+        if self.monitor().is_none() {
             return Ok(json!({
                 "running": true,
                 "gdb_port": self.gdb_port,
@@ -667,9 +666,6 @@ impl DebugBackend for IrisDebugBackend {
     }
 
     fn send_input(&self, steps: &[Value]) -> Option<Result<Value, String>> {
-        if self.current_monitor_port() == 0 {
-            return None;
-        }
         Some(self.send_monitor_input(steps))
     }
 }

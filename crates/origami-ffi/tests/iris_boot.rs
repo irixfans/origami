@@ -23,7 +23,8 @@ use std::time::{Duration, Instant};
 
 /// iris's own screendump, through the runner's control socket.
 fn iris_dump(control: &Path, to: &Path) -> Shot {
-    let mut client = Client::connect_endpoint(0, Some(control), Duration::from_secs(10)).expect("the runner");
+    let mut client =
+        Client::connect_endpoint(0, Some(control), Duration::from_secs(10)).expect("the runner");
     client
         .call_data_timeout(
             &Request::Screenshot {

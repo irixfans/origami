@@ -1606,6 +1606,8 @@ pub struct Start {
     pub engine: Option<String>,
     /// Optional external `iris` binary path (`--iris`).
     pub iris: Option<PathBuf>,
+    /// Whether that iris may open its loopback ports (`--iris-ports`).
+    pub iris_ports: bool,
     /// `cli` or `app`, as `run.json` records it.
     pub started_by: &'static str,
     pub runtime: Option<Runtime>,
@@ -1774,6 +1776,9 @@ fn start_background_inner(
     }
     if let Some(iris) = &start.iris {
         child.arg("--iris").arg(iris);
+    }
+    if start.iris_ports {
+        child.arg("--iris-ports");
     }
     if let Some(runtime) = &start.runtime {
         child.args(runtime.runner_arguments());

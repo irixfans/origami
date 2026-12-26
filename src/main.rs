@@ -472,6 +472,20 @@ fn resolve_iris_bin(engine: &str, flag: Option<&Path>) -> Result<Option<PathBuf>
     }))
 }
 
+fn check_iris_ports(asked: bool, iris: Option<&Path>) -> Result<()> {
+    check_iris_ports_for(asked, iris, cfg!(target_os = "macos"))
+}
+
+fn check_iris_ports_for(asked: bool, iris: Option<&Path>, is_macos: bool) -> Result<()> {
+    if asked && is_macos {
+        return Err("--iris-ports is not available on macOS".into());
+    }
+    if asked && iris.is_none() {
+        return Err("--iris-ports is for a separate iris; name one with --iris".into());
+    }
+    Ok(())
+}
+
 /// `--icount` and `--rtc` set QEMU's clock; neither iris acts on them.
 fn refuse_qemu_clock(icount: bool, rtc: Option<&str>) -> Result<()> {
     if icount {
@@ -523,6 +537,7 @@ fn serve_external_iris(
     ephemeral_dir: Option<&Path>,
     prom_only: bool,
     gdb_port: Option<u16>,
+    ports: bool,
     extra_args: &[String],
 ) -> Result<()> {
     let eph = if let Some(path) = ephemeral_dir {
@@ -537,6 +552,7 @@ fn serve_external_iris(
     let state_dir = eph.as_ref().map_or(dir, |e| e.path.as_path());
     // Where the run record is: `stop` asks the runner only when this is held.
     let lock = control::lock_to_start(dir, state_dir, read)?;
+    let marker = runtime::RunnerMarker::write(state_dir)?;
     let _signals = origami_qemu::interrupt::Interrupt::catch();
     let shares =
         if !file.share.is_empty() && matches!(file.network.mode.as_str(), "user" | "private") {
@@ -557,6 +573,7 @@ fn serve_external_iris(
         ephemeral: is_ephemeral,
         prom_only,
         gdb_port,
+        ports,
         guest_stream,
         extra_args: extra_args.to_vec(),
     };
@@ -570,7 +587,7 @@ fn serve_external_iris(
         |wake| {
             let launched = origami_iris::external::launch(dir, state_dir, file, &opts, wake)?;
             let debug_backend = Arc::new(origami_host::IrisDebugBackend::new_shared(
-                launched.monitor_port.clone(),
+                launched.monitor.clone(),
                 launched.gdb_port,
                 "mips64",
             ));
@@ -608,7 +625,7 @@ fn serve_external_iris(
                 removable: launched.removable,
                 connect_console: true,
                 line_input: vec![],
-                keep: Box::new((launched.keep, lock, shares)),
+                keep: Box::new((launched.keep, marker, lock, shares)),
             })
         },
     )?;
@@ -1082,6 +1099,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
             let effective_engine = args.engine.map_or(&*current, |choice| choice.as_str());
             let iris = effective_engine == origami_iris::ENGINE;
             let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
+            check_iris_ports(args.iris_ports, iris_bin.as_deref())?;
             let wanted = args.engine.map(EngineChoice::as_str);
             let all = engines.all();
             let mut chosen = None;
@@ -1186,6 +1204,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                     gdb_port: args.gdb,
                     engine: args.engine.map(|e| e.as_str().to_owned()),
                     iris: iris_bin.clone(),
+                    iris_ports: args.iris_ports,
                     started_by: "cli",
                     runtime: qemu_override.then(|| rt.clone()),
                     options: Default::default(),
@@ -1245,6 +1264,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                         None,
                         args.prom_only,
                         args.gdb,
+                        args.iris_ports,
                         &args.engine_args,
                     )?;
                 } else {
@@ -1323,6 +1343,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
             let current = origami_machine::read_machine(&dir)?.engine.id;
             let effective_engine = args.engine.map_or(&*current, |choice| choice.as_str());
             let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
+            check_iris_ports(args.iris_ports, iris_bin.as_deref())?;
             if let Some(bin) = &iris_bin {
                 refuse_qemu_clock(args.icount.is_some(), args.rtc.as_deref())?;
                 check_external_iris(&engines, dir.to_str(), &dir, bin)?;
@@ -1379,6 +1400,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                         args.ephemeral_dir.as_deref(),
                         args.prom_only,
                         args.gdb,
+                        args.iris_ports,
                         &args.engine_args,
                     );
                 }
@@ -3120,6 +3142,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(persistent.control_dir, dir);
+    }
+
+    #[test]
+    fn iris_ports_is_refused_on_macos_and_without_external_iris() {
+        let bin = std::path::Path::new("/usr/local/bin/iris");
+        assert!(super::check_iris_ports_for(false, None, true).is_ok());
+        assert!(super::check_iris_ports_for(true, Some(bin), false).is_ok());
+        let mac = super::check_iris_ports_for(true, Some(bin), true)
+            .unwrap_err()
+            .to_string();
+        assert!(mac.contains("macOS"), "{mac}");
+        let no_bin = super::check_iris_ports_for(true, None, false)
+            .unwrap_err()
+            .to_string();
+        assert!(no_bin.contains("--iris"), "{no_bin}");
     }
 
     #[test]

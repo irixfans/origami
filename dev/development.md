@@ -547,7 +547,7 @@ ORIGAMI_RUNTIME_DIR="$(cargo xtask runtime)/libexec/origami" \
 ## The runner and its control plane
 
 `origami run` starts one runner process per machine (`origami serve`). It owns
-the engine and serves HTTP on a loopback port and a private Unix socket. The
+the engine and serves HTTP on a private Unix socket. The
 command line, `origami mcp` and the apps are its clients. Where to change what:
 
 | Part | Code |

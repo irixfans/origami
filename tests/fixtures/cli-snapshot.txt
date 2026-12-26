@@ -265,6 +265,9 @@ Options:
       --iris <BIN>
           External iris binary to run instead of the linked-in iris crate
 
+      --iris-ports
+          Open a separate iris's monitor, GDB stub and L1 console on local network ports. Other programs on this computer, and some web pages, can connect to them. Not available on macOS
+
       --display <DISPLAY>
           Local window, VNC server, shared-memory display or no graphics
 
@@ -290,7 +293,7 @@ Options:
           Write classic libpcap packet captures of forwarded network frames
 
       --gdb [<PORT>]
-          Enable QEMU GDB stub on TCP PORT (default ephemeral loopback port when flag is passed)
+          Enable the GDB stub on loopback TCP PORT (default a free one); other programs on this computer can connect to it
 
       --engine-arg <ARG>
           Extra engine argument, appended after the machine's own extra-args (repeatable)
@@ -332,6 +335,9 @@ Options:
   -m, --machine <DIR_OR_ID>
           Target machine directory, running session ID, or unique basename
 
+      --iris-ports
+          Open a separate iris's monitor, GDB stub and L1 console on local network ports. Other programs on this computer, and some web pages, can connect to them. Not available on macOS
+
       --display <DISPLAY>
           Local window, VNC server, shared-memory display or no graphics
 
@@ -372,7 +378,7 @@ Options:
           Write classic libpcap packet captures of forwarded network frames
 
       --gdb [<PORT>]
-          Enable QEMU GDB stub on TCP PORT (default ephemeral loopback port when flag is passed)
+          Enable the GDB stub on loopback TCP PORT (default a free one); other programs on this computer can connect to it
 
       --started-by <STARTED_BY>
           `cli` or `app`, for the run record

@@ -1429,6 +1429,11 @@ pub struct RunArgs {
     /// External iris binary to run instead of the linked-in iris crate
     #[arg(long, value_name = "BIN")]
     pub iris: Option<PathBuf>,
+    /// Open a separate iris's monitor, GDB stub and L1 console on local
+    /// network ports. Other programs on this computer, and some web pages,
+    /// can connect to them. Not available on macOS
+    #[arg(long)]
+    pub iris_ports: bool,
     #[command(flatten)]
     pub display: DisplayArgs,
     /// Start the guest paused until resumed
@@ -1440,7 +1445,8 @@ pub struct RunArgs {
     /// Write classic libpcap packet captures of forwarded network frames
     #[arg(long, value_name = "FILE")]
     pub pcap: Option<PathBuf>,
-    /// Enable QEMU GDB stub on TCP PORT (default ephemeral loopback port when flag is passed)
+    /// Enable the GDB stub on loopback TCP PORT (default a free one); other
+    /// programs on this computer can connect to it
     #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "0")]
     pub gdb: Option<u16>,
     /// Extra engine argument, appended after the machine's own extra-args (repeatable)
@@ -1463,6 +1469,11 @@ pub struct ServeArgs {
     /// External iris binary to run instead of the linked-in iris crate
     #[arg(long, value_name = "BIN")]
     pub iris: Option<PathBuf>,
+    /// Open a separate iris's monitor, GDB stub and L1 console on local
+    /// network ports. Other programs on this computer, and some web pages,
+    /// can connect to them. Not available on macOS
+    #[arg(long)]
+    pub iris_ports: bool,
     #[command(flatten)]
     pub display: DisplayArgs,
     /// Extra engine argument, appended after the machine's own extra-args (repeatable)
@@ -1492,7 +1503,8 @@ pub struct ServeArgs {
     /// Write classic libpcap packet captures of forwarded network frames
     #[arg(long, value_name = "FILE")]
     pub pcap: Option<PathBuf>,
-    /// Enable QEMU GDB stub on TCP PORT (default ephemeral loopback port when flag is passed)
+    /// Enable the GDB stub on loopback TCP PORT (default a free one); other
+    /// programs on this computer can connect to it
     #[arg(long, value_name = "PORT", num_args = 0..=1, default_missing_value = "0")]
     pub gdb: Option<u16>,
     /// `cli` or `app`, for the run record

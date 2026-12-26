@@ -981,8 +981,8 @@ pub fn debug_gdb(dir: &Path) -> Result<u16> {
         .and_then(|status| status["gdb_port"].as_u64())
         .map(|port| port as u16)
         .ok_or_else(|| {
-            "no GDB stub: iris cannot open one on a running machine; \
-             a machine on the QEMU engine can be attached to at any time"
+            "no GDB stub: a separate iris opens one only when the machine is started with \
+             --iris-ports; a machine on the QEMU engine can be attached to at any time"
                 .into()
         })
 }

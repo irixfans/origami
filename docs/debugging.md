@@ -25,8 +25,8 @@ tells gdb the guest is big-endian 64-bit MIPS, so registers and memory still
 work, and `--print` prints those `set` commands before the `target` line. Give
 memory addresses in full: `0xffffffff81003150`, not `0x81003150`.
 
-iris cannot open a stub on a running machine. An external iris always
-starts with one; the built-in iris has none.
+iris cannot open a stub on a running machine. An external iris has one when
+the machine is started with `--iris-ports`; the built-in iris has none.
 
 ## Starting with a GDB stub
 
@@ -72,6 +72,13 @@ On an iris machine these commands stop the processor for a moment and reach
 only processor 0. Memory that is not mapped reads as zeros. `debug jit` is not
 available. The built-in iris has no `debug tlb` or `debug raw`. On an external
 iris, `debug raw` sends a command to its monitor.
+
+The monitor of an external iris can attach host files. An iris that has the
+`--monitor-socket` option serves it on a Unix socket for your account only. Any
+other iris runs without its monitor, so pause, reset and `debug raw` are refused.
+`origami run --iris-ports` opens the monitor, the GDB stub and a system
+controller's console on local network ports. Other programs on the computer, and
+some web pages, can connect to them. This option is not available on macOS.
 
 ## Hang and livelock triage
 

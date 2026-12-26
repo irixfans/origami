@@ -1,11 +1,20 @@
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[cfg(unix)]
 pub use std::os::unix::net::UnixStream;
 #[cfg(windows)]
 pub use uds_windows::UnixStream;
+
+/// Where something on this host takes connections.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Address {
+    /// A loopback port.
+    Tcp(u16),
+    Unix(PathBuf),
+}
 
 pub enum Stream {
     Tcp(TcpStream),
@@ -14,6 +23,16 @@ pub enum Stream {
 }
 
 impl Stream {
+    pub fn connect(to: &Address, timeout: Duration) -> io::Result<Self> {
+        match to {
+            Address::Tcp(port) => {
+                let address = SocketAddr::from(([127, 0, 0, 1], *port));
+                TcpStream::connect_timeout(&address, timeout).map(Self::Tcp)
+            }
+            Address::Unix(path) => Self::connect_unix(path, timeout),
+        }
+    }
+
     /// Connect to a Unix socket, giving up after `timeout` if its backlog stays full.
     #[cfg(any(unix, windows))]
     pub fn connect_unix(path: &std::path::Path, timeout: Duration) -> io::Result<Self> {

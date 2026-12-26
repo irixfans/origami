@@ -47,13 +47,12 @@ fn main() {
         println!("last serial {serial} damage {damage:?}");
         if let Some(dir) = std::env::var_os("V4_SHOT_DUMP") {
             let record = origami_machine::control::read(std::path::Path::new(&dir)).expect("run");
-            let mut c =
-                origami_protocol::Client::connect_endpoint(
-                    record.control_port,
-                    record.control_socket.as_deref(),
-                    Duration::from_secs(2),
-                )
-                    .expect("control");
+            let mut c = origami_protocol::Client::connect_endpoint(
+                record.control_port,
+                record.control_socket.as_deref(),
+                Duration::from_secs(2),
+            )
+            .expect("control");
             let own = format!("{out}.dump.ppm");
             c.call_data_timeout(
                 &origami_protocol::Request::Screenshot {

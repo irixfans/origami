@@ -31,6 +31,6 @@ pub use server::{
     GuestBootParams, GuestExecParams, GuestFileParams, GuestFileStream, Handler, InputRequest,
     Outcome, PcapSource, ScreenPixelParams, ScreenShotParams, ScreenWaitParams, Server,
 };
-pub use stream::Stream;
 #[cfg(any(unix, windows))]
 pub use stream::UnixStream;
+pub use stream::{Address, Stream};
