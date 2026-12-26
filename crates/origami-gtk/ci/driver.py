@@ -131,6 +131,16 @@ class App:
             time.sleep(step)
         return None
 
+    def quiet(self):
+        """An edit rebuilds the settings dialog; wait until its build count settles before the next one."""
+        last, since = None, time.time()
+        while time.time() - since < 2:
+            now = self.state()["settings_builds"]
+            if now != last:
+                last, since = now, time.time()
+            time.sleep(0.4)
+        return last
+
     def stop(self):
         try:
             if self.proc.poll() is None:
@@ -1201,17 +1211,8 @@ def settings():
             return a.wait("the file", f, 60, 0.5)
         check("GPU-accelerated graphics is switched on in Settings", gpu("on", lambda: "host-gpu = true" in read()), read()[:400])
         check("switching it off clears the file's choice", gpu("off", lambda: "host-gpu" not in read()), read()[:400])
-        # An edit rebuilds the dialog; wait until its build count settles before the next one.
-        def quiet():
-            last, since = None, time.time()
-            while time.time() - since < 2:
-                now = a.state()["settings_builds"]
-                if now != last:
-                    last, since = now, time.time()
-                time.sleep(0.4)
-            return last
         # The dialog from before the last edit still takes "on" for the file's value, and would send no edit.
-        quiet()
+        a.quiet()
         # A refused edit puts the switch back: the core turns it down while the file names another engine.
         host_path = os.path.join(lib, "octane2", "host.toml")
         saved = open(host_path).read()
@@ -1221,14 +1222,14 @@ def settings():
         check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
         open(host_path, "w").write(saved)
         def act(cmd):
-            quiet()
+            a.quiet()
             got = {}
             def once():
                 got.update(a.req("activate " + cmd))
                 return got.get("ok")
             a.wait("the widget", once, 30, 0.5)
             r = dict(got)
-            quiet()
+            a.quiet()
             return r
         act("settings.network.tap")
         check("choosing Bridged only opens its fields", 'mode = "tap"' not in read(), read()[-300:])
@@ -1241,7 +1242,7 @@ def settings():
         act("network.subnet 10.42.0.0/24")
         moved = a.wait("the file", lambda: "10.42.0.0/24" in read(), 30, 0.5)
         check("the private subnet is moved in Settings", moved, read()[-300:])
-        quiet()
+        a.quiet()
         builds = a.state()["settings_builds"]
         r = act("network.subnet 8.8.8.0/24")
         check("a public subnet is refused and the file keeps the old one",
@@ -1391,6 +1392,8 @@ def engines():
         a.req("open octane2")
         a.req("invoke machine.settings octane2")
         for name in ("iris", "qemu"):
+            # The old dialog takes a click on the engine it was built with for no change.
+            a.quiet()
             a.wait("the engine", lambda: radio(name).get("active") is False and a.req("activate settings.engine." + name).get("ok"), 30, 0.5)
             moved = a.wait("the file", lambda: engine() == name, 30, 0.5)
             shown = a.wait("the dialog", lambda: radio(name).get("active"), 30, 0.5)
