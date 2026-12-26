@@ -2388,7 +2388,7 @@ fn new_machine_dialog(
         release.connect_selected_notify(move |_| update());
     }
     let sync = {
-        let (choice, release, size, choose, form, ready, disk_summary) = (
+        let (choice, release, size, choose, form, ready, disk_summary, ready_chosen) = (
             choice.clone(),
             release.clone(),
             size.clone(),
@@ -2396,10 +2396,11 @@ fn new_machine_dialog(
             form.clone(),
             ready.clone(),
             disk_summary.clone(),
+            ready_chosen.clone(),
         );
         Rc::new(move || {
             let c = choice.get();
-            release.set_visible(c == DiskChoice::Ready);
+            release.set_visible(c == DiskChoice::Ready && ready_chosen.get());
             size.set_visible(c == DiskChoice::Install);
             choose.set_visible(c == DiskChoice::Image);
             form.group.set_visible(c == DiskChoice::Image);
@@ -2535,14 +2536,13 @@ fn new_machine_dialog(
                     .and_then(|preferred| found.iter().position(|disk| &disk.name == preferred))
                     .unwrap_or(0);
                 ready_chosen.set(found.get(selected).is_some());
-                ready_row.set_sensitive(ready_chosen.get());
                 let labels = gtk::StringList::new(
                     &found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
                 );
                 *ready_disks.borrow_mut() = found;
                 release.set_model(Some(&labels));
                 release.set_selected(selected as u32);
-                if !ready_chosen.get() {
+                if !failed && !ready_chosen.get() {
                     disk_details.set_expanded(true);
                 }
                 let gone = radios
@@ -2551,6 +2551,7 @@ fn new_machine_dialog(
                 if gone || !touched.get() {
                     set_default();
                 }
+                release.set_visible(choice.get() == DiskChoice::Ready && ready_chosen.get());
                 disk_summary();
                 ready();
             });
