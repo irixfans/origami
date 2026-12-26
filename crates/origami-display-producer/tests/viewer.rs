@@ -296,11 +296,15 @@ fn a_hidden_viewer_asks_for_nothing_new_and_showing_it_brings_the_change() {
         // The request sent when the last frame arrived is still recorded:
         // one more frame may land, silently.
         let wakes = rig.wakes.load(Ordering::SeqCst);
+        let start = Instant::now();
         rig.stimulus(pattern::LINES, 9);
         rig.stimulus(pattern::LINES, 12);
-        let after = rig.still();
-        assert_eq!(after, wakes, "a hidden viewer was woken");
-        rig.take_into(&mut picture);
+        rig.wait_frame_into(&mut picture, start);
+        assert_eq!(
+            rig.wakes.load(Ordering::SeqCst),
+            wakes,
+            "a hidden viewer was woken"
+        );
         rig.stimulus(pattern::LINES, 15);
         assert_eq!(rig.still(), wakes);
         // Showing asks again; the producer has a newer picture.
