@@ -2648,9 +2648,14 @@ fn new_machine_dialog(
                     if let Some(first) = first.as_ref() {
                         radio.set_group(Some(first));
                     }
+                    let subtitle = if first.is_none() {
+                        format!("{}\n{}", UiString::Recommended.text(), pick.detail)
+                    } else {
+                        pick.detail.clone()
+                    };
                     let row = adw::ActionRow::builder()
                         .title(&pick.title)
-                        .subtitle(&pick.detail)
+                        .subtitle(&subtitle)
                         .activatable_widget(&radio)
                         .build();
                     row.set_widget_name(&format!("new.pick.{}", pick.product));
@@ -2661,9 +2666,6 @@ fn new_machine_dialog(
                         row.add_prefix(&art);
                     }
                     row.add_prefix(&radio);
-                    if first.is_none() {
-                        row.add_suffix(&gtk::Label::new(Some(UiString::Recommended.text())));
-                    }
                     group.add(&row);
                     group.set_visible(true);
                     rows.borrow_mut().push(row);

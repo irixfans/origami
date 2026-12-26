@@ -346,7 +346,8 @@ impl Core {
         let catalogue = self.catalogue()?;
         let mut picks = Vec::new();
         let mut verified = std::collections::HashMap::new();
-        for pick in ordered_picks(self.inner.config.profile.platform) {
+        let platform = self.inner.config.profile.platform;
+        for pick in ordered_picks(platform) {
             let Some(offering) = catalogue.iter().find(|o| {
                 o.id == pick.offering
                     && o.engine == pick.engine
@@ -379,11 +380,16 @@ impl Core {
                     size_label(disk.size)
                 )
             };
+            let title = if pick.offering == "indy.1" && platform != super::Platform::Android {
+                "Indy: Smaller download, less memory"
+            } else {
+                pick.title
+            };
             picks.push(NewMachinePick {
                 offering: offering.id.clone(),
                 engine: offering.engine.clone(),
                 product: offering.product.clone(),
-                title: pick.title.into(),
+                title: title.into(),
                 detail: format!(
                     "{media}, {} memory",
                     super::memory_label(offering.memory_default_mib),
