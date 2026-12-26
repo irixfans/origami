@@ -108,10 +108,7 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
     let (title, mut body, buttons) = match kind {
         AlertKind::QuitRunning { names } if names.len() == 1 => (
             format!("Quit Origami while {} is running?", names[0]),
-            format!(
-                "{} can keep running without Origami, and you can reconnect later.",
-                names[0]
-            ),
+            format!("{} can keep running without Origami.", names[0]),
             vec![
                 button(UiString::KeepRunning.text(), Safe),
                 button(UiString::PowerOff.text(), Destructive),
@@ -120,7 +117,7 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
         ),
         AlertKind::QuitRunning { names } => (
             format!("Quit Origami while {} machines are running?", names.len()),
-            "They can keep running without Origami, and you can reconnect later.".into(),
+            "They can keep running without Origami.".into(),
             vec![
                 button(UiString::KeepRunning.text(), Safe),
                 button("Power off all", Destructive),

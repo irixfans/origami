@@ -652,7 +652,7 @@ Console: [
 == alerts
 QuitRunning { names: ["fuel"] }: Alert {
     title: "Quit Origami while fuel is running?",
-    body: "fuel can keep running without Origami, and you can reconnect later.",
+    body: "fuel can keep running without Origami.",
     buttons: [
         AlertButton {
             label: "Keep running",
@@ -670,7 +670,7 @@ QuitRunning { names: ["fuel"] }: Alert {
 }
 QuitRunning { names: ["fuel", "indy"] }: Alert {
     title: "Quit Origami while 2 machines are running?",
-    body: "They can keep running without Origami, and you can reconnect later.",
+    body: "They can keep running without Origami.",
     buttons: [
         AlertButton {
             label: "Keep running",

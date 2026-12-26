@@ -194,7 +194,7 @@
 "The download is deleted from this computer. Machines made from it keep their own copies, and Origami downloads it again if you ask for it."
 "The machine stops using this drive. Its disk image is not deleted."
 "The screen is ready"
-"They can keep running without Origami, and you can reconnect later."
+"They can keep running without Origami."
 "This also removes {}."
 "This is like pulling the power cord, so shut down IRIX first if it is running."
 "Trash"
@@ -208,7 +208,7 @@
 "{name} upgraded"
 "{n} {one}s"
 "{one} did not power off"
-"{} can keep running without Origami, and you can reconnect later."
+"{} can keep running without Origami."
 "{} machines did not power off"
 
 == origami-core/src/facade/android_reservations.rs
