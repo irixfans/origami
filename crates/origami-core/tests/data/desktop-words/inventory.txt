@@ -522,6 +522,8 @@
 "Use a disk image I already have"
 "Use a disk made for the same kind of machine."
 "Use it where it is"
+"Windows"
+"Windows {v}"
 "Your own image"
 "cannot read {}"
 "the copy was cancelled"

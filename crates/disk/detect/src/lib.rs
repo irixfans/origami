@@ -1,7 +1,11 @@
 //! Which operating system and version is on a disk image.
 
+mod fat;
 pub mod image;
+mod iso;
 mod label;
+mod ptable;
+mod win;
 
 use disk_dvh as dvh;
 use disk_efs::Efs;
@@ -62,7 +66,7 @@ fn dvh_type_name(kind: i32) -> String {
     }
 }
 
-/// Inspects a disk's partition table (DVH, BSD disklabel, or bare filesystem).
+/// Inspects a disk's partition table (DVH, GPT, MBR, BSD disklabel, raw FS, or ISO9660).
 pub fn partition_table(dev: &Dev, size: u64) -> PartitionTable {
     let mut head = vec![0u8; 1024];
     let n = dev.read_at(0, &mut head).unwrap_or(0);
@@ -71,12 +75,14 @@ pub fn partition_table(dev: &Dev, size: u64) -> PartitionTable {
         if len == 0 || start.checked_add(len).is_none_or(|e| e > size) {
             return None;
         }
-        open_fs_named(Part {
+        let part = Part {
             dev: dev.clone(),
             start,
             len,
-        })
-        .map(|(name, _)| name.to_string())
+        };
+        open_fs_named(part.clone())
+            .map(|(name, _)| name.to_string())
+            .or_else(|| win::probe_fs_name(&part).map(str::to_string))
     };
     if let Ok(hdr) = dvh::parse(&head) {
         let mut partitions = Vec::new();
@@ -99,6 +105,28 @@ pub fn partition_table(dev: &Dev, size: u64) -> PartitionTable {
         }
         return PartitionTable {
             kind: "dvh".into(),
+            partitions,
+        };
+    }
+    if let Some((kind, entries)) = ptable::parse(dev, size) {
+        let partitions = entries
+            .into_iter()
+            .map(|e| {
+                let fs = probe(e.start, e.len);
+                PartitionInfo {
+                    slot: e.slot,
+                    kind: e.kind,
+                    start: e.start,
+                    len: e.len,
+                    fs,
+                }
+            })
+            .collect();
+        return PartitionTable {
+            kind: match kind {
+                ptable::TableKind::Gpt => "gpt".into(),
+                ptable::TableKind::Mbr => "mbr".into(),
+            },
             partitions,
         };
     }
@@ -139,6 +167,18 @@ pub fn partition_table(dev: &Dev, size: u64) -> PartitionTable {
                 start: 0,
                 len: size,
                 fs: Some(fs),
+            }],
+        };
+    }
+    if iso::is_pvd(dev, size) {
+        return PartitionTable {
+            kind: "iso9660".into(),
+            partitions: vec![PartitionInfo {
+                slot: None,
+                kind: "whole-disk".into(),
+                start: 0,
+                len: size,
+                fs: Some("iso9660".into()),
             }],
         };
     }
@@ -250,6 +290,9 @@ pub enum Detected {
     NetBsd {
         version: String,
     },
+    Windows {
+        version: Option<String>,
+    },
     Unknown,
 }
 
@@ -267,6 +310,8 @@ impl std::fmt::Display for Detected {
             } => write!(f, "{name}"),
             Detected::OpenBsd { version } => write!(f, "OpenBSD {version}"),
             Detected::NetBsd { version } => write!(f, "NetBSD {version}"),
+            Detected::Windows { version: Some(v) } => write!(f, "Windows {v}"),
+            Detected::Windows { version: None } => write!(f, "Windows"),
             Detected::Unknown => write!(f, "unknown"),
         }
     }
@@ -291,19 +336,29 @@ fn detect_disk(dev: &Dev, size: u64) -> Detected {
             return Detected::Irix { version };
         }
     }
-    for part in candidates(dev, size) {
-        let Some(fs) = open_fs(part) else { continue };
+    let parts = candidates(dev, size);
+    for part in &parts {
+        let Some(fs) = open_fs(part.clone()) else {
+            continue;
+        };
         let mut vols = Volumes::new();
         vols.mount("/", fs);
         if let Some(found) = identify(&vols) {
             return found;
         }
     }
+    // Probe FAT/NTFS only after Unix/BSD filesystems so a Linux ESP does not shadow rootfs.
+    if let Some(win) = win::detect(&parts) {
+        return win;
+    }
+    if let Some(iso) = iso::detect(dev, size) {
+        return iso;
+    }
     Detected::Unknown
 }
 
-/// Byte ranges that may hold a file system: volume header partitions, BSD
-/// disklabel slots, then the whole disk for a bare file system.
+/// Byte ranges that may hold a file system: volume header partitions, GPT/MBR
+/// partitions, BSD disklabel slots, then the whole disk for a bare file system.
 fn candidates(dev: &Dev, size: u64) -> Vec<Part> {
     let mut head = vec![0u8; 1024];
     let n = dev.read_at(0, &mut head).unwrap_or(0);
@@ -339,7 +394,17 @@ fn candidates(dev: &Dev, size: u64) -> Vec<Part> {
                 }
             }
         }
-        Err(_) => add_label(0, &mut out),
+        Err(_) => {
+            if let Some((_, entries)) = ptable::parse(dev, size) {
+                for e in &entries {
+                    out.extend(part(e.start, e.len));
+                    if e.bsd_label {
+                        out.extend(ptable::bsd_label_parts(dev, e, size));
+                    }
+                }
+            }
+            add_label(0, &mut out);
+        }
     }
     out.extend(part(0, size));
     let mut seen = HashSet::new();
@@ -359,7 +424,53 @@ fn identify(vols: &Volumes) -> Option<Detected> {
     {
         return Some(found);
     }
+    if let Some(found) = legacy_linux_release(vols) {
+        return Some(found);
+    }
     bsd_release(vols)
+}
+
+fn legacy_linux_release(vols: &Volumes) -> Option<Detected> {
+    if let Ok(bytes) = vols.read_file("/etc/redhat-release", 4 << 10) {
+        let text = String::from_utf8_lossy(&bytes);
+        if let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) {
+            if let Some((name, rest)) = line.split_once(" release ") {
+                let version = rest.split_whitespace().next().map(str::to_string);
+                return Some(Detected::Linux {
+                    name: name.trim().to_string(),
+                    version,
+                });
+            }
+        }
+    }
+    if let Ok(bytes) = vols.read_file("/etc/SuSE-release", 4 << 10) {
+        let text = String::from_utf8_lossy(&bytes);
+        if let Some(first) = text.lines().map(str::trim).find(|l| !l.is_empty()) {
+            let base = first.split(" (").next().unwrap_or(first).trim();
+            let version = text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("VERSION"))
+                .and_then(|r| r.trim_start().strip_prefix('='))
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty());
+            let name = version
+                .as_deref()
+                .and_then(|v| base.strip_suffix(&format!(" {v}")))
+                .unwrap_or(base)
+                .to_string();
+            return Some(Detected::Linux { name, version });
+        }
+    }
+    if let Ok(bytes) = vols.read_file("/etc/debian_version", 4 << 10) {
+        let text = String::from_utf8_lossy(&bytes);
+        if let Some(ver) = text.lines().map(str::trim).find(|l| !l.is_empty()) {
+            return Some(Detected::Linux {
+                name: "Debian GNU/Linux".into(),
+                version: Some(ver.to_string()),
+            });
+        }
+    }
+    None
 }
 
 /// The release is the kernel's version banner ("OpenBSD 6.9 (GENERIC) #1"), in
@@ -469,5 +580,93 @@ mod tests {
                 version: Some("2.15".into())
             }
         );
+    }
+
+    #[test]
+    fn legacy_linux_release_files_and_windows_display() {
+        struct MemBytes(&'static [u8]);
+        impl disk_rofs::ReadAt for MemBytes {
+            fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+                let start = (offset as usize).min(self.0.len());
+                let n = (self.0.len() - start).min(buf.len());
+                buf[..n].copy_from_slice(&self.0[start..start + n]);
+                Ok(n)
+            }
+        }
+        struct MemFileFs {
+            path: &'static str,
+            data: &'static [u8],
+        }
+        impl ReadFs for MemFileFs {
+            fn stat(&self, path: &str) -> io::Result<disk_rofs::Stat> {
+                if path == self.path {
+                    Ok(disk_rofs::Stat {
+                        file_type: disk_rofs::FileType::File,
+                        size: self.data.len() as u64,
+                    })
+                } else if path == "etc" || path == "." {
+                    Ok(disk_rofs::Stat {
+                        file_type: disk_rofs::FileType::Dir,
+                        size: 0,
+                    })
+                } else {
+                    Err(io::Error::from(io::ErrorKind::NotFound))
+                }
+            }
+            fn read_dir(&self, _: &str) -> io::Result<Vec<disk_rofs::DirEntry>> {
+                Ok(Vec::new())
+            }
+            fn open(&self, path: &str) -> io::Result<Box<dyn disk_rofs::ReadAt>> {
+                if path == self.path {
+                    Ok(Box::new(MemBytes(self.data)))
+                } else {
+                    Err(io::Error::from(io::ErrorKind::NotFound))
+                }
+            }
+            fn read_link(&self, _: &str) -> io::Result<String> {
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            }
+        }
+
+        let probe = |path, data| {
+            let mut vols = Volumes::new();
+            vols.mount("/", Box::new(MemFileFs { path, data }));
+            identify(&vols)
+        };
+        assert_eq!(
+            probe(
+                "etc/SuSE-release",
+                b"SUSE LINUX Enterprise Server 9 (ia64)\nVERSION = 9\nPATCHLEVEL = 4\n"
+            ),
+            Some(Detected::Linux {
+                name: "SUSE LINUX Enterprise Server".into(),
+                version: Some("9".into()),
+            })
+        );
+        assert_eq!(
+            probe(
+                "etc/redhat-release",
+                b"Red Hat Enterprise Linux AS release 4 (Nahant Update 8)\n"
+            ),
+            Some(Detected::Linux {
+                name: "Red Hat Enterprise Linux AS".into(),
+                version: Some("4".into()),
+            })
+        );
+        assert_eq!(
+            probe("etc/debian_version", b"5.0.10\n"),
+            Some(Detected::Linux {
+                name: "Debian GNU/Linux".into(),
+                version: Some("5.0.10".into()),
+            })
+        );
+        assert_eq!(
+            Detected::Windows {
+                version: Some("2000".into())
+            }
+            .to_string(),
+            "Windows 2000"
+        );
+        assert_eq!(Detected::Windows { version: None }.to_string(), "Windows");
     }
 }

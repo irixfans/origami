@@ -252,6 +252,8 @@ pub(super) fn label_of(detected: &disk_detect::Detected) -> String {
         } => format!("Linux ({})", name.trim_end_matches(" GNU/Linux")),
         OpenBsd { version } => format!("OpenBSD {version}"),
         NetBsd { version } => format!("NetBSD {version}"),
+        Windows { version: Some(v) } => format!("Windows {v}"),
+        Windows { version: None } => "Windows".into(),
         Unknown => UNKNOWN.into(),
     }
 }

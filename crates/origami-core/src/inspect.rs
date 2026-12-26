@@ -131,6 +131,7 @@ pub(crate) fn share_guest_os(dir: &Path, file: &MachineFile) -> shares::GuestOs 
         match disk_detect::detect_path(&path).ok()? {
             disk_detect::Detected::Irix { .. } => Some(shares::GuestOs::Irix),
             disk_detect::Detected::Linux { .. } => Some(shares::GuestOs::Linux),
+            disk_detect::Detected::Windows { .. } => Some(shares::GuestOs::Windows),
             _ => None,
         }
     });

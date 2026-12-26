@@ -1266,6 +1266,123 @@ fn shares_policy_and_mount_lines_adapt_to_irix_linux_and_windows() {
 }
 
 #[test]
+fn share_guest_os_detects_windows_and_gpt_linux_disks() {
+    use super::disks;
+    assert_eq!(
+        disks::label_of(&disk_detect::Detected::Windows {
+            version: Some("2000".into()),
+        }),
+        "Windows 2000"
+    );
+    assert_eq!(
+        disks::label_of(&disk_detect::Detected::Windows { version: None }),
+        "Windows"
+    );
+
+    // Minimal rev0 ext2 image containing /etc/os-release inside a GPT partition.
+    let mut ext2 = vec![0u8; 16 * 1024];
+    let sb = 1024;
+    ext2[sb..sb + 4].copy_from_slice(&16u32.to_le_bytes());
+    ext2[sb + 4..sb + 8].copy_from_slice(&16u32.to_le_bytes());
+    ext2[sb + 20..sb + 24].copy_from_slice(&1u32.to_le_bytes());
+    ext2[sb + 32..sb + 36].copy_from_slice(&16u32.to_le_bytes());
+    ext2[sb + 40..sb + 44].copy_from_slice(&16u32.to_le_bytes());
+    ext2[sb + 56..sb + 58].copy_from_slice(&0xEF53u16.to_le_bytes());
+    ext2[2048 + 8..2048 + 12].copy_from_slice(&3u32.to_le_bytes());
+    let set_inode = |img: &mut [u8], ino: usize, mode: u16, size: u32, blk: u32| {
+        let off = 3072 + (ino - 1) * 128;
+        img[off..off + 2].copy_from_slice(&mode.to_le_bytes());
+        img[off + 4..off + 8].copy_from_slice(&size.to_le_bytes());
+        img[off + 40..off + 44].copy_from_slice(&blk.to_le_bytes());
+    };
+    let os_rel = b"NAME=\"SUSE Linux Enterprise Server\"\nVERSION_ID=\"10\"\n";
+    set_inode(&mut ext2, 2, 0o040755, 1024, 6);
+    set_inode(&mut ext2, 12, 0o040755, 1024, 7);
+    set_inode(&mut ext2, 13, 0o100644, os_rel.len() as u32, 8);
+    let write_dirent =
+        |blk: &mut [u8], off: usize, ino: u32, ftype: u8, name: &[u8], rec_len: u16| {
+            blk[off..off + 4].copy_from_slice(&ino.to_le_bytes());
+            blk[off + 4..off + 6].copy_from_slice(&rec_len.to_le_bytes());
+            blk[off + 6] = name.len() as u8;
+            blk[off + 7] = ftype;
+            blk[off + 8..off + 8 + name.len()].copy_from_slice(name);
+        };
+    write_dirent(&mut ext2[6 * 1024..7 * 1024], 0, 12, 2, b"etc", 1024);
+    write_dirent(&mut ext2[7 * 1024..8 * 1024], 0, 13, 1, b"os-release", 1024);
+    ext2[8 * 1024..8 * 1024 + os_rel.len()].copy_from_slice(os_rel);
+
+    let ext_lba = 34u64;
+    let ext_secs = (ext2.len() / 512) as u64;
+    let mut gpt_disk = vec![0u8; ((ext_lba + ext_secs + 34) as usize) * 512];
+    gpt_disk[510..512].copy_from_slice(&[0x55, 0xAA]);
+    gpt_disk[512..520].copy_from_slice(b"EFI PART");
+    gpt_disk[512 + 12..512 + 16].copy_from_slice(&92u32.to_le_bytes());
+    gpt_disk[512 + 72..512 + 80].copy_from_slice(&2u64.to_le_bytes());
+    gpt_disk[512 + 80..512 + 84].copy_from_slice(&128u32.to_le_bytes());
+    gpt_disk[512 + 84..512 + 88].copy_from_slice(&128u32.to_le_bytes());
+    gpt_disk[1024..1040].copy_from_slice(&[
+        0xAF, 0x3D, 0xC6, 0x0F, 0x83, 0x84, 0x72, 0x47, 0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D,
+        0xE4,
+    ]);
+    gpt_disk[1024 + 32..1024 + 40].copy_from_slice(&ext_lba.to_le_bytes());
+    gpt_disk[1024 + 40..1024 + 48].copy_from_slice(&(ext_lba + ext_secs - 1).to_le_bytes());
+    gpt_disk[(ext_lba as usize) * 512..(ext_lba as usize) * 512 + ext2.len()]
+        .copy_from_slice(&ext2);
+
+    // Minimal MBR + FAT16 SYSTEM volume with VisWS ARCLDR.EXE.
+    let fat_secs = 20usize;
+    let fat_tot = 1 + 2 * fat_secs + 1 + 4100;
+    let mut visws_disk = vec![0u8; (1 + fat_tot) * 512];
+    visws_disk[446 + 4] = 0x06;
+    visws_disk[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+    visws_disk[446 + 12..446 + 16].copy_from_slice(&(fat_tot as u32).to_le_bytes());
+    visws_disk[510..512].copy_from_slice(&[0x55, 0xAA]);
+    let p = 512;
+    visws_disk[p..p + 3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+    visws_disk[p + 11..p + 13].copy_from_slice(&512u16.to_le_bytes());
+    visws_disk[p + 13] = 1;
+    visws_disk[p + 14..p + 16].copy_from_slice(&1u16.to_le_bytes());
+    visws_disk[p + 16] = 2;
+    visws_disk[p + 17..p + 19].copy_from_slice(&16u16.to_le_bytes());
+    visws_disk[p + 19..p + 21].copy_from_slice(&(fat_tot as u16).to_le_bytes());
+    visws_disk[p + 22..p + 24].copy_from_slice(&(fat_secs as u16).to_le_bytes());
+    visws_disk[p + 510..p + 512].copy_from_slice(&[0x55, 0xAA]);
+    let root_off = p + (1 + 2 * fat_secs) * 512;
+    visws_disk[root_off..root_off + 11].copy_from_slice(b"ARCLDR  EXE");
+    visws_disk[root_off + 11] = 0x20;
+
+    let root = tempfile::tempdir().unwrap();
+    let (core, _) = altix_core(root.path(), false);
+    let op = core
+        .create_machine(CreateRequest {
+            name: "detect".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let dir = Path::new(&key);
+    let file = origami_machine::read_machine(dir).unwrap();
+    let disk_path = origami_machine::resolve(dir, &file.drive[0].image);
+
+    std::fs::write(&disk_path, &gpt_disk).unwrap();
+    assert_eq!(
+        crate::inspect::share_guest_os(dir, &file),
+        origami_machine::shares::GuestOs::Linux
+    );
+
+    std::fs::write(&disk_path, &visws_disk).unwrap();
+    assert_eq!(
+        crate::inspect::share_guest_os(dir, &file),
+        origami_machine::shares::GuestOs::Windows
+    );
+    let m = core.open_machine(&key).unwrap();
+    assert!(!m.shares_policy().unwrap().can_add);
+}
+
+#[test]
 fn a_share_says_how_the_guest_mounts_it_or_why_it_cannot() {
     use crate::NetworkMode::{None as Off, Tap, User};
     let f = fixture();
