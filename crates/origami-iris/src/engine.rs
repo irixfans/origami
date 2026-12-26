@@ -145,6 +145,14 @@ impl Engine for IrisEngine {
         Ok(self.description.get_or_init(described).clone())
     }
 
+    fn private_launch_problem(&self, build: &Build) -> Option<String> {
+        Iris::built_in()
+            .model(build)
+            .and_then(|model| crate::config::check_private_console(build, &model))
+            .err()
+            .map(|error| error.to_string())
+    }
+
     fn firmware(
         &self,
         _build: &Build,
@@ -311,6 +319,19 @@ mod tests {
         let set = engine.firmware(build, None, None).unwrap();
         assert!(set.boot_prom.is_file() && set.io_prom.is_none());
         assert!(engine.firmware(build, Some(Path::new("p")), None).is_err());
+    }
+
+    #[test]
+    fn a_private_runner_can_use_the_indy_console_but_cannot_use_fuels_l1() {
+        let engine = IrisEngine::new("origami");
+        let machines = engine.describe().unwrap();
+        let indy = machines.configuration(&"indy.1".parse().unwrap()).unwrap();
+        let fuel = machines.configuration(&"fuel.1".parse().unwrap()).unwrap();
+        assert_eq!(engine.private_launch_problem(&indy), None);
+        assert!(engine
+            .private_launch_problem(&fuel)
+            .unwrap()
+            .contains("not available on Android"));
     }
 
     #[test]

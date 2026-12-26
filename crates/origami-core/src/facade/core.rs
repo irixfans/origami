@@ -524,7 +524,9 @@ impl Core {
     pub fn catalogue(&self) -> CoreResult<Vec<OfferingSummary>> {
         let mut out = Vec::new();
         for index in 0..self.inner.engines.len() {
-            let id = self.inner.engines[index].info().id;
+            let engine = self.inner.engines[index].as_ref();
+            let id = engine.info().id;
+            let android = self.inner.android_memory.enforces(&id);
             let machines = self.inner.describe(index)?;
             // New Machine offers Altix 350 with 1 CPU only while CLI keeps all multi-node sizes.
             let listed = |o: &&origami_machine::Build| {
@@ -544,6 +546,34 @@ impl Core {
                         continue;
                     }
                 };
+                let problem = android.then(|| engine.private_launch_problem(o)).flatten();
+                let memory_choices: Vec<_> = o
+                    .memory
+                    .accepted
+                    .iter()
+                    .map(|&mib| {
+                        if let Some(problem) = &problem {
+                            MemoryChoice {
+                                mib,
+                                allowed: false,
+                                problem: Some(problem.clone()),
+                            }
+                        } else {
+                            self.memory_choice(&id, o.nodes, mib)
+                        }
+                    })
+                    .collect();
+                let preferred = origami_machine::profiles::default_memory(o);
+                let memory_default_mib = if android {
+                    memory_choices
+                        .iter()
+                        .filter(|choice| choice.allowed && choice.mib <= preferred)
+                        .map(|choice| choice.mib)
+                        .max()
+                        .unwrap_or(preferred)
+                } else {
+                    preferred
+                };
                 out.push(OfferingSummary {
                     id: o.id.to_string(),
                     label: origami_machine::listing::build_label(o),
@@ -554,21 +584,11 @@ impl Core {
                     runs_irix: vocabulary::get().runs_irix(&o.product),
                     nodes: o.nodes,
                     cpus: o.cpus,
-                    memory_default_mib: origami_machine::profiles::default_memory(o),
+                    memory_default_mib,
                     memory_accepted_mib: o.memory.accepted.clone(),
                     firmware: firmware_source(&self.inner.config.profile, &id, o),
-                    memory_choices: o
-                        .memory
-                        .accepted
-                        .iter()
-                        .map(|&mib| self.memory_choice(&id, o.nodes, mib))
-                        .collect(),
+                    memory_choices,
                 });
-            }
-        }
-        if let Some(allowed) = self.inner.config.profile.offerings {
-            if !self.inner.engines.iter().any(|e| e.info().id == "fake") {
-                out = android_machines::filter_supported(&out, allowed);
             }
         }
         Ok(out)
@@ -842,20 +862,15 @@ impl Core {
             if inner.android_memory.active() {
                 let (index, offering) =
                     inner.find_offering(&request.offering, request.engine.as_deref())?;
-                let engine_id = inner.engines[index].info().id;
-                if inner.android_memory.enforces(&engine_id) {
-                    if !android_machines::is_supported(&engine_id, &offering.id.to_string()) {
-                        return Err(CoreError::new(
-                            ErrorKind::Unsupported,
-                            android_machines::unsupported_problem(),
-                        ));
+                let engine = inner.engines[index].as_ref();
+                if inner.android_memory.enforces(&engine.info().id) {
+                    if let Some(problem) = engine.private_launch_problem(&offering) {
+                        return Err(CoreError::new(ErrorKind::Unsupported, problem));
                     }
                     let memory_mib = request
                         .memory_per_node_mib
                         .unwrap_or_else(|| origami_machine::profiles::default_memory(&offering));
-                    android_machines::validate_create(
-                        &engine_id,
-                        &offering.id.to_string(),
+                    android_machines::require_memory(
                         host_memory,
                         &name,
                         offering.nodes,

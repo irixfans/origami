@@ -4,35 +4,6 @@ use crate::vocabulary::{self, Starter};
 use crate::{Build, Description, Result};
 use std::collections::BTreeMap;
 
-/// An engine's configuration that the Android app runs, with the product a
-/// machine made from it stores.
-#[derive(Debug)]
-pub struct AndroidConfiguration {
-    pub engine: &'static str,
-    pub configuration: &'static str,
-    pub product: &'static str,
-}
-
-/// The configurations the Android app creates and starts. Each is one a starter
-/// names.
-pub const ANDROID_CONFIGURATIONS: &[AndroidConfiguration] = &[
-    AndroidConfiguration {
-        engine: "iris",
-        configuration: "indy.1",
-        product: "indy",
-    },
-    AndroidConfiguration {
-        engine: "qemu",
-        configuration: "octane2.1",
-        product: "octane2",
-    },
-    AndroidConfiguration {
-        engine: "qemu",
-        configuration: "altix350.1",
-        product: "altix350",
-    },
-];
-
 impl Starter {
     pub fn request(&self) -> Request {
         Request {
@@ -185,22 +156,7 @@ pub fn graphics_request<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::describe::ConfigurationId;
     use crate::{preset, Machine};
-
-    #[test]
-    fn every_android_offering_is_one_a_starter_names() {
-        for android in ANDROID_CONFIGURATIONS {
-            assert!(
-                vocabulary::get().starters.iter().any(|s| {
-                    let id: ConfigurationId = android.configuration.parse().unwrap();
-                    (&s.product, &s.processors) == (&id.product, &id.population)
-                }),
-                "{}",
-                android.configuration
-            );
-        }
-    }
 
     #[test]
     fn presets_name_the_ip53_boards_where_a_product_has_two() {

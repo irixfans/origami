@@ -1,7 +1,6 @@
 use super::error::{CoreError, CoreResult, ErrorFix, ErrorKind};
 use super::not_enough_memory;
-use super::{AndroidError, HostProfile, OfferingSummary};
-use origami_machine::profiles::{AndroidConfiguration, ANDROID_CONFIGURATIONS};
+use super::{AndroidError, HostProfile};
 
 #[cfg(test)]
 pub const GIB: u64 = 1 << 30;
@@ -39,42 +38,11 @@ pub struct AndroidMemoryAdmission {
     pub problem: Option<String>,
 }
 
-pub fn is_supported(engine: &str, offering: &str) -> bool {
-    ANDROID_CONFIGURATIONS
-        .iter()
-        .any(|approved| approved.engine == engine && approved.configuration == offering)
-}
-
 /// Whether a machine of `engine` needs a PROM image the person supplies on Android.
 pub fn requires_local_prom(engine: &str) -> bool {
     HostProfile::android()
         .user_firmware_engines
         .contains(&engine)
-}
-
-pub fn unsupported_problem() -> &'static str {
-    AndroidError::ThisMachineIsntSupportedOnAndroid.text()
-}
-
-pub fn is_supported_machine(engine: &str, product: &str) -> bool {
-    ANDROID_CONFIGURATIONS
-        .iter()
-        .any(|approved| approved.engine == engine && approved.product == product)
-}
-
-pub fn filter_supported(
-    offerings: &[OfferingSummary],
-    allowed: &[AndroidConfiguration],
-) -> Vec<OfferingSummary> {
-    offerings
-        .iter()
-        .filter(|offering| {
-            allowed
-                .iter()
-                .any(|a| a.engine == offering.engine && a.configuration == offering.id)
-        })
-        .cloned()
-        .collect()
 }
 
 pub fn required_memory_bytes(nodes: u32, memory_per_node_mib: u32) -> u64 {
@@ -204,73 +172,9 @@ pub fn require_memory(
     Err(CoreError::new(ErrorKind::Invalid, message).with_fix(ErrorFix::OpenSettings))
 }
 
-pub fn validate_create(
-    engine: &str,
-    offering: &str,
-    memory: Option<AndroidHostMemory>,
-    name: &str,
-    nodes: u32,
-    memory_per_node_mib: u32,
-) -> CoreResult<()> {
-    if !is_supported(engine, offering) {
-        return Err(CoreError::new(
-            ErrorKind::Unsupported,
-            unsupported_problem(),
-        ));
-    }
-    require_memory(memory, name, nodes, memory_per_node_mib)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facade::OfferingSummary;
-
-    fn offering(id: &str, engine: &str, product: &str, accepted: &[u32]) -> OfferingSummary {
-        OfferingSummary {
-            id: id.into(),
-            label: product.into(),
-            engine: engine.into(),
-            product: product.into(),
-            product_label: product.into(),
-            has_display: true,
-            runs_irix: true,
-            nodes: 1,
-            cpus: 1,
-            memory_default_mib: accepted[0],
-            memory_accepted_mib: accepted.to_vec(),
-            firmware: crate::facade::FirmwareSource::Bundled,
-            memory_choices: vec![],
-        }
-    }
-
-    #[test]
-    fn android_picker_keeps_only_the_two_v1_engine_offering_pairs() {
-        let mut indy = offering("indy.1", "iris", "indy", &[32, 64, 128, 256]);
-        indy.memory_default_mib = 128;
-        let mut octane = offering("octane2.1", "qemu", "octane2", &[64, 128, 256]);
-        octane.memory_default_mib = 256;
-        let offerings = vec![
-            indy,
-            octane,
-            offering("octane2.1.iris", "iris", "octane2", &[128, 256]),
-            offering("indy.2", "iris", "indy", &[128, 256]),
-            offering("o2.1", "qemu", "o2", &[256, 512, 1024]),
-            offering("indy.1", "qemu", "indy", &[128]),
-        ];
-
-        let picked = filter_supported(&offerings, ANDROID_CONFIGURATIONS);
-
-        assert_eq!(
-            picked
-                .iter()
-                .map(|entry| (entry.engine.as_str(), entry.id.as_str()))
-                .collect::<Vec<_>>(),
-            [("iris", "indy.1"), ("qemu", "octane2.1")],
-        );
-        assert_eq!(picked[0].memory_accepted_mib, [32, 64, 128, 256]);
-        assert_eq!(picked[1].memory_accepted_mib, [64, 128, 256]);
-    }
 
     #[test]
     fn memory_budget_uses_available_memory_and_caps_it_at_half_of_ram() {
@@ -319,70 +223,20 @@ mod tests {
     }
 
     #[test]
-    fn create_admission_rejects_unlisted_products_and_over_budget_memory() {
+    fn create_admission_rejects_over_budget_memory() {
         let memory = AndroidHostMemory {
             total_bytes: 8 * GIB,
             available_bytes: 8 * GIB,
             low_memory: false,
         };
-        assert!(validate_create("qemu", "octane2.1", Some(memory), "Octane2", 1, 256).is_ok());
-        assert!(validate_create("qemu", "o2.1", Some(memory), "O2", 1, 64).is_err());
-        assert!(validate_create("qemu", "octane2.1", Some(memory), "Octane2", 1, 4096).is_err());
+        assert!(require_memory(Some(memory), "Octane2", 1, 256).is_ok());
+        assert!(require_memory(Some(memory), "Octane2", 1, 4096).is_err());
     }
 
     #[test]
     fn no_engine_needs_a_prom_from_the_person_on_android() {
         assert!(!requires_local_prom("iris"));
         assert!(!requires_local_prom("qemu"));
-    }
-
-    #[test]
-    fn imported_machine_start_requires_an_allowlisted_engine_and_product() {
-        assert!(is_supported_machine("iris", "indy"));
-        assert!(is_supported_machine("qemu", "octane2"));
-        assert!(!is_supported_machine("qemu", "o2"));
-        assert!(!is_supported_machine("iris", "octane2"));
-    }
-
-    #[test]
-    fn a_full_qemu_list_keeps_only_supported_machines_and_memory_values() {
-        let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
-        let machines =
-            origami_engine::Description::read("qemu", serde_json::from_str(reply).unwrap())
-                .unwrap();
-        let octane = machines.configuration(&"octane2.1".parse().unwrap());
-        let accepted = octane.unwrap().memory.accepted;
-        let mut summaries: Vec<_> = machines
-            .builds
-            .iter()
-            .map(|offering| OfferingSummary {
-                id: offering.id.to_string(),
-                label: offering.product.clone(),
-                engine: "qemu".into(),
-                product: offering.product.clone(),
-                product_label: offering.product.clone(),
-                has_display: true,
-                runs_irix: true,
-                nodes: offering.nodes,
-                cpus: offering.cpus,
-                memory_default_mib: offering.memory.default,
-                memory_accepted_mib: offering.memory.accepted.clone(),
-                firmware: crate::facade::FirmwareSource::Bundled,
-                memory_choices: vec![],
-            })
-            .collect();
-        summaries.push(offering("indy.1", "iris", "indy", &[32, 64, 128, 256]));
-        let allowed = filter_supported(&summaries, ANDROID_CONFIGURATIONS);
-
-        assert_eq!(
-            allowed
-                .iter()
-                .map(|entry| (entry.engine.as_str(), entry.id.as_str()))
-                .collect::<Vec<_>>(),
-            [("qemu", "octane2.1"), ("iris", "indy.1")],
-        );
-        assert_eq!(allowed[0].memory_accepted_mib, accepted);
-        assert_eq!(allowed[1].memory_accepted_mib, [32, 64, 128, 256]);
     }
 
     #[test]
@@ -411,19 +265,13 @@ mod tests {
     }
 
     #[test]
-    fn altix350_android_allowlist_and_4696mib_phone_threshold() {
-        assert!(is_supported("qemu", "altix350.1"));
-        assert!(!is_supported("qemu", "altix350.2"));
-        assert!(is_supported_machine("qemu", "altix350"));
-
+    fn altix350_android_memory_requires_at_least_4696mib() {
         let four_gb = AndroidHostMemory {
             total_bytes: 4 * GIB,
             available_bytes: 3 * GIB,
             low_memory: false,
         };
-        assert!(
-            validate_create("qemu", "altix350.1", Some(four_gb), "Altix 350", 1, 2048).is_err()
-        );
+        assert!(require_memory(Some(four_gb), "Altix 350", 1, 2048).is_err());
 
         let just_short = AndroidHostMemory {
             total_bytes: 4695 * MIB,
@@ -437,6 +285,6 @@ mod tests {
             available_bytes: 2400 * MIB,
             low_memory: false,
         };
-        assert!(validate_create("qemu", "altix350.1", Some(six_gb), "Altix 350", 1, 2048).is_ok());
+        assert!(require_memory(Some(six_gb), "Altix 350", 1, 2048).is_ok());
     }
 }

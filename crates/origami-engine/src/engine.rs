@@ -54,6 +54,11 @@ pub trait Engine: Send + Sync {
     /// caller keeps the result.
     fn describe(&self) -> Result<Arc<Description>>;
 
+    /// Why this configuration cannot launch with private runner sockets.
+    fn private_launch_problem(&self, _build: &Build) -> Option<String> {
+        None
+    }
+
     /// The firmware images that create `build`'s stores: the files given,
     /// else the engine's verified downloads of the kinds it reads.
     fn firmware(

@@ -579,7 +579,7 @@ impl Machine {
     pub fn memory_check(&self) -> android_machines::MemoryCheck {
         let engine_id = self.inner.engine().info().id;
         let cached = self.inner.model.lock().unwrap().clone();
-        let current = (|| -> CoreResult<model::Machine> {
+        let current = (|| -> CoreResult<_> {
             let _lock = origami_machine::control::try_lock_for_edit(self.inner.dir.path())
                 .map_err(CoreError::machine)?
                 .ok_or_else(|| CoreError::new(ErrorKind::Busy, "the machine is changing"))?;
@@ -592,11 +592,18 @@ impl Machine {
                 ));
             }
             let machines = self.inner.engine().describe().map_err(CoreError::engine)?;
-            model::Machine::from_file(&machines, &file).map_err(CoreError::machine)
+            let model = model::Machine::from_file(&machines, &file).map_err(CoreError::machine)?;
+            let problem = if self.inner.shared.android_memory.enforces(&file.engine.id) {
+                let build = machines.build(&file.machine).map_err(CoreError::machine)?;
+                self.inner.engine().private_launch_problem(&build)
+            } else {
+                None
+            };
+            Ok((model, problem))
         })();
         let enforce = self.inner.shared.android_memory.enforces(&engine_id);
-        let model = match current {
-            Ok(model) => model,
+        let (model, problem) = match current {
+            Ok(current) => current,
             Err(_) if enforce => {
                 return android_machines::evaluate_memory(
                     true,
@@ -606,17 +613,17 @@ impl Machine {
                     cached.memory.per_node_mib,
                 );
             }
-            Err(_) => cached,
+            Err(_) => (cached, None),
         };
         let nodes = model.boards().count() as u32;
         let mib = model.memory.per_node_mib;
-        if enforce && !android_machines::is_supported_machine(&engine_id, &model.product) {
+        if let Some(problem) = problem {
             return android_machines::MemoryCheck {
                 memory_per_node_mib: mib,
                 allowed: false,
                 needed_bytes: android_machines::required_memory_bytes(nodes, mib),
                 available_bytes: Some(0),
-                problem: Some(android_machines::unsupported_problem().to_owned()),
+                problem: Some(problem),
                 warning: None,
             };
         }
@@ -855,18 +862,7 @@ impl Machine {
     pub fn engine_rows(&self) -> CoreResult<Vec<EngineRow>> {
         let engines: Vec<_> = self.inner.shared.engines.iter().map(|e| &**e).collect();
         let dir = self.inner.dir.path();
-        let mut options = crate::engine_options(&engines, dir, &[]).map_err(CoreError::machine)?;
-        let product = self.inner.model.lock().unwrap().product.clone();
-        for option in &mut options {
-            // Android would move the machine there and then refuse to start it.
-            let held = self.inner.shared.android_memory.enforces(&option.engine);
-            if held && !android_machines::is_supported_machine(&option.engine, &product) {
-                let message = android_machines::unsupported_problem();
-                option
-                    .problems
-                    .push(Problem::new("product", "system", message));
-            }
-        }
+        let options = crate::engine_options(&engines, dir, &[]).map_err(CoreError::machine)?;
         let titles = self.inner.drive_titles()?;
         let row = |option| EngineRow::new(option, &titles);
         Ok(options.into_iter().map(row).collect())
@@ -2616,11 +2612,9 @@ impl MachineInner {
                 let machines = self.engine().describe().map_err(CoreError::engine)?;
                 let model =
                     model::Machine::from_file(&machines, &file).map_err(CoreError::machine)?;
-                if !android_machines::is_supported_machine(&engine_id, &model.product) {
-                    return Err(CoreError::new(
-                        ErrorKind::Unsupported,
-                        android_machines::unsupported_problem(),
-                    ));
+                let build = machines.build(&file.machine).map_err(CoreError::machine)?;
+                if let Some(problem) = self.engine().private_launch_problem(&build) {
+                    return Err(CoreError::new(ErrorKind::Unsupported, problem));
                 }
                 reservation = Some(
                     self.shared

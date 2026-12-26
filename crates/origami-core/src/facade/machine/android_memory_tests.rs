@@ -8,6 +8,7 @@ use origami_engine::fake::FakeEngine;
 use origami_engine::{
     Description, Engine, EngineInfo, LaunchPlan, Report, Result, Session, Wake, Wiring,
 };
+use origami_machine::describe::Problem;
 use origami_machine::dir::MachineDir;
 use origami_machine::model::Machine as MachineModel;
 use origami_machine::stores::FirmwareSet;
@@ -47,7 +48,7 @@ impl QemuTestEngine {
         let machine = machines.machine("fake").unwrap().clone();
         let mut products = vec![product];
         if engine_id == "qemu" {
-            products.push("o2");
+            products.extend(["octane", "o2"]);
         }
         machines.engine = engine_id.into();
         let named = |product: &&str| {
@@ -97,6 +98,21 @@ impl Engine for QemuTestEngine {
 
     fn describe(&self) -> Result<Arc<Description>> {
         Ok(self.machines.clone())
+    }
+
+    fn private_launch_problem(&self, build: &Build) -> Option<String> {
+        matches!(
+            (self.engine_id, build.product.as_str()),
+            ("qemu", "o2") | ("iris", "octane2")
+        )
+        .then(|| "The test runner has no private console for this configuration".into())
+    }
+
+    fn problems(&self, _model: &MachineModel, build: &Build) -> Vec<Problem> {
+        self.private_launch_problem(build)
+            .map(|why| Problem::new("product", "system", why))
+            .into_iter()
+            .collect()
     }
 
     fn firmware(
@@ -190,7 +206,7 @@ fn shared_qemu_machine(root: &Path) -> (Core, Core, String) {
 }
 
 #[test]
-fn core_create_rejects_an_unapproved_qemu_product() {
+fn core_create_rejects_an_engine_problem_on_a_listed_configuration() {
     let root = tempfile::tempdir().unwrap();
     let core = Core::new(
         android_config(root.path()),
@@ -210,7 +226,7 @@ fn core_create_rejects_an_unapproved_qemu_product() {
 
     match result {
         Err(error) => assert_eq!(error.kind, ErrorKind::Unsupported),
-        Ok(_) => panic!("Core created a QEMU product outside the Android allowlist"),
+        Ok(_) => panic!("Core created a configuration the runner refuses"),
     }
     assert!(!root.path().join("unsupported").exists());
 }
@@ -412,7 +428,7 @@ fn android_does_not_offer_an_engine_it_would_not_start_the_machine_on() {
     )
     .unwrap();
     let rows = core.open_machine(&key).unwrap().engine_rows().unwrap();
-    let unsupported = super::super::android_machines::unsupported_problem();
+    let unsupported = "The test runner has no private console for this configuration";
     let refused = |row: &super::super::EngineRow| row.notes.iter().any(|note| note == unsupported);
     assert_eq!(rows.iter().map(refused).collect::<Vec<_>>(), [false, true]);
 }
@@ -464,7 +480,7 @@ fn android_offers_to_copy_the_disk_of_an_imported_octane2_of_iris() {
     assert_eq!(import.wait(Some(WAIT)), OperationState::Succeeded);
     let machine = phone.open_machine(&import.result_machine().unwrap());
     let rows = machine.unwrap().engine_rows().unwrap();
-    let unsupported = super::super::android_machines::unsupported_problem();
+    let unsupported = "The test runner has no private console for this configuration";
     assert!(rows[1].current && rows[1].notes.iter().any(|note| note == unsupported));
     let drives: Vec<_> = rows[0].drives.iter().map(|drive| &drive.title).collect();
     assert_eq!(drives, ["System disk"], "{:?}", rows[0].notes);
@@ -472,7 +488,7 @@ fn android_offers_to_copy_the_disk_of_an_imported_octane2_of_iris() {
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
-fn start_refuses_an_unapproved_product_changed_after_open() {
+fn start_checks_private_runner_eligibility_again_after_open() {
     let root = tempfile::tempdir().unwrap();
     let (first, second, key) = shared_qemu_machine(root.path());
     let stale = first.open_machine(&key).unwrap();
@@ -486,7 +502,7 @@ fn start_refuses_an_unapproved_product_changed_after_open() {
     let operation = stale.start().unwrap();
     match operation.wait(Some(WAIT)) {
         OperationState::Failed(error) => assert_eq!(error.kind, ErrorKind::Unsupported),
-        other => panic!("start launched an unapproved model: {other:?}"),
+        other => panic!("start launched a model without a private console: {other:?}"),
     }
     assert!(editing.view().state == super::super::MachineState::NotRunning);
 }
@@ -785,30 +801,48 @@ fn fits(core: &Core) -> bool {
         .allowed
 }
 
+#[test]
+fn android_catalogue_lists_available_and_blocked_engine_configurations() {
+    let root = tempfile::tempdir().unwrap();
+    let core = Core::new(
+        android_config(root.path()),
+        vec![Arc::new(QemuTestEngine::new())],
+        None,
+    )
+    .unwrap();
+    core.set_android_memory_info(host_memory());
+    let catalogue = core.catalogue().unwrap();
+    let ids: Vec<_> = catalogue.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, ["octane2.1", "octane.1", "o2.1"]);
+    let octane = &catalogue[1];
+    assert_eq!(
+        (octane.engine.as_str(), octane.product.as_str()),
+        ("qemu", "octane")
+    );
+    assert!(octane.memory_choices.iter().any(|choice| choice.allowed));
+    assert!(catalogue[2].memory_choices.iter().all(|choice| {
+        !choice.allowed
+            && choice.problem.as_deref()
+                == Some("The test runner has no private console for this configuration")
+    }));
+}
+
 // Private creation publishes with renameat2, which only Linux and Android have.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[test]
-fn the_android_profile_decides_offerings_offline_creation_and_removal_on_any_host() {
+fn android_creates_new_models_offline() {
     let root = tempfile::tempdir().unwrap();
     let engine = Arc::new(QemuTestEngine::new());
     let mut config = android_config(root.path());
-    config.trash = |path| std::fs::remove_dir_all(path).map_err(|e| e.to_string());
+    config.trash = |path| std::fs::remove_dir_all(path).map_err(|error| error.to_string());
     let core = Core::new(config, vec![engine], None).unwrap();
-    let ids: Vec<_> = core
-        .catalogue()
-        .unwrap()
-        .into_iter()
-        .map(|o| o.id)
-        .collect();
-    assert_eq!(ids, ["octane2.1"]);
-
     core.set_android_memory_info(host_memory());
     let prom = root.path().join("prom.bin");
     std::fs::write(&prom, [0u8; 16]).unwrap();
     let created = core
         .create_machine(CreateRequest {
             name: "m".into(),
-            offering: "octane2.1".into(),
+            offering: "octane.1".into(),
             boot_prom: Some(prom),
             memory_per_node_mib: Some(64),
             ..Default::default()
@@ -859,7 +893,7 @@ fn the_desktop_profile_lists_every_offering_and_leaves_networking_on() {
         .into_iter()
         .map(|o| o.id)
         .collect();
-    assert_eq!(ids, ["octane2.1", "o2.1"]);
+    assert_eq!(ids, ["octane2.1", "octane.1", "o2.1"]);
 }
 
 #[test]
@@ -875,6 +909,7 @@ fn an_offering_says_where_its_firmware_comes_from_and_which_memory_this_host_run
     core.set_android_memory_info(host_memory());
     let indy = core.catalogue().unwrap().remove(0);
     assert_eq!(indy.firmware, FirmwareSource::Bundled);
+    assert_eq!(indy.memory_default_mib, 64);
     let choices: Vec<_> = indy
         .memory_choices
         .iter()
@@ -934,8 +969,6 @@ fn the_android_profile_creates_a_non_irix_machine_with_an_empty_disk() {
     use super::super::{DiskChoice, NewMachineForm, SystemDisk};
     let root = tempfile::tempdir().unwrap();
     let mut config = android_config(root.path());
-    // HostProfile::android() filters offerings and memory admission to the current IRIX allowlist.
-    config.profile.offerings = None;
     config.profile.memory_admission = false;
     let core = Core::new(
         config,
