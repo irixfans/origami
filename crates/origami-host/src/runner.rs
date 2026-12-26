@@ -602,6 +602,7 @@ fn host_impl(
     };
     let mut rec = record::Record {
         pid: std::process::id(),
+        host: record::this_host(),
         qmp_port: hosted.qmp_port,
         qmp_socket: hosted.qmp_socket,
         console_port: 0,

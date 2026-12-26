@@ -9,6 +9,10 @@ use std::path::Path;
 pub struct Record {
     /// The runner's process id.
     pub pid: u32,
+    /// The computer the runner is on, as [`this_host`] names it. Empty when
+    /// not known, as in a record an older origami wrote.
+    #[serde(default)]
+    pub host: String,
     /// QEMU's own QMP endpoint on loopback, in a record an older origami
     /// wrote; zero when `qmp_socket` names it. The runner never holds it open.
     pub qmp_port: u16,
@@ -739,7 +743,7 @@ impl Drop for EphemeralDir {
 
 /// The name of this computer, or nothing where the ephemeral root is never shared.
 /// Computers that share a home folder need different names.
-fn this_host() -> String {
+pub fn this_host() -> String {
     #[cfg(target_os = "linux")]
     return fs::read_to_string("/proc/sys/kernel/hostname")
         .map(|name| name.trim().to_owned())

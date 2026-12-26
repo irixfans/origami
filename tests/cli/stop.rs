@@ -210,6 +210,40 @@ fn an_old_record_does_not_get_another_program_killed() {
     assert!(asked.contains("being changed"), "{asked}");
 }
 
+/// In a home shared over NFS, the lock and the record can be another
+/// computer's, and the process ids mean nothing here.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_machine_on_another_computer_is_not_force_stopped() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machine = create(root, "machine", "origin200-1", &[]);
+    let _runner = control::lock_for_edit(&machine, "test").unwrap();
+    let mut other = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    std::fs::write(machine.join("state/runner.pid"), other.id().to_string()).unwrap();
+    let record = Record {
+        pid: other.id(),
+        host: "another-computer".into(),
+        control_port: control::free_port().unwrap(),
+        ..Default::default()
+    };
+    control::write(&machine, &record).unwrap();
+    let output = support::origami(root)
+        .args(["stop", "--force", "-m", machine.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let survived = other.try_wait().unwrap().is_none();
+    let _ = other.kill();
+    let _ = other.wait();
+    assert!(survived, "a program of this computer was killed");
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("running on another-computer"), "{said}");
+}
+
 /// The runner of a separate iris must not end while that iris goes on
 /// writing to the machine's disks.
 #[cfg(unix)]
@@ -265,6 +299,7 @@ fn a_forced_stop_ends_a_separate_iris() {
         unsafe { libc::kill(record.qemu_pid as libc::pid_t, 0) == 0 }
     };
     assert!(record.qemu_pid != 0 && alive());
+    assert_eq!(record.host, control::this_host());
     // As iris's own would, the sockets close when it ends.
     let sockets = std::thread::spawn(move || {
         while alive() {

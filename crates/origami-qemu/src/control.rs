@@ -2,7 +2,7 @@
 //! and the console.
 
 use origami_machine::console::{Console, Transport};
-use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, Record};
+use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, this_host, Record};
 use origami_machine::error::{Kind, Kinded};
 use origami_machine::Result;
 use origami_protocol::Stream;
@@ -830,6 +830,15 @@ fn process_start_time(_pid: u32) -> Option<std::time::SystemTime> {
 /// not answer `stop`.
 pub fn force_stop(dir: &Path) -> Result<()> {
     let record = read(dir)?;
+    // In a home shared over NFS the process ids can be another computer's.
+    let elsewhere = !record.host.is_empty() && record.host != this_host();
+    if elsewhere && is_locked(dir)? && crate::runtime::named_runner(dir) == Some(record.pid) {
+        return Err(format!(
+            "the machine is running on {}; force it to stop there or, if this computer was renamed, stop it without force",
+            record.host
+        )
+        .into());
+    }
     if record.private {
         return force_stop_private(dir, &record);
     }
