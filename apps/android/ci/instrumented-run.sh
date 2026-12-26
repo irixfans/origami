@@ -78,6 +78,8 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   timeout -k 30 "$secs" $adb shell am instrument -w -r $opts "$@" $runner > "$log" 2>&1 || status=$?
   # 137 after the bound is that KILL; sooner, something else (the OOM killer) ended it and it is DIED, not TIMEOUT.
   [ "$status" != 137 ] || [ $(( $(date +%s) - start )) -lt "$secs" ] || status=124
+  # First, so a run cut off at the deadline still names its finished tests and the one it was in.
+  tally < "$log" | sed "s|$pkg\.||; s|^|$label |" | tee -a "$out/results.txt" "$out/tally.tmp"
   [ "$status" != 124 ] || [ -z "$capped" ] || adb_fail DEADLINE "$label was still running at the deadline"
   if [ "$status" = 124 ]; then
     # A hung process holds the device; stop it so the next class starts clean.
@@ -85,7 +87,6 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
     adbt 60 shell am force-stop $pkg.test > /dev/null 2>&1 || true
   fi
   adbt 60 logcat -d -b crash > "$out/$label${alone:+.$alone}.crash.txt" 2>&1 || true
-  tally < "$log" | sed "s|$pkg\.||; s|^|$label |" | tee -a "$out/results.txt" "$out/tally.tmp"
   if [ "$status" = 124 ]; then echo "$label TIMEOUT" | tee -a "$out/results.txt"
   # A process that died before the first test leaves no status lines at all.
   elif ! grep -q '^INSTRUMENTATION_CODE:' "$log"; then echo "$label DIED" | tee -a "$out/results.txt"

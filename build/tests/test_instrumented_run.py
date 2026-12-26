@@ -44,6 +44,7 @@ case "$*" in
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
     echo "INSTRUMENTATION_STATUS_CODE: 1"
+    [ -z "${FAKE_TEST_HANG:-}" ] || exec sleep 600
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
     echo "INSTRUMENTATION_STATUS_CODE: ${FAKE_TEST_CODE:-0}"
@@ -152,6 +153,11 @@ class InstrumentedRun(unittest.TestCase):
         rc, stdout, stderr = self.run_script(hang="*am instrument*", CLASS_TIMEOUT="600", DEADLINE_SECONDS="10")
         self.assert_stalled(rc, stderr, "FooTest", "FooTest was still running", kind="DEADLINE")
         self.assertGreaterEqual(self.elapsed, 9)  # the deadline counts whole seconds
+
+    def test_a_run_ended_by_the_deadline_names_the_test_it_was_in(self):
+        rc, stdout, stderr = self.run_script(FAKE_TEST_HANG="1", CLASS_TIMEOUT="600", DEADLINE_SECONDS="10")
+        self.assert_stalled(rc, stderr, "FooTest", "FooTest was still running", kind="DEADLINE")
+        self.assertIn("FooTest CRASH FooTest#works", stdout)
 
     def test_a_deadline_that_passed_between_calls_ends_the_script_before_the_next_one(self):
         rc, stdout, stderr = self.run_script(DEADLINE_SECONDS="0")
