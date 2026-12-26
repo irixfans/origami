@@ -781,16 +781,24 @@ enum Route {
     Rpc(Request),
 }
 
-fn parse_body<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<T, Reply> {
-    serde_json::from_slice(body)
+fn parse_body<T: for<'de> Deserialize<'de>>(req: &HttpRequest) -> Result<T, Reply> {
+    if !req.is_json() {
+        return Err(Reply::err(
+            ErrorKind::BadRequest,
+            "a JSON body needs Content-Type: application/json",
+        ));
+    }
+    serde_json::from_slice(&req.body)
         .map_err(|e| Reply::err(ErrorKind::BadRequest, format!("bad JSON body: {e}")))
 }
 
-fn parse_optional_body<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Result<Option<T>, Reply> {
-    if body.iter().all(u8::is_ascii_whitespace) {
+fn parse_optional_body<T: for<'de> Deserialize<'de>>(
+    req: &HttpRequest,
+) -> Result<Option<T>, Reply> {
+    if req.body.iter().all(u8::is_ascii_whitespace) {
         return Ok(None);
     }
-    parse_body(body).map(Some)
+    parse_body(req).map(Some)
 }
 
 fn route(req: &HttpRequest) -> Result<Route, Reply> {
@@ -840,7 +848,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
         }
         ("GET", ["v1", "port"]) => Ok(Route::Rpc(Request::PortList {})),
         ("POST", ["v1", "port", name, "bind"]) => {
-            let body: PortBindBody = parse_body(&req.body)?;
+            let body: PortBindBody = parse_body(req)?;
             Ok(Route::Rpc(Request::PortBind {
                 name: decode_component(name),
                 socket: body.socket,
@@ -853,7 +861,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
         ("GET", ["v1", "serial"]) => Ok(Route::Rpc(Request::SerialList {})),
         ("POST", ["v1", "lifecycle", action]) => match *action {
             "stop" => {
-                let body: Option<StopBody> = parse_optional_body(&req.body)?;
+                let body: Option<StopBody> = parse_optional_body(req)?;
                 let (clean, timeout) = body
                     .map(|b| (b.clean, b.timeout_sec))
                     .unwrap_or((false, None));
@@ -867,7 +875,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
             "resume" => Ok(Route::Rpc(Request::Resume {})),
             "cont" => Ok(Route::Rpc(Request::Cont {})),
             "audio-mute" => {
-                let body: AudioMuteBody = parse_body(&req.body)?;
+                let body: AudioMuteBody = parse_body(req)?;
                 Ok(Route::Rpc(Request::SetAudioMuted { muted: body.muted }))
             }
             other => Err(Reply::err(
@@ -902,7 +910,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
                     .header("content-type")
                     .is_some_and(|ct| ct.to_ascii_lowercase().contains("json"));
                 let data = if is_json {
-                    let body: SerialSendBody = parse_body(&req.body)?;
+                    let body: SerialSendBody = parse_body(req)?;
                     body.data
                 } else {
                     String::from_utf8_lossy(&req.body).into_owned()
@@ -913,7 +921,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
                 }))
             }
             "wait" => {
-                let body: WaitSerialBody = parse_body(&req.body)?;
+                let body: WaitSerialBody = parse_body(req)?;
                 Ok(Route::Rpc(Request::WaitSerial {
                     line: norm_line(line),
                     pattern: body.pattern,
@@ -968,7 +976,7 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
             let drive = (decoded != "default").then_some(decoded);
             match *action {
                 "load" => {
-                    let body: DriveLoadBody = parse_body(&req.body)?;
+                    let body: DriveLoadBody = parse_body(req)?;
                     Ok(Route::Rpc(Request::CdromLoad {
                         path: body.path,
                         drive,
@@ -999,12 +1007,12 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
             Ok(Route::GuestState { line })
         }
         ("POST", ["v1", "guest", "boot"]) => {
-            let mut params: GuestBootParams = parse_body(&req.body)?;
+            let mut params: GuestBootParams = parse_body(req)?;
             params.line = norm_line(&params.line);
             Ok(Route::GuestBoot(params))
         }
         ("POST", ["v1", "guest", "exec"]) => {
-            let mut params: GuestExecParams = parse_body(&req.body)?;
+            let mut params: GuestExecParams = parse_body(req)?;
             params.line = norm_line(&params.line);
             Ok(Route::GuestExec(params))
         }
@@ -1061,11 +1069,11 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
             Ok(Route::ScreenPixel(ScreenPixelParams { head, x, y }))
         }
         ("POST", ["v1", "screen", "wait"]) => {
-            let params: ScreenWaitParams = parse_body(&req.body)?;
+            let params: ScreenWaitParams = parse_body(req)?;
             Ok(Route::ScreenWait(params))
         }
         ("POST", ["v1", "input"]) => {
-            let input_req: InputRequest = parse_body(&req.body)?;
+            let input_req: InputRequest = parse_body(req)?;
             Ok(Route::Input(input_req))
         }
         ("GET", ["v1", "debug", "status"]) => Ok(Route::DebugStatus),
@@ -1129,15 +1137,15 @@ fn route(req: &HttpRequest) -> Result<Route, Reply> {
         }
         ("GET", ["v1", "debug", "jit"]) => Ok(Route::DebugJit),
         ("POST", ["v1", "debug", "hang"]) => {
-            let params: DebugHangParams = parse_optional_body(&req.body)?.unwrap_or_default();
+            let params: DebugHangParams = parse_optional_body(req)?.unwrap_or_default();
             Ok(Route::DebugHang(params))
         }
         ("POST", ["v1", "debug", "raw"]) => {
-            let params: DebugRawParams = parse_body(&req.body)?;
+            let params: DebugRawParams = parse_body(req)?;
             Ok(Route::DebugRaw(params))
         }
         ("POST", ["v1", "screen", "shot"]) => {
-            let body: ScreenshotBody = parse_body(&req.body)?;
+            let body: ScreenshotBody = parse_body(req)?;
             Ok(Route::Rpc(Request::Screenshot {
                 head: body.head,
                 path: body.path,
@@ -1490,6 +1498,15 @@ fn run(conn: &Conn, stream: Stream, out: &mut Stream, sh: &Shared) {
             }
         };
         let close_after = req.wants_close();
+        // Any web page can make a browser connect to a loopback port.
+        if conn.peer.is_some() && req.is_from_web_page() {
+            let _ = send_error(
+                out,
+                ErrorKind::BadRequest,
+                "requests from web pages are refused",
+            );
+            return;
+        }
         if is_streaming_guest_put(&req) {
             let _busy = Busy::enter(&sh.busy);
             let params = match parse_guest_file_params(&req) {

@@ -267,6 +267,119 @@ fn server_refuses_unoffered_unknown_and_bad_http_requests() {
     assert_eq!(v["data"]["state"], "running");
 }
 
+/// What browsers send for a page: a form or `fetch` post, a WebSocket, an
+/// image, and a page whose own name was pointed at this computer.
+#[test]
+fn a_web_page_can_run_nothing() {
+    let (srv, h) = start();
+    let port = srv.local_addr().port();
+    let ws = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n";
+    let requests = [
+        format!(
+            "POST /v1/lifecycle/audio-mute HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+             Connection: keep-alive\r\nContent-Length: 14\r\n\
+             Content-Type: text/plain;charset=UTF-8\r\nAccept: */*\r\n\
+             Origin: https://page.example\r\nSec-Fetch-Site: cross-site\r\n\
+             Sec-Fetch-Mode: no-cors\r\nSec-Fetch-Dest: empty\r\n\
+             Referer: https://page.example/\r\n\r\n{{\"muted\":true}}"
+        ),
+        format!(
+            "GET /v1/serial/console/ws HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{ws}\
+             Origin: https://page.example\r\n\r\n"
+        ),
+        format!(
+            "GET /v1/serial/console HTTP/1.1\r\nHost: localhost:{port}\r\n\
+             Sec-Fetch-Site: cross-site\r\nSec-Fetch-Mode: no-cors\r\n\
+             Sec-Fetch-Dest: image\r\n\r\n"
+        ),
+        format!("GET /v1/status HTTP/1.1\r\nHost: page.example:{port}\r\n\r\n"),
+        format!("GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1.page.example:{port}\r\n\r\n"),
+        format!("GET /v1/status HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: null\r\n\r\n"),
+    ];
+    for request in &requests {
+        let mut s = TcpStream::connect(srv.local_addr()).unwrap();
+        s.set_read_timeout(Some(T)).unwrap();
+        s.write_all(request.as_bytes()).unwrap();
+        let resp = HttpReader::new(s).read_response().unwrap().unwrap();
+        assert_eq!(resp.status, 400, "{request}");
+        assert!(h.seen.lock().unwrap().is_empty(), "ran: {request}");
+    }
+}
+
+/// A connection that opens with another protocol must not have a later part
+/// of it read as commands.
+#[test]
+fn nothing_runs_after_binary_messages() {
+    let (srv, h) = start();
+    let stun = b"\x00\x01\x00\x08\x21\x12\xa4\x42abcdefghijkl\x00\x06\x00\x03a:b\x00";
+    let tls = b"\x16\x03\x01\x00\x05\x01\x00\x00\x01\x00";
+    let commands = [
+        "{\"cmd\":\"status\"}\n",
+        "GET /v1/status HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    ];
+    for first in [&stun[..], &tls[..]] {
+        for gap in ["", "\n", "\r\n\r\n"] {
+            for command in commands {
+                let mut s = TcpStream::connect(srv.local_addr()).unwrap();
+                s.set_read_timeout(Some(T)).unwrap();
+                s.write_all(&[first, gap.as_bytes(), command.as_bytes(), b"\r\n\r\n"].concat())
+                    .unwrap();
+                let mut reply = Vec::new();
+                // The server may reset a connection it closes with input unread.
+                if let Err(e) = s.read_to_end(&mut reply) {
+                    assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset);
+                }
+                let reply = String::from_utf8_lossy(&reply);
+                assert!(!reply.contains(" 200 "), "{gap:?} {command}: {reply}");
+                assert!(
+                    h.seen.lock().unwrap().is_empty(),
+                    "ran after {gap:?}: {command}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_local_program_is_still_served() {
+    let (srv, h) = start();
+    let port = srv.local_addr().port();
+    for head in [
+        // curl, and an address typed into a browser.
+        format!("Host: 127.0.0.1:{port}\r\nUser-Agent: curl/8.20.0\r\nAccept: */*\r\n"),
+        format!("Host: localhost:{port}\r\nSec-Fetch-Site: none\r\n"),
+        format!("Host: [::1]:{port}\r\n"),
+        "Host: LOCALHOST\r\n".into(),
+        String::new(),
+    ] {
+        let mut s = TcpStream::connect(srv.local_addr()).unwrap();
+        s.set_read_timeout(Some(T)).unwrap();
+        write!(s, "GET /v1/status HTTP/1.1\r\n{head}\r\n").unwrap();
+        let resp = HttpReader::new(s).read_response().unwrap().unwrap();
+        assert_eq!(resp.status, 200, "{head}");
+    }
+    h.seen.lock().unwrap().clear();
+    for (kind, status, runs) in [
+        ("application/json", 200, 1),
+        ("application/json; charset=utf-8", 200, 1),
+        ("text/plain; a=application/json", 400, 0),
+        ("application/x-www-form-urlencoded", 400, 0),
+    ] {
+        let mut s = TcpStream::connect(srv.local_addr()).unwrap();
+        s.set_read_timeout(Some(T)).unwrap();
+        write!(
+            s,
+            "POST /v1/lifecycle/audio-mute HTTP/1.1\r\nHost: localhost\r\n\
+             Content-Type: {kind}\r\nContent-Length: 14\r\n\r\n{{\"muted\":true}}"
+        )
+        .unwrap();
+        let resp = HttpReader::new(s).read_response().unwrap().unwrap();
+        assert_eq!(resp.status, status, "{kind}");
+        assert_eq!(h.seen.lock().unwrap().drain(..).count(), runs, "{kind}");
+    }
+}
+
 #[test]
 fn oversized_body_is_refused() {
     let (srv, _) = start();

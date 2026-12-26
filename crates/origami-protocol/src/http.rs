@@ -509,6 +509,18 @@ pub struct HttpRequest {
     pub body: Vec<u8>,
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    let ip = name.trim_start_matches('[').trim_end_matches(']');
+    name.eq_ignore_ascii_case("localhost")
+        || ip
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 impl HttpRequest {
     pub fn header(&self, name: &str) -> Option<&str> {
         header_value(&self.headers, name)
@@ -525,6 +537,22 @@ impl HttpRequest {
             }
             _ => self.version == 0,
         }
+    }
+
+    pub fn is_json(&self) -> bool {
+        self.header("content-type")
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+    }
+
+    /// Whether a browser sent this for a page, going by headers that a page
+    /// cannot change. `Host` tells when the page's own name points here.
+    pub fn is_from_web_page(&self) -> bool {
+        self.header("origin").is_some()
+            || self
+                .header("sec-fetch-site")
+                .is_some_and(|v| !v.eq_ignore_ascii_case("none"))
+            || self.header("host").is_some_and(|v| !is_loopback_host(v))
     }
 
     pub fn is_ws_upgrade(&self) -> bool {
