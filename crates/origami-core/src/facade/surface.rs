@@ -195,6 +195,17 @@ pub(crate) struct Facts {
     pub waiting: bool,
 }
 
+fn is_efi_fs_prompt(trimmed: &str) -> bool {
+    let lower = trimmed.to_ascii_lowercase();
+    let Some(digits) = lower
+        .strip_prefix("fs")
+        .and_then(|rest| rest.strip_suffix(":\\>"))
+    else {
+        return false;
+    };
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Console text that shows the guest is waiting for a person: the firmware's
 /// menu and command monitor prompts, and the autoboot line that Esc stops.
 pub(crate) fn waiting(tail: &[u8]) -> bool {
@@ -212,9 +223,20 @@ pub(crate) fn waiting(tail: &[u8]) -> bool {
     let text = String::from_utf8_lossy(&text);
     let last = text.trim_end_matches('\n');
     let line = last.rsplit('\n').next().unwrap_or("");
+    let trimmed = line.trim();
     line.ends_with("Option? ")
         || line.ends_with(">> ")
-        || line.trim_end().ends_with("Starting up the system...")
+        || trimmed == ">>"
+        || trimmed.ends_with("Starting up the system...")
+        || trimmed.ends_with("Enter Choice:")
+        || trimmed.ends_with("Enter choice:")
+        || trimmed.ends_with("Shell>")
+        || is_efi_fs_prompt(trimmed)
+        || trimmed.ends_with("ELILO boot:")
+        || trimmed == "L1>"
+        || trimmed.ends_with("L1>")
+        || line == "L1 "
+        || trimmed == "L1"
 }
 
 /// Menu and button words: Title Case on macOS by Apple's convention, sentence case elsewhere.
@@ -773,11 +795,24 @@ mod tests {
     #[test]
     fn the_firmware_prompts_are_waiting_and_other_output_is_not() {
         assert!(waiting(b"\r\nSystem Maintenance Menu\r\n\r\nOption? "));
+        assert!(waiting(b"System Maintenance Menu\r\n\r\nEnter Choice: "));
+        assert!(waiting(b"Enter choice: "));
         assert!(waiting(b"Command Monitor.\r\n>> "));
+        assert!(waiting(b">>"));
         assert!(waiting(
             b"\x1b[0m                           Starting up the system...\r\n"
         ));
+        assert!(waiting(b"EFI Shell version 2.31\r\nShell> "));
+        assert!(waiting(b"fs0:\\> "));
+        assert!(waiting(b"FS12:\\>"));
+        assert!(waiting(b"ELILO boot: "));
+        assert!(waiting(b"001c01-L1> "));
+        assert!(waiting(b"L1> "));
+        assert!(waiting(b"L1 "));
         assert!(!waiting(b"Option? 2\r\n\r\nInstalling System Software..."));
+        assert!(!waiting(b"ELILO boot: linux\r\nLoading kernel vmlinux..."));
+        assert!(!waiting(b"L1 cache: 32KB\r\n"));
+        assert!(!waiting(b"fsa:\\> "));
         assert!(!waiting(b"IRIX Release 6.5\r\nlogin: "));
     }
 
