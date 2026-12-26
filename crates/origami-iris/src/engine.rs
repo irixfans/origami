@@ -265,7 +265,7 @@ impl Engine for IrisEngine {
                 .filter(|drive| drive.kind == "cdrom")
                 .map(|drive| drive.name.clone())
                 .collect(),
-            display: matches!(w.display, DisplayRequest::Shared { .. }),
+            display: m.has_display() && matches!(w.display, DisplayRequest::Shared { .. }),
         };
         Ok(LaunchPlan::new(
             ENGINE,

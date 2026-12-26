@@ -16,5 +16,5 @@ pub use input::{
     Broker, Config, ConnId, Connection, InputError, InputSink, LeaseGrant, LeaseInfo, Notice,
     Notifier, SendOutcome, CTRL_U,
 };
-pub use pump::{pump, run_producer, RawPort};
+pub use pump::{pump, run_producer};
 pub use ring::{ReadOut, Reader, Ring, RingWriter, WaitResult};

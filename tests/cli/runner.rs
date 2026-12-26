@@ -49,7 +49,13 @@ fn record(machine: &Path) -> control::Record {
 }
 
 fn client(machine: &Path) -> Client {
-    let mut client = Client::connect(record(machine).control_port, TIMEOUT).unwrap();
+    let record = record(machine);
+    let mut client = Client::connect_endpoint(
+        record.control_port,
+        record.control_socket.as_deref(),
+        TIMEOUT,
+    )
+    .unwrap();
     client.ping().unwrap();
     client
 }
@@ -130,10 +136,9 @@ fn the_run_record_names_every_endpoint_and_who_started_the_machine() {
     }
     assert_eq!(json["started_by"], "cli");
     let r = record(&machine);
-    let mut ports = [r.console_port, r.control_port];
-    assert!(ports.iter().all(|port| *port != 0));
-    ports.sort();
-    assert!(ports[0] != ports[1], "{ports:?}");
+    assert_eq!((r.console_port, r.control_port), (0, 0));
+    assert!(r.control_socket.as_ref().unwrap().exists());
+    assert!(!r.private);
     assert_ne!(r.pid, r.qemu_pid);
     // QEMU listens on these sockets itself, so no port is chosen and handed
     // over for another process to take first.
@@ -534,9 +539,9 @@ fn a_viewer_is_told_on_stderr_that_an_installer_holds_the_console() {
         .unwrap();
     let notice = wait_for_text(&err, "holds the console");
     assert!(notice.starts_with("origami: "), "{notice}");
-    // The legacy port gets the same rule with no notice, and never hangs.
-    let mut legacy = origami_qemu::connect_console(&machine).unwrap();
-    legacy.send("root\n").unwrap();
+    // The install console gets the same rule with no notice, and never hangs.
+    let mut install = origami_qemu::connect_console(&machine).unwrap();
+    install.send("root\n").unwrap();
 }
 
 #[cfg(unix)]
@@ -993,4 +998,57 @@ fn a_qemu_that_describes_itself_in_schema_5_makes_and_starts_a_machine() {
     origami(&[&["run", "-m", path], START].concat());
     assert!(fake_log(&machine).concat().contains(&format!("{options},")));
     assert_eq!(origami(&["stop", "-m", path]).trim(), "stopped");
+}
+
+/// Any web page can reach a loopback port, so a running machine opens none.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_running_machine_listens_on_no_port() {
+    let root = tempfile::tempdir().unwrap();
+    let (machine, _guard) = started(root.path(), &[]);
+    let r = record(&machine);
+    for pid in [r.pid, r.qemu_pid] {
+        let sockets: Vec<String> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+            .unwrap()
+            .flatten()
+            .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+            .filter_map(|to| {
+                let name = to.to_str()?.strip_prefix("socket:[")?;
+                Some(name.trim_end_matches(']').to_owned())
+            })
+            .collect();
+        assert!(!sockets.is_empty());
+        for table in ["tcp", "tcp6"] {
+            let table = std::fs::read_to_string(format!("/proc/{pid}/net/{table}")).unwrap();
+            for line in table.lines().skip(1) {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                let listens = fields[3] == "0A";
+                let inode = fields[9].to_owned();
+                assert!(!(listens && sockets.contains(&inode)), "{line}");
+            }
+        }
+    }
+}
+
+/// With nowhere to put the control socket the start fails and says so, and
+/// leaves no engine behind.
+#[cfg(unix)]
+#[test]
+fn a_start_without_a_control_socket_fails_and_says_why() {
+    let root = tempfile::tempdir().unwrap();
+    let machine = create(root.path(), "machine", "origin200-1", &[]);
+    let _guard = Running::new(root.path(), &machine);
+    let deep = root.path().join("d".repeat(100));
+    std::fs::create_dir_all(&deep).unwrap();
+    let (var, _) = support::runtime_dir_in(&deep);
+    let output = support::origami(root.path())
+        .env(var, &deep)
+        .args(["run", "-m", machine.to_str().unwrap()])
+        .args(START)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("control socket"), "{said}");
+    assert!(!control::is_locked(&machine).unwrap());
 }

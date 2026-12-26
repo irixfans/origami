@@ -571,7 +571,7 @@ dependencies = [
 [[package]]
 name = "block"
 version = "0.1.6"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 
 [[package]]
 name = "block-buffer"
@@ -3569,7 +3569,7 @@ dependencies = [
 [[package]]
 name = "iris"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "anstream",
  "anstyle",
@@ -3642,7 +3642,7 @@ dependencies = [
 [[package]]
 name = "iris-audio"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "pulseaudio",
  "rtrb",
@@ -3653,7 +3653,7 @@ dependencies = [
 [[package]]
 name = "iris-base"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "blake3",
  "crossbeam-utils",
@@ -3673,7 +3673,7 @@ dependencies = [
 [[package]]
 name = "iris-cpu"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "bitfield",
  "blake3",
@@ -3698,7 +3698,7 @@ dependencies = [
 [[package]]
 name = "iris-crime"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "crossbeam-queue",
  "crossbeam-utils",
@@ -3713,7 +3713,7 @@ dependencies = [
 [[package]]
 name = "iris-display"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "clap",
  "iris-base",
@@ -3730,12 +3730,12 @@ dependencies = [
 [[package]]
 name = "iris-env"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 
 [[package]]
 name = "iris-gr2"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "crossbeam-utils",
  "iris-base",
@@ -3751,7 +3751,7 @@ dependencies = [
 [[package]]
 name = "iris-kona"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "crossbeam-queue",
  "iris-base",
@@ -3768,7 +3768,7 @@ dependencies = [
 [[package]]
 name = "iris-mem"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "iris-base",
  "iris-env",
@@ -3781,7 +3781,7 @@ dependencies = [
 [[package]]
 name = "iris-mgras"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "blake3",
  "crossbeam-utils",
@@ -3798,7 +3798,7 @@ dependencies = [
 [[package]]
 name = "iris-ng1"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "bitfield",
  "blake3",
@@ -3819,7 +3819,7 @@ dependencies = [
 [[package]]
 name = "iris-odyssey"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "blake3",
  "crossbeam-queue",
@@ -3840,7 +3840,7 @@ dependencies = [
 [[package]]
 name = "iris-time"
 version = "0.1.0"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "serde",
 ]
@@ -8957,7 +8957,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/jamesbraid/iris?rev=8c128939001a6b8c8a414914c928ef85a8f75048#8c128939001a6b8c8a414914c928ef85a8f75048"
+source = "git+https://github.com/jamesbraid/iris?rev=1ce90985a24973d073269ada3dd46962a08d2c1b#1ce90985a24973d073269ada3dd46962a08d2c1b"
 dependencies = [
  "ahash",
  "android-activity",

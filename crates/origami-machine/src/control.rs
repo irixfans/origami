@@ -15,19 +15,22 @@ pub struct Record {
     /// QEMU's QMP socket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qmp_socket: Option<std::path::PathBuf>,
-    /// The runner's raw console port. An older origami's record has QEMU's
-    /// own console here.
+    /// An older origami's raw console port, or QEMU's own console; else zero.
     pub console_port: u16,
     pub name: String,
     /// QEMU's own process id. Zero in a record an older origami wrote.
     #[serde(default)]
     pub qemu_pid: u32,
-    /// The runner's control socket, loopback TCP. Zero when absent.
+    /// An older origami's loopback control port; else zero.
     #[serde(default)]
     pub control_port: u16,
-    /// Private runner control endpoint, when the runner does not use TCP.
+    /// The runner's control socket, which carries the console too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_socket: Option<std::path::PathBuf>,
+    /// Every socket of the run, QMP included, is in a directory the front end
+    /// chose, as on Android.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
     /// QEMU's console chardev, which only the runner connects to. Zero
     /// when absent.
     #[serde(default)]
@@ -277,7 +280,7 @@ pub fn recover_interrupted(dir: &Path, lock: &EditLock) -> Result<()> {
         return Err("interrupted run recovery requires this machine's lock".into());
     }
     let old = match read(dir) {
-        Ok(record) if record.control_socket.is_some() => record,
+        Ok(record) if record.private => record,
         Ok(_) => return Ok(()),
         Err(error)
             if error
@@ -489,17 +492,14 @@ pub fn prepare_runtime_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Socket path `<runtime_dir>/<id>.sock`, rejecting paths longer than 100 bytes.
-#[cfg(unix)]
 pub fn runtime_socket(runtime_dir: &Path, machine_dir: &Path) -> io::Result<std::path::PathBuf> {
     runtime_socket_for_id(runtime_dir, &session_id(machine_dir)?)
 }
 
 /// Socket path `<runtime_dir>/<id>.sock` for an explicit session id.
-#[cfg(unix)]
 pub fn runtime_socket_for_id(runtime_dir: &Path, id: &str) -> io::Result<std::path::PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
     let path = runtime_dir.join(format!("{id}.sock"));
-    if path.as_os_str().as_bytes().len() > 100 {
+    if path.as_os_str().len() > 100 {
         return Err(io::Error::other("runtime socket path is too long"));
     }
     Ok(path)
@@ -509,6 +509,22 @@ pub fn runtime_socket_for_id(runtime_dir: &Path, id: &str) -> io::Result<std::pa
 #[cfg(unix)]
 pub fn runtime_link(socket: &Path) -> std::path::PathBuf {
     socket.with_extension("dir")
+}
+
+/// Where the runner of the machine in `state_dir` serves its control socket,
+/// cleared of a dead runner's. The caller holds the machine's lock.
+pub fn runner_socket(state_dir: &Path) -> Result<std::path::PathBuf> {
+    let runtime_dir = runtime_dir()?;
+    prepare_runtime_dir(&runtime_dir)?;
+    let path = runtime_socket(&runtime_dir, state_dir)?;
+    #[cfg(unix)]
+    remove_if_stale_socket(&path)?;
+    #[cfg(windows)]
+    match fs::remove_file(&path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => (),
+    }
+    Ok(path)
 }
 
 /// Root directory holding per-run ephemeral scratch directories.
@@ -838,7 +854,11 @@ pub fn copy_stores_for_ephemeral(
 pub struct RuntimeEntry {
     pub id: String,
     pub pid: u32,
+    /// An older origami's control port; else zero.
+    #[serde(default)]
     pub port: u16,
+    #[serde(default)]
+    pub socket: Option<std::path::PathBuf>,
     pub dir: std::path::PathBuf,
 }
 
@@ -865,9 +885,9 @@ impl Drop for WindowsRegistration {
 pub fn register_windows(
     runtime_dir: &Path,
     machine_dir: &Path,
-    port: u16,
+    socket: &Path,
 ) -> Result<WindowsRegistration> {
-    register_windows_for_id(runtime_dir, &session_id(machine_dir)?, machine_dir, port)
+    register_windows_for_id(runtime_dir, &session_id(machine_dir)?, machine_dir, socket)
 }
 
 #[cfg(windows)]
@@ -875,7 +895,7 @@ pub fn register_windows_for_id(
     runtime_dir: &Path,
     id: &str,
     machine_dir: &Path,
-    port: u16,
+    socket: &Path,
 ) -> Result<WindowsRegistration> {
     prepare_runtime_dir(runtime_dir)?;
     let lock_path = runtime_dir.join(format!("{id}.lock"));
@@ -895,7 +915,8 @@ pub fn register_windows_for_id(
     let entry = RuntimeEntry {
         id: id.to_owned(),
         pid: std::process::id(),
-        port,
+        port: 0,
+        socket: Some(socket.to_owned()),
         dir: dunce::canonicalize(machine_dir)?,
     };
     let tmp = json_path.with_extension("json.tmp");
@@ -1038,6 +1059,7 @@ mod tests {
             pid: 0,
             name: "old".into(),
             control_socket: Some(root.path().join("control")),
+            private: true,
             ..Default::default()
         };
         write(root.path(), &record).unwrap();
@@ -1054,6 +1076,7 @@ mod tests {
             pid: 0,
             name: "first".into(),
             control_socket: Some(root.path().join("control")),
+            private: true,
             ..Default::default()
         };
         write(root.path(), &record).unwrap();
@@ -1079,6 +1102,7 @@ mod tests {
             pid: std::process::id(),
             name: "live".into(),
             control_socket: Some(root.path().join("absent")),
+            private: true,
             ..Default::default()
         };
         write(root.path(), &record).unwrap();
@@ -1097,6 +1121,7 @@ mod tests {
             pid: std::process::id(),
             name: "live".into(),
             control_socket: Some(path),
+            private: true,
             ..Default::default()
         };
         write(root.path(), &record).unwrap();
@@ -1610,6 +1635,7 @@ mod private_socket_tests {
             &Record {
                 pid: std::process::id(),
                 control_socket: Some(paths.control.clone()),
+                private: true,
                 ..Default::default()
             },
         )

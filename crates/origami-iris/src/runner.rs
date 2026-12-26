@@ -1,7 +1,7 @@
 //! The runner half: builds the machine with iris linked in and hosts it for
 //! `origami _serve`. Needs the `runner` feature.
 
-use crate::config::{self, Host, Ports};
+use crate::config::{self, Host};
 use crate::describe::{self, Iris};
 use crate::session::CONSOLE;
 use crate::ENGINE;
@@ -13,13 +13,14 @@ use origami_engine::{
     ConsoleInfo, ConsoleIo, Control, DisplayEndpoint, Facts, MachineId, Result, RunProblem,
     RunState, Session, Stop, Wake,
 };
-use origami_host::{DebugBackend, DebugError, Exit, Hosted};
+use origami_host::{DebugBackend, DebugError, Exit, ExtraConsole, Hosted};
 use origami_machine::control::{
     copy_stores_for_ephemeral, lock_for_edit, lock_to_start, reap_orphaned_ephemerals, EphemeralDir,
 };
 use origami_machine::dir::MachineDir;
 use origami_machine::files::Texts;
 use origami_machine::read_machine;
+use origami_protocol::Stream;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -225,19 +226,6 @@ pub fn serve_with_options(
     // Iris keeps these diffs beside the image on Windows.
     #[cfg(not(unix))]
     let diffs = Vec::new();
-    #[cfg(unix)]
-    let ports = if private.is_some() {
-        Ports {
-            console: 0,
-            second: 0,
-            third: 0,
-            monitor: 0,
-        }
-    } else {
-        Ports::free()?
-    };
-    #[cfg(not(unix))]
-    let ports = Ports::free()?;
     // The NIC joins the switch's guest side when there is one.
     let guest = shares.as_ref().map(|running| match running.ports().guest {
         origami_machine::shares::Listen::Tcp(port) => format!("tcp:127.0.0.1:{port}"),
@@ -251,11 +239,11 @@ pub fn serve_with_options(
         ..Default::default()
     };
     #[cfg(unix)]
-    if let Some(paths) = &private {
-        host.serial = Some(&paths.console);
+    if private.is_some() {
+        host.private = true;
         host.no_audio = no_audio;
     }
-    let rendered = config::for_runner(build, &file, &MachineDir::new(state_dir), ports, &host)?;
+    let rendered = config::for_runner(build, &file, &MachineDir::new(state_dir), &host)?;
     let cfg = configured(&rendered)?;
     let removable = file
         .drive
@@ -284,13 +272,18 @@ pub fn serve_with_options(
     let display_protocol = if display.is_some() { 4 } else { 0 };
     let _share_lifetime = (&shares, &nat_peer);
     let name = format!("iris-{}", std::process::id());
-    #[cfg(unix)]
-    let engine_socket = private.as_ref().map(|p| p.console.clone());
-    #[cfg(not(unix))]
-    let engine_socket = None;
+    let is_private = {
+        #[cfg(unix)]
+        {
+            private.is_some()
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    };
     let start = |wake| {
         check()?;
-        #[allow(unused_mut)]
         let mut cfg = cfg;
         #[cfg(target_os = "android")]
         {
@@ -303,7 +296,12 @@ pub fn serve_with_options(
         if start_muted {
             iris::host_audio::set_muted(true);
         }
+        // Nothing here uses iris's monitor. IRIS_MONITOR=1 keeps it, but not on private sockets.
+        if is_private || !iris::env_vars::MONITOR.is_set() {
+            iris::env_vars::MONITOR.set(false);
+        }
         crate::clock::forget_flash_record(dir, state_dir, build)?;
+        let (console, extra_consoles) = connect_lines(build, &mut cfg)?;
         let machine = workstation(cfg)?;
         // A guest power-off ends the machine, not this process.
         iris::env_vars::EXIT_ON_POWEROFF.set(false);
@@ -321,10 +319,11 @@ pub fn serve_with_options(
         Ok(Hosted {
             session,
             engine: ENGINE,
-            engine_console: ports.console,
-            engine_socket,
+            engine_console: 0,
+            engine_socket: None,
+            engine_stream: Some(console),
             primary_console: None,
-            extra_consoles: Vec::new(),
+            extra_consoles,
             port_bindings: Vec::new(),
             qmp_port: 0,
             qmp_socket: None,
@@ -368,6 +367,51 @@ fn configured(rendered: &config::Rendered) -> Result<iris::config::MachineConfig
     let problems = iris::validate_config::problems(&cfg);
     rendered.refuse(serde_json::to_value(problems)?)?;
     Ok(cfg)
+}
+
+/// Keeps every serial line of the machine inside the runner. Returns the
+/// runner's ends of its console and of its second port.
+fn connect_lines(
+    build: &origami_machine::Build,
+    cfg: &mut iris::config::MachineConfig,
+) -> Result<(Stream, Vec<ExtraConsole>)> {
+    let iris = Iris::built_in();
+    let ports: Vec<_> = iris.model(build)?.names.serial().collect();
+    let (mut console, mut extra) = (None, Vec::new());
+    for line in iris::dev::serial_dev::consoles(cfg.machine.profile) {
+        let port = match line.as_str() {
+            "serial1" => ports.first(),
+            "serial2" => ports.get(1),
+            _ => None,
+        };
+        let ours = port.copied().unwrap_or(&line);
+        // A machine that lists its modules names the line's module too.
+        let is_ours = |name: &str| name.rsplit('/').next() == Some(ours);
+        let found = build
+            .consoles
+            .iter()
+            .find(|line| line.chardev.as_deref().is_some_and(is_ours));
+        let end = match found.map(|line| line.kind.as_str()) {
+            Some("console") => {
+                let (guest, runner) = crate::wire::pair()?;
+                console = Some(runner);
+                guest
+            }
+            Some("second-port") => {
+                let (guest, runner) = crate::wire::pair()?;
+                extra.push(ExtraConsole {
+                    name: ours.into(),
+                    port: 0,
+                    socket: None,
+                    stream: Some(runner),
+                });
+                guest
+            }
+            _ => iris::dev::serial_host::null_serial_backend(),
+        };
+        cfg.serial_ends.supply(&line, end);
+    }
+    Ok((console.ok_or("iris has no console line here")?, extra))
 }
 
 /// Give the stores whose first contents only iris has those contents, where
@@ -940,13 +984,7 @@ mod tests {
         std::fs::write(root.path().join("d.raw"), [0u8; 512]).unwrap();
         let dir = MachineDir::new(root.path());
         std::fs::create_dir(dir.logs()).unwrap();
-        let ports = Ports {
-            console: 1001,
-            second: 1002,
-            third: 1003,
-            monitor: 0,
-        };
-        let rendered = config::for_runner(build, file, &dir, ports, &Default::default()).unwrap();
+        let rendered = config::for_runner(build, file, &dir, &Default::default()).unwrap();
         configured(&rendered).unwrap_or_else(|e| panic!("{e}\n{}", rendered.text))
     }
 

@@ -23,6 +23,8 @@ mod keys;
 mod publish;
 #[cfg(feature = "runner")]
 pub mod runner;
+#[cfg(feature = "runner")]
+mod wire;
 
 /// The engine id, and the key of this engine's data in its description.
 pub const ENGINE: &str = "iris";

@@ -2,9 +2,9 @@
 //! loopback connection. Run by hand: `cargo test --release -p origami-host
 //! --test throughput -- --ignored --nocapture`.
 
-use origami_host::broker::{run_producer, Broker, Config, InputSink, RawPort};
+use origami_host::broker::{pump, run_producer, Broker, Config, InputSink};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -58,8 +58,17 @@ fn broker_against_direct() {
     let g = guest(l.try_clone().unwrap());
     let engine = TcpStream::connect(l.local_addr().unwrap()).unwrap();
     let p = thread::spawn(move || run_producer(writer, engine));
-    let port = RawPort::bind("127.0.0.1:0", broker).unwrap();
-    let (got, took) = drain(TcpStream::connect(port.local_addr()).unwrap());
+    let port = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(port.local_addr().unwrap()).unwrap();
+    let (served, _) = port.accept().unwrap();
+    let (out, closer) = (served.try_clone().unwrap(), served.try_clone().unwrap());
+    let (conn, reader) = (broker.connect(None), broker.reader_live());
+    thread::spawn(move || {
+        pump(conn, reader, served, out, || {
+            let _ = closer.shutdown(Shutdown::Both);
+        })
+    });
+    let (got, took) = drain(client);
     g.join().unwrap();
     p.join().unwrap().unwrap();
     let brokered = got as f64 / took.as_secs_f64() / 1e6;

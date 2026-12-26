@@ -205,7 +205,7 @@ fn probe_entry(id: &str, json_path: &Path) -> Option<SessionInfo> {
     }
     let bytes = std::fs::read(json_path).ok()?;
     let entry: origami_machine::control::RuntimeEntry = serde_json::from_slice(&bytes).ok()?;
-    let status = Client::connect(entry.port, PROBE_TIMEOUT)
+    let status = Client::connect_endpoint(entry.port, entry.socket.as_deref(), PROBE_TIMEOUT)
         .and_then(|mut client| client.call_data(&Request::Status {}));
     match status {
         Ok(status) => Some(SessionInfo::from_status(id, status)),
@@ -1069,7 +1069,7 @@ fn call_unit(dir: &Path, what: &str, req: &Request) -> Result<()> {
 /// engine that runs inside it.
 pub fn force_stop(dir: &Path) -> Result<()> {
     let record = read(dir)?;
-    if record.control_socket.is_some() || record.qmp_port != 0 || record.qmp_socket.is_some() {
+    if record.private || record.qmp_port != 0 || record.qmp_socket.is_some() {
         return qemu::force_stop(dir);
     }
     if !is_locked(dir)? {
@@ -1197,7 +1197,7 @@ pub fn console_line(dir: &Path, line: &str) -> Result<()> {
         return qemu::console_direct(&record);
     }
     let Some(client) = connect(&record)? else {
-        if record.control_socket.is_some() {
+        if record.private {
             return Err("the machine's private control socket does not answer".into());
         }
         eprintln!(
@@ -1302,6 +1302,7 @@ mod private_stop_tests {
             &Record {
                 pid: unrelated.id(),
                 control_socket: Some(dir.path().join("missing-control")),
+                private: true,
                 ..Default::default()
             },
         )

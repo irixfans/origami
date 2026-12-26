@@ -1,4 +1,4 @@
-//! The control protocol a runner serves on its loopback control socket.
+//! The control protocol a runner serves on its control socket.
 //!
 //! Each running machine serves synchronous HTTP/1.1 over `Stream`, with JSON
 //! RPC endpoints documented by `/openapi.json`, chunked Server-Sent Events on
@@ -32,3 +32,5 @@ pub use server::{
     Outcome, PcapSource, ScreenPixelParams, ScreenShotParams, ScreenWaitParams, Server,
 };
 pub use stream::Stream;
+#[cfg(any(unix, windows))]
+pub use stream::UnixStream;

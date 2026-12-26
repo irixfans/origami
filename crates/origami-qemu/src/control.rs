@@ -1,7 +1,7 @@
 //! QMP and the QEMU process of a running machine: liveness, stop, reset
 //! and the console.
 
-use origami_machine::console::Console;
+use origami_machine::console::{Console, Transport};
 use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, Record};
 use origami_machine::Result;
 use origami_protocol::Stream;
@@ -571,7 +571,7 @@ fn wait_until(dir: &Path) -> Result<()> {
 /// not answer `stop`.
 pub fn force_stop(dir: &Path) -> Result<()> {
     let record = read(dir)?;
-    if record.control_socket.is_some() {
+    if record.private {
         return force_stop_private(dir, &record);
     }
     // The lock alone does not say QEMU is up: an edit command holds it too.
@@ -776,7 +776,30 @@ pub fn connect_console(dir: &Path) -> Result<Console> {
         }
     })?;
     verified_qmp(&record)?;
-    Console::open(&record)
+    if record.control_socket.is_none() {
+        return Console::open(&record);
+    }
+    let mut client = origami_protocol::Client::connect_endpoint(
+        0,
+        record.control_socket.as_deref(),
+        COMMAND_TIMEOUT,
+    )?;
+    client.ping()?;
+    let (_, stream) = client.console("", false, None)?;
+    stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+    Ok(Console::from_transport(Box::new(RunnerTransport(stream))))
+}
+
+struct RunnerTransport(origami_protocol::RawStream);
+
+impl Transport for RunnerTransport {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        io::Read::read(&mut self.0, buffer)
+    }
+
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        io::Write::write_all(&mut self.0, bytes)
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -820,6 +843,7 @@ pub(crate) mod private_qmp_tests {
                 qemu_pid: unrelated.id(),
                 qmp_socket: Some(dir.path().join("qmp")),
                 control_socket: Some(dir.path().join("missing-control")),
+                private: true,
                 ..Default::default()
             },
         )
@@ -856,6 +880,7 @@ pub(crate) mod private_qmp_tests {
                 qemu_pid: u32::MAX,
                 qmp_socket: Some(dir.path().join("qmp")),
                 control_socket: Some(path),
+                private: true,
                 ..Default::default()
             },
         )
@@ -899,6 +924,7 @@ pub(crate) mod private_qmp_tests {
             &Record {
                 pid: std::process::id().wrapping_add(1),
                 control_socket: Some(path),
+                private: true,
                 ..Default::default()
             },
         )

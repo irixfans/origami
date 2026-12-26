@@ -131,8 +131,8 @@ pub(crate) struct Names {
     default_mib: Option<u32>,
     graphics: Graphics,
     buses: &'static [&'static str],
-    /// Whether the PROM's console is the system controller's, which iris serves
-    /// on TCP only, and not the first serial line.
+    /// Whether the PROM's console is the system controller's, and not the first
+    /// serial line.
     pub l1: bool,
     /// The lines on `serial1` and `serial2`, with what each is.
     lines: &'static [(&'static str, &'static str)],

@@ -460,6 +460,8 @@ pub struct Server {
     accept: Option<thread::JoinHandle<()>>,
     #[cfg(unix)]
     unix_path: Option<(std::path::PathBuf, u64, u64, std::os::unix::net::UnixStream)>,
+    #[cfg(windows)]
+    unix_path: Option<std::path::PathBuf>,
 }
 
 impl Server {
@@ -478,8 +480,36 @@ impl Server {
             addr,
             shared,
             accept: Some(accept),
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             unix_path: None,
+        })
+    }
+
+    /// The caller keeps the socket's directory private: Windows lets whoever
+    /// may write the socket's file connect to it.
+    #[cfg(windows)]
+    pub fn bind_unix(path: &std::path::Path, handler: Arc<dyn Handler>) -> io::Result<Server> {
+        let listener = uds_windows::UnixListener::bind(path)?;
+        let shared = new_shared(handler);
+        let sh = shared.clone();
+        let accept = thread::Builder::new()
+            .name("control-accept".into())
+            .spawn(move || loop {
+                let accepted = listener.accept();
+                if sh.stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let Ok((stream, _)) = accepted else { continue };
+                let sh = sh.clone();
+                let _ = thread::Builder::new()
+                    .name("control-conn".into())
+                    .spawn(move || serve(Stream::Unix(stream), sh));
+            })?;
+        Ok(Server {
+            addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            shared,
+            accept: Some(accept),
+            unix_path: Some(path.to_path_buf()),
         })
     }
 
@@ -567,7 +597,7 @@ impl Server {
             let _ = TcpStream::connect_timeout(&self.addr, Duration::from_secs(1));
         }
         #[cfg(not(unix))]
-        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_secs(1));
+        self.wake_accept();
         let (count, idle) = &self.shared.busy;
         let _ = idle.wait_timeout_while(count.lock().unwrap(), DRAIN, |n| *n > 0);
         self.shared
@@ -589,6 +619,20 @@ impl Server {
                 let _ = std::fs::remove_file(path);
             }
         }
+        #[cfg(windows)]
+        if let Some(path) = self.unix_path.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn wake_accept(&self) {
+        #[cfg(windows)]
+        if let Some(path) = &self.unix_path {
+            let _ = uds_windows::UnixStream::connect(path);
+            return;
+        }
+        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_secs(1));
     }
 }
 

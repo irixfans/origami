@@ -1474,7 +1474,7 @@ fn qmp_quiet(dir: &Path) -> bool {
 }
 
 fn has_private_qmp(dir: &Path) -> bool {
-    machine_control::read(dir).is_ok_and(|record| record.control_socket.is_some())
+    machine_control::read(dir).is_ok_and(|record| record.private)
 }
 
 const NOTE_POLL: Duration = Duration::from_millis(50);
@@ -2051,6 +2051,7 @@ mod tests {
             pid: std::process::id(),
             qmp_socket: Some(path.join("unavailable-qmp")),
             control_socket: Some(path.join("unavailable-control")),
+            private: true,
             ..Default::default()
         };
         machine_control::write(path, &record).unwrap();
@@ -2099,6 +2100,7 @@ mod tests {
             qmp_port: port,
             qmp_socket: private_qmp.then(|| dir.join("unavailable-qmp")),
             control_socket: private_qmp.then(|| dir.join("unavailable-control")),
+            private: private_qmp,
             ..Default::default()
         };
         machine_control::write(&dir, &record).unwrap();

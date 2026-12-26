@@ -155,7 +155,12 @@ impl Client {
         if let Some(path) = path {
             #[cfg(unix)]
             return Self::connect_unix(path, timeout);
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            return Self::from_stream(
+                Stream::connect_unix(path, timeout).map_err(io_err)?,
+                timeout,
+            );
+            #[cfg(not(any(unix, windows)))]
             return Err(ClientError::Io(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "Unix sockets are not supported",

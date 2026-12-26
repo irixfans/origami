@@ -37,6 +37,8 @@ struct Inner {
     writer: Option<RingWriter>,
     stream: Option<Stream>,
     socket: Option<PathBuf>,
+    /// The line of an engine inside the runner, until it is connected.
+    line: Option<Stream>,
     /// Write the console's output to the log, for an engine that does not.
     keep_log: bool,
 }
@@ -87,6 +89,7 @@ impl Link {
                 writer: None,
                 stream: None,
                 socket: None,
+                line: None,
                 keep_log: false,
             }),
         });
@@ -117,6 +120,10 @@ impl Link {
         self.lock().socket = Some(path);
     }
 
+    pub fn set_stream(&self, stream: Stream) {
+        self.lock().line = Some(stream);
+    }
+
     /// Write the log here. Call before the first connection.
     pub fn keep_log(&self) {
         self.lock().keep_log = true;
@@ -134,7 +141,7 @@ impl Link {
         }
         let port = self.port.load(Ordering::Acquire);
         let socket = g.socket.clone();
-        if port == 0 && socket.is_none() {
+        if port == 0 && socket.is_none() && g.line.is_none() {
             return Err(io::Error::other("the console endpoint is not known yet"));
         }
         let Some(mut writer) = g.writer.take() else {
@@ -144,8 +151,9 @@ impl Link {
         // Read before connecting, so no byte is both here and on the socket:
         // one logged in between is lost to the ring, never to the log.
         let (missed, _) = read_range(&self.log, self.log_from);
-        let connected = match socket {
-            Some(path) => Stream::connect_unix(&path, Duration::from_secs(2)),
+        let connected = match (g.line.take(), socket) {
+            (Some(line), _) => Ok(line),
+            (None, Some(path)) => Stream::connect_unix(&path, Duration::from_secs(2)),
             _ => TcpStream::connect_timeout(&addr.into(), Duration::from_secs(2)).map(Stream::Tcp),
         };
         let stream = match connected {

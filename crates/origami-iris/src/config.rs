@@ -11,42 +11,6 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use toml::Table;
 
-/// The loopback ports iris serves on. Two iris processes at once need
-/// different ones, and iris's defaults are shared.
-#[derive(Clone, Copy, Debug)]
-pub struct Ports {
-    /// The PROM's console line.
-    pub console: u16,
-    /// The next serial line, the first where the system controller has the console.
-    pub second: u16,
-    /// The second serial line of such a machine.
-    pub third: u16,
-    /// 0 lets iris pick when it binds. A free port found here and released can
-    /// be taken before iris binds it, and iris then runs without a monitor.
-    pub monitor: u16,
-}
-
-impl Ports {
-    pub fn free() -> Result<Self> {
-        let mut ports = [0u16; 3];
-        for i in 0..ports.len() {
-            loop {
-                let port = origami_machine::control::free_port()?;
-                if !ports[..i].contains(&port) {
-                    ports[i] = port;
-                    break;
-                }
-            }
-        }
-        Ok(Self {
-            console: ports[0],
-            second: ports[1],
-            third: ports[2],
-            monitor: 0,
-        })
-    }
-}
-
 /// Refuse what iris cannot run, in the model's words.
 pub fn check(build: &Build, file: &MachineFile) -> Result<()> {
     check_mode(build, file, false)
@@ -75,12 +39,9 @@ pub(crate) fn check_network(file: &MachineFile) -> Result<()> {
 fn check_mode(build: &Build, file: &MachineFile, private: bool) -> Result<()> {
     let iris = Iris::built_in();
     let model = iris.model(build)?;
+    // Only the Android app keeps to private sockets.
     if private && model.names.l1 {
-        return Err(format!(
-            "iris serves the {} console on a TCP port only, and this app uses private sockets",
-            build.product
-        )
-        .into());
+        return Err(format!("an iris {} is not available on Android yet", build.product).into());
     }
     if private
         && (!matches!(file.network.mode.as_str(), "none" | "user" | "private")
@@ -406,8 +367,8 @@ pub(crate) fn render(
 #[cfg(any(test, feature = "runner"))]
 #[derive(Default)]
 pub(crate) struct Host<'a> {
-    /// The one socket of a private runner, for the console.
-    pub serial: Option<&'a Path>,
+    /// Whether the runner keeps to private sockets.
+    pub private: bool,
     /// As [`Run::guest`].
     pub guest: Option<&'a str>,
     pub no_audio: bool,
@@ -421,22 +382,14 @@ pub(crate) fn for_runner(
     build: &Build,
     file: &MachineFile,
     dir: &MachineDir,
-    ports: Ports,
     host: &Host<'_>,
 ) -> Result<Rendered> {
-    check_mode(build, file, host.serial.is_some())?;
+    check_mode(build, file, host.private)?;
     let iris = Iris::built_in();
-    let l1 = iris.model(build)?.names.l1;
-    let tcp = |port: u16| Some(format!("tcp:{port}"));
-    let lines = match host.serial {
-        Some(socket) => [Some(format!("unix:{}", text(socket))), None],
-        None if l1 => [tcp(ports.second), tcp(ports.third)],
-        None => [tcp(ports.console), tcp(ports.second)],
-    };
     let drives = file.drive.iter().map(|drive| {
         let diff = host.diffs.iter().find(|(id, _)| *id == drive_id(drive));
         let diff = diff.filter(|_| drive.overlay).map(|(_, path)| path.clone());
-        if drive.overlay && host.serial.is_some() && diff.is_none() {
+        if drive.overlay && host.private && diff.is_none() {
             return Err("private CHD diff path is missing".into());
         }
         let image = Image {
@@ -450,10 +403,10 @@ pub(crate) fn for_runner(
     let run = Run {
         state: dir.path(),
         prom: prom.is_file().then_some(prom),
-        lines,
-        l1_port: l1.then_some(ports.console),
-        // Without one iris binds its default port, which a second machine cannot share.
-        monitor_port: ports.monitor,
+        // The runner is the host end of every line, and moves the monitor.
+        lines: [None, None],
+        l1_port: None,
+        monitor_port: 0,
         display: true,
         no_audio: host.no_audio,
         guest: host.guest,
@@ -480,21 +433,14 @@ mod tests {
         (build, machine.to_file())
     }
 
-    const PORTS: Ports = Ports {
-        console: 1001,
-        second: 1002,
-        third: 1003,
-        monitor: 0,
-    };
-
     fn text(build: &Build, file: &MachineFile, host: &Host<'_>) -> Result<String> {
-        for_runner(build, file, &MachineDir::new("/m"), PORTS, host).map(|r| r.text)
+        for_runner(build, file, &MachineDir::new("/m"), host).map(|r| r.text)
     }
 
     /// What the runner of a private app gives iris.
     fn private<'a>() -> Host<'a> {
         Host {
-            serial: Some(Path::new("/private/serial")),
+            private: true,
             ..Default::default()
         }
     }
@@ -595,13 +541,13 @@ mod tests {
         let prom = dir.path().join("state/iris-prom.bin");
         std::fs::write(&prom, b"prom").unwrap();
         let dir = MachineDir::new(dir.path());
-        let rendered = for_runner(&build, &file, &dir, PORTS, &Host::default()).unwrap();
+        let rendered = for_runner(&build, &file, &dir, &Host::default()).unwrap();
         let config: Table = rendered.text.parse().unwrap();
         assert_eq!(config["prom"].as_str(), prom.to_str());
     }
 
     #[test]
-    fn a_private_machine_has_one_socket_and_its_own_diff() {
+    fn a_private_machine_has_its_own_diff() {
         let (build, mut file) = indy();
         file.network.mode = "none".into();
         file.drive.push(drive("disk1", "disk", 1));
@@ -613,7 +559,7 @@ mod tests {
         };
         let config: Table = text(&build, &file, &host).unwrap().parse().unwrap();
         let expected: Table = "devices = [\
-            { type = \"serial\", at = \"serial1\", backend = [\"unix:/private/serial\"] },\
+            { type = \"none\", at = \"serial1\" },\
             { type = \"none\", at = \"serial2\" },\
             { type = \"none\", at = \"ethernet\" },\
             { type = \"none\", at = \"graphics\" },\

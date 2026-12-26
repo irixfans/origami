@@ -1,7 +1,7 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Barrier, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,19 +42,6 @@ impl InputSink for Sink {
 
 /// How long a busy computer may take over something that must happen.
 const PATIENCE: Duration = Duration::from_secs(60);
-
-/// A raw port with one client that has its place in the output.
-fn port_with_client(b: &Arc<Broker<Sink>>) -> (RawPort, TcpStream) {
-    let (attached, wait) = mpsc::channel();
-    let port = RawPort::bind_with("127.0.0.1:0", b.clone(), move || {
-        let _ = attached.send(());
-    })
-    .unwrap();
-    let client = TcpStream::connect(port.local_addr()).unwrap();
-    client.set_read_timeout(Some(PATIENCE)).unwrap();
-    wait.recv_timeout(PATIENCE).unwrap();
-    (port, client)
-}
 
 fn cfg(ring: usize) -> Config {
     Config {
@@ -306,7 +293,7 @@ fn lease_ends_when_the_holders_socket_dies() {
     });
     c.write_all(b"ignored").unwrap();
     wait_until(|| !notices.0.lock().unwrap().is_empty());
-    assert!(sink.bytes().is_empty(), "raw client typed over the lease");
+    assert!(sink.bytes().is_empty(), "the client typed over the lease");
     drop(holder);
     c.write_all(b"ok").unwrap();
     wait_until(|| sink.bytes() == b"ok");
@@ -387,23 +374,38 @@ fn a_stalled_write_fails_the_holder_and_bounds_other_senders() {
 }
 
 #[test]
-fn legacy_port_and_pumped_connection_see_the_same_bytes() {
+fn two_clients_see_the_same_bytes() {
     let sink = Sink::default();
     let (b, mut w) = Broker::new(cfg(4096), b"history\n", sink.clone());
-    let (port, mut legacy) = port_with_client(&b);
+    let mut client = pumped(&b);
+    client.set_read_timeout(Some(PATIENCE)).unwrap();
     // A second path onto the broker, as the control socket's `console` would be.
     let conn = b.connect(None);
     let mut other = conn.broker().reader_live();
 
     w.append(b"banner\r\nlogin: ");
     let mut got = [0u8; 15];
-    legacy.read_exact(&mut got).unwrap();
+    client.read_exact(&mut got).unwrap();
     assert_eq!(&got, b"banner\r\nlogin: ");
     assert_eq!(drain(&mut other), b"banner\r\nlogin: ");
 
-    legacy.write_all(b"root\r").unwrap();
+    client.write_all(b"root\r").unwrap();
     wait_until(|| sink.bytes() == b"root\r");
-    drop(port);
+}
+
+/// A client of the console, served by [`pump`] over a socket.
+fn pumped<S: InputSink>(broker: &Arc<Broker<S>>) -> TcpStream {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (served, _) = listener.accept().unwrap();
+    let (out, closer) = (served.try_clone().unwrap(), served.try_clone().unwrap());
+    let (conn, reader) = (broker.connect(None), broker.reader_live());
+    thread::spawn(move || {
+        pump(conn, reader, served, out, || {
+            let _ = closer.shutdown(Shutdown::Both);
+        })
+    });
+    client
 }
 
 fn wait_until(mut f: impl FnMut() -> bool) {
@@ -417,7 +419,9 @@ fn wait_until(mut f: impl FnMut() -> bool) {
 #[test]
 fn producer_close_reaches_pumped_clients() {
     let (b, w) = Broker::new(cfg(256), b"", Sink::default());
-    let (_port, mut c) = port_with_client(&b);
+    let mut c = pumped(&b);
+    c.set_read_timeout(Some(PATIENCE)).unwrap();
+    thread::sleep(Duration::from_millis(100));
     let t = thread::spawn(move || run_producer(w, &b"from engine"[..]));
     let mut all = Vec::new();
     c.read_to_end(&mut all).unwrap();
@@ -551,20 +555,4 @@ fn perf_ring_append_throughput_and_reader_latency() {
         lat.last().unwrap() / 1000
     );
     assert!(p99 < 1_000_000, "p99 reader wake {} us", p99 / 1000);
-}
-
-#[test]
-fn a_raw_port_shut_down_twice_does_not_dial_the_port_s_next_owner() {
-    let (b, _w) = Broker::new(cfg(64), b"", Sink::default());
-    let mut port = RawPort::bind("127.0.0.1:0", b).unwrap();
-    let addr = port.local_addr();
-    port.shutdown();
-    // The OS can hand the freed port to another runner before this one drops.
-    let next = std::net::TcpListener::bind(addr).unwrap();
-    next.set_nonblocking(true).unwrap();
-    drop(port);
-    assert_eq!(
-        next.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
 }

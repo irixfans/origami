@@ -1,13 +1,13 @@
 //! The runner: starts a machine and hosts it until it exits.
 //!
 //! It is the one client of the engine's console line, serves the machine's
-//! control socket and the legacy raw console port, and writes the run
+//! control socket, which carries the console too, and writes the run
 //! record that tells every other process where they are. QMP stays with
 //! QEMU: requests open a connection each, so a user's own QMP session is
 //! never locked out by the runner. [`host`] runs any engine's session;
 //! [`serve`] is QEMU's.
 
-use crate::broker::{Broker, Config, RawPort};
+use crate::broker::{Broker, Config};
 use crate::host::{state_text, Host};
 use crate::link::{Link, LinkSink};
 use origami_engine::{RunState, Session, Stop, Wake};
@@ -16,7 +16,6 @@ use origami_machine::{Build, Description, MachineFile, Result};
 use origami_protocol::Server;
 use origami_qemu::runtime::{self, Display, LaunchOptions, Runtime};
 use origami_qemu::QemuEngine;
-use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -70,6 +69,8 @@ pub struct ExtraConsole {
     pub name: String,
     pub port: u16,
     pub socket: Option<std::path::PathBuf>,
+    /// The line itself, from an engine inside the runner.
+    pub stream: Option<origami_protocol::Stream>,
 }
 
 /// What an engine's launch gives the runner to host.
@@ -82,6 +83,8 @@ pub struct Hosted {
     pub engine_console: u16,
     /// The engine's console endpoint, when it is a Unix socket.
     pub engine_socket: Option<std::path::PathBuf>,
+    /// The console line itself, from an engine inside the runner.
+    pub engine_stream: Option<origami_protocol::Stream>,
     /// Name of the primary console line (`l1`, `ioc3_a`, ...).
     pub primary_console: Option<String>,
     /// Additional brokered serial lines.
@@ -224,6 +227,7 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
             engine: "qemu",
             engine_console: 0,
             engine_socket: Some(launched.sockets.console.clone()),
+            engine_stream: None,
             primary_console: Some(launched.primary_console.clone()),
             extra_consoles: launched
                 .extra_consoles
@@ -232,6 +236,7 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
                     name: name.clone(),
                     port: *port,
                     socket: socket.clone(),
+                    stream: None,
                 })
                 .collect(),
             port_bindings: a.file.port.clone(),
@@ -269,7 +274,6 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
             false,
             Some(&paths.control),
             true,
-            false,
             start,
         );
         if is_ephemeral {
@@ -285,7 +289,6 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
         a.started_by,
         a.foreground,
         None,
-        true,
         true,
         start,
     );
@@ -353,7 +356,6 @@ pub fn host_session(
         foreground,
         None,
         watch_interrupt,
-        true,
         start,
     );
     if ephemeral {
@@ -372,9 +374,7 @@ pub fn host(
     start: impl FnOnce(Wake) -> Result<Hosted>,
 ) -> Result<Exit> {
     apply_host_tuning();
-    host_impl(
-        dir, dir, false, started_by, foreground, None, false, true, start,
-    )
+    host_impl(dir, dir, false, started_by, foreground, None, false, start)
 }
 
 #[cfg(unix)]
@@ -392,56 +392,19 @@ pub fn host_private(
         false,
         Some(control_socket),
         false,
-        false,
         start,
     )
 }
 
-fn register_unix(dir: &Path, host: &Arc<Host>) -> Option<Server> {
-    #[cfg(unix)]
-    {
-        let rt_dir = match record::runtime_dir() {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("origami: cannot locate runtime directory: {e}");
-                return None;
-            }
-        };
-        if let Err(e) = record::prepare_runtime_dir(&rt_dir) {
-            eprintln!("origami: cannot prepare runtime directory: {e}");
-            return None;
-        }
-        let sock = match record::runtime_socket(&rt_dir, dir) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("origami: cannot register runner socket: {e}");
-                return None;
-            }
-        };
-        if let Err(e) = record::remove_if_stale_socket(&sock) {
-            eprintln!("origami: cannot clear stale runner socket: {e}");
-            return None;
-        }
-        // For `ps`, when this runner is too busy to answer it.
-        let link = record::runtime_link(&sock);
-        let _ = std::fs::remove_file(&link);
-        if let Err(e) =
-            std::fs::canonicalize(dir).and_then(|dir| std::os::unix::fs::symlink(dir, &link))
-        {
-            eprintln!("origami: cannot write {}: {e}", link.display());
-        }
-        match Server::bind_unix(&sock, host.clone()) {
-            Ok(s) => Some(s),
-            Err(e) => {
-                eprintln!("origami: cannot bind runner socket {}: {e}", sock.display());
-                None
-            }
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (dir, host);
-        None
+/// Says beside `socket` whose it is, for `ps` when this runner is too busy to answer it.
+#[cfg(unix)]
+fn link_state_dir(socket: &Path, state_dir: &Path) {
+    let link = record::runtime_link(socket);
+    let _ = std::fs::remove_file(&link);
+    let made =
+        std::fs::canonicalize(state_dir).and_then(|dir| std::os::unix::fs::symlink(dir, &link));
+    if let Err(e) = made {
+        eprintln!("origami: cannot write {}: {e}", link.display());
     }
 }
 
@@ -454,7 +417,6 @@ fn host_impl(
     foreground: bool,
     control_socket: Option<&Path>,
     watch_interrupt: bool,
-    register: bool,
     start: impl FnOnce(Wake) -> Result<Hosted>,
 ) -> Result<Exit> {
     let mut link_and_broker: Option<(Arc<Link>, Arc<Broker<LinkSink>>)> = None;
@@ -475,7 +437,9 @@ fn host_impl(
     link.set_writer(writer);
     let _ = link_and_broker.insert((link.clone(), broker.clone()));
     let session = hosted.session.clone();
-    if let Some(path) = &hosted.engine_socket {
+    if let Some(stream) = hosted.engine_stream {
+        link.set_stream(stream);
+    } else if let Some(path) = &hosted.engine_socket {
         link.set_socket(path.clone());
     } else {
         link.set_port(hosted.engine_console);
@@ -491,18 +455,20 @@ fn host_impl(
         broker: broker.clone(),
         link: link.clone(),
     }];
-    for extra in &hosted.extra_consoles {
+    for extra in hosted.extra_consoles {
         let (x_link, x_tail) = Link::new_for_line(state_dir, &extra.name, false);
         let (x_broker, x_writer) =
             Broker::new(Config::default(), &x_tail, LinkSink(x_link.clone()));
         x_link.set_writer(x_writer);
-        if let Some(path) = &extra.socket {
-            x_link.set_socket(path.clone());
+        if let Some(stream) = extra.stream {
+            x_link.set_stream(stream);
+        } else if let Some(path) = extra.socket {
+            x_link.set_socket(path);
         } else {
             x_link.set_port(extra.port);
         }
         line_specs.push(crate::host::SerialLineSpec {
-            name: extra.name.clone(),
+            name: extra.name,
             primary: false,
             broker: x_broker,
             link: x_link,
@@ -558,34 +524,28 @@ fn host_impl(
         None
     };
 
-    let bound = (|| -> std::io::Result<_> {
-        if let Some(path) = control_socket {
-            #[cfg(unix)]
-            return Ok((None, Server::bind_unix(path, host.clone())?));
-            #[cfg(not(unix))]
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                format!("Unix sockets are not supported: {}", path.display()),
-            ));
-        }
-        let attach = link.clone();
-        let raw = RawPort::bind_with((Ipv4Addr::LOCALHOST, 0), broker.clone(), move || {
-            // A failure shows as a console that stays silent; the next client tries again.
-            let _ = attach.ensure();
-        })?;
-        let server = Server::bind((Ipv4Addr::LOCALHOST, 0), host.clone())?;
-        Ok((Some(raw), server))
+    let bound = (|| -> Result<_> {
+        let path = match control_socket {
+            Some(path) => path.to_owned(),
+            None => {
+                let path = record::runner_socket(state_dir)?;
+                #[cfg(unix)]
+                link_state_dir(&path, state_dir);
+                path
+            }
+        };
+        let server = Server::bind_unix(&path, host.clone())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok((path, server))
     })();
-    let (mut raw, mut server) = match bound {
+    let (socket, mut server) = match bound {
         Ok(b) => b,
         Err(e) => {
             let _ = session.stop(Stop::Force);
-            return Err(format!("cannot open the console and control sockets: {e}").into());
+            return Err(format!("cannot open the machine's control socket: {e}").into());
         }
     };
-    let console_port = raw.as_ref().map_or(0, |raw| raw.local_addr().port());
-    let control_port = server.local_addr().port();
-    host.set_ports(control_port, console_port, hosted.qmp_port);
+    host.set_ports(0, 0, hosted.qmp_port);
     host.set_gdb_port(hosted.gdb_port);
     if let Some(backend) = hosted.debug_backend {
         host.set_debug_backend(Some(backend));
@@ -607,12 +567,11 @@ fn host_impl(
         host.set_debug_backend(Some(Arc::new(backend)));
     }
     host.set_events(server.events());
-    let mut reg_server = register.then(|| register_unix(state_dir, &host)).flatten();
     #[cfg(windows)]
-    let _win_reg = if register {
+    let _win_reg = if control_socket.is_none() {
         match record::runtime_dir().and_then(|rt_dir| {
             let id = record::session_id(state_dir)?;
-            record::register_windows_for_id(&rt_dir, &id, dir, control_port)
+            record::register_windows_for_id(&rt_dir, &id, dir, &socket)
         }) {
             Ok(reg) => Some(reg),
             Err(e) => {
@@ -627,11 +586,12 @@ fn host_impl(
         pid: std::process::id(),
         qmp_port: hosted.qmp_port,
         qmp_socket: hosted.qmp_socket,
-        console_port,
+        console_port: 0,
         name: hosted.name,
         qemu_pid: hosted.engine_pid,
-        control_port,
-        control_socket: control_socket.map(Path::to_path_buf),
+        control_port: 0,
+        private: control_socket.is_some(),
+        control_socket: Some(socket),
         engine_console: hosted.engine_console,
         engine_socket: hosted.engine_socket,
         started_by: started_by.into(),
@@ -733,19 +693,11 @@ fn host_impl(
     // stopped must not find a record of it.
     record::clear_if_current(state_dir, &rec);
     host.state_changed("exited");
-    if let Some(mut reg) = reg_server.take() {
-        reg.shutdown();
-        #[cfg(unix)]
-        if let Ok(sock) =
-            record::runtime_dir().and_then(|rt| Ok(record::runtime_socket(&rt, state_dir)?))
-        {
-            let _ = std::fs::remove_file(record::runtime_link(&sock));
-        }
+    #[cfg(unix)]
+    if let Some(socket) = rec.control_socket.as_deref().filter(|_| !rec.private) {
+        let _ = std::fs::remove_file(record::runtime_link(socket));
     }
     server.shutdown();
-    if let Some(raw) = &mut raw {
-        raw.shutdown();
-    }
     if let Some(t) = terminal {
         // An engine in this process leaves its console open when it stops.
         if hosted.engine_pid == 0 {
@@ -793,6 +745,7 @@ mod tests {
                     engine: "fake",
                     engine_console: 0,
                     engine_socket: None,
+                    engine_stream: None,
                     primary_console: None,
                     extra_consoles: Vec::new(),
                     port_bindings: Vec::new(),
@@ -876,6 +829,7 @@ mod private_tests {
                     engine: "fake",
                     engine_console: 0,
                     engine_socket: Some(serial),
+                    engine_stream: None,
                     primary_console: None,
                     extra_consoles: Vec::new(),
                     port_bindings: Vec::new(),
@@ -1001,6 +955,7 @@ mod private_tests {
                     engine: "fake",
                     engine_console: 0,
                     engine_socket: Some(serial),
+                    engine_stream: None,
                     primary_console: None,
                     extra_consoles: Vec::new(),
                     port_bindings: Vec::new(),
@@ -1107,6 +1062,7 @@ mod private_tests {
                     engine: "fake",
                     engine_console: 0,
                     engine_socket: Some(serial),
+                    engine_stream: None,
                     primary_console: None,
                     extra_consoles: Vec::new(),
                     port_bindings: Vec::new(),
@@ -1189,6 +1145,7 @@ mod private_tests {
                     engine: "fake",
                     engine_console: 0,
                     engine_socket: Some(ser2),
+                    engine_stream: None,
                     primary_console: None,
                     extra_consoles: Vec::new(),
                     port_bindings: Vec::new(),

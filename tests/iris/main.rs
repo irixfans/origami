@@ -158,10 +158,18 @@ impl Harness for IrisHarness {
 }
 
 fn contract_for(build: &'static str) {
+    let root = tempfile::tempdir().unwrap();
+    // The suite works the guest through iris's monitor, which the runner leaves off.
+    let exe = root.path().join("origami-with-monitor");
+    let origami = env!("CARGO_BIN_EXE_origami");
+    let script = format!("#!/bin/sh\nIRIS_MONITOR=1 exec '{origami}' \"$@\"\n");
+    std::fs::write(&exe, script).unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&exe, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     contract::run(&IrisHarness {
-        engine: IrisEngine::new(env!("CARGO_BIN_EXE_origami")),
+        engine: IrisEngine::new(&exe),
         build,
-        root: tempfile::tempdir().unwrap(),
+        root,
     });
 }
 
@@ -216,11 +224,53 @@ fn the_core_creates_starts_and_stops_an_iris_machine() {
     assert_eq!(view.exit_code, Some(0));
 }
 
+/// What a front end does with a machine that another one left running.
+#[test]
+fn another_core_stops_an_iris_machine_left_running() {
+    use origami_core::facade::{
+        Config, Core, CreateRequest, MachineState, OperationState, StopKind,
+    };
+
+    let root = tempfile::tempdir().unwrap();
+    let core = || {
+        let engine = IrisEngine::new(env!("CARGO_BIN_EXE_origami"));
+        Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap()
+    };
+    let created = core()
+        .create_machine(CreateRequest {
+            name: "indy".into(),
+            offering: "indy.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(None), OperationState::Succeeded);
+    for how in [StopKind::Clean, StopKind::Force] {
+        let started = core().start_machine("indy").unwrap();
+        assert_eq!(started.view().state, MachineState::Running);
+        let second = core();
+        let state = || second.list_machines().unwrap()[0].state;
+        assert_eq!(state(), MachineState::LeftRunning);
+        let machine = second.open_machine("indy").unwrap();
+        assert_eq!(
+            machine.stop(how).unwrap().wait(None),
+            OperationState::Succeeded
+        );
+        assert_eq!(state(), MachineState::NotRunning);
+    }
+}
+
 /// The sockets option is not an Android feature: on any Unix host the runner
 /// binds its endpoints under the directory it is given and no TCP ports.
 #[cfg(unix)]
 #[test]
 fn an_iris_machine_runs_on_private_sockets() {
+    for offering in ["indy.1", "o2.1", "octane.1"] {
+        run_on_private_sockets(offering);
+    }
+}
+
+#[cfg(unix)]
+fn run_on_private_sockets(offering: &str) {
     use origami_core::facade::{
         Config, Core, CreateRequest, MachineState, OperationState, StopKind,
     };
@@ -242,14 +292,14 @@ fn an_iris_machine_runs_on_private_sockets() {
     let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
     let created = core
         .create_machine(CreateRequest {
-            name: "indy".into(),
-            offering: "indy.1".into(),
+            name: "private".into(),
+            offering: offering.into(),
             ..Default::default()
         })
         .unwrap();
     assert_eq!(created.wait(None), OperationState::Succeeded);
 
-    let machine = core.start_machine("indy").unwrap();
+    let machine = core.start_machine("private").unwrap();
     assert_eq!(machine.view().state, MachineState::Running);
     let dir = std::fs::read_dir(root.path())
         .unwrap()
@@ -262,10 +312,34 @@ fn an_iris_machine_runs_on_private_sockets() {
     assert_eq!((record.console_port, record.qmp_port), (0, 0));
     let control = record.control_socket.expect("a private control socket");
     assert!(control.starts_with(sockets.path()), "{}", control.display());
+    #[cfg(target_os = "linux")]
+    assert_eq!(tcp_listeners(record.pid), [""; 0], "{offering}");
     assert_eq!(
         machine.stop(StopKind::Clean).unwrap().wait(None),
         OperationState::Succeeded
     );
+}
+
+/// The addresses, as the kernel prints them, that process `pid` accepts TCP connections on.
+#[cfg(target_os = "linux")]
+fn tcp_listeners(pid: u32) -> Vec<String> {
+    let own: Vec<_> = std::fs::read_dir(format!("/proc/{pid}/fd"))
+        .unwrap()
+        .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+        .collect();
+    ["tcp", "tcp6"]
+        .iter()
+        .flat_map(|table| {
+            let table = std::fs::read_to_string(format!("/proc/{pid}/net/{table}"));
+            let rows: Vec<_> = table.unwrap().lines().skip(1).map(String::from).collect();
+            rows
+        })
+        .filter_map(|row| {
+            let row: Vec<_> = row.split_whitespace().collect();
+            let socket = std::path::PathBuf::from(format!("socket:[{}]", row[9]));
+            (row[3] == "0A" && own.contains(&socket)).then(|| row[1].to_string())
+        })
+        .collect()
 }
 
 /// An Iris machine with a shared folder, started with `options`: the runner

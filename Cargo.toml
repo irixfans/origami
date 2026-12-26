@@ -82,6 +82,11 @@ path = "tests/iris/main.rs"
 required-features = ["iris"]
 
 [[test]]
+name = "iris_ports"
+path = "tests/iris/ports.rs"
+required-features = ["iris"]
+
+[[test]]
 name = "functional"
 path = "tests/functional/main.rs"
 harness = false
@@ -99,5 +104,5 @@ qapi = { git = "https://github.com/jamesbraid/qapi-rs", rev = "3c80a7769b39bba4e
 # iris's own [patch.crates-io] entries, repeated because Cargo ignores a
 # dependency's patches. Both are directories of the iris repository, found by
 # package name in the git source at the same commit.
-winit = { git = "https://github.com/jamesbraid/iris", rev = "8c128939001a6b8c8a414914c928ef85a8f75048" }
-block = { git = "https://github.com/jamesbraid/iris", rev = "8c128939001a6b8c8a414914c928ef85a8f75048" }
+winit = { git = "https://github.com/jamesbraid/iris", rev = "1ce90985a24973d073269ada3dd46962a08d2c1b" }
+block = { git = "https://github.com/jamesbraid/iris", rev = "1ce90985a24973d073269ada3dd46962a08d2c1b" }

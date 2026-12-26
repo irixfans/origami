@@ -22,8 +22,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// iris's own screendump, through the runner's control socket.
-fn iris_dump(port: u16, to: &Path) -> Shot {
-    let mut client = Client::connect(port, Duration::from_secs(10)).expect("the runner");
+fn iris_dump(control: &Path, to: &Path) -> Shot {
+    let mut client = Client::connect_endpoint(0, Some(control), Duration::from_secs(10)).expect("the runner");
     client
         .call_data_timeout(
             &Request::Screenshot {
@@ -157,10 +157,11 @@ fn an_iris_indy_boots_into_the_window_without_the_cpu_touching_a_pixel() {
     let mut fd = 0isize;
     // SAFETY: valid machine and out pointer.
     unsafe { ok(origami_frame_wake_handle(machine, &mut fd), "wake_handle") };
-    let control_port = ::origami_machine::control::read(&machine_dir)
+    let control = ::origami_machine::control::read(&machine_dir)
         .expect("a running machine")
-        .control_port;
-    let dump = |to: &Path| iris_dump(control_port, to);
+        .control_socket
+        .unwrap();
+    let dump = |to: &Path| iris_dump(&control, to);
 
     // The head has no size until the PROM sets a mode.
     let started = Instant::now();

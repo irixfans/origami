@@ -9,13 +9,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -52,13 +50,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -93,13 +89,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -131,13 +125,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -179,13 +171,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -217,13 +207,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1001"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -271,13 +259,11 @@ prom = "(embedded)"
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1003"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -301,7 +287,6 @@ raster = "cpu"
 [machine]
 cpu = "r16000_700"
 cpus = 4
-l1_port = 1001
 profile = "tezro_ip53"
 
 ## onyx3000.4-4
@@ -324,13 +309,11 @@ ends = ["001c07/xio", "001x10/a"]
 
 [[devices]]
 at = "serial1"
-backend = ["tcp:1002"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "serial2"
-backend = ["tcp:1003"]
-type = "serial"
+type = "none"
 
 [[devices]]
 at = "ethernet"
@@ -353,7 +336,6 @@ raster = "cpu"
 
 [machine]
 cpu = "r12000_400"
-l1_port = 1001
 profile = "onyx3000_ip35"
 
 [[modules]]

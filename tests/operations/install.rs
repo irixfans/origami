@@ -81,8 +81,13 @@ fn run(machine: &Path, guest: &str, extra: &[&str]) -> Running {
 }
 
 fn client(machine: &Path) -> Client {
-    let mut client =
-        Client::connect(control::read(machine).unwrap().control_port, TIMEOUT).unwrap();
+    let record = control::read(machine).unwrap();
+    let mut client = Client::connect_endpoint(
+        record.control_port,
+        record.control_socket.as_deref(),
+        TIMEOUT,
+    )
+    .unwrap();
     client.ping().unwrap();
     client
 }

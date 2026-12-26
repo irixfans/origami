@@ -580,12 +580,14 @@ fn serve_external_iris(
                 name: line.name,
                 port: line.port,
                 socket: line.socket,
+                stream: None,
             });
             Ok(origami_host::Hosted {
                 session: launched.session,
                 engine: origami_iris::ENGINE,
                 engine_console: console.port,
                 engine_socket: console.socket,
+                engine_stream: None,
                 primary_console: Some(console.name),
                 extra_consoles: extra.collect(),
                 port_bindings: file.port.clone(),

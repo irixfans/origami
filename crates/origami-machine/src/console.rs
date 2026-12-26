@@ -36,7 +36,7 @@ pub struct Console {
 }
 
 impl Console {
-    /// Connect to the console port the run record names.
+    /// Connect to the console port that an older origami's run record names.
     pub fn open(record: &control::Record) -> Result<Self> {
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, record.console_port);
         let stream = TcpStream::connect_timeout(&address.into(), Duration::from_secs(5))?;

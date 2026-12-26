@@ -1,14 +1,14 @@
 //! An expect-style client for a background machine's serial console.
 //!
-//! `origami run --background` serves the console on a loopback TCP port named
-//! in `state/run.json`. Only one client may hold it at a time.
+//! `origami run --background` serves the console on the control socket named
+//! in `state/run.json`.
 
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use origami_protocol::{Client, RawStream};
 use regex::Regex;
 
 use super::{pause, Result};
@@ -18,7 +18,7 @@ use super::{pause, Result};
 const KEEP: usize = 256 * 1024;
 
 pub struct Console {
-    stream: TcpStream,
+    stream: RawStream,
     /// Console text since the last match, carriage returns removed.
     pub buffer: String,
     log: Option<File>,
@@ -26,7 +26,7 @@ pub struct Console {
 
 impl Console {
     /// Connect to the machine's console, waiting up to a minute for `run`
-    /// to publish its port. Everything read is appended to `log`.
+    /// to publish its socket. Everything read is appended to `log`.
     pub fn connect(machine: &Path, log: Option<&Path>) -> Result<Console> {
         let end = Instant::now() + Duration::from_secs(60);
         loop {
@@ -41,12 +41,13 @@ impl Console {
     }
 
     fn try_connect(machine: &Path, log: Option<&Path>) -> Result<Console> {
-        let record: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(machine.join("state/run.json"))?)?;
-        let port = record["console_port"]
-            .as_u64()
-            .ok_or("run.json has no console_port")?;
-        let stream = TcpStream::connect(("127.0.0.1", port as u16))?;
+        let record = origami_machine::control::read(machine).map_err(|e| e.to_string())?;
+        let client = Client::connect_endpoint(
+            record.control_port,
+            record.control_socket.as_deref(),
+            Duration::from_secs(5),
+        )?;
+        let (_, stream) = client.console("", false, None)?;
         stream.set_read_timeout(Some(Duration::from_millis(500)))?;
         let log = match log {
             Some(path) => Some(OpenOptions::new().create(true).append(true).open(path)?),
@@ -60,7 +61,7 @@ impl Console {
     }
 
     pub fn close(&mut self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        let _ = self.stream.shutdown();
     }
 
     /// Read what is available, for up to the socket's half-second timeout.

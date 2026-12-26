@@ -381,29 +381,29 @@ fn an_o2_moves_between_iris_and_qemu_with_its_flash_and_nvram() {
 }
 
 #[test]
-fn a_console_iris_serves_on_tcp_is_a_problem_only_with_private_sockets() {
-    let ports = iris();
+fn iris_machines_nobody_has_started_on_android_are_refused_there() {
+    let elsewhere = iris();
     let options = RunnerOptions {
         sockets: Sockets::PrivateDir(root().join("sockets")),
         ..Default::default()
     };
-    let private = IrisEngine::with_options("origami", options);
-    for (id, private_only) in [
+    let android = IrisEngine::with_options("origami", options);
+    for (id, untried) in [
         ("fuel.1", true),
         ("tezro.4", true),
         ("origin3200.1", true),
         ("onyx3000.1-1", true),
         ("octane.1", false),
     ] {
-        let dir = iris_machine(&ports, id);
+        let dir = iris_machine(&elsewhere, id);
         let problems = |engine: &IrisEngine| {
             let options = engine_options(&[engine], &dir, &[]).unwrap();
             let problems = options[0].problems.iter();
             problems.map(|p| p.message.clone()).collect::<Vec<_>>()
         };
-        assert_eq!(problems(&ports), [""; 0], "{id}");
-        let refused = problems(&private);
-        assert_eq!(refused.len(), usize::from(private_only), "{id} {refused:?}");
-        assert!(refused.iter().all(|p| p.contains("on a TCP port only")));
+        assert_eq!(problems(&elsewhere), [""; 0], "{id}");
+        let refused = problems(&android);
+        assert_eq!(refused.len(), usize::from(untried), "{id} {refused:?}");
+        assert!(refused.iter().all(|p| p.contains("not available on Android yet")));
     }
 }
