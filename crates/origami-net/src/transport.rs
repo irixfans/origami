@@ -108,14 +108,6 @@ impl Conn {
         }
     }
 
-    pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
-        match self {
-            Conn::Tcp(s) => s.set_read_timeout(timeout),
-            #[cfg(unix)]
-            Conn::Unix(s) => s.set_read_timeout(timeout),
-        }
-    }
-
     /// Waits up to `timeout` for a read that would not block (data, close
     /// or error). Windows readers poll because `shutdown` does not wake them.
     #[cfg(windows)]
@@ -134,6 +126,57 @@ impl Conn {
             n if n > 0 => Ok(true),
             _ => Err(io::Error::last_os_error()),
         }
+    }
+
+    /// Non-blocking check for whether the remote peer has already closed.
+    #[cfg(unix)]
+    pub fn peer_closed(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        let fd = match self {
+            Conn::Tcp(s) => s.as_raw_fd(),
+            Conn::Unix(s) => s.as_raw_fd(),
+        };
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: pfd points to one valid pollfd.
+        if unsafe { libc::poll(&mut pfd, 1, 0) } <= 0 {
+            return false;
+        }
+        if pfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            return true;
+        }
+        if pfd.revents & libc::POLLIN != 0 {
+            let mut byte = 0u8;
+            // SAFETY: valid 1-byte buffer for non-blocking peek.
+            let n = unsafe {
+                libc::recv(
+                    fd,
+                    (&mut byte as *mut u8).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            };
+            return n == 0;
+        }
+        false
+    }
+
+    /// Non-blocking check for whether the remote peer has already closed.
+    #[cfg(windows)]
+    pub fn peer_closed(&self) -> bool {
+        use std::os::windows::io::AsRawSocket;
+        let Conn::Tcp(s) = self;
+        let mut fd = winsock::PollFd {
+            fd: s.as_raw_socket() as usize,
+            events: winsock::POLLRDNORM,
+            revents: 0,
+        };
+        // SAFETY: `fd` is one valid WSAPOLLFD and the count says so.
+        let r = unsafe { winsock::WSAPoll(&mut fd, 1, 0) };
+        r > 0 && (fd.revents & (winsock::POLLHUP | winsock::POLLERR | winsock::POLLNVAL) != 0)
     }
 
     pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
@@ -160,6 +203,9 @@ impl Conn {
 /// WSAPoll, which std does not wrap; std already links ws2_32.
 #[cfg(windows)]
 mod winsock {
+    pub const POLLERR: i16 = 0x0001;
+    pub const POLLHUP: i16 = 0x0002;
+    pub const POLLNVAL: i16 = 0x0004;
     pub const POLLRDNORM: i16 = 0x0100;
 
     #[repr(C)]
