@@ -3,8 +3,9 @@
 
 use origami_machine::console::{Console, Transport};
 use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, Record};
+use origami_machine::error::{Kind, Kinded};
 use origami_machine::Result;
-use origami_protocol::Stream;
+use origami_protocol::{Request, Stream};
 use qapi::qmp;
 use std::fs;
 use std::io::{self, BufReader};
@@ -401,11 +402,35 @@ fn runner_client(
         return Ok(None);
     };
     client.set_reply_timeout(reply);
-    match client.ping() {
-        Ok(_) => Ok(Some(client)),
+    let ours = client.ping().and_then(|_| {
+        // Another machine's runner can have the port of one that is gone.
+        let checked = record.control_socket.is_some();
+        Ok(checked || client.call_data(&Request::Status {})?["pid"] == record.pid)
+    });
+    match ours {
+        Ok(true) => Ok(Some(client)),
         Err(error @ origami_protocol::ClientError::Timeout) => Err(error),
-        Err(_) => Ok(None),
+        _ => Ok(None),
     }
+}
+
+/// Fail unless the lock's holder is the runner `record` names. A runner that
+/// was killed leaves its record, and its process id can be another program's.
+/// An older origami did not name the runner of a separate iris: `older` says
+/// how to end that.
+fn check_runner(dir: &Path, record: &Record, older: &str) -> Result<()> {
+    if crate::runtime::named_runner(dir) == Some(record.pid) {
+        return Ok(());
+    }
+    let why = if process_alive(record.pid) {
+        format!(
+            "Origami cannot tell whether this machine is running or being changed. \
+             Try again in a moment; if an older Origami started it, {older}"
+        )
+    } else {
+        "the machine is being changed; try again when that is done".to_owned()
+    };
+    Err(Kinded::new(Kind::Busy, why).into())
 }
 
 /// [`runner_client`] for a machine without QMP, saying so when the wait is long.
@@ -457,6 +482,9 @@ fn stop_within(dir: &Path, reply: Duration) -> Result<()> {
         } else {
             only_runner(&record)
         };
+        if !has_qmp && !matches!(runner, Ok(Some(_))) {
+            check_runner(dir, &record, "quit iris or restart the computer")?;
+        }
         if runner.is_err() && !has_qmp {
             return Err(
                 "the machine's runner did not answer, so it was not asked to stop; \
@@ -581,19 +609,49 @@ pub fn force_stop(dir: &Path) -> Result<()> {
     if !is_locked(dir)? || !process_alive(record.pid) {
         return Err("the machine is not running".into());
     }
-    if record.qemu_pid == 0 {
+    let engine = match record.qemu_pid {
+        // The engine runs inside the runner.
+        0 if record.control_port != 0 || record.control_socket.is_some() => record.pid,
+        engine => engine,
+    };
+    if engine == 0 {
         return Err("this machine's run record does not name QEMU's process (an older origami started it); use stop".into());
     }
+    check_runner(dir, &record, "stop it without force")?;
     origami_machine::control::note_stop(dir, "force");
-    kill(record.qemu_pid)?;
+    kill(engine)?;
     let deadline = Instant::now() + Duration::from_secs(30);
-    while is_locked(dir)? {
+    while is_locked(dir)? || process_alive(engine) {
         if Instant::now() >= deadline {
-            return Err("QEMU was killed but its runner has not exited after 30 seconds".into());
+            return Err(
+                "the machine was killed but its runner has not exited after 30 seconds".into(),
+            );
         }
         std::thread::sleep(POLL_INTERVAL);
     }
+    // A killed runner leaves its record. Taking the lock clears its name too.
+    if read(dir).is_ok() {
+        if let Ok(Some(_lock)) = origami_machine::control::try_lock_for_edit(dir) {
+            clear_if_current(dir, &record);
+        }
+    }
     Ok(())
+}
+
+/// [`stop`] or [`force_stop`] a machine seen running, as `how` says. One that
+/// ends by itself before it is asked has stopped too.
+pub fn stop_running(dir: &Path, how: origami_engine::Stop) -> Result<()> {
+    let stopped = match how {
+        origami_engine::Stop::Clean { .. } => stop(dir),
+        origami_engine::Stop::Force => force_stop(dir),
+    };
+    let ended = || {
+        !is_locked(dir).unwrap_or(true)
+            && read(dir).map_or(true, |record| {
+                record.qemu_pid == 0 || !process_alive(record.qemu_pid)
+            })
+    };
+    stopped.or_else(|error| if ended() { Ok(()) } else { Err(error) })
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -685,7 +743,8 @@ pub(crate) fn kill(pid: u32) -> Result<()> {
     let output = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &pid.to_string()])
         .output()?;
-    if !output.status.success() {
+    // It also fails for a process that has just ended.
+    if !output.status.success() && process_alive(pid) {
         let said = String::from_utf8_lossy(&output.stderr);
         return Err(format!("taskkill exited with {}: {}", output.status, said.trim()).into());
     }
@@ -1215,8 +1274,12 @@ pub(crate) mod private_qmp_tests {
         fn handle(
             &self,
             _: &origami_protocol::Conn,
-            _: origami_protocol::Request,
+            request: origami_protocol::Request,
         ) -> origami_protocol::Outcome {
+            if matches!(request, Request::Status {}) {
+                let status = serde_json::json!({ "pid": std::process::id() });
+                return origami_protocol::Outcome::Reply(origami_protocol::Reply::data(status));
+            }
             drop(self.0.lock().unwrap().take());
             origami_protocol::Outcome::Reply(origami_protocol::Reply::ok())
         }
@@ -1228,10 +1291,15 @@ pub(crate) mod private_qmp_tests {
         let lock = origami_machine::control::lock_for_edit(dir.path(), "test").unwrap();
         let runner = std::sync::Arc::new(SlowRunner(std::sync::Mutex::new(Some(lock))));
         let server = origami_protocol::Server::bind("127.0.0.1:0", runner).unwrap();
-        let record = Record {
+        // No runner.pid: an older origami wrote none for a separate iris.
+        // The port is a runner's, but not the one this record names.
+        let mut record = Record {
+            pid: u32::MAX,
             control_port: server.local_addr().port(),
             ..Default::default()
         };
+        assert!(runner_client(&record, RUNNER_REPLY).unwrap().is_none());
+        record.pid = std::process::id();
         origami_machine::control::write(dir.path(), &record).unwrap();
         let machine = dir.path().to_owned();
         let (tx, rx) = std::sync::mpsc::channel();

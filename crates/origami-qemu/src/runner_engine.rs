@@ -446,6 +446,10 @@ impl Drop for LaunchGuard {
 }
 
 impl Engine for RunnerEngine {
+    fn stop_left_running(&self, dir: &Path, how: Stop) -> Result<()> {
+        qemu_control::stop_running(dir, how)
+    }
+
     fn starts_muted(&self) -> origami_engine::StartMute {
         self.options.start_mute()
     }
@@ -920,10 +924,7 @@ impl Session for RunnerSession {
 
     fn stop(&self, how: Stop) -> Result<()> {
         let dir = &self.shown.dir;
-        let stopped = match how {
-            Stop::Clean { .. } => qemu_control::stop(dir),
-            Stop::Force => qemu_control::force_stop(dir),
-        };
+        let stopped = qemu_control::stop_running(dir, how);
         // A machine that already ended has nothing to stop: that is done.
         if let Err(error) = stopped {
             if runner_alive(dir) {

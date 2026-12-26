@@ -898,33 +898,30 @@ impl Machine {
     /// outlasts `stop_patience` fails with `Busy` and leaves the machine up.
     /// While a start has no session yet, either kind cancels it and returns
     /// the start operation, which ends cancelled with the machine stopped.
+    /// A machine another program started is stopped without attaching to it.
     pub fn stop(&self, how: StopKind) -> CoreResult<Operation> {
         let inner = &self.inner;
         let session = {
             let mut run = inner.run.lock().unwrap();
             let session = match inner.live_session(&run) {
-                Ok(session) => session,
+                Ok(session) => Some(session),
                 Err(error) => {
                     let starting = run
                         .start_op
                         .clone()
                         .filter(|_| run.phase == Phase::Starting);
-                    return match starting {
-                        Some(start) => {
-                            start.cancel();
-                            Ok(start)
-                        }
-                        None if run.phase == Phase::Idle
-                            && super::core::left_running(inner.dir.path()) =>
-                        {
-                            drop(run);
-                            self.stop_left_running(how)
-                        }
-                        None => Err(error),
-                    };
+                    if let Some(start) = starting {
+                        start.cancel();
+                        return Ok(start);
+                    }
+                    if !super::core::left_running(inner.dir.path()) {
+                        return Err(error);
+                    }
+                    None
                 }
             };
-            if run.phase == Phase::Editing && how == StopKind::Clean {
+            // Without a session the edit, not a runner, has the machine.
+            if run.phase == Phase::Editing && (how == StopKind::Clean || session.is_none()) {
                 return Err(CoreError::new(ErrorKind::Busy, "The machine is busy."));
             }
             if run.phase == Phase::Stopping && how == StopKind::Clean {
@@ -949,9 +946,17 @@ impl Machine {
             },
             false,
             move |_| {
+                let (engine, dir) = (machine.engine(), machine.dir.path().to_owned());
+                let stop = move |how| match session {
+                    Some(session) => session.stop(how),
+                    None => engine.stop_left_running(&dir, how),
+                };
                 let result = match how {
-                    StopKind::Clean => stop_within(session, machine.shared.stop_patience),
-                    StopKind::Force => session.stop(Stop::Force).map_err(CoreError::engine),
+                    StopKind::Clean => stop_within(
+                        move || stop(Stop::Clean { timeout: None }),
+                        machine.shared.stop_patience,
+                    ),
+                    StopKind::Force => stop(Stop::Force).map_err(CoreError::engine),
                 };
                 {
                     let mut run = machine.run.lock().unwrap();
@@ -967,21 +972,6 @@ impl Machine {
                 Ok(None)
             },
         ))
-    }
-
-    /// Attach to a run another process started, then stop it.
-    fn stop_left_running(&self, how: StopKind) -> CoreResult<Operation> {
-        let attach = self.start()?;
-        let machine = self.clone();
-        Ok(self.spawn("Stop", false, move |_| {
-            if let super::operation::OperationState::Failed(error) = attach.wait(None) {
-                return Err(error);
-            }
-            match machine.stop(how)?.wait(None) {
-                super::operation::OperationState::Failed(error) => Err(error),
-                _ => Ok(None),
-            }
-        }))
     }
 
     pub fn control(&self, control: Control) -> CoreResult<()> {
@@ -1675,12 +1665,15 @@ impl Machine {
 
 /// Wait for a clean stop for at most `patience`. The engine's own wait goes on
 /// in the background: QEMU may be folding a disk image and must not be killed.
-fn stop_within(session: Arc<dyn Session>, patience: Duration) -> CoreResult<()> {
+fn stop_within(
+    stop: impl FnOnce() -> origami_engine::Result<()> + Send + 'static,
+    patience: Duration,
+) -> CoreResult<()> {
     let (done, result) = mpsc::channel();
     std::thread::Builder::new()
         .name("origami-stop".into())
         .spawn(move || {
-            let _ = done.send(session.stop(Stop::Clean { timeout: None }));
+            let _ = done.send(stop());
         })
         .map_err(|e| CoreError::new(ErrorKind::Internal, e.to_string()))?;
     match result.recv_timeout(patience) {

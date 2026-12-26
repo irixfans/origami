@@ -258,6 +258,10 @@ fn size_of(build: &Build) -> serde_json::Value {
 }
 
 impl Engine for FakeEngine {
+    fn stop_left_running(&self, dir: &Path, _: Stop) -> Result<()> {
+        Ok(std::fs::remove_file(dir.join("state/run.json"))?)
+    }
+
     fn starts_muted(&self) -> crate::StartMute {
         *self.start_mute.lock().unwrap()
     }

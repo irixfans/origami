@@ -1068,38 +1068,7 @@ fn call_unit(dir: &Path, what: &str, req: &Request) -> Result<()> {
 /// End the machine at once: QEMU's process, or the runner itself for an
 /// engine that runs inside it.
 pub fn force_stop(dir: &Path) -> Result<()> {
-    let record = read(dir)?;
-    if record.private || record.qmp_port != 0 || record.qmp_socket.is_some() {
-        return qemu::force_stop(dir);
-    }
-    if !is_locked(dir)? {
-        return Err("the machine is not running".into());
-    }
-    #[cfg(unix)]
-    {
-        // An edit command holds the lock too, and a dead runner's pid may be reused.
-        // SAFETY: signal 0 only checks that the process exists.
-        if unsafe { libc::kill(record.pid as libc::pid_t, 0) } != 0 {
-            return Err("the machine is not running".into());
-        }
-        // SAFETY: kill(2) takes no pointers; the lock says the runner lives.
-        if unsafe { libc::kill(record.pid as libc::pid_t, libc::SIGKILL) } != 0 {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ESRCH) {
-                return Err(error.into());
-            }
-        }
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while is_locked(dir)? {
-            if std::time::Instant::now() >= deadline {
-                return Err("the runner was killed but has not exited after 30 seconds".into());
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    Err("forcing a stop of this engine is not supported here".into())
+    qemu::force_stop(dir)
 }
 
 /// Whether QEMU is up and its runner is not: the record names QEMU's

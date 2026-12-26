@@ -105,6 +105,10 @@ impl IrisEngine {
 }
 
 impl Engine for IrisEngine {
+    fn stop_left_running(&self, dir: &Path, how: origami_engine::Stop) -> Result<()> {
+        origami_qemu::control::stop_running(dir, how)
+    }
+
     fn starts_muted(&self) -> origami_engine::StartMute {
         self.options.start_mute()
     }

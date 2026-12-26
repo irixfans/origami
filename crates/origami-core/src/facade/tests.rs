@@ -1537,7 +1537,8 @@ fn stop_powers_off_a_machine_left_running() {
     origami_machine::control::write(dir, &Default::default()).unwrap();
     let ended = machine.stop(StopKind::Clean).unwrap().wait(Some(WAIT));
     assert!(matches!(ended, OperationState::Succeeded), "{ended:?}");
-    assert_eq!(machine.view().state, MachineState::Exited);
+    // It was not attached to first, which would have left a run that ended.
+    assert_eq!(machine.view().state, MachineState::NotRunning);
 }
 
 #[test]
@@ -2140,6 +2141,19 @@ fn a_start_is_not_offered_while_a_settings_edit_or_a_run_is_in_the_way() {
         running.start_problem().map(|p| p.kind),
         Some(StartProblemKind::Running)
     );
+}
+
+#[test]
+fn a_machine_being_edited_is_not_force_stopped_over_an_old_record() {
+    let f = fixture();
+    let key = f.create("edited", "fake.1");
+    let machine = f.core.open_machine(&key).unwrap();
+    let dir = Path::new(machine.key());
+    machine.inner.run.lock().unwrap().phase = super::machine::Phase::Editing;
+    let _lock = origami_machine::control::lock_for_edit(dir, "test").unwrap();
+    origami_machine::control::write(dir, &Default::default()).unwrap();
+    let error = machine.stop(StopKind::Force).err().unwrap();
+    assert_eq!(error.kind, ErrorKind::Busy);
 }
 
 #[test]

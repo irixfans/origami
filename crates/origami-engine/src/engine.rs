@@ -149,6 +149,12 @@ pub trait Engine: Send + Sync {
         }
         self.launch(plan, wake)
     }
+
+    /// Stop the machine in `dir`, which another program started, and return
+    /// once it has ended.
+    fn stop_left_running(&self, _dir: &Path, _how: Stop) -> Result<()> {
+        Err("this engine can stop only a machine it started".into())
+    }
 }
 
 pub trait Session: Send + Sync {

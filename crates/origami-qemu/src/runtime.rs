@@ -2015,6 +2015,13 @@ impl Drop for RunnerMarker {
     }
 }
 
+/// The process that named itself the runner of the machine in `dir`. Taking
+/// the machine's lock clears it, so while the lock is held it is the holder.
+pub(crate) fn named_runner(dir: &Path) -> Option<u32> {
+    let text = fs::read_to_string(runner_marker(dir)).ok()?;
+    text.trim().parse().ok()
+}
+
 /// Whether a stop has asked the runner of the machine in `dir` to give up its start.
 pub fn start_cancelled(dir: &Path) -> bool {
     start_cancel_file(dir).exists()
@@ -2028,10 +2035,7 @@ pub fn clear_start_cancel(dir: &Path) {
 /// Cancel a start whose starter is gone. Only a runner that has named itself in
 /// `state/runner.pid` is asked; for an edit no cancel is written.
 pub fn cancel_start(dir: &Path) -> Result<StartCancel> {
-    let runner = fs::read_to_string(runner_marker(dir))
-        .ok()
-        .and_then(|text| text.trim().parse::<u32>().ok())
-        .filter(|&pid| control::process_alive(pid));
+    let runner = named_runner(dir).filter(|&pid| control::process_alive(pid));
     let Some(runner) = runner else {
         return Ok(StartCancel::Edited);
     };
@@ -2889,6 +2893,30 @@ mod tests {
         // SAFETY: pid is the sleep this test started.
         unsafe { libc::kill(pid as i32, libc::SIGKILL) };
         assert_eq!(ended, Ok(true), "the cancel never ended");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_runner_still_notes_that_the_last_run_was_interrupted() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let dir = root.path().join("machine");
+        fs::create_dir_all(dir.join("state")).unwrap();
+        let old = run_record::Record {
+            pid: i32::MAX as u32,
+            control_socket: Some(root.path().join("gone")),
+            private: true,
+            ..Default::default()
+        };
+        run_record::write(&dir, &old).unwrap();
+        let lock = run_record::lock_for_edit(&dir, "test").unwrap();
+        let _marker = RunnerMarker::write(&dir).unwrap();
+        let paths = run_record::PrivatePaths::new(root.path(), &dir).unwrap();
+        paths.prepare().unwrap();
+        paths.clear_stale(&lock).unwrap();
+        let note = run_record::read_interruption(&dir).unwrap().unwrap();
+        assert_eq!(note.count, 1);
     }
 
     /// A detached runner's QEMU outlives it, so the cancel must end both.
