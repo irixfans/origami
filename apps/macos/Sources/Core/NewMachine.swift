@@ -124,6 +124,7 @@ final class NewMachineModel: ObservableObject {
         var height: CGFloat = 330 + 68 * CGFloat(picks.count)
         if needsProm { height += 44 }
         if catalogueProblem != nil { height += 56 }
+        if disk == .ready, readyDisk?.loginHint != nil { height += 44 }
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }

@@ -238,7 +238,7 @@ public sealed class UniffiCoreClient : ICoreClient
         return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem);
     });
 
-    static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label);
+    static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label, d.LoginHint);
 
     public Task<ReadyRefresh<ReadyDisk>> ChooserDisksAsync(string offeringId, string engine, string? bootProm) => Task.Run(() =>
     {

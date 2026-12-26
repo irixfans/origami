@@ -503,6 +503,12 @@ internal fun MediaSetup(
                                 Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        if (selectedDiskChoice == OrigamiDiskChoice.READY) {
+                            ready?.selected?.loginHint?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("setup-disk-login-hint"))
+                            }
+                        }
                         if (needsProm || firmwareProblem != null) {
                             SetupSection(origamiTransferLabel(OrigamiTransferLabel.FIRMWARE))
                             if (needsProm) FileChoice(

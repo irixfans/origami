@@ -2157,6 +2157,13 @@ fn new_machine_dialog(
     let disk_details = adw::ExpanderRow::builder().title("Change disk").build();
     disk_details.set_widget_name("new.disk-details");
     disk_group.add(&disk_details);
+    let login_hint = gtk::Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .visible(false)
+        .build();
+    login_hint.set_widget_name("new.disk-login-hint");
+    disk_group.add(&login_hint);
     let retry = adw::ActionRow::builder()
         .title("Try again")
         .subtitle("Connect to the internet to refresh ready-made disks.")
@@ -2367,6 +2374,7 @@ fn new_machine_dialog(
             ready_disks.clone(),
             disk_details.clone(),
         );
+        let (login_hint, ready_chosen) = (login_hint.clone(), ready_chosen.clone());
         Rc::new(move || {
             let chosen = choice.get();
             let title = match chosen {
@@ -2381,6 +2389,11 @@ fn new_machine_dialog(
                 .flatten();
             details.set_title(title);
             details.set_subtitle(disk.map_or("", |d| d.label.as_str()));
+            let hint = disk
+                .filter(|_| ready_chosen.get())
+                .and_then(|disk| disk.login_hint.as_deref());
+            login_hint.set_text(hint.unwrap_or(""));
+            login_hint.set_visible(hint.is_some());
         })
     };
     {
@@ -2477,6 +2490,7 @@ fn new_machine_dialog(
         );
         let (prom, disks_fault, show_retry) =
             (prom.clone(), disks_fault.clone(), show_retry.clone());
+        let login_hint = login_hint.clone();
         Rc::new(move |combo: &adw::ComboRow| {
             let Some(offering) = offerings.borrow().get(combo.selected() as usize).cloned() else {
                 return;
@@ -2486,6 +2500,7 @@ fn new_machine_dialog(
             let (turn, core) = (asked.get(), app.core.clone());
             let prom = prom.borrow().clone();
             ready_chosen.set(false);
+            login_hint.set_visible(false);
             ready();
             let (
                 asked,

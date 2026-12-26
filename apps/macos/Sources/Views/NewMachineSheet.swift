@@ -195,6 +195,9 @@ struct NewMachineSheet: View {
                     if model.disk == .ready, let readyDisk = model.readyDisk { under(readyDisk.label) }
                 }
             }
+            if model.disk == .ready, let hint = model.readyDisk?.loginHint {
+                under(hint)
+            }
             if let problem = model.catalogueProblem {
                 HStack {
                     under(problem)
