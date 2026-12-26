@@ -127,6 +127,7 @@ pub fn serve_with_options(
     } else {
         lock_for_edit(state_dir, "starting it again")?
     };
+    origami_qemu::control::refuse_orphan(state_dir)?;
     // A foreground run has no starter to clear what an earlier stop left.
     if foreground {
         origami_qemu::runtime::clear_start_cancel(state_dir);

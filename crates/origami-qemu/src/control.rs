@@ -308,7 +308,7 @@ pub fn running(dir: &Path) -> Result<Option<Record>> {
 
 /// For a caller holding the machine lock: no runner does not mean no QEMU (macOS
 /// and Windows have no parent-death signal), and a start would remove its sockets.
-pub(crate) fn refuse_orphan(dir: &Path) -> Result<()> {
+pub fn refuse_orphan(dir: &Path) -> Result<()> {
     if let Ok(Some(record)) = running(dir) {
         return Err(origami_machine::error::Kinded::new(
             origami_machine::error::Kind::Busy,
@@ -323,7 +323,7 @@ pub(crate) fn refuse_orphan(dir: &Path) -> Result<()> {
         return Err(origami_machine::error::Kinded::new(
             origami_machine::error::Kind::Busy,
             format!(
-                "QEMU (pid {}) is still saving the machine's disks; wait for it to exit",
+                "the emulator (pid {}) is still saving the machine's disks; wait for it to exit",
                 record.qemu_pid
             ),
         )
@@ -332,7 +332,7 @@ pub(crate) fn refuse_orphan(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The record's QEMU when it has not exited. Once it has stopped answering QMP
+/// The record's QEMU, or separate iris, when it has not exited. Once it has stopped answering QMP
 /// it is writing its disks out, which takes minutes for a CHD.
 pub fn saving(dir: &Path) -> Option<Record> {
     read(dir).ok().filter(is_recorded_qemu)
@@ -347,16 +347,19 @@ pub fn stopping(dir: &Path) -> bool {
     }) || is_stopping(dir)
 }
 
-/// A reused pid does not carry the run's unique `-name`. Only Linux can ask.
+/// A reused pid does not carry the run's unique `-name`, or for iris its
+/// whole command line. Only Linux can ask.
 fn is_recorded_qemu(record: &Record) -> bool {
     cfg!(any(target_os = "linux", target_os = "android"))
         && record.qemu_pid != 0
         && fs::read(format!("/proc/{}/cmdline", record.qemu_pid)).is_ok_and(|line| {
-            line.split(|&byte| byte == 0).any(|argument| {
+            let named = line.split(|&byte| byte == 0).any(|argument| {
                 argument
                     .strip_prefix(record.name.as_bytes())
                     .is_some_and(|rest| rest.starts_with(b","))
-            })
+            });
+            let started = record.command_line.join("\0") + "\0";
+            named || (started.len() > 1 && line.ends_with(started.as_bytes()))
         })
 }
 

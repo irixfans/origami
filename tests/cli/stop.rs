@@ -244,85 +244,163 @@ fn a_machine_on_another_computer_is_not_force_stopped() {
     assert!(said.contains("running on another-computer"), "{said}");
 }
 
+/// A machine run by a stand-in for a separate iris, the shell script `iris`.
+#[cfg(unix)]
+struct SeparateIris {
+    run: std::process::Child,
+    record: Record,
+}
+
+#[cfg(unix)]
+impl SeparateIris {
+    fn standin(root: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let iris = root.join(name);
+        let machines = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/crates/origami-iris/src/machines.json"
+        );
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n--help) echo --config --machine --validate --json; exit;;\n--machine*) exec cat {machines};;\n\
+             *--validate*) echo '{{\"problems\": []}}'; exit;;\nesac\n{body}\n"
+        );
+        std::fs::write(&iris, script).unwrap();
+        std::fs::set_permissions(&iris, std::fs::Permissions::from_mode(0o755)).unwrap();
+        iris
+    }
+
+    fn start(root: &std::path::Path, machine: &std::path::Path, script: &str) -> Self {
+        let body = format!(
+            "port=$(sed -n 's/^monitor_port = //p' \"$2\")\n\
+             echo \"no monitor: can't bind 127.0.0.1:$port\"\n{script}"
+        );
+        let iris = Self::standin(root, "iris", &body);
+        let _ = std::fs::remove_file(machine.join("state/iris.toml"));
+        let log = std::fs::File::create(root.join("run.log")).unwrap();
+        let run = support::origami(root)
+            .args(["run", "--engine", "iris", "-m"])
+            .arg(machine)
+            .arg("--iris")
+            .arg(&iris)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        // The serial sockets iris would listen on, which its settings precede.
+        let mut serial = None;
+        let record = loop {
+            if serial.is_none() && machine.join("state/iris.toml").exists() {
+                let bind = |line| {
+                    let socket = machine.join(format!("state/serial-{line}.sock"));
+                    let _ = std::fs::remove_file(&socket);
+                    std::os::unix::net::UnixListener::bind(socket).unwrap()
+                };
+                serial = Some((bind("1"), bind("2")));
+            }
+            match control::read(machine) {
+                Ok(record) if record.pid == run.id() => break record,
+                _ => {}
+            }
+            let said = std::fs::read_to_string(root.join("run.log")).unwrap();
+            assert!(Instant::now() < deadline, "the machine did not run: {said}");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let started = Self { run, record };
+        assert!(started.record.qemu_pid != 0 && started.alive());
+        // As iris's own would, the sockets close when it ends.
+        let pid = started.record.qemu_pid;
+        std::thread::spawn(move || {
+            while is_alive(pid) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            drop(serial);
+        });
+        started
+    }
+
+    fn alive(&self) -> bool {
+        is_alive(self.record.qemu_pid)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for SeparateIris {
+    fn drop(&mut self) {
+        if self.alive() {
+            // SAFETY: the stand-in this test started.
+            unsafe { libc::kill(self.record.qemu_pid as libc::pid_t, libc::SIGKILL) };
+        }
+        let _ = self.run.wait();
+    }
+}
+
+#[cfg(unix)]
+fn is_alive(pid: u32) -> bool {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    // SAFETY: signal 0 only checks that the process exists.
+    !stat.contains(") Z ") && unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+}
+
 /// The runner of a separate iris must not end while that iris goes on
 /// writing to the machine's disks.
 #[cfg(unix)]
 #[test]
 fn a_forced_stop_ends_a_separate_iris() {
-    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let machine = create(root, "machine", "origin200-1", &[]);
-    let iris = root.join("iris");
-    let machines = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/crates/origami-iris/src/machines.json"
-    );
-    let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n--help) echo --config --machine --validate --json; exit;;\n--machine*) exec cat {machines};;\n\
-         *--validate*) echo '{{\"problems\": []}}'; exit;;\nesac\n\
-         port=$(sed -n 's/^monitor_port = //p' \"$2\")\n\
-         echo \"no monitor: can't bind 127.0.0.1:$port\"\nexec sleep 60\n"
-    );
-    std::fs::write(&iris, script).unwrap();
-    std::fs::set_permissions(&iris, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = machine.to_str().unwrap();
-    let log = std::fs::File::create(root.join("run.log")).unwrap();
-    let mut run = support::origami(root)
-        .args(["run", "-m", path, "--engine", "iris", "--iris"])
-        .arg(&iris)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(30);
-    // The serial sockets iris would listen on, which its settings precede.
-    let mut serial = None;
-    let record = loop {
-        if serial.is_none() && machine.join("state/iris.toml").exists() {
-            let bind = |line| {
-                let socket = format!("state/serial-{line}.sock");
-                std::os::unix::net::UnixListener::bind(machine.join(socket)).unwrap()
-            };
-            serial = Some((bind("1"), bind("2")));
-        }
-        if let Ok(record) = control::read(&machine) {
-            break record;
-        }
-        let said = std::fs::read_to_string(root.join("run.log")).unwrap();
-        assert!(Instant::now() < deadline, "the machine did not run: {said}");
-        std::thread::sleep(Duration::from_millis(50));
-    };
-    let alive = move || {
-        // SAFETY: signal 0 only checks that the process exists.
-        unsafe { libc::kill(record.qemu_pid as libc::pid_t, 0) == 0 }
-    };
-    assert!(record.qemu_pid != 0 && alive());
-    assert_eq!(record.host, control::this_host());
-    // As iris's own would, the sockets close when it ends.
-    let sockets = std::thread::spawn(move || {
-        while alive() {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        drop(serial);
-    });
+    let iris = SeparateIris::start(root, &machine, "exec sleep 60");
+    assert_eq!(iris.record.host, control::this_host());
     let output = support::origami(root)
-        .args(["stop", "--force", "-m", path])
+        .args(["stop", "--force", "-m", machine.to_str().unwrap()])
         .output()
         .unwrap();
-    let left = alive();
-    if left {
-        // SAFETY: the stand-in this test started.
-        unsafe { libc::kill(record.qemu_pid as libc::pid_t, libc::SIGKILL) };
-    }
-    sockets.join().unwrap();
-    let _ = run.wait();
-    let said = std::fs::read_to_string(root.join("run.log")).unwrap();
-    assert!(output.status.success(), "{output:?}\n{said}");
-    assert!(!left, "iris still runs after {output:?}");
+    assert!(!iris.alive(), "iris still runs after {output:?}");
+    assert!(output.status.success(), "{output:?}");
     assert!(!control::path(&machine).exists());
     assert!(!machine.join("state/runner.pid").exists());
+}
+
+/// Nothing else can end that iris once its runner is gone, and a second one
+/// would write to the same disks.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_separate_iris_saves_its_disks_and_ends_when_its_runner_dies() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machine = create(root, "machine", "origin200-1", &[]);
+    // A blank one is removed for iris to fill, which the stand-in does not do.
+    std::fs::write(machine.join("state/module0-nvram.raw"), [1; 2048]).unwrap();
+    let saved = root.join("saved");
+    let script = format!(
+        "trap 'sleep 3; echo > {}; exit' TERM\nwhile :; do sleep 0.1; done",
+        saved.display()
+    );
+    let mut iris = SeparateIris::start(root, &machine, &script);
+    iris.run.kill().unwrap();
+    iris.run.wait().unwrap();
+    let path = machine.to_str().unwrap();
+    let fail = SeparateIris::standin(root, "iris-fail", "exit 1");
+    let again = [
+        "run",
+        "-m",
+        path,
+        "--engine",
+        "iris",
+        "--iris",
+        fail.to_str().unwrap(),
+    ];
+    let refused = support::fail(root, &again);
+    assert!(refused.contains("still saving"), "{refused}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while iris.alive() {
+        assert!(Instant::now() < deadline, "iris outlived its runner");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(saved.exists(), "iris had no time to save its disks");
+    SeparateIris::start(root, &machine, "exec sleep 60");
 }
 
 /// A running machine whose guest plays `script`.

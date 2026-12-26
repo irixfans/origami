@@ -11,6 +11,7 @@ use origami_engine::{
     Stop, Wake,
 };
 use origami_machine::dir::MachineDir;
+use origami_machine::supervisor::{ChildIo, Io, ManagedChild};
 use origami_machine::{stores, Build, Drive, MachineFile, PortForward};
 use origami_protocol::{Address, Stream};
 use serde_json::{json, Value};
@@ -19,7 +20,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -488,7 +489,7 @@ struct ExitInfo {
 }
 
 struct Inner {
-    child: Mutex<Child>,
+    child: Mutex<ManagedChild>,
     exit: Mutex<Option<ExitInfo>>,
     exited: Condvar,
 }
@@ -838,16 +839,13 @@ pub fn launch(
 
     crate::clock::forget_flash_record(dir, state_dir, &build)?;
     // Keep Iris's CI overlay files inside state_dir instead of host /tmp.
-    let mut child = cmd
-        .env("TMPDIR", state_dir.join("state"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    cmd.env("TMPDIR", state_dir.join("state"));
+    let io = ChildIo::new(Io::Null, Io::Pipe, Io::Pipe);
+    let mut child = ManagedChild::spawn_guest(cmd, io, false)
         .map_err(|e| format!("failed to spawn {}: {e}", opts.bin.display()))?;
     let pid = child.id();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let (_, stdout) = child.take_pipes();
+    let stderr = child.take_stderr();
     let held_port = held.is_some().then_some(monitor_port);
     let monitor = Arc::new(Mutex::new(match &monitor_socket {
         Some(path) => Some(Address::Unix(path.clone())),
@@ -1606,7 +1604,7 @@ mod tests {
         });
         let session = ExternalIrisSession {
             inner: Arc::new(Inner {
-                child: Mutex::new(Command::new("true").spawn().unwrap()),
+                child: Mutex::new(Command::new("true").spawn().unwrap().into()),
                 exit: Mutex::new(None),
                 exited: Condvar::new(),
             }),

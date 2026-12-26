@@ -259,6 +259,43 @@ fn another_core_stops_an_iris_machine_left_running() {
     }
 }
 
+/// A separate iris may still be writing to the disks after its runner is gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_built_in_iris_waits_for_a_separate_one_to_save() {
+    use origami_core::facade::{Config, Core, CreateRequest, OperationState};
+
+    let root = tempfile::tempdir().unwrap();
+    let engine = IrisEngine::new(env!("CARGO_BIN_EXE_origami"));
+    let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indy".into(),
+            offering: "indy.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(None), OperationState::Succeeded);
+
+    let mut saving = std::process::Command::new("sleep")
+        .arg("300")
+        .spawn()
+        .unwrap();
+    let record = origami_machine::control::Record {
+        qemu_pid: saving.id(),
+        command_line: vec!["sleep".into(), "300".into()],
+        ..Default::default()
+    };
+    let dir = root.path().join("indy");
+    origami_machine::control::write(&dir, &record).unwrap();
+    let refused = core.start_machine("indy").map(drop);
+    saving.kill().unwrap();
+    saving.wait().unwrap();
+    let refused = refused.expect_err("two would write to the same disks");
+    assert!(refused.message.contains("still saving"), "{refused:?}");
+    core.start_machine("indy").unwrap();
+}
+
 /// The sockets option is not an Android feature: on any Unix host the runner
 /// binds its endpoints under the directory it is given and no TCP ports.
 #[cfg(unix)]

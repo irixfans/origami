@@ -553,6 +553,7 @@ fn serve_external_iris(
     let state_dir = eph.as_ref().map_or(dir, |e| e.path.as_path());
     // Where the run record is: `stop` asks the runner only when this is held.
     let lock = control::lock_to_start(dir, state_dir, read)?;
+    origami_qemu::control::refuse_orphan(state_dir)?;
     let marker = runtime::RunnerMarker::write(state_dir)?;
     let _signals = origami_qemu::interrupt::Interrupt::catch();
     let shares =
