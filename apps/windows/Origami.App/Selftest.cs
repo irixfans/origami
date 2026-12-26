@@ -434,6 +434,27 @@ public static class Selftest
         var irix = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("disks: the IRIX fixture is found", File.Exists(irix), irix);
         string DiskKey(string n) => core.Machines().FirstOrDefault(m => m.Name == n)?.Key ?? "";
+        async Task<TextBox?> OpenNewWithModel()
+        {
+            Button? all = null;
+            for (var tries = 0; tries < 4 && all == null; tries++)
+            {
+                w.Invoke("machine.new");
+                await Until(() => (all = FindOpen<Button>(w, "new.all")) != null, 2000);
+            }
+            if (all is null) return null;
+            Press(all);
+            var offering = offers[core.DefaultOffering(offers)];
+            var model = "new.model." + offering.Id;
+            if (FindOpen<AutoSuggestBox>(w, "new.search") is { } search) search.Text = offering.Product;
+            await Until(() => FindOpen<Button>(w, model) != null, 2000);
+            var result = FindOpen<Button>(w, model);
+            if (result is null) return null;
+            Press(result);
+            await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }
+                && FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000);
+            return FindOpen<TextBox>(w, "new.name");
+        }
         // The disk choice is a list of radio buttons in the core's order; pick the one whose title the core gives to this choice.
         void PickDisk(uniffi.origami_ffi.OrigamiDiskChoice choice)
         {
@@ -443,13 +464,9 @@ public static class Selftest
         }
         async Task<(bool Made, string Note, string Badge)> NewWithDisk(string machineName, uniffi.origami_ffi.OrigamiDiskChoice kind, string? file, bool wantCopy)
         {
-            TextBox? nameBox = null;
-            // The command is ignored while an earlier dialog is still closing, so ask again.
-            for (var tries = 0; tries < 4 && nameBox == null; tries++)
-            {
-                w.Invoke("machine.new");
-                await Until(() => (nameBox = FindOpen<TextBox>(w, "new.name")) != null, 2000);
-            }
+            var nameBox = await OpenNewWithModel();
+            if (FindOpen<Expander>(w, "new.disk.change") is { } diskChange) diskChange.IsExpanded = true;
+            await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
             if (nameBox == null) return (false, "no dialog", "");
             PickDisk(kind);
             if (kind == uniffi.origami_ffi.OrigamiDiskChoice.Install) FindOpen<NumberBox>(w, "new.size")!.Value = 1;
@@ -696,11 +713,11 @@ public static class Selftest
         // A screen console having no Method step is covered by the core's flow test: fake machines have no graphics pipe.
         if (selected != null) w.SelectForTest(selected);
         // --- New machine: its groups, its disk list in the core's order, and its errors under their fields ---
-        for (var tries = 0; tries < 4 && FindOpen<TextBox>(w, "new.name") == null; tries++)
-        {
-            w.Invoke("machine.new");
-            await Until(() => FindOpen<TextBox>(w, "new.name") != null, 2000);
-        }
+        var offeredName = await OpenNewWithModel();
+        Check("new machine: choosing a model suggests an unused name", offeredName is { Text.Length: > 0 }
+            && core.Machines().All(m => m.Name != offeredName.Text), offeredName?.Text ?? "");
+        if (FindOpen<Expander>(w, "new.disk.change") is { } details) details.IsExpanded = true;
+        await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
         var diskChoice = FindOpen<NewMachineDialog.DiskList>(w, "new.disk");
         if (diskChoice != null)
         {
@@ -708,20 +725,13 @@ public static class Selftest
             await Capture(w, dir, "new-machine");
             var cutNew = CutShort(w);
             Check("layout: no text in New machine is cut short", cutNew.Count == 0, string.Join(" | ", cutNew));
-            var fields = new[] { "new.engine", "new.model", "new.name" }
-                .Select(id => FindOpen<FrameworkElement>(w, id)).Select(e => e switch { ComboBox c => (string)c.Header, TextBox t => (string)t.Header, _ => "" })
-                .Append(AllOpen<Expander>(w).Select(e => e.Header as string ?? "").FirstOrDefault() ?? "").ToList();
-            Check("layout: New machine lists Engine, Model, Name and Advanced, with headers above their controls", fields.SequenceEqual(new[] { Labels.NewMachine.Engine, Labels.NewMachine.Model, Labels.NewMachine.Name, Labels.NewMachine.Advanced }), string.Join(",", fields));
-            var groups = AllOpen<TextBlock>(w).Select(t => t.Text).Where(t => t is "Machine" or "Disk").ToList();
-            Check("new machine: the first disk choice is selected and Disk size shows only for Install IRIX from discs",
-                diskChoice.SelectedIndex == 0 && (FindOpen<NumberBox>(w, "new.size")!.Visibility == Visibility.Visible) == (diskChoice.Titles[0] == uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(false).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Install).Title),
-                $"selected {diskChoice.SelectedIndex}, size {FindOpen<NumberBox>(w, "new.size")!.Visibility}");
-            Check("new machine: the Engine picker is hidden when only one engine applies", FindOpen<ComboBox>(w, "new.engine") is { } enginePicker ? (enginePicker.Visibility == Visibility.Visible) == (enginePicker.Items.Count > 1) : false);
-            Check("layout: New machine has a Machine group and a Disk group", groups.SequenceEqual(new[] { Ui.T(OrigamiUiString.Machine), Ui.T(OrigamiUiString.Disk) }), string.Join(",", groups));
+            Check("new machine: the disk size stays hidden until someone chooses Install",
+                FindOpen<NumberBox>(w, "new.size") is { Visibility: Visibility.Collapsed });
             var titles = diskChoice.Titles.ToList();
-            var coreTitles = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(diskChoice.Count == 4).Select(o => o.Title).ToList();
-            Check("disk: the choices are the core's, in its order, the first selected", titles.SequenceEqual(coreTitles.Where(t => titles.Contains(t))) && diskChoice.SelectedIndex == 0, string.Join(",", titles));
+            var coreTitles = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(diskChoice.Count == 4).Select(o => o.Title);
+            Check("disk: the choices are the core's, in its order", titles.SequenceEqual(coreTitles.Where(titles.Contains)), string.Join(",", titles));
             Check("disk: Install from discs is offered on an IRIX machine", titles.Contains(uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(false).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Install).Title));
+            PickDisk(uniffi.origami_ffi.OrigamiDiskChoice.NoDisk);
             // A name the core refuses: its sentence stays on the dialog, under the name, where it can be read.
             FindOpen<TextBox>(w, "new.name")!.Text = "a/b";
             await Until(() => FindButton(w, "Create") is { IsEnabled: true }, 3000);
@@ -734,8 +744,12 @@ public static class Selftest
             Check("new machine: the refusal shows under the name and is not cut off", nameError is { Text.Length: > 0, IsTextTrimmed: false } && inView && FindOpen<ContentDialog>(w, null) != null, nameError?.Text ?? "no text");
             await Capture(w, dir, "new-machine-error");
             // Advanced open, with a machine ID the core refuses, its sentence under the field.
-            var adv = AllOpen<Expander>(w).First();
+            var adv = FindOpen<Expander>(w, "new.advanced")!;
             adv.IsExpanded = true;
+            await Until(() => FindOpen<ComboBox>(w, "new.engine") != null, 2000);
+            var enginePicker = FindOpen<ComboBox>(w, "new.engine");
+            Check("new machine: Advanced shows Engine when the model offers multiple engines",
+                enginePicker is not null && (enginePicker.Visibility == Visibility.Visible) == (enginePicker.Items.Count > 1));
             FindOpen<TextBox>(w, "new.name")!.Text = "";
             if (FindOpen<TextBox>(w, "new.id") is { } idBox) idBox.Text = "0";
             await Until(() => FindOpen<TextBlock>(w, "new.id.error") is { Visibility: Visibility.Visible }, 5000);

@@ -172,7 +172,12 @@ public sealed class UniffiCoreClient : ICoreClient
 #endif
 
     public IReadOnlyList<Offering> Catalogue() => _core.Catalogue()
-        .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied)).ToList();
+        .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms)).ToList();
+
+    public Task<IReadOnlyList<MachinePick>> NewMachinePicksAsync() => Task.Run<IReadOnlyList<MachinePick>>(() =>
+        _core.NewMachinePicks().Select(p => new MachinePick(p.Offering, p.Engine, p.Title, p.Detail, ToReadyDisk(p.Disk))).ToList());
+
+    public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 
     public Task<string> CreateMachineAsync(string name, string offeringId, string? engine = null, CancellationToken ct = default, SystemDisk? disk = null, IProgress<CopyProgress>? progress = null, IdentityRequest? identity = null, string? bootProm = null) => Task.Run(() =>
     {
@@ -229,8 +234,10 @@ public sealed class UniffiCoreClient : ICoreClient
         return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem);
     });
 
+    static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label);
+
     public Task<IReadOnlyList<ReadyDisk>> ReadyDisksAsync(string offeringId) => Task.Run(() =>
-        (IReadOnlyList<ReadyDisk>)_core.ReadyDisks(offeringId).Select(d => new ReadyDisk(d.Name, d.Version, d.Bytes, d.Cached, d.Label)).ToList());
+        (IReadOnlyList<ReadyDisk>)_core.ReadyDisks(offeringId).Select(ToReadyDisk).ToList());
 
     public IReadOnlyList<CachedDisk> CachedDisks() =>
         _core.CachedDisks().Select(d => new CachedDisk(d.Key, d.Label, d.Bytes)).ToList();

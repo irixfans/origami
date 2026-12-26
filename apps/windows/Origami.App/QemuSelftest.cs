@@ -104,40 +104,33 @@ public static class Selftest
         void Press(UIC.Button? b) { if (b != null) new UI.Automation.Peers.ButtonAutomationPeer(b).Invoke(); }
         try
         {
-            // New Machine with the ready-made choice: the list comes from origami-dist, so the choice appears once it answers.
-            for (var tries = 0; tries < 4 && FindOpen<NewMachineDialog.DiskList>("new.disk") == null; tries++)
+            for (var tries = 0; tries < 4 && FindOpen<UIC.Button>("new.all") == null; tries++)
             {
                 w.Invoke("machine.new");
-                await Until(() => FindOpen<NewMachineDialog.DiskList>("new.disk") != null, 2000);
+                await Until(() => FindOpen<UIC.Button>("new.all") != null, 2000);
             }
-            var plain = OrigamiFfiMethods.OrigamiDiskOptions(false).Length;
-            if (await Until(() => FindOpen<NewMachineDialog.DiskList>("new.disk") is { } d && d.Count > plain, 30_000))
+            if (await Until(() => FindOpen<NewMachineDialog.DiskList>("new.picks") is { SelectedIndex: 0 }
+                && FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
+                && FindOpen<UIC.ContentDialog>(null) is { IsPrimaryButtonEnabled: true }, 30_000))
             {
-                // The ready-made choice is listed first, so it is already the one selected.
-                if (FindOpen<UIC.ComboBox>("new.model") is { } models)
+                parity["new_machine_fields"] = new[]
                 {
-                    var octane = models.Items.Select(i => i as string ?? "").ToList().FindIndex(l => l.StartsWith("Octane2"));
-                    if (octane >= 0) { models.SelectedIndex = octane; await Task.Delay(8000); }
-                }
-                if (FindOpen<UIC.ComboBox>("new.release") is { } rel)
-                {
-                    var at = rel.Items.Select(i => i as string ?? "").ToList().FindIndex(l => l.Contains("6.5.30, 1.1"));
-                    if (at >= 0) rel.SelectedIndex = at;
-                }
-                if (FindOpen<UIC.TextBox>("new.name") is { } typed) typed.Text = "irix";
-                await Task.Delay(1500);
-                // The Disk group's heading is the text above its choices.
-                var diskChoices = FindOpen<NewMachineDialog.DiskList>("new.disk");
-                var diskPanel = diskChoices?.Parent as UIC.Panel;
-                var diskAt = diskPanel is null ? -1 : diskPanel.Children.IndexOf(diskChoices!);
-                var diskHeading = diskAt > 0 && diskPanel!.Children[diskAt - 1] is UIC.TextBlock diskTitle ? diskTitle.Text : "";
-                parity["new_machine_fields"] = new[] { "new.engine", "new.model", "new.name" }
-                    .Select(id => FindOpen<UI.FrameworkElement>(id)).Select(e => e switch { UIC.ComboBox c => (string)c.Header, UIC.TextBox t => (string)t.Header, _ => "" })
-                    .Append(diskHeading)
-                    .Append(Find<UIC.Expander>().Select(e => e.Header as string ?? "").FirstOrDefault() ?? "").ToList();
+                    FindOpen<UIC.TextBlock>("new.choose")?.Text,
+                    FindOpen<UIC.Button>("new.all")?.Content as string,
+                    FindOpen<UIC.TextBlock>("new.disk.heading")?.Text,
+                    FindOpen<UIC.TextBox>("new.name")?.Header as string,
+                    FindOpen<UIC.Expander>("new.advanced")?.Header as string,
+                };
                 await Grab(dir, "windows-ready-disk", w.Hwnd);
+                if (FindOpen<UIC.Expander>("new.advanced") is { } advanced) advanced.IsExpanded = true;
+                await Until(() => FindOpen<UIC.ComboBox>("new.engine") != null, 3000);
+                var engineField = FindOpen<UIC.ComboBox>("new.engine")?.Header as string;
+                Press(FindOpen<UIC.Button>("new.all"));
+                await Until(() => FindOpen<UIC.AutoSuggestBox>("new.search") is { } field && field.ActualHeight > 0, 3000);
+                var modelField = FindOpen<UIC.AutoSuggestBox>("new.search")?.Header as string;
+                parity["new_machine_expert_fields"] = new[] { engineField, modelField };
             }
-            else Add("windows-ready-disk.png", false, "origami-dist listed no ready-made disk");
+            else Add("windows-ready-disk.png", false, "the recommended machine was not ready to create");
             await CloseDialog();
 
             // Settings at Network, with Bridged chosen and its fields open.
