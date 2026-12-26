@@ -35,8 +35,7 @@ struct Pick {
     offering: &'static str,
     engine: &'static str,
     title: &'static str,
-    release: &'static str,
-    games: bool,
+    disk_name: &'static str,
 }
 
 const PICKS: [Pick; 2] = [
@@ -44,17 +43,21 @@ const PICKS: [Pick; 2] = [
         offering: "indy.1",
         engine: "iris",
         title: "Indy: See an SGI desktop",
-        release: "6.5.22",
-        games: false,
+        disk_name: "irix/6.5.22/indy-uber-f83b5c1e.chd",
     },
     Pick {
         offering: "octane2.1",
         engine: "qemu",
         title: "Octane2: 3D graphics and games",
-        release: "6.5.30",
-        games: true,
+        disk_name: "irix/6.5.30/ip30-games-uber-e8fcdfb3.chd",
     },
 ];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewMachineMedia {
+    pub picks: Vec<NewMachinePick>,
+    pub offerings: Vec<ReadyOffering>,
+}
 
 /// Compatible ready-made disks for one engine and configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +65,7 @@ pub struct ReadyOffering {
     pub engine: String,
     pub offering: String,
     pub disks: Vec<ReadyDisk>,
+    pub firmware_offline: bool,
 }
 
 /// A downloaded disk, for Preferences.
@@ -76,10 +80,9 @@ pub struct CachedDisk {
 
 impl Pick {
     fn disk<'a>(&self, disks: &'a [ready::Disk], machine: (&str, &str)) -> Option<&'a ready::Disk> {
-        disks.iter().find(|disk| {
-            let has_games = !disk.games.is_empty();
-            disk.version == self.release && self.games == has_games && fits(disk, machine)
-        })
+        disks
+            .iter()
+            .find(|disk| disk.name == self.disk_name && fits(disk, machine))
     }
 }
 
@@ -251,24 +254,69 @@ fn compatible_disks(
 impl Core {
     /// Suggested machines with verified catalogue entries for their preferred disks.
     pub fn new_machine_picks(&self) -> CoreResult<Vec<NewMachinePick>> {
-        let catalogue = self.catalogue()?;
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         let disks = cache.index().map_err(CoreError::machine)?;
+        self.new_machine_picks_from(&cache, &disks, true)
+    }
+
+    /// Read one index for the recommended picks and the full machine list.
+    pub fn new_machine_media(&self, online: bool) -> CoreResult<NewMachineMedia> {
+        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
+            .map_err(CoreError::machine)?;
+        let disks = if online {
+            cache.index()
+        } else {
+            cache.cached_index()
+        }
+        .map_err(CoreError::machine)?;
+        Ok(NewMachineMedia {
+            picks: self.new_machine_picks_from(&cache, &disks, online)?,
+            offerings: self.ready_catalogue_from(&cache, &disks, !online)?,
+        })
+    }
+
+    fn new_machine_picks_from(
+        &self,
+        cache: &ready::Cache,
+        disks: &[ready::Disk],
+        online: bool,
+    ) -> CoreResult<Vec<NewMachinePick>> {
+        let catalogue = self.catalogue()?;
         let mut picks = Vec::new();
+        let mut verified = std::collections::HashMap::new();
         for pick in &PICKS {
             let Some(offering) = catalogue.iter().find(|o| {
                 o.id == pick.offering
                     && o.engine == pick.engine
                     && o.firmware != FirmwareSource::UserSupplied
+                    && o.memory_choices
+                        .iter()
+                        .any(|choice| choice.mib == o.memory_default_mib && choice.allowed)
             }) else {
                 continue;
             };
             let (_, build) = self
                 .inner
                 .find_offering(&offering.id, Some(&offering.engine))?;
-            let Some(disk) = pick.disk(&disks, (&build.product, &build.processor.id)) else {
+            let Some(disk) = pick.disk(disks, (&build.product, &build.processor.id)) else {
                 continue;
+            };
+            let selected_disk = ready_disk(disk, cache);
+            if !online
+                && (!selected_disk.cached
+                    || !self.firmware_offline(&offering.engine, &build, &mut verified))
+            {
+                continue;
+            }
+            let media = if selected_disk.cached {
+                format!("{}, downloaded", release_label(disk))
+            } else {
+                format!(
+                    "{}, {} download",
+                    release_label(disk),
+                    size_label(disk.size)
+                )
             };
             picks.push(NewMachinePick {
                 offering: offering.id.clone(),
@@ -276,12 +324,10 @@ impl Core {
                 product: offering.product.clone(),
                 title: pick.title.into(),
                 detail: format!(
-                    "{}, {} download, {} memory",
-                    release_label(disk),
-                    size_label(disk.size),
+                    "{media}, {} memory",
                     super::memory_label(offering.memory_default_mib),
                 ),
-                disk: ready_disk(disk, &cache),
+                disk: selected_disk,
             });
         }
         Ok(picks)
@@ -315,20 +361,43 @@ impl Core {
         Ok(compatible_disks(&cache, &index, &offering))
     }
 
+    fn firmware_offline(
+        &self,
+        engine: &str,
+        build: &origami_machine::Build,
+        verified: &mut std::collections::HashMap<String, bool>,
+    ) -> bool {
+        engine == "iris"
+            || build
+                .firmware
+                .iter()
+                .filter(|item| item.required)
+                .all(|item| {
+                    *verified.entry(item.kind.clone()).or_insert_with(|| {
+                        origami_machine::assets::firmware_cached(
+                            &item.kind,
+                            self.inner.config.cache_dir.as_deref(),
+                        )
+                    })
+                })
+    }
+
     /// Fetch one index for the chooser and match it against every installed engine.
     pub fn ready_catalogue(&self) -> CoreResult<Vec<ReadyOffering>> {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         let index = cache.index().map_err(CoreError::machine)?;
-        self.ready_catalogue_from(&cache, &index)
+        self.ready_catalogue_from(&cache, &index, false)
     }
 
     fn ready_catalogue_from(
         &self,
         cache: &ready::Cache,
         index: &[ready::Disk],
+        check_firmware: bool,
     ) -> CoreResult<Vec<ReadyOffering>> {
         let mut matches = Vec::new();
+        let mut verified = std::collections::HashMap::new();
         for (number, engine) in self.inner.engines.iter().enumerate() {
             let engine = engine.info().id;
             let machines = self.inner.describe(number)?;
@@ -342,6 +411,8 @@ impl Core {
                         engine: engine.clone(),
                         offering: build.id.to_string(),
                         disks,
+                        firmware_offline: check_firmware
+                            && self.firmware_offline(&engine, build, &mut verified),
                     });
                 }
             }
@@ -524,12 +595,15 @@ mod tests {
 
         let cache = ready::Cache::new(root.path().join("cache"));
         let index = [disk("ip30", &["octane"]), disk("ip24", &["indy"])];
-        let choices = core.ready_catalogue_from(&cache, &index).unwrap();
+        let choices = core.ready_catalogue_from(&cache, &index, false).unwrap();
         assert_eq!(choices.len(), 1);
         assert_eq!(choices[0].engine, "test");
         assert_eq!(choices[0].offering, "octane.1");
         assert_eq!(choices[0].disks.len(), 1);
-        assert!(core.ready_catalogue_from(&cache, &[]).unwrap().is_empty());
+        assert!(core
+            .ready_catalogue_from(&cache, &[], false)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -623,6 +697,39 @@ mod tests {
         assert!(!fits(&ip28, ("indigo2", "")));
     }
     #[test]
+    fn offline_picks_require_a_cached_named_disk() {
+        use origami_engine::fake::FakeEngine;
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let core = Core::new(
+            super::super::Config::new(root.path()),
+            vec![Arc::new(FakeEngine::second("iris", |_| {}))],
+            None,
+        )
+        .unwrap();
+        let cache = ready::Cache::new(root.path());
+        let disk = ready::Disk {
+            name: PICKS[0].disk_name.into(),
+            sha256: origami_machine::sha256_hex(b"x"),
+            ..disk("ip24", &["indy"])
+        };
+        let index = [disk];
+        assert!(core
+            .new_machine_picks_from(&cache, &index, false)
+            .unwrap()
+            .is_empty());
+        let folder = cache.dir_of(&index[0]);
+        std::fs::create_dir_all(&folder).unwrap();
+        let basename = index[0].name.rsplit('/').next().unwrap();
+        std::fs::write(folder.join(basename), b"x").unwrap();
+        let picks = core.new_machine_picks_from(&cache, &index, false).unwrap();
+        assert_eq!(picks.len(), 1);
+        assert_eq!(picks[0].disk.name, PICKS[0].disk_name);
+        assert!(picks[0].disk.cached);
+    }
+
+    #[test]
     fn picks_choose_their_release_and_edition_independent_of_index_order() {
         let indy = PICKS.iter().find(|p| p.offering == "indy.1").unwrap();
         let octane = PICKS.iter().find(|p| p.offering == "octane2.1").unwrap();
@@ -631,7 +738,10 @@ mod tests {
                 version: "5.3".into(),
                 ..disk("ip24", &["indy"])
             },
-            disk("ip24", &["indy"]),
+            ready::Disk {
+                name: indy.disk_name.into(),
+                ..disk("ip24", &["indy"])
+            },
         ];
         assert_eq!(
             indy.disk(&indy_disks, ("indy", "")).unwrap().version,
@@ -644,14 +754,19 @@ mod tests {
         let octane_disks = [
             base.clone(),
             ready::Disk {
+                games: vec!["Other game".into()],
+                name: "other.chd".into(),
+                ..base.clone()
+            },
+            ready::Disk {
                 games: vec!["Game".into()],
+                name: octane.disk_name.into(),
                 ..base
             },
         ];
-        assert!(!octane
-            .disk(&octane_disks, ("octane2", ""))
-            .unwrap()
-            .games
-            .is_empty());
+        assert_eq!(
+            octane.disk(&octane_disks, ("octane2", "")).unwrap().name,
+            octane.disk_name
+        );
     }
 }

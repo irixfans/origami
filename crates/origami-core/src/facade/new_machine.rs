@@ -183,10 +183,10 @@ impl Core {
 
 pub(super) fn machine_family(product: &str) -> &'static str {
     match product {
-        "indigo" | "indy" | "indigo2" => "Indy and Indigo2",
-        "o2" | "octane" | "octane2" => "O2 and Octane",
-        "fuel" | "tezro" => "Fuel and Tezro",
-        "altix" | "prism" => "Altix and Prism",
+        "indigo" | "indy" | "indigo2" | "indigo2-ip28" => "Indy and Indigo2",
+        "o2" | "o2plus" | "octane" | "octane2" => "O2 and Octane",
+        "fuel" | "tezro" | "tezro-rack" => "Fuel and Tezro",
+        product if product.starts_with("altix") || product == "prism" => "Altix and Prism",
         product if product.starts_with("origin") => "Origin servers",
         product if product.starts_with("onyx") => "Onyx graphics systems",
         _ => "Other machines",

@@ -125,6 +125,21 @@ fn cached_prom(root: &Path, prom: &Prom) -> Result<Option<PathBuf>> {
     }
 }
 
+/// Whether a verified firmware image is already available without a download.
+pub fn firmware_cached(kind: &str, cache: Option<&Path>) -> bool {
+    let Ok(manifest) = manifest() else {
+        return false;
+    };
+    let Ok(prom) = manifest.get(kind) else {
+        return false;
+    };
+    match cache {
+        Some(root) => cached_prom(root, prom),
+        None => cache_dir().and_then(|root| cached_prom(&root, prom)),
+    }
+    .is_ok_and(|path| path.is_some())
+}
+
 /// Download the registry's image of kind `kind`, or reuse a
 /// verified cached copy.
 pub fn acquire(kind: &str) -> Result<PathBuf> {

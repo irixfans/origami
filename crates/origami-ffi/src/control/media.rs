@@ -33,6 +33,13 @@ pub struct OrigamiReadyOffering {
     pub engine: String,
     pub offering: String,
     pub disks: Vec<OrigamiReadyDisk>,
+    pub firmware_offline: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiNewMachineMedia {
+    pub picks: Vec<OrigamiNewMachinePick>,
+    pub offerings: Vec<OrigamiReadyOffering>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -43,6 +50,30 @@ pub struct OrigamiNewMachinePick {
     pub title: String,
     pub detail: String,
     pub disk: OrigamiReadyDisk,
+}
+
+impl From<f::NewMachinePick> for OrigamiNewMachinePick {
+    fn from(pick: f::NewMachinePick) -> Self {
+        Self {
+            offering: pick.offering,
+            engine: pick.engine,
+            product: pick.product,
+            title: pick.title,
+            detail: pick.detail,
+            disk: pick.disk.into(),
+        }
+    }
+}
+
+impl From<f::ReadyOffering> for OrigamiReadyOffering {
+    fn from(entry: f::ReadyOffering) -> Self {
+        Self {
+            engine: entry.engine,
+            offering: entry.offering,
+            firmware_offline: entry.firmware_offline,
+            disks: entry.disks.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// A downloaded disk, listed in Preferences.
@@ -203,29 +234,25 @@ impl OrigamiCore {
             .core
             .ready_catalogue()?
             .into_iter()
-            .map(|entry| OrigamiReadyOffering {
-                engine: entry.engine,
-                offering: entry.offering,
-                disks: entry.disks.into_iter().map(Into::into).collect(),
-            })
+            .map(Into::into)
             .collect())
     }
 
-    /// Suggested machines with their preferred ready-made disks, off the UI thread.
     pub fn new_machine_picks(&self) -> Res<Vec<OrigamiNewMachinePick>> {
         Ok(self
             .core
             .new_machine_picks()?
             .into_iter()
-            .map(|pick| OrigamiNewMachinePick {
-                offering: pick.offering,
-                engine: pick.engine,
-                product: pick.product,
-                title: pick.title,
-                detail: pick.detail,
-                disk: pick.disk.into(),
-            })
+            .map(Into::into)
             .collect())
+    }
+
+    pub fn new_machine_media(&self, online: bool) -> Res<OrigamiNewMachineMedia> {
+        let media = self.core.new_machine_media(online)?;
+        Ok(OrigamiNewMachineMedia {
+            picks: media.picks.into_iter().map(Into::into).collect(),
+            offerings: media.offerings.into_iter().map(Into::into).collect(),
+        })
     }
 
     pub fn cached_disks(&self) -> Res<Vec<OrigamiCachedDisk>> {
