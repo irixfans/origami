@@ -152,6 +152,8 @@ pub struct OfferingSummary {
     pub product: String,
     /// The product's SGI name, such as `Origin 200`.
     pub product_label: String,
+    pub family: String,
+    pub search_terms: String,
     /// Whether a machine made with the defaults has a graphics head, as
     /// against a serial console only.
     pub has_display: bool,
@@ -546,6 +548,20 @@ impl Core {
                         continue;
                     }
                 };
+                let name = vocabulary::get();
+                let board = name
+                    .product(&o.product)
+                    .and_then(|p| p.board.as_deref())
+                    .unwrap_or("");
+                let graphics = o
+                    .graphics
+                    .iter()
+                    .flat_map(|g| &g.slots)
+                    .flat_map(|slot| &slot.families)
+                    .flat_map(|family| &family.products)
+                    .map(|product| product.product.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 let problem = android
                     .then(|| android_machines::launch_problem(engine, o))
                     .flatten();
@@ -581,7 +597,12 @@ impl Core {
                     label: origami_machine::listing::build_label(o),
                     engine: id.clone(),
                     product: o.product.clone(),
-                    product_label: vocabulary::get().product_label(&o.product).into(),
+                    product_label: name.product_label(&o.product).into(),
+                    family: super::new_machine::machine_family(&o.product).into(),
+                    search_terms: format!(
+                        "{} {} {} {} {} {}",
+                        o.product, o.processor, board, o.target, graphics, o.id
+                    ),
                     has_display,
                     runs_irix: vocabulary::get().runs_irix(&o.product),
                     nodes: o.nodes,

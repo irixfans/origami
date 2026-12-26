@@ -29,6 +29,10 @@ pub struct OrigamiOffering {
     /// Each accepted memory size and whether this host can run it now.
     #[uniffi(default = [])]
     pub memory_choices: Vec<OrigamiMemoryChoice>,
+    #[uniffi(default = "")]
+    pub family: String,
+    #[uniffi(default = "")]
+    pub search_terms: String,
 }
 
 mirror!(
@@ -99,6 +103,8 @@ impl From<f::OfferingSummary> for OrigamiOffering {
             topology: o.product.clone(),
             product: o.product,
             topology_name: o.product_label,
+            family: o.family,
+            search_terms: o.search_terms,
             has_display: o.has_display,
             runs_irix: o.runs_irix,
             nodes: o.nodes,
@@ -404,6 +410,10 @@ impl OrigamiCore {
     /// call it off the UI thread.
     pub fn catalogue(&self) -> Res<Vec<OrigamiOffering>> {
         Ok(self.core.catalogue()?.into_iter().map(Into::into).collect())
+    }
+
+    pub fn suggested_machine_name(&self, model: String) -> String {
+        self.core.suggested_machine_name(&model)
     }
 
     pub fn machine_name_problem(&self, name: String) -> Option<String> {

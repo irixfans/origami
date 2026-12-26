@@ -65,6 +65,19 @@ pub struct NewMachineCheck {
 }
 
 impl Core {
+    /// A starting name for a selection. Create reserves the chosen name independently.
+    pub fn suggested_machine_name(&self, model: &str) -> String {
+        if self.machine_name_problem(model).is_none() {
+            return model.to_owned();
+        }
+        let root = self.root();
+        let entries = std::fs::read_dir(root).map_or(0, |entries| entries.count());
+        (2..=entries.saturating_add(2))
+            .map(|n| format!("{model}-{n}"))
+            .find(|name| self.machine_name_problem(name).is_none())
+            .unwrap_or_else(|| model.to_owned())
+    }
+
     /// Check the form against the host's rules. Reads the library folder and
     /// the catalogue: off the UI thread.
     pub fn check_new_machine(&self, form: &NewMachineForm) -> CoreResult<NewMachineCheck> {
@@ -165,5 +178,17 @@ impl Core {
             problems,
             disks,
         })
+    }
+}
+
+pub(super) fn machine_family(product: &str) -> &'static str {
+    match product {
+        "indigo" | "indy" | "indigo2" => "Indy and Indigo2",
+        "o2" | "octane" | "octane2" => "O2 and Octane",
+        "fuel" | "tezro" => "Fuel and Tezro",
+        "altix" | "prism" => "Altix and Prism",
+        product if product.starts_with("origin") => "Origin servers",
+        product if product.starts_with("onyx") => "Onyx graphics systems",
+        _ => "Other machines",
     }
 }

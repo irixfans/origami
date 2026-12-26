@@ -2706,6 +2706,8 @@ mod engine_tests {
             engine: engine.into(),
             product: String::new(),
             product_label: String::new(),
+            family: String::new(),
+            search_terms: String::new(),
             has_display: false,
             runs_irix: true,
             nodes: 1,

@@ -35,6 +35,16 @@ pub struct OrigamiReadyOffering {
     pub disks: Vec<OrigamiReadyDisk>,
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiNewMachinePick {
+    pub offering: String,
+    pub engine: String,
+    pub product: String,
+    pub title: String,
+    pub detail: String,
+    pub disk: OrigamiReadyDisk,
+}
+
 /// A downloaded disk, listed in Preferences.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiCachedDisk {
@@ -197,6 +207,23 @@ impl OrigamiCore {
                 engine: entry.engine,
                 offering: entry.offering,
                 disks: entry.disks.into_iter().map(Into::into).collect(),
+            })
+            .collect())
+    }
+
+    /// Suggested machines with their preferred ready-made disks, off the UI thread.
+    pub fn new_machine_picks(&self) -> Res<Vec<OrigamiNewMachinePick>> {
+        Ok(self
+            .core
+            .new_machine_picks()?
+            .into_iter()
+            .map(|pick| OrigamiNewMachinePick {
+                offering: pick.offering,
+                engine: pick.engine,
+                product: pick.product,
+                title: pick.title,
+                detail: pick.detail,
+                disk: pick.disk.into(),
             })
             .collect())
     }

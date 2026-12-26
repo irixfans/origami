@@ -1,6 +1,6 @@
 //! Ready-made disks: which ones fit a machine, and the download behind Create.
 
-use super::core::Core;
+use super::core::{Core, FirmwareSource};
 use super::disks::{free_space, size_label};
 use super::error::{CoreError, CoreResult, ErrorKind};
 use super::operation::Control;
@@ -21,6 +21,41 @@ pub struct ReadyDisk {
     pub label: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewMachinePick {
+    pub offering: String,
+    pub engine: String,
+    pub product: String,
+    pub title: String,
+    pub detail: String,
+    pub disk: ReadyDisk,
+}
+
+struct Pick {
+    offering: &'static str,
+    engine: &'static str,
+    title: &'static str,
+    release: &'static str,
+    games: bool,
+}
+
+const PICKS: [Pick; 2] = [
+    Pick {
+        offering: "indy.1",
+        engine: "iris",
+        title: "Indy: See an SGI desktop",
+        release: "6.5.22",
+        games: false,
+    },
+    Pick {
+        offering: "octane2.1",
+        engine: "qemu",
+        title: "Octane2: 3D graphics and games",
+        release: "6.5.30",
+        games: true,
+    },
+];
+
 /// Compatible ready-made disks for one engine and configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadyOffering {
@@ -37,6 +72,15 @@ pub struct CachedDisk {
     /// What to call it, such as `IRIX 6.5.22 (ip30-uber-05d2f7a8.chd)`.
     pub label: String,
     pub bytes: u64,
+}
+
+impl Pick {
+    fn disk<'a>(&self, disks: &'a [ready::Disk], machine: (&str, &str)) -> Option<&'a ready::Disk> {
+        disks.iter().find(|disk| {
+            let has_games = !disk.games.is_empty();
+            disk.version == self.release && self.games == has_games && fits(disk, machine)
+        })
+    }
 }
 
 /// Whether `disk` is for a machine of this product with this processor.
@@ -72,6 +116,17 @@ fn ready_label(d: &ready::Disk, cached: bool) -> String {
         size_label(d.size),
         if cached { ", downloaded" } else { "" }
     )
+}
+
+fn ready_disk(disk: &ready::Disk, cache: &ready::Cache) -> ReadyDisk {
+    let cached = cache.cached_path(disk).is_some();
+    ReadyDisk {
+        name: disk.name.clone(),
+        version: disk.version.clone(),
+        bytes: disk.size,
+        cached,
+        label: ready_label(disk, cached),
+    }
 }
 
 /// The Preferences label, such as `IRIX 6.5.22 (ip30-uber-05d2f7a8.chd)`.
@@ -189,20 +244,49 @@ fn compatible_disks(
     index
         .iter()
         .filter(|d| fits(d, (&build.product, &build.processor.id)))
-        .map(|d| {
-            let cached = cache.cached_path(d).is_some();
-            ReadyDisk {
-                name: d.name.clone(),
-                version: d.version.clone(),
-                bytes: d.size,
-                cached,
-                label: ready_label(d, cached),
-            }
-        })
+        .map(|d| ready_disk(d, cache))
         .collect()
 }
 
 impl Core {
+    /// Suggested machines with verified catalogue entries for their preferred disks.
+    pub fn new_machine_picks(&self) -> CoreResult<Vec<NewMachinePick>> {
+        let catalogue = self.catalogue()?;
+        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
+            .map_err(CoreError::machine)?;
+        let disks = cache.index().map_err(CoreError::machine)?;
+        let mut picks = Vec::new();
+        for pick in &PICKS {
+            let Some(offering) = catalogue.iter().find(|o| {
+                o.id == pick.offering
+                    && o.engine == pick.engine
+                    && o.firmware != FirmwareSource::UserSupplied
+            }) else {
+                continue;
+            };
+            let (_, build) = self
+                .inner
+                .find_offering(&offering.id, Some(&offering.engine))?;
+            let Some(disk) = pick.disk(&disks, (&build.product, &build.processor.id)) else {
+                continue;
+            };
+            picks.push(NewMachinePick {
+                offering: offering.id.clone(),
+                engine: offering.engine.clone(),
+                product: offering.product.clone(),
+                title: pick.title.into(),
+                detail: format!(
+                    "{}, {} download, {} memory",
+                    release_label(disk),
+                    size_label(disk.size),
+                    super::memory_label(offering.memory_default_mib),
+                ),
+                disk: ready_disk(disk, &cache),
+            });
+        }
+        Ok(picks)
+    }
+
     /// The disks for the offering, in the server's order. Asks the server, so
     /// not on a UI thread; the last list is used when it cannot be reached,
     /// and an error says there is none.
@@ -537,5 +621,37 @@ mod tests {
         let ip28 = disk("ip28", &["indigo2"]);
         assert!(fits(&ip28, ("indigo2-ip28", "")));
         assert!(!fits(&ip28, ("indigo2", "")));
+    }
+    #[test]
+    fn picks_choose_their_release_and_edition_independent_of_index_order() {
+        let indy = PICKS.iter().find(|p| p.offering == "indy.1").unwrap();
+        let octane = PICKS.iter().find(|p| p.offering == "octane2.1").unwrap();
+        let indy_disks = [
+            ready::Disk {
+                version: "5.3".into(),
+                ..disk("ip24", &["indy"])
+            },
+            disk("ip24", &["indy"]),
+        ];
+        assert_eq!(
+            indy.disk(&indy_disks, ("indy", "")).unwrap().version,
+            "6.5.22"
+        );
+        let base = ready::Disk {
+            version: "6.5.30".into(),
+            ..disk("ip30", &["octane2"])
+        };
+        let octane_disks = [
+            base.clone(),
+            ready::Disk {
+                games: vec!["Game".into()],
+                ..base
+            },
+        ];
+        assert!(!octane
+            .disk(&octane_disks, ("octane2", ""))
+            .unwrap()
+            .games
+            .is_empty());
     }
 }
