@@ -18,6 +18,8 @@ Fixes:
   any of it, and names `share add` and `drive attach`. It typed until the
   client gave up.
 - `guest cp --via cdrom` on a machine with no CD drive says how to add one.
+- `guest cp --via cdrom` waits longer for a larger file, and leaves the disc in
+  the drive when the copy does not finish. It gave a 98 MB file 60 seconds.
 
 ## 0.9.0 - 2026-12-26
 

@@ -1023,17 +1023,16 @@ impl Host {
                 origami_media::iso9660::build_from_dir(&stage_dir, "ORIGAMI_CP", BufWriter::new(f))
             })
             .map_err(|e| Reply::err(ErrorKind::Io, format!("build cdrom payload: {e}")))?;
+        let (_line, mut sess) = self.guest_lease(&params.line, params.take_lease)?;
         self.session
             .media(&drive, Some(&iso_path))
             .map_err(engine_error)?;
         let (crc, bytes) = origami_media::cksum::cksum_bytes(data);
-        let res = (|| -> Result<serde_json::Value, Reply> {
-            let (_line, mut sess) = self.guest_lease(&params.line, params.take_lease)?;
-            let parent_stmt = mkdir_parent_stmt(remote_path);
-            let q_dst = sh_quote(remote_path);
-            // IRIX's mediad mounts the disc on /CDROM itself, a few seconds after it
-            // arrives, and the drive stays locked until the disc is ejected.
-            let script = format!(
+        let parent_stmt = mkdir_parent_stmt(remote_path);
+        let q_dst = sh_quote(remote_path);
+        // IRIX's mediad mounts the disc on /CDROM itself, a few seconds after it
+        // arrives, and the drive stays locked until the disc is ejected.
+        let script = format!(
                 "_mp=/tmp/.origami-cd; _at=; _n=0\n\
                  mkdir -p \"$_mp\"\n\
                  while [ -z \"$_at\" ] && [ $_n -lt 10 ]; do\n\
@@ -1055,29 +1054,34 @@ impl Host {
                  [ \"$_rc\" -eq 0 ] || exit \"$_rc\"\n\
                  cksum {q_dst}\n"
             );
-            let out = crate::guest::exec(&mut sess, &script, opts, Duration::from_secs(60))
-                .map_err(|e| e.into_reply())?;
-            if out.exit_code != 0 {
-                return Err(Reply::err(
-                    ErrorKind::Engine,
-                    format!(
-                        "cdrom copy failed in guest (rc={}): {}",
-                        out.exit_code,
-                        out.stdout.trim()
-                    ),
-                ));
+        // A script cut short may still be copying, so only a finished one gives up the disc.
+        let limit = crate::client::cd_script_limit(bytes);
+        let out = crate::guest::exec(&mut sess, &script, opts, limit).map_err(|e| {
+            let mut reply = e.into_reply();
+            if let Some(error) = &mut reply.error {
+                error.push_str(&format!("; the disc is left in {drive}"));
             }
-            verify_remote_cksum(&out.stdout, crc, bytes, remote_path)?;
-            Ok(json!({
-                "path": remote_path,
-                "transport": "cdrom",
-                "drive": drive,
-                "bytes": bytes,
-                "crc": crc,
-            }))
-        })();
+            reply
+        })?;
         let _ = self.session.media(&drive, None);
-        res
+        if out.exit_code != 0 {
+            return Err(Reply::err(
+                ErrorKind::Engine,
+                format!(
+                    "cdrom copy failed in guest (rc={}): {}",
+                    out.exit_code,
+                    out.stdout.trim()
+                ),
+            ));
+        }
+        verify_remote_cksum(&out.stdout, crc, bytes, remote_path)?;
+        Ok(json!({
+            "path": remote_path,
+            "transport": "cdrom",
+            "drive": drive,
+            "bytes": bytes,
+            "crc": crc,
+        }))
     }
 
     fn guest_put_tape(&self, data: &[u8], remote_path: &str) -> Result<serde_json::Value, Reply> {
@@ -2412,6 +2416,64 @@ mod multi_uart_tests {
             error.contains("stop the machine, then add one with `origami drive attach"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_cdrom_copy_cut_short_leaves_the_disc_in() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        std::fs::create_dir_all(dir.path().join("logs")).unwrap();
+        let sock = dir.path().join("a.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        // A PROM prompt fails the guest script at once.
+        std::thread::spawn(move || {
+            let (mut console, _) = listener.accept().unwrap();
+            console.write_all(b"\r\n>> ").unwrap();
+            let _ = std::io::copy(&mut console, &mut std::io::sink());
+        });
+        let (link, tail) = Link::new_for_line(dir.path(), "a", true);
+        let (broker, writer) = Broker::new(Config::default(), &tail, LinkSink(link.clone()));
+        link.set_writer(writer);
+        link.set_socket(sock);
+        let line = SerialLineSpec {
+            name: "a".into(),
+            primary: true,
+            broker,
+            link,
+        };
+        let engine = FakeEngine::new();
+        let plan = LaunchPlan::new(
+            "fake",
+            dir.path().to_path_buf(),
+            json!({"removable": ["cd"]}),
+        );
+        let session = engine.launch(plan, Arc::new(|_| {})).unwrap();
+        let host = Host::with_lines(
+            "fake",
+            dir.path(),
+            dir.path(),
+            false,
+            session,
+            vec![line],
+            vec!["cd".into()],
+        );
+
+        let params = GuestFileParams {
+            path: "/tmp/f".into(),
+            via: "cdrom".into(),
+            line: String::new(),
+            user: None,
+            password: None,
+            take_lease: false,
+        };
+        let error = host
+            .guest_put_file(params, &mut std::io::Cursor::new(b"x"))
+            .unwrap_err()
+            .error
+            .unwrap();
+        assert!(error.contains("the disc is left in cd"), "{error}");
+        let changes = engine.sessions()[0].media_changes();
+        assert!(matches!(changes.as_slice(), [(_, Some(_))]), "{changes:?}");
     }
 
     #[test]

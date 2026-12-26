@@ -566,6 +566,19 @@ pub fn guest_exec(
 /// How long the client waits for a copy to the guest to be answered.
 pub(crate) const CP_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// The slowest copy off a CD to wait for, in bytes a second: an emulated O2 does 3 MB/s.
+const CD_COPY_RATE: u64 = 500_000;
+
+/// How long the guest has to mount a CD, copy `bytes` off it and check them.
+pub(crate) fn cd_script_limit(bytes: u64) -> Duration {
+    Duration::from_secs(60 + bytes / CD_COPY_RATE)
+}
+
+/// [`CP_TIMEOUT`], longer by the time `bytes` take to copy.
+fn cp_wait(bytes: u64) -> Duration {
+    CP_TIMEOUT + Duration::from_secs(bytes / CD_COPY_RATE)
+}
+
 /// Push a local file to a guest path via `PUT /v1/guest/files`.
 pub fn guest_cp_put(
     dir: &Path,
@@ -576,13 +589,16 @@ pub fn guest_cp_put(
     take_lease: bool,
 ) -> Result<serde_json::Value> {
     // Opening a directory succeeds; only its metadata tells.
-    let mut file = std::fs::File::open(local_path)
-        .and_then(|file| match file.metadata()?.is_dir() {
-            true => Err(std::io::ErrorKind::IsADirectory.into()),
-            false => Ok(file),
+    let (mut file, len) = std::fs::File::open(local_path)
+        .and_then(|file| {
+            let meta = file.metadata()?;
+            match meta.is_dir() {
+                true => Err(std::io::ErrorKind::IsADirectory.into()),
+                false => Ok((file, meta.len())),
+            }
         })
         .map_err(|e| local_error("read", local_path, e))?;
-    let mut client = guest_client(dir, CP_TIMEOUT)?;
+    let mut client = guest_client(dir, cp_wait(len))?;
     client
         .guest_put_file(remote_path, via, line, take_lease, None, None, &mut file)
         .map_err(|e| format!("guest cp: {e}").into())
@@ -1350,6 +1366,14 @@ mod gdb_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_larger_file_gets_longer_to_copy_and_the_client_outwaits_the_guest() {
+        // A 98 MB file gets at least the 98 s it needs at 1 MB/s.
+        let bytes = 98_000_000;
+        assert!(cd_script_limit(bytes) >= Duration::from_secs(60 + 98));
+        assert!(cp_wait(bytes) >= cd_script_limit(bytes) + Duration::from_secs(60));
+    }
 
     #[test]
     fn a_local_file_error_in_guest_cp_names_the_path() {
