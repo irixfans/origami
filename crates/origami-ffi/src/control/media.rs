@@ -16,6 +16,25 @@ pub struct OrigamiReadyDisk {
     pub label: String,
 }
 
+impl From<f::ReadyDisk> for OrigamiReadyDisk {
+    fn from(disk: f::ReadyDisk) -> Self {
+        Self {
+            name: disk.name,
+            version: disk.version,
+            bytes: disk.bytes,
+            cached: disk.cached,
+            label: disk.label,
+        }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiReadyOffering {
+    pub engine: String,
+    pub offering: String,
+    pub disks: Vec<OrigamiReadyDisk>,
+}
+
 /// A downloaded disk, listed in Preferences.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiCachedDisk {
@@ -165,12 +184,19 @@ impl OrigamiCore {
             .core
             .ready_disks_for(&offering, engine.as_deref())?
             .into_iter()
-            .map(|d| OrigamiReadyDisk {
-                name: d.name,
-                version: d.version,
-                bytes: d.bytes,
-                cached: d.cached,
-                label: d.label,
+            .map(Into::into)
+            .collect())
+    }
+
+    pub fn ready_catalogue(&self) -> Res<Vec<OrigamiReadyOffering>> {
+        Ok(self
+            .core
+            .ready_catalogue()?
+            .into_iter()
+            .map(|entry| OrigamiReadyOffering {
+                engine: entry.engine,
+                offering: entry.offering,
+                disks: entry.disks.into_iter().map(Into::into).collect(),
             })
             .collect())
     }

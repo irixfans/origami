@@ -1519,7 +1519,7 @@ impl CoreInner {
         self.root.read().unwrap().clone()
     }
 
-    fn describe(&self, index: usize) -> CoreResult<Arc<Description>> {
+    pub(super) fn describe(&self, index: usize) -> CoreResult<Arc<Description>> {
         let mut cache = self.descriptions.lock().unwrap();
         if let Some(found) = &cache[index] {
             return Ok(found.clone());

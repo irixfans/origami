@@ -21,6 +21,14 @@ pub struct ReadyDisk {
     pub label: String,
 }
 
+/// Compatible ready-made disks for one engine and configuration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadyOffering {
+    pub engine: String,
+    pub offering: String,
+    pub disks: Vec<ReadyDisk>,
+}
+
 /// A downloaded disk, for Preferences.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CachedDisk {
@@ -173,6 +181,27 @@ pub(crate) fn acquire(
     Ok((path, held, disk.sha256))
 }
 
+fn compatible_disks(
+    cache: &ready::Cache,
+    index: &[ready::Disk],
+    build: &origami_machine::Build,
+) -> Vec<ReadyDisk> {
+    index
+        .iter()
+        .filter(|d| fits(d, (&build.product, &build.processor.id)))
+        .map(|d| {
+            let cached = cache.cached_path(d).is_some();
+            ReadyDisk {
+                name: d.name.clone(),
+                version: d.version.clone(),
+                bytes: d.size,
+                cached,
+                label: ready_label(d, cached),
+            }
+        })
+        .collect()
+}
+
 impl Core {
     /// The disks for the offering, in the server's order. Asks the server, so
     /// not on a UI thread; the last list is used when it cannot be reached,
@@ -198,21 +227,42 @@ impl Core {
         let (_, offering) = self.inner.find_offering(offering, engine)?;
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
-        Ok(index(&cache)
-            .map_err(CoreError::machine)?
-            .iter()
-            .filter(|d| fits(d, (&offering.product, &offering.processor.id)))
-            .map(|d| {
-                let cached = cache.cached_path(d).is_some();
-                ReadyDisk {
-                    name: d.name.clone(),
-                    version: d.version.clone(),
-                    bytes: d.size,
-                    cached,
-                    label: ready_label(d, cached),
+        let index = index(&cache).map_err(CoreError::machine)?;
+        Ok(compatible_disks(&cache, &index, &offering))
+    }
+
+    /// Fetch one index for the chooser and match it against every installed engine.
+    pub fn ready_catalogue(&self) -> CoreResult<Vec<ReadyOffering>> {
+        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
+            .map_err(CoreError::machine)?;
+        let index = cache.index().map_err(CoreError::machine)?;
+        self.ready_catalogue_from(&cache, &index)
+    }
+
+    fn ready_catalogue_from(
+        &self,
+        cache: &ready::Cache,
+        index: &[ready::Disk],
+    ) -> CoreResult<Vec<ReadyOffering>> {
+        let mut matches = Vec::new();
+        for (number, engine) in self.inner.engines.iter().enumerate() {
+            let engine = engine.info().id;
+            let machines = self.inner.describe(number)?;
+            for build in &machines.builds {
+                if origami_machine::vocabulary::get().unlisted(&build.product) {
+                    continue;
                 }
-            })
-            .collect())
+                let disks = compatible_disks(cache, index, build);
+                if !disks.is_empty() {
+                    matches.push(ReadyOffering {
+                        engine: engine.clone(),
+                        offering: build.id.to_string(),
+                        disks,
+                    });
+                }
+            }
+        }
+        Ok(matches)
     }
 
     pub fn cached_disks(&self) -> CoreResult<Vec<CachedDisk>> {
@@ -349,23 +399,53 @@ mod tests {
             None,
         )
         .unwrap();
+        let index: Vec<_> = ["ip12", "ip20"]
+            .into_iter()
+            .map(|board| ready::Disk {
+                name: format!("{board}.chd"),
+                ..disk(board, &["indigo"])
+            })
+            .collect();
         for (engine, expected) in [("first", "ip12"), ("second", "ip20")] {
             let choices = core
-                .ready_disks_from("indigo.1", Some(engine), |_| {
-                    Ok(["ip12", "ip20"]
-                        .into_iter()
-                        .map(|board| ready::Disk {
-                            name: format!("{board}.chd"),
-                            ..disk(board, &["indigo"])
-                        })
-                        .collect())
-                })
+                .ready_disks_from("indigo.1", Some(engine), |_| Ok(index.clone()))
                 .unwrap();
-            assert_eq!(
-                choices.iter().map(|disk| &disk.name).collect::<Vec<_>>(),
-                [&format!("{expected}.chd")]
-            );
+            assert_eq!(choices.len(), 1);
+            assert_eq!(choices[0].name, format!("{expected}.chd"));
         }
+    }
+
+    #[test]
+    fn ready_catalogue_returns_only_configurations_with_a_compatible_disk() {
+        use origami_engine::fake::FakeEngine;
+        use std::sync::Arc;
+        let root = tempfile::tempdir().unwrap();
+        let tested = FakeEngine::second("test", |description| {
+            description.builds.truncate(1);
+            let build = &mut description.builds[0];
+            build.product = "octane".into();
+            build.id.product = build.product.clone();
+        });
+        let core = Core::new(
+            super::super::Config::new(root.path()),
+            vec![
+                Arc::new(tested),
+                Arc::new(FakeEngine::second("other", |description| {
+                    description.builds.truncate(1);
+                })),
+            ],
+            None,
+        )
+        .unwrap();
+
+        let cache = ready::Cache::new(root.path().join("cache"));
+        let index = [disk("ip30", &["octane"]), disk("ip24", &["indy"])];
+        let choices = core.ready_catalogue_from(&cache, &index).unwrap();
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].engine, "test");
+        assert_eq!(choices[0].offering, "octane.1");
+        assert_eq!(choices[0].disks.len(), 1);
+        assert!(core.ready_catalogue_from(&cache, &[]).unwrap().is_empty());
     }
 
     #[test]
