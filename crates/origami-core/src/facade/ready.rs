@@ -67,6 +67,11 @@ pub struct NewMachineMedia {
     pub offerings: Vec<ReadyOffering>,
 }
 
+pub struct ReadyRefresh<T> {
+    pub entries: Vec<T>,
+    pub fetched: bool,
+}
+
 /// Compatible ready-made disks for one engine and configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadyOffering {
@@ -268,6 +273,54 @@ impl Core {
         self.new_machine_picks_from(&cache, &disks, true)
     }
 
+    /// Refresh recommendations, restricting a cached index to usable offline media.
+    pub fn chooser_picks(&self) -> CoreResult<ReadyRefresh<NewMachinePick>> {
+        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
+            .map_err(CoreError::machine)?;
+        let refresh = cache.refresh_index().map_err(CoreError::machine)?;
+        Ok(ReadyRefresh {
+            entries: self.new_machine_picks_from(&cache, &refresh.disks, refresh.fetched)?,
+            fetched: refresh.fetched,
+        })
+    }
+
+    /// Refresh the disks the New Machine form can use for this configuration.
+    pub fn chooser_disks(
+        &self,
+        offering: &str,
+        engine: &str,
+        boot_prom: Option<&std::path::Path>,
+    ) -> CoreResult<ReadyRefresh<ReadyDisk>> {
+        let (_, build) = self.inner.find_offering(offering, Some(engine))?;
+        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
+            .map_err(CoreError::machine)?;
+        let refresh = cache.refresh_index().map_err(CoreError::machine)?;
+        Ok(self.chooser_disks_from(&cache, refresh, engine, &build, boot_prom))
+    }
+
+    fn chooser_disks_from(
+        &self,
+        cache: &ready::Cache,
+        refresh: ready::IndexRefresh,
+        engine: &str,
+        build: &origami_machine::Build,
+        boot_prom: Option<&std::path::Path>,
+    ) -> ReadyRefresh<ReadyDisk> {
+        let mut entries = compatible_disks(cache, &refresh.disks, build);
+        if !refresh.fetched {
+            entries.retain(|disk| disk.cached);
+            if !entries.is_empty()
+                && !self.firmware_offline(engine, build, boot_prom, &mut Default::default())
+            {
+                entries.clear();
+            }
+        }
+        ReadyRefresh {
+            entries,
+            fetched: refresh.fetched,
+        }
+    }
+
     /// Read one index for the recommended picks and the full machine list.
     pub fn new_machine_media(&self, online: bool) -> CoreResult<NewMachineMedia> {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
@@ -313,7 +366,7 @@ impl Core {
             let selected_disk = ready_disk(disk, cache);
             if !online
                 && (!selected_disk.cached
-                    || !self.firmware_offline(&offering.engine, &build, &mut verified))
+                    || !self.firmware_offline(&offering.engine, &build, None, &mut verified))
             {
                 continue;
             }
@@ -373,6 +426,7 @@ impl Core {
         &self,
         engine: &str,
         build: &origami_machine::Build,
+        boot_prom: Option<&std::path::Path>,
         verified: &mut std::collections::HashMap<String, bool>,
     ) -> bool {
         engine == "iris"
@@ -381,6 +435,9 @@ impl Core {
                 .iter()
                 .filter(|item| item.required)
                 .all(|item| {
+                    if item.name == "boot-prom" && boot_prom.is_some_and(|path| path.is_file()) {
+                        return true;
+                    }
                     *verified.entry(item.kind.clone()).or_insert_with(|| {
                         origami_machine::assets::firmware_cached(
                             &item.kind,
@@ -420,7 +477,7 @@ impl Core {
                         offering: build.id.to_string(),
                         disks,
                         firmware_offline: check_firmware
-                            && self.firmware_offline(&engine, build, &mut verified),
+                            && self.firmware_offline(&engine, build, None, &mut verified),
                     });
                 }
             }
@@ -718,6 +775,74 @@ mod tests {
                 [("qemu", "octane2.1"), ("iris", "indy.1")]
             );
         }
+    }
+
+    #[test]
+    fn desktop_offline_disks_require_cached_media_and_configuration_firmware() {
+        use origami_engine::{fake::FakeEngine, Engine};
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let engine = Arc::new(FakeEngine::second("qemu", |_| {}));
+        let mut build = engine.describe().unwrap().builds[0].clone();
+        build.product = "octane2".into();
+        build.firmware = vec![origami_machine::describe::Firmware {
+            name: "boot-prom".into(),
+            kind: "ip30-prom".into(),
+            required: true,
+            size: None,
+            property: None,
+        }];
+        let mut config = super::super::Config::new(root.path());
+        config.cache_dir = Some(root.path().into());
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let cache = ready::Cache::new(root.path());
+        let cached = ready::Disk {
+            name: "irix/cached.chd".into(),
+            sha256: origami_machine::sha256_hex(b"x"),
+            ..disk("ip30", &["octane2"])
+        };
+        let missing = ready::Disk {
+            name: "irix/missing.chd".into(),
+            sha256: origami_machine::sha256_hex(b"y"),
+            ..cached.clone()
+        };
+        let folder = cache.dir_of(&cached);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("cached.chd"), b"x").unwrap();
+        let index = |fetched| ready::IndexRefresh {
+            disks: vec![missing.clone(), cached.clone()],
+            fetched,
+        };
+        let available = |build: &origami_machine::Build, boot_prom: Option<&std::path::Path>| {
+            core.chooser_disks_from(&cache, index(false), "qemu", build, boot_prom)
+        };
+        assert!(available(&build, None).entries.is_empty());
+        assert_eq!(
+            core.chooser_disks_from(&cache, index(true), "qemu", &build, None)
+                .entries
+                .len(),
+            2
+        );
+
+        let prom = root.path().join("supplied.rom");
+        std::fs::write(&prom, b"firmware fixture").unwrap();
+        let result = available(&build, Some(prom.as_path()));
+        assert!(!result.fetched);
+        assert_eq!(
+            result
+                .entries
+                .iter()
+                .map(|disk| disk.name.as_str())
+                .collect::<Vec<_>>(),
+            ["irix/cached.chd"]
+        );
+        assert!(result.entries[0].cached);
+
+        build.firmware[0].name = "io-prom".into();
+        assert!(available(&build, Some(prom.as_path())).entries.is_empty());
+        let iris = core.chooser_disks_from(&cache, index(false), "iris", &build, None);
+        assert_eq!(iris.entries.len(), 1);
     }
 
     #[test]

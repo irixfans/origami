@@ -35,6 +35,13 @@ fn games_of<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<S
     Ok(serde_json::from_value(contents["games"].clone()).unwrap_or_default())
 }
 
+#[derive(Debug)]
+pub struct IndexRefresh {
+    pub disks: Vec<Disk>,
+    /// False when the fetch failed and the saved list was used.
+    pub fetched: bool,
+}
+
 #[derive(Deserialize)]
 struct Index {
     format: u32,
@@ -100,6 +107,10 @@ impl Cache {
         )
     }
     pub fn index(&self) -> Result<Vec<Disk>> {
+        Ok(self.refresh_index()?.disks)
+    }
+
+    pub fn refresh_index(&self) -> Result<IndexRefresh> {
         let base = manifest()?.base_url;
         let fetched = https_agent(Some(std::time::Duration::from_secs(20)))
             .get(&format!("{base}disks/index.json"))
@@ -109,20 +120,26 @@ impl Cache {
         self.index_from_fetch(&base, fetched)
     }
 
-    fn index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<Vec<Disk>> {
+    fn index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<IndexRefresh> {
         let text = match fetched {
             Ok(text) => text,
             Err(fetch_error) => {
-                return self.cached_index().map_err(|cache_error| {
-                    if cache_error
-                        .downcast_ref::<std::io::Error>()
-                        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                    {
-                        fetch_error
-                    } else {
-                        cache_error
-                    }
-                });
+                return self
+                    .cached_index()
+                    .map(|disks| IndexRefresh {
+                        disks,
+                        fetched: false,
+                    })
+                    .map_err(|cache_error| {
+                        if cache_error
+                            .downcast_ref::<std::io::Error>()
+                            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                        {
+                            fetch_error
+                        } else {
+                            cache_error
+                        }
+                    });
             }
         };
         let disks = parse(&text, base)?;
@@ -131,7 +148,10 @@ impl Cache {
         temp.write_all(text.as_bytes())?;
         temp.persist(self.root.join("index.json"))
             .map_err(|e| e.error)?;
-        Ok(disks)
+        Ok(IndexRefresh {
+            disks,
+            fetched: true,
+        })
     }
     pub fn dir_of(&self, disk: &Disk) -> PathBuf {
         self.root.join(&disk.sha256)
@@ -580,10 +600,15 @@ mod tests {
         std::fs::create_dir_all(&cache.root).unwrap();
         let path = cache.root.join("index.json");
         std::fs::write(&path, r#"{"format":1,"disks":[]}"#).unwrap();
-        assert!(cache
+        let offline = cache
             .index_from_fetch(BASE, Err("network unavailable".into()))
-            .unwrap()
-            .is_empty());
+            .unwrap();
+        assert!(offline.disks.is_empty());
+        assert!(!offline.fetched);
+        let online = cache
+            .index_from_fetch(BASE, Ok(r#"{"format":1,"disks":[]}"#.into()))
+            .unwrap();
+        assert!(online.fetched);
         std::fs::write(&path, "invalid json").unwrap();
         let error = cache
             .index_from_fetch(BASE, Err("network unavailable".into()))

@@ -52,6 +52,18 @@ pub struct OrigamiNewMachinePick {
     pub disk: OrigamiReadyDisk,
 }
 
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiReadyDiskRefresh {
+    pub entries: Vec<OrigamiReadyDisk>,
+    pub fetched: bool,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiMachinePickRefresh {
+    pub entries: Vec<OrigamiNewMachinePick>,
+    pub fetched: bool,
+}
+
 impl From<f::NewMachinePick> for OrigamiNewMachinePick {
     fn from(pick: f::NewMachinePick) -> Self {
         Self {
@@ -245,6 +257,31 @@ impl OrigamiCore {
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+
+    pub fn chooser_disks(
+        &self,
+        offering: String,
+        engine: String,
+        boot_prom: Option<String>,
+    ) -> Res<OrigamiReadyDiskRefresh> {
+        let refresh = self.core.chooser_disks(
+            &offering,
+            &engine,
+            boot_prom.as_deref().map(std::path::Path::new),
+        )?;
+        Ok(OrigamiReadyDiskRefresh {
+            entries: refresh.entries.into_iter().map(Into::into).collect(),
+            fetched: refresh.fetched,
+        })
+    }
+
+    pub fn chooser_picks(&self) -> Res<OrigamiMachinePickRefresh> {
+        let refresh = self.core.chooser_picks()?;
+        Ok(OrigamiMachinePickRefresh {
+            entries: refresh.entries.into_iter().map(Into::into).collect(),
+            fetched: refresh.fetched,
+        })
     }
 
     pub fn new_machine_media(&self, online: bool) -> Res<OrigamiNewMachineMedia> {
