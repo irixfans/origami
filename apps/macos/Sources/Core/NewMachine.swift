@@ -26,17 +26,27 @@ enum DiskChoice: Int, CaseIterable, Identifiable {
 @MainActor
 final class NewMachineModel: ObservableObject {
     @Published private(set) var offerings: [OrigamiOffering] = []
+    @Published private(set) var picks: [OrigamiNewMachinePick] = []
+    private var loadingPicks = false
+    private var preferredDisk: String?
+    private var suggestedName = ""
+    private var selecting = false
+    private var selectedByPerson = false
     @Published var selected = 0 {
         didSet {
+            guard selected != oldValue, !selecting else { return }
             // A PROM fits one model, so another choice asks again.
-            if selected != oldValue { bootProm = nil }
-            loadReady(); refreshIdentity()
+            bootProm = nil
+            selectedByPerson = true
+            preferredDisk = nil
+            loadReady()
+            refreshIdentity()
         }
     }
     /// The engine the machine will run on. It is always explicit; the catalogue's first engine until the person picks.
     @Published var engine: String? {
         didSet {
-            guard offerings.indices.contains(selected), offerings[selected].engine != engine else { return }
+            guard !selecting, offerings.indices.contains(selected), offerings[selected].engine != engine else { return }
             // Keep the model when the new engine offers it; otherwise take that engine's first.
             let id = offerings[selected].id
             selected = offerings.firstIndex { $0.engine == engine && $0.id == id } ?? offerings.firstIndex { $0.engine == engine } ?? selected
@@ -64,6 +74,9 @@ final class NewMachineModel: ObservableObject {
     /// The ready-made disks that fit the model, and the one picked.
     @Published private(set) var readyDisks: [OrigamiReadyDisk] = []
     @Published var readyPick = 0
+    @Published private(set) var readyProblem: String?
+    @Published private(set) var readyLoading = false
+    @Published var diskExpanded = false
     private var asked = 0
     /// Open the Install IRIX assistant on the new machine; offered only with an empty disk.
     @Published var installAfter = true
@@ -78,12 +91,16 @@ final class NewMachineModel: ObservableObject {
     @Published private(set) var creating = false
     @Published private(set) var loading = true
     private let app: AppModel
+    private let readyLookup: @Sendable (OrigamiCore, String, String) throws -> [OrigamiReadyDisk]
     /// The boot PROM file the person picked, for a model whose PROM nobody can download.
     @Published var bootProm: String?
     var needsProm: Bool { offerings.indices.contains(selected) && offerings[selected].firmware == .userSupplied }
 
-    init(app: AppModel) {
+    init(app: AppModel, readyLookup: @escaping @Sendable (OrigamiCore, String, String) throws -> [OrigamiReadyDisk] = {
+        try $0.readyDisksFor(offering: $1, engine: $2)
+    }) {
         self.app = app
+        self.readyLookup = readyLookup
         image = ImageChoice(core: { app.host?.core }, machine: nil)
         // The Create button depends on the image, which is its own object.
         imageChanges = image.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -100,19 +117,67 @@ final class NewMachineModel: ObservableObject {
 
     /// The sheet's height: its content, so no choice falls below the fold. The Form scrolls only past the screen.
     var sheetHeight: CGFloat {
-        // The Machine group (model, picture, name), the Disk group (a row per choice and what the chosen one adds),
-        // the Advanced row and the buttons.
-        var h: CGFloat = 270 + 40 + 52 * CGFloat(options.count) + 70 + 56 + 30
-        if canPickEngine { h += 44 }
-        if needsProm { h += 44 }
-        if disk == .ready || disk == .empty { h += 44 }
-        if disk == .image { h += 150 }
-        if advancedOpen { h += 300 }
-        return h
+        var height: CGFloat = 330 + 68 * CGFloat(picks.count)
+        if needsProm { height += 44 }
+        if readyProblem != nil { height += 56 }
+        if diskExpanded {
+            height += 46 * CGFloat(options.count)
+            if disk == .ready || disk == .empty { height += 44 }
+            if disk == .image { height += 150 }
+        }
+        if advancedOpen { height += canPickEngine ? 360 : 316 }
+        return height
     }
 
     /// The core's disk choices in listing order; the first is the default.
-    var options: [OrigamiDiskOption] { origamiDiskOptions(readyAvailable: !readyDisks.isEmpty) }
+    var options: [OrigamiDiskOption] {
+        origamiDiskOptions(readyAvailable: readyLoading || readyProblem != nil || !readyDisks.isEmpty)
+            .filter { $0.choice != .install || offerings.indices.contains(selected) && offerings[selected].runsIrix }
+    }
+
+    var readyDisk: OrigamiReadyDisk? { readyDisks.indices.contains(readyPick) ? readyDisks[readyPick] : nil }
+
+    var diskTitle: String { options.first { DiskChoice($0.choice) == disk }?.title ?? ui(.disk) }
+
+    func isSelected(_ pick: OrigamiNewMachinePick) -> Bool {
+        offerings.indices.contains(selected) && offerings[selected].id == pick.offering
+            && offerings[selected].engine == pick.engine
+    }
+
+    func choose(_ pick: OrigamiNewMachinePick) {
+        guard let index = offerings.firstIndex(where: { $0.id == pick.offering && $0.engine == pick.engine }) else { return }
+        choose(index, disk: pick.disk)
+    }
+
+    func choose(_ index: Int, disk initialDisk: OrigamiReadyDisk? = nil) {
+        guard offerings.indices.contains(index), let core = app.host?.core else { return }
+        selectedByPerson = true
+        let offering = offerings[index]
+        selecting = true
+        engine = offering.engine
+        if selected != index { bootProm = nil }
+        selected = index
+        selecting = false
+        if !offering.hasDisplay { diskExpanded = true }
+        diskTouched = false
+        preferredDisk = initialDisk?.name
+        if name.isEmpty || name == suggestedName {
+            suggestedName = core.suggestedMachineName(model: offering.product)
+            name = suggestedName
+        }
+        loadReady(seed: initialDisk)
+        refreshIdentity()
+    }
+
+    func search(_ query: String) -> [String: [Int]] {
+        let parts = query.lowercased().split(whereSeparator: \.isWhitespace)
+        let matching = offerings.indices.filter { index in
+            let offering = offerings[index]
+            let text = "\(offering.label) \(offering.searchTerms)".lowercased()
+            return parts.allSatisfy { text.contains($0) }
+        }.sorted { offerings[$0].label.localizedStandardCompare(offerings[$1].label) == .orderedAscending }
+        return Dictionary(grouping: matching) { offerings[$0].family }
+    }
 
     private func useDefaultDisk() {
         guard !diskTouched, let first = options.first else { return }
@@ -120,19 +185,56 @@ final class NewMachineModel: ObservableObject {
     }
 
     /// Ask the server for the disks that fit the model, off the main thread; a later model choice wins.
-    private func loadReady() {
-        asked += 1
-        let turn = asked
+    private func loadReady(seed: OrigamiReadyDisk? = nil) {
         guard let core = app.host?.core, offerings.indices.contains(selected) else { return }
-        let id = offerings[selected].id
+        asked += 1
+        let turn = asked, offering = offerings[selected], lookup = readyLookup
+        readyDisks = seed.map { [$0] } ?? []
+        readyPick = 0
+        readyProblem = nil
+        readyLoading = true
+        useDefaultDisk()
         DispatchQueue.global(qos: .userInitiated).async {
-            let found = (try? core.readyDisks(offering: id)) ?? []
+            let result = Result { try lookup(core, offering.id, offering.engine) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard turn == self.asked else { return }
-                    self.readyDisks = found; self.readyPick = 0
-                    if found.isEmpty && self.disk == .ready { self.disk = .noDisk }
+                    self.readyLoading = false
+                    switch result {
+                    case .success(let found):
+                        self.readyDisks = found
+                        let preferred = self.preferredDisk
+                        self.readyPick = found.firstIndex { $0.name == preferred } ?? 0
+                        if found.isEmpty, self.disk == .ready {
+                            self.diskTouched = false
+                            self.diskExpanded = true
+                        }
+                    case .failure:
+                        self.readyProblem = "Connect to the internet to download it."
+                    }
                     self.useDefaultDisk()
+                }
+            }
+        }
+    }
+
+    func retryReady() {
+        loadReady()
+        loadPicks()
+    }
+
+    private func loadPicks() {
+        guard !loadingPicks, picks.isEmpty, let core = app.host?.core else { return }
+        loadingPicks = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = (try? core.newMachinePicks()) ?? []
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.loadingPicks = false
+                    self.picks = found
+                    if !self.selectedByPerson, self.name.isEmpty, !self.diskTouched, let first = found.first {
+                        self.choose(first)
+                    }
                 }
             }
         }
@@ -214,11 +316,20 @@ final class NewMachineModel: ObservableObject {
                     switch result {
                     case .success(let o):
                         self.offerings = o
+                        self.selecting = true
                         self.selected = Int(origamiDefaultOffering(offerings: o.map { OrigamiOfferingKey(id: $0.id, product: $0.product) }) ?? 0)
                         self.engine = o.indices.contains(self.selected) ? o[self.selected].engine : nil
-                        self.useDefaultDisk()
-                        // A disk image dropped on the library comes in chosen.
-                        if let url = self.app.droppedDisk { self.disk = .image; self.image.set(url); self.app.droppedDisk = nil }
+                        self.selecting = false
+                        // A dropped image stays chosen when the catalogue returns.
+                        if let url = self.app.droppedDisk {
+                            self.disk = .image
+                            self.diskExpanded = true
+                            self.image.set(url)
+                            self.app.droppedDisk = nil
+                        }
+                        self.loadReady()
+                        self.refreshIdentity()
+                        self.loadPicks()
                     case .failure(let e): self.error = "The machines could not be listed: \(e)"
                     }
                 }

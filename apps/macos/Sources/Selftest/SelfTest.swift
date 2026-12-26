@@ -801,16 +801,28 @@ func runSelfTest(library: String, out: String) {
         check("new-machine-advanced-refuses-an-id-out-of-range", refused && !nm.canCreate, ["problem": nm.identityProblem ?? "none"])
         nm.idText = next
         _ = waitFor(30) { nm.identityProblem == nil }
+        nm.disk = .noDisk
         nm.name = ""; let emptyOff = !nm.canCreate
         nm.name = "  \t "; let blankOff = !nm.canCreate
         nm.name = " gamma "; let namedOn = nm.canCreate
         check("new-machine-create-needs-a-trimmed-name", emptyOff && blankOff && namedOn, [:])
-        // A ready-made disk is a choice only while one is listed, and Create waits for one.
+        // Create needs a concrete disk when the ready-made option is chosen.
         nm.disk = .ready
         let readyBlocked = !nm.readyDisks.isEmpty || !nm.canCreate
         nm.disk = .noDisk
-        check("new-machine-ready-disk-needs-a-listed-disk", readyBlocked && nm.options.contains { $0.choice == .ready } == !nm.readyDisks.isEmpty
-              && (try? host.core.cachedDisks()) != nil, [:])
+        check("new-machine-ready-disk-needs-a-listed-disk", readyBlocked && (try? host.core.cachedDisks()) != nil, [:])
+        if fake {
+            let offline = NewMachineModel(app: app, readyLookup: { _, _, _ in throw URLError(.notConnectedToInternet) })
+            offline.load()
+            let failed = waitFor(30) { offline.readyProblem != nil }
+            offline.name = "offline"
+            check("new-machine-offline-keeps-the-ready-made-choice", failed && offline.disk == .ready && !offline.canCreate,
+                  ["problem": offline.readyProblem ?? "none"])
+            offline.retryReady()
+            let retried = waitFor(30) { offline.readyProblem != nil }
+            check("new-machine-retry-keeps-the-ready-made-choice", retried && offline.disk == .ready && !offline.canCreate,
+                  ["problem": offline.readyProblem ?? "none"])
+        }
         // Engines: always an explicit one, the catalogue's own; a change keeps the model when the new engine offers it.
         let engines = nm.engines
         let explicit = nm.engine != nil && engines.contains(nm.engine ?? "")
@@ -834,7 +846,7 @@ func runSelfTest(library: String, out: String) {
                   ["active": app.current?.name ?? "none"])
             // The real sheet flow on the fake engine has no firmware to offer, so it must explain and stay.
             let bare = NewMachineModel(app: app); bare.load(); _ = waitFor(30) { !bare.loading }
-            bare.name = "needs-firmware"
+            bare.name = "needs-firmware"; bare.disk = .noDisk
             var bareResult: Bool?
             bare.create { ok in bareResult = ok }
             _ = waitFor(30) { bareResult != nil }
@@ -842,7 +854,7 @@ func runSelfTest(library: String, out: String) {
                   ["error": bare.error ?? "none"])
             // The same name again is refused: the error shows and the sheet stays.
             let again = NewMachineModel(app: app); again.load(); _ = waitFor(30) { !again.loading }
-            again.bootProm = library + "/prom.bin"; again.name = "gamma"
+            again.bootProm = library + "/prom.bin"; again.name = "gamma"; again.disk = .noDisk
             var second: Bool?
             again.create { ok in second = ok }
             _ = waitFor(30) { second != nil }
@@ -1062,6 +1074,7 @@ func runSelfTest(library: String, out: String) {
             nm.load()
             _ = waitFor(60) { !nm.loading }
             nm.name = "ui-new-machine"
+            nm.disk = .noDisk
             var result: Bool?
             nm.create { ok in result = ok }
             _ = waitFor(120) { result != nil }

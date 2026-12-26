@@ -5,10 +5,12 @@ import Foundation
 enum Labels {
     static var sidebarHeading: String { ui(.machines) }
 
-    /// The New Machine fields in the order they appear; the IRIX release row only follows a ready-made disk.
+    /// The New Machine fields in the main form and under Advanced.
     enum NewMachine {
         static let engine = "Engine", model = "Model", name = "Name", disk = "Disk", advanced = "Advanced"
         static var release: String { origamiDiskLabels().release }
-        static let fields = [engine, model, name, disk, advanced]
+        static let choose = "Choose a machine", all = "All machines"
+        static let fields = [choose, all, disk, name, advanced]
+        static let expertFields = [engine, model]
     }
 }

@@ -213,7 +213,7 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
     do {
         let nm = NewMachineModel(app: app)
         nm.load(); _ = waitFor(30) { !nm.loading }
-        let first = origamiDiskOptions(readyAvailable: !nm.readyDisks.isEmpty).first?.choice
+        let first = nm.options.first?.choice
         check("new-machine-starts-on-the-core's-first-disk-choice", first != nil && nm.disk == DiskChoice(first!), ["first": "\(String(describing: first))"])
         // The sheet sizes to its content so no disk choice falls below the fold, and the one-engine picker is left out.
         let fit = NSHostingView(rootView: NewMachineSheet(model: nm).environmentObject(app))

@@ -239,7 +239,7 @@ private func runDocsShots(out: String) {
         spin(5)   // choosing the model asks the server again, which resets the pick
         guard waitFor(60, { !nm.readyDisks.isEmpty }) else { fail("origami-dist listed no ready-made disk for \(nm.name)") }
         nm.disk = .ready
-        nm.readyPick = nm.readyDisks.firstIndex { $0.label.contains("6.5.30, 1.1") } ?? 0
+        nm.readyPick = nm.readyDisks.firstIndex { $0.version == "6.5.30" && !$0.label.contains("with games") } ?? 0
     }
     let readyWin = window("New machine", NewMachineSheet(model: nm), 460, 560)
     capture(readyWin, "macos-ready-disk", after: { chooseReady(); readyWin.setContentSize(NSSize(width: 460, height: min(nm.sheetHeight, NewMachineSheet.screenRoom))) })
@@ -343,7 +343,8 @@ private func runDocsShots(out: String) {
     // The names the other apps must match: tools/screenshots parity compares these files.
     let names: [String: Any] = ["platform": "macos", "sidebar_heading": Labels.sidebarHeading,
                                 "settings_tabs": MachineSettings.Pane.allCases.map(\.rawValue),
-                                "new_machine_fields": Labels.NewMachine.fields, "install_steps": installSteps,
+                                "new_machine_fields": Labels.NewMachine.fields, "new_machine_expert_fields": Labels.NewMachine.expertFields,
+                                "install_steps": installSteps,
                                 "about": [ui(.aboutOrigami), origamiVersionLine(version: origamiAppVersion())],
                                 "dialog_titles": [ui(.newMachine), ui(.settings), ui(.diagnostics), ui(.installIrix)],
                                 "toolbar_tooltips": [ui(.showOrHideTheEmulated), ui(.openTheMainMenu)]]
