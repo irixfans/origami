@@ -986,6 +986,9 @@ console `-chardev` are refused.
 
 `origami config nvram` reads and changes the PROM's environment while the machine is
 stopped. Boot the machine once first so the PROM writes its defaults.
+In a machine of several modules that each keep one, it is that of the module
+the console is on, which is the one the PROM reads. After a change of the modules that
+can be another module's, with the settings that one had before.
 
 ```sh
 origami config nvram -m my-octane          # list

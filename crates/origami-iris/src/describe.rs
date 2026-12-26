@@ -1488,6 +1488,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn iriss_machines_keep_their_environment_in_the_first_nvram() {
+        let machines = machines();
+        let has = |build: &&Build| build.stores.iter().any(|store| store.name == "nvram0");
+        let builds: Vec<_> = machines.builds.iter().filter(has).collect();
+        assert!(!builds.is_empty());
+        for build in builds {
+            let store = origami_machine::nvram::environment(build).unwrap();
+            assert_eq!(store.name, "nvram0", "{}", build.id);
+        }
+    }
+
     /// One listed for QEMU has its bricks and files by location, which iris has to follow.
     #[test]
     fn a_listed_machine_runs_where_its_bricks_make_one_of_iriss_own() {

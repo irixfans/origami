@@ -355,6 +355,20 @@ mod tests {
     }
 
     #[test]
+    fn a_released_qemus_machines_keep_their_environment_in_the_first_nvram() {
+        let machines = crate::describe::read(&crate::test_list_v3()).unwrap();
+        let mut found = 0;
+        for build in &machines.builds {
+            if build.stores.iter().any(|store| store.name == "nvram0") {
+                let store = origami_machine::nvram::environment(build).unwrap();
+                assert_eq!(store.name, "nvram0", "{}", build.id);
+                found += 1;
+            }
+        }
+        assert!(found > 0);
+    }
+
+    #[test]
     fn an_o2_is_given_every_board_input_and_the_shape_of_its_flash() {
         let machines = crate::describe::read(&crate::test_list_v3()).unwrap();
         let o2 = crate::test_build(&machines, "o2.1");

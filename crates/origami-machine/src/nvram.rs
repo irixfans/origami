@@ -10,7 +10,7 @@
 //! Variables a PROM keeps elsewhere, such as an Octane's boot settings in
 //! its flash, are refused rather than guessed.
 
-use crate::{Build, Result};
+use crate::{serial, Build, Result};
 use std::fs;
 use std::io::Write;
 use std::net::Ipv4Addr;
@@ -54,9 +54,26 @@ const IP27: &[&str] = &[
 const IP27_LEAP_CYCLE_OFFSET: usize = 0x3883;
 const IP27_CLOCK_CELLS: std::ops::RangeInclusive<usize> = 0x7ff9..=0x7fff;
 
-/// The store holding the console node's environment. A two-node Origin 200
-/// has a second Timekeeper, but its PROM reads the environment from the first.
+/// The first store of its kind in a machine or a module.
 const STORE: &str = "nvram0";
+
+/// The store the PROM reads its environment from: that of the console's module
+/// where it has one, and else the machine's first.
+pub fn environment(build: &Build) -> Option<&crate::describe::Store> {
+    let console = serial::default_line(build);
+    // The I-brick of the console's C-brick has the IOC3 and the store.
+    let base_io = console.and_then(|console| {
+        let mut lines = build.consoles.iter();
+        lines.find(|line| line.kind == "second-port" && line.node == console.node)
+    });
+    let modules = [console, base_io].into_iter().flatten();
+    let own = modules.filter_map(|line| line.at.as_ref()).find_map(|at| {
+        let place = format!("{at}-{STORE}");
+        let mut stores = build.stores.iter();
+        stores.find(|store| store.place.as_ref() == Some(&place))
+    });
+    own.or_else(|| build.stores.iter().find(|store| store.name == STORE))
+}
 
 impl Layout {
     pub fn for_build(build: &Build) -> Result<Self> {
@@ -73,11 +90,7 @@ impl Layout {
         };
         // A machine with a different clock part has no nvram0 of
         // the measured size.
-        if !build
-            .stores
-            .iter()
-            .any(|item| item.name == STORE && item.size == layout.size() as u64)
-        {
+        if environment(build).is_none_or(|item| item.size != layout.size() as u64) {
             return Err(format!(
                 "origami nvram does not know {product}'s NVRAM: it has no {} byte {STORE} store",
                 layout.size()
@@ -415,8 +428,7 @@ fn encode(field: &Field, value: &str) -> Result<Vec<u8>> {
 }
 
 fn store_path(dir: &Path, build: &Build) -> PathBuf {
-    let item = build.stores.iter().find(|item| item.name == STORE);
-    let file = item.map_or_else(|| format!("{STORE}.raw"), |item| item.file());
+    let file = environment(build).map_or_else(|| format!("{STORE}.raw"), |item| item.file());
     dir.join("state").join(file)
 }
 
@@ -568,10 +580,7 @@ pub fn sync_ip27_rtc(dir: &Path, build: &Build, rtc: &crate::RtcSpec) -> Result<
         return Ok(());
     };
     if !IP27.contains(&build.product.as_str())
-        || !build
-            .stores
-            .iter()
-            .any(|item| item.name == STORE && item.size == Layout::BaseIo.size() as u64)
+        || environment(build).is_none_or(|item| item.size != Layout::BaseIo.size() as u64)
     {
         return Ok(());
     }
@@ -787,6 +796,44 @@ mod tests {
         damaged[0x20] ^= 1;
         let error = store(Layout::BaseIo, &damaged).check().unwrap_err();
         assert!(error.to_string().contains("checksum"), "{error}");
+    }
+
+    #[test]
+    fn every_recorded_machine_keeps_its_first_console_and_nvram() {
+        for build in &crate::test_machines().builds {
+            let line = build.consoles.iter().find(|line| line.kind == "console");
+            let line = line.unwrap();
+            assert_eq!(line.node, 0, "{}", build.id);
+            let name = line.chardev.as_deref();
+            assert_eq!(serial::default_console(build).ok(), name, "{}", build.id);
+            let first = build.stores.iter().find(|store| store.name == STORE);
+            let names = [environment(build), first].map(|store| store.map(|store| &store.name));
+            assert_eq!(names[0], names[1], "{}", build.id);
+        }
+    }
+
+    #[test]
+    fn the_environment_is_in_the_consoles_module() {
+        let moved = |product, line| crate::test_support::console_moved(product, line);
+        let file = |build: &Build| environment(build).unwrap().file();
+        let origin300 = moved("origin300", "l1_node1");
+        assert_eq!(file(&origin300), "nvram1.raw");
+        assert_eq!(file(&moved("origin300", "l1")), "nvram0.raw");
+        // The one NVRAM of an Origin 3200 is in its I-brick, whichever C-brick has the console.
+        assert_eq!(file(&moved("origin3200", "l1_node1")), "nvram0.raw");
+        assert_eq!(file(&octane()), "nvram0.raw");
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("state")).unwrap();
+        for store in &origin300.stores {
+            fs::write(dir.path().join("state").join(store.file()), ORIGIN3200).unwrap();
+        }
+        let mut nvram = open(dir.path(), &origin300).unwrap();
+        nvram.set("AutoLoad", "No").unwrap();
+        save(dir.path(), &origin300, &nvram).unwrap();
+        let bytes = |name: &str| fs::read(dir.path().join("state").join(name)).unwrap();
+        assert_eq!(bytes("nvram0.raw"), ORIGIN3200);
+        assert_eq!(bytes("nvram1.raw"), nvram.bytes());
     }
 
     fn octane() -> Build {
