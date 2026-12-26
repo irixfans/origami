@@ -23,6 +23,7 @@ const TRANSIENT_STATE: &[&str] = &[
     "runner.pid",
     "start-cancelled",
     "stop-request",
+    "stopping",
 ];
 
 struct StageGuard {

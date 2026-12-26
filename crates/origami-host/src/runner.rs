@@ -728,6 +728,7 @@ fn host_impl(
         counting.finish();
     }
     let _ = record::write_exit(state_dir, &ended);
+    record::note_stopping(state_dir);
     // Remove the record before the lock goes: anyone who sees the machine
     // stopped must not find a record of it.
     record::clear_if_current(state_dir, &rec);
@@ -763,6 +764,16 @@ mod tests {
     use origami_engine::{Engine, LaunchPlan};
     use std::time::{Duration, Instant};
 
+    /// Has the machine's lock in a real run: says what a reader finds as it goes.
+    struct Keep(std::path::PathBuf, std::sync::mpsc::Sender<(bool, bool)>);
+
+    impl Drop for Keep {
+        fn drop(&mut self) {
+            let found = (record::read(&self.0).is_ok(), record::is_stopping(&self.0));
+            self.1.send(found).unwrap();
+        }
+    }
+
     #[test]
     fn the_run_record_says_when_and_how_the_engine_was_started() {
         let dir = tempfile::tempdir().unwrap();
@@ -771,6 +782,8 @@ mod tests {
         let plan = LaunchPlan::new("fake", dir.path().to_path_buf(), serde_json::json!({}));
         let (tx, rx) = std::sync::mpsc::channel();
         let path = dir.path().to_path_buf();
+        let (kept, released) = std::sync::mpsc::channel();
+        let keep = Keep(path.clone(), kept);
         let runner = std::thread::spawn(move || {
             host(&path, "test", false, |wake| {
                 let session = engine.launch(plan, wake)?;
@@ -800,7 +813,7 @@ mod tests {
                     removable: vec![],
                     connect_console: false,
                     line_input: vec![],
-                    keep: Box::new(()),
+                    keep: Box::new(keep),
                 })
             })
         });
@@ -820,8 +833,10 @@ mod tests {
         assert!(rec.started + 10 >= before && rec.started <= before + 10);
         assert_eq!(rec.engine_version.as_deref(), Some("1.2"));
         assert_eq!(rec.command_line, ["fake", "-S"]);
+        assert!(!record::is_stopping(dir.path()));
         session.stop(Stop::Force).unwrap();
         runner.join().unwrap().unwrap();
+        assert_eq!(released.recv().unwrap(), (false, true));
     }
 }
 

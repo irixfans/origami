@@ -695,6 +695,10 @@ fn live_status(control_dir: &Path) -> Result<Value> {
         }));
     }
     if control::is_locked(control_dir)? {
+        if origami_host::client::stopping(control_dir) {
+            let summary = Status::Stopping.report().lines[0].text.clone();
+            return Ok(json!({ "state": "stopping", "summary": summary }));
+        }
         let report = Status::Starting.report();
         let summary = report.lines.first().map_or("starting", |l| l.text.as_str());
         return Ok(json!({ "state": "starting", "summary": summary }));

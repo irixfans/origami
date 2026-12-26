@@ -1113,6 +1113,11 @@ pub fn saving(dir: &Path) -> Option<Record> {
     qemu::saving(dir)
 }
 
+/// Whether the run that holds the machine's lock is over.
+pub fn stopping(dir: &Path) -> bool {
+    qemu::stopping(dir)
+}
+
 /// Stop the machine and wait for it to exit: the runner is asked when there
 /// is one, else QEMU is quit over QMP.
 pub fn stop(dir: &Path) -> Result<()> {

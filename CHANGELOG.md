@@ -89,6 +89,8 @@ Fixed:
   another bus stays there. On iris, a CD change on the second bus went to the first.
 - iris refuses a drive with a vendor, product or serial of its own. It ignored them.
 - `origami ps` lists a machine that is too busy to answer.
+- `origami info` says `stopping` for a machine that has ended and is not free yet. It
+  said `running: foreground or starting`.
 - A new Indigo, Tezro or Onyx 350 made by its product has graphics, and `create` says
   when a machine has none.
 - The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.

@@ -10,6 +10,8 @@ pub enum Status {
     },
     /// Something holds the machine's edit lock, such as a foreground run.
     Starting,
+    /// The run is over, but its runner still holds the machine.
+    Stopping,
     /// With how the last run ended, when it left a note.
     Stopped(Option<Exit>),
 }
@@ -20,6 +22,7 @@ impl Status {
         report.result(match self {
             Self::Running { pid } => format!("running: pid {pid}"),
             Self::Starting => "running: foreground or starting".into(),
+            Self::Stopping => "stopping".into(),
             Self::Stopped(None) => "stopped".into(),
             Self::Stopped(Some(exit)) => {
                 let requested = exit.requested.as_deref().map(|how| match how {

@@ -2,7 +2,7 @@
 //! and the console.
 
 use origami_machine::console::Console;
-use origami_machine::control::{clear_if_current, is_locked, read, Record};
+use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, Record};
 use origami_machine::Result;
 use origami_protocol::Stream;
 use qapi::qmp;
@@ -334,6 +334,15 @@ pub(crate) fn refuse_orphan(dir: &Path) -> Result<()> {
 /// it is writing its disks out, which takes minutes for a CHD.
 pub fn saving(dir: &Path) -> Option<Record> {
     read(dir).ok().filter(is_recorded_qemu)
+}
+
+/// Whether the run that holds the machine's lock is over: its QEMU is gone and
+/// its runner is not, or the runner has said so.
+pub fn stopping(dir: &Path) -> bool {
+    // The record first: the runner leaves its note before it removes it.
+    read(dir).is_ok_and(|record| {
+        record.qemu_pid != 0 && !process_alive(record.qemu_pid) && process_alive(record.pid)
+    }) || is_stopping(dir)
 }
 
 /// A reused pid does not carry the run's unique `-name`. Only Linux can ask.

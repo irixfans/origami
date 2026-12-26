@@ -118,6 +118,20 @@ pub fn path(dir: &Path) -> std::path::PathBuf {
     dir.join("state/run.json")
 }
 
+fn stopping_path(dir: &Path) -> std::path::PathBuf {
+    dir.join("state/stopping")
+}
+
+/// Say that this run has ended, for as long as its runner still holds the lock.
+pub fn note_stopping(dir: &Path) {
+    let _ = fs::write(stopping_path(dir), "");
+}
+
+/// Whether the run that holds the lock is over; without a lock it means nothing.
+pub fn is_stopping(dir: &Path) -> bool {
+    stopping_path(dir).exists()
+}
+
 /// Exists once the runner has connected to the engine's console and replayed
 /// the run's serial log to its first client; absent before, and at each start.
 pub fn console_attached_path(dir: &Path) -> std::path::PathBuf {
@@ -217,6 +231,7 @@ pub fn try_lock_for_edit(dir: &Path) -> Result<Option<EditLock>> {
     }
     // Holding the lock proves any runner that named itself here is gone.
     let _ = fs::remove_file(dir.join("state/runner.pid"));
+    let _ = fs::remove_file(stopping_path(dir));
     // Before anything is read: a change cut short may have the wrong names.
     crate::files::settle(dir)?;
     crate::clock::settle(dir)?;
@@ -961,12 +976,14 @@ mod tests {
     }
 
     #[test]
-    fn taking_the_lock_clears_the_name_of_a_runner_that_is_gone() {
+    fn taking_the_lock_clears_what_a_runner_that_is_gone_left() {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(root.path().join("state")).unwrap();
         std::fs::write(root.path().join("state/runner.pid"), "1").unwrap();
+        note_stopping(root.path());
         let _held = lock_for_edit(root.path(), "test").unwrap();
         assert!(!root.path().join("state/runner.pid").exists());
+        assert!(!is_stopping(root.path()));
     }
 
     #[test]

@@ -143,7 +143,11 @@ fn each_ending_reads_the_same_in_the_core_and_in_status() {
                 let state = serde_json::from_slice::<serde_json::Value>(&out.stdout)
                     .ok()
                     .and_then(|v| v["status"]["state"].as_str().map(str::to_owned));
-                if state.as_deref() != Some("running") {
+                // macOS cannot tell a QEMU that its runner has not reaped yet.
+                if !cfg!(target_os = "macos") {
+                    assert_ne!(state.as_deref(), Some("starting"), "{name}");
+                }
+                if state.as_deref() == Some("stopped") {
                     break;
                 }
             }

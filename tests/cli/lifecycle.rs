@@ -727,6 +727,40 @@ fn stopping_a_machine_that_is_not_running_says_so() {
 }
 
 #[test]
+fn a_run_that_is_over_but_still_holds_its_machine_is_stopping() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machine = create(root, "machine", "origin200-1", &[]);
+    let path = machine.to_str().unwrap();
+    let held = origami_machine::control::lock_for_edit(&machine, "test").unwrap();
+    assert_eq!(status_line(root, path), "running: foreground or starting");
+
+    // The record outlives QEMU for a moment. One whose runner is gone too was
+    // left by an earlier run.
+    let mut gone = std::process::Command::new(support::ORIGAMI)
+        .arg("--version")
+        .spawn()
+        .unwrap();
+    gone.wait().unwrap();
+    let record = |pid| origami_machine::control::Record {
+        pid,
+        qmp_port: 1,
+        qemu_pid: gone.id(),
+        ..Default::default()
+    };
+    origami_machine::control::write(&machine, &record(std::process::id())).unwrap();
+    assert_eq!(status_line(root, path), "stopping");
+    origami_machine::control::write(&machine, &record(gone.id())).unwrap();
+    assert_eq!(status_line(root, path), "running: foreground or starting");
+    fs::remove_file(machine.join("state/run.json")).unwrap();
+
+    origami_machine::control::note_stopping(&machine);
+    assert_eq!(status_line(root, path), "stopping");
+    drop(held);
+    assert_eq!(status_line(root, path), "stopped");
+}
+
+#[test]
 fn a_command_on_a_stopped_machine_says_it_is_not_running() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path();

@@ -18,6 +18,7 @@ const TRANSIENT_STATE: &[&str] = &[
     "runner.pid",
     "start-cancelled",
     "stop-request",
+    "stopping",
 ];
 
 impl Machine {

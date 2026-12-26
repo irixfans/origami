@@ -324,7 +324,8 @@ answer a quit: the guest gets no chance to sync its disks and a CHD disk's
 changes stay in its `.diff.chd` unfolded. A machine accepts one serial console
 connection at a time, so `console` fails while the desktop app has it open.
 On Linux `info` reports `saving disks, QEMU pid N has not exited` during a
-fold, and running `stop` again keeps waiting for the same exit. Every run
+fold, and running `stop` again keeps waiting for the same exit. It says `stopping`
+when the run has ended and the machine is not free to start or change yet. Every run
 appends the serial output to `my-octane/logs/serial.log`. A machine runs only
 once at a time unless you pass `--ephemeral`, which runs against disposable overlays outside the machine
 directory (on Linux in `~/.cache/origami/ephemeral/`; see
