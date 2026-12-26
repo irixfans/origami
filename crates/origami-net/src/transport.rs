@@ -108,6 +108,14 @@ impl Conn {
         }
     }
 
+    pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
+        match self {
+            Conn::Tcp(s) => s.set_read_timeout(timeout),
+            #[cfg(unix)]
+            Conn::Unix(s) => s.set_read_timeout(timeout),
+        }
+    }
+
     /// Waits up to `timeout` for a read that would not block (data, close
     /// or error). Windows readers poll because `shutdown` does not wake them.
     #[cfg(windows)]

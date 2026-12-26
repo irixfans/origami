@@ -74,11 +74,27 @@ struct SlotState {
 }
 
 struct SlotConnection {
+    id: u64,
     writer: Arc<Mutex<Conn>>,
     shutdown: Conn,
 }
 
 impl Slot {
+    fn is_live(&self) -> bool {
+        self.0.lock().unwrap().connection.is_some()
+    }
+
+    /// Clears the slot when the reader for `id` exits so a reconnecting guest
+    /// can take the empty slot immediately.
+    fn clear_if(&self, id: u64) {
+        let mut slot = self.0.lock().unwrap();
+        if slot.connection.as_ref().is_some_and(|c| c.id == id) {
+            if let Some(old) = slot.connection.take() {
+                let _ = old.shutdown.shutdown(Shutdown::Both);
+            }
+        }
+    }
+
     /// Sends frames already carrying their lengths, in one write.
     fn send_framed(&self, framed: &[u8]) {
         if framed.is_empty() {
@@ -108,12 +124,13 @@ impl Slot {
         }
     }
 
-    fn replace(&self, s: Conn) {
+    fn replace(&self, id: u64, s: Conn) {
         let Ok(shutdown) = s.try_clone() else {
             let _ = s.shutdown(Shutdown::Both);
             return;
         };
         let connection = SlotConnection {
+            id,
             writer: Arc::new(Mutex::new(s)),
             shutdown,
         };
@@ -341,6 +358,75 @@ fn wait_for_data(
     true
 }
 
+/// Unproven connections waiting to displace a live slot.
+const MAX_UNPROVEN: usize = 8;
+const UNPROVEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const MIN_ETHERNET_FRAME: usize = 14;
+
+struct UnprovenGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for UnprovenGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Read until a valid framed Ethernet packet (14..=65536 bytes) arrives within
+/// `UNPROVEN_TIMEOUT`, so a stray HTTP or garbage connection cannot displace a live guest.
+fn await_valid_frame(
+    read_half: &mut Conn,
+    framer: &mut Framer,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<usize> {
+    let deadline = std::time::Instant::now() + UNPROVEN_TIMEOUT;
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        let step = left.min(std::time::Duration::from_millis(250));
+        let _ = read_half.set_read_timeout(Some(step));
+        match framer.fill(read_half) {
+            Ok(0) => return None,
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => return None,
+        }
+        let whole = framer.whole().ok()?;
+        if !whole.is_empty() {
+            if frames(whole).all(|f| f.len() >= MIN_ETHERNET_FRAME) {
+                let _ = read_half.set_read_timeout(None);
+                return Some(whole.len());
+            }
+            return None;
+        }
+    }
+}
+
+fn dispatch_frames(shared: &Shared, guest: bool, id: u64, whole: &[u8], out: &mut Vec<u8>) {
+    if guest {
+        from_guest(shared, id, whole, out);
+    } else {
+        for frame in frames(whole) {
+            shared.capture.capture_frame(frame);
+        }
+        match &shared.hub {
+            Some(hub) => frames(whole).for_each(|f| hub.forward(None, f)),
+            None => shared.guest.send_framed(whole),
+        }
+    }
+}
+
 fn spawn_accept(
     shared: Arc<Shared>,
     listener: Listener,
@@ -352,6 +438,7 @@ fn spawn_accept(
         // join readers when the switch stops, not before the next connection.
         let mut readers: Vec<JoinHandle<()>> = Vec::new();
         let current = Arc::new(AtomicU64::new(0));
+        let unproven = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         loop {
             let conn = listener.accept();
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
@@ -371,25 +458,78 @@ fn spawn_accept(
             }
             readers.retain(|r| !r.is_finished());
             let hub = shared.hub.as_ref().filter(|_| guest);
-            let (id, current) = match hub {
-                Some(hub) => {
-                    let Some(Joined { id, live, writer }) = hub.join(conn) else {
-                        continue;
-                    };
-                    readers.push(writer);
-                    (id, live)
+            if let Some(hub) = hub {
+                let Some(Joined { id, live, writer }) = hub.join(conn) else {
+                    continue;
+                };
+                readers.push(writer);
+                let shared = shared.clone();
+                let stop = stop.clone();
+                readers.push(thread::spawn(move || {
+                    let mut framer = Framer::new();
+                    let mut out = Vec::new();
+                    while wait_for_data(&read_half, &stop, &live, id) {
+                        let Ok(n) = framer.fill(&mut read_half) else {
+                            break;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        let Ok(whole) = framer.whole() else { break };
+                        if live.load(Ordering::SeqCst) != id {
+                            break;
+                        }
+                        dispatch_frames(&shared, true, id, whole, &mut out);
+                        let len = whole.len();
+                        framer.consume(len);
+                    }
+                    if let Some(hub) = shared.hub.as_ref() {
+                        hub.leave(id);
+                    }
+                }));
+                continue;
+            }
+
+            let needs_proof = slot.is_live();
+            let guard = if needs_proof {
+                if unproven.fetch_add(1, Ordering::SeqCst) >= MAX_UNPROVEN {
+                    unproven.fetch_sub(1, Ordering::SeqCst);
+                    let _ = conn.shutdown(Shutdown::Both);
+                    continue;
                 }
-                None => {
-                    let id = current.fetch_add(1, Ordering::SeqCst) + 1;
-                    slot.replace(conn);
-                    (id, current.clone())
-                }
+                Some(UnprovenGuard(unproven.clone()))
+            } else {
+                None
             };
+            let immediate_id = if !needs_proof {
+                let id = current.fetch_add(1, Ordering::SeqCst) + 1;
+                slot.replace(id, conn);
+                Some((id, None))
+            } else {
+                Some((0, Some(conn)))
+            };
+            let (mut id, pending_conn) = immediate_id.unwrap();
+            let current = current.clone();
             let shared = shared.clone();
             let stop = stop.clone();
             readers.push(thread::spawn(move || {
                 let mut framer = Framer::new();
                 let mut out = Vec::new();
+                if let Some(conn) = pending_conn {
+                    let Some(first_len) = await_valid_frame(&mut read_half, &mut framer, &stop)
+                    else {
+                        let _ = conn.shutdown(Shutdown::Both);
+                        return;
+                    };
+                    drop(guard);
+                    id = current.fetch_add(1, Ordering::SeqCst) + 1;
+                    let slot = if guest { &shared.guest } else { &shared.network };
+                    slot.replace(id, conn);
+                    if let Ok(whole) = framer.whole() {
+                        dispatch_frames(&shared, guest, id, whole, &mut out);
+                    }
+                    framer.consume(first_len);
+                }
                 // Each read takes whatever QEMU has sent, many frames
                 // during a transfer, and goes on with one write.
                 while wait_for_data(&read_half, &stop, &current, id) {
@@ -403,23 +543,12 @@ fn spawn_accept(
                     if current.load(Ordering::SeqCst) != id {
                         break;
                     }
-                    if guest {
-                        from_guest(&shared, id, whole, &mut out);
-                    } else {
-                        for frame in frames(whole) {
-                            shared.capture.capture_frame(frame);
-                        }
-                        match &shared.hub {
-                            Some(hub) => frames(whole).for_each(|f| hub.forward(None, f)),
-                            None => shared.guest.send_framed(whole),
-                        }
-                    }
+                    dispatch_frames(&shared, guest, id, whole, &mut out);
                     let len = whole.len();
                     framer.consume(len);
                 }
-                if let Some(hub) = shared.hub.as_ref().filter(|_| guest) {
-                    hub.leave(id);
-                }
+                let slot = if guest { &shared.guest } else { &shared.network };
+                slot.clear_if(id);
             }));
         }
         for reader in readers {
@@ -586,7 +715,7 @@ mod tests {
         use std::io::Read;
         let (first, first_peer) = UnixStream::pair().unwrap();
         let slot = Arc::new(Slot::default());
-        slot.replace(Conn::Unix(first));
+        slot.replace(1, Conn::Unix(first));
         let writing = slot.clone();
         let (started_tx, started_rx) = mpsc::channel();
         let writer = thread::spawn(move || {
@@ -599,7 +728,7 @@ mod tests {
         second_peer
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        slot.replace(Conn::Unix(second));
+        slot.replace(2, Conn::Unix(second));
         writer.join().unwrap();
         slot.send_framed(b"new");
         let mut got = [0; 3];
@@ -615,7 +744,7 @@ mod tests {
         peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let slot = Slot::default();
         slot.close();
-        slot.replace(Conn::Unix(ours));
+        slot.replace(1, Conn::Unix(ours));
         let mut byte = [0; 1];
         assert_eq!(
             peer.read(&mut byte).unwrap(),
@@ -628,7 +757,7 @@ mod tests {
     fn close_interrupts_a_backpressured_writer() {
         let (sender, peer) = UnixStream::pair().unwrap();
         let slot = Arc::new(Slot::default());
-        slot.replace(Conn::Unix(sender));
+        slot.replace(1, Conn::Unix(sender));
         let (started_tx, started_rx) = mpsc::channel();
         let writing = slot.clone();
         let writer = thread::spawn(move || {
@@ -753,6 +882,105 @@ mod tcp_tests {
         for t in senders.into_iter().chain(receivers) {
             t.join().unwrap();
         }
+        drop(switch);
+    }
+
+    #[test]
+    fn http_request_does_not_disturb_connected_guest() {
+        let cfg = SwitchConfig::new(StackConfig {
+            mac: [8, 0, 0x69, 0, 0, 4],
+            ip: Ipv4Addr::new(10, 98, 0, 4),
+            prefix: 24,
+            aliases: vec![],
+            addressing: None,
+        });
+        let switch = Switch::start(cfg, None).unwrap();
+        let mut guest = TcpStream::connect(switch.guest_addr()).unwrap();
+        let mut network = TcpStream::connect(switch.network_addr()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !(switch.shared.guest.is_connected() && switch.shared.network.is_connected()) {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        // A stray HTTP request on the guest port must not displace the live guest.
+        let mut stray = TcpStream::connect(switch.guest_addr()).unwrap();
+        stray
+            .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            .unwrap();
+        thread::sleep(Duration::from_millis(100));
+
+        // The original guest still sends and receives frames cleanly.
+        let frame = numbered_frame(42);
+        guest.write_all(&frame).unwrap();
+        network
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut got = vec![0u8; frame.len()];
+        network.read_exact(&mut got).unwrap();
+        assert_eq!(got, frame);
+
+        let reply = numbered_frame(43);
+        network.write_all(&reply).unwrap();
+        guest
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut got_reply = vec![0u8; reply.len()];
+        guest.read_exact(&mut got_reply).unwrap();
+        assert_eq!(got_reply, reply);
+        drop(stray);
+        drop(switch);
+    }
+
+    #[test]
+    fn valid_reconnect_replaces_guest_and_empty_slot_takes_immediately() {
+        let cfg = SwitchConfig::new(StackConfig {
+            mac: [8, 0, 0x69, 0, 0, 4],
+            ip: Ipv4Addr::new(10, 98, 0, 4),
+            prefix: 24,
+            aliases: vec![],
+            addressing: None,
+        });
+        let switch = Switch::start(cfg, None).unwrap();
+        let guest1 = TcpStream::connect(switch.guest_addr()).unwrap();
+        let mut network = TcpStream::connect(switch.network_addr()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !(switch.shared.guest.is_connected() && switch.shared.network.is_connected()) {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        // A reconnecting guest sending a valid frame takes over from guest1.
+        let mut guest2 = TcpStream::connect(switch.guest_addr()).unwrap();
+        let frame = numbered_frame(7);
+        guest2.write_all(&frame).unwrap();
+        network
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut got = vec![0u8; frame.len()];
+        network.read_exact(&mut got).unwrap();
+        assert_eq!(got, frame);
+        drop(guest1);
+
+        // Once guest2 closes, the slot becomes empty and guest3 receives frames without sending first.
+        drop(guest2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while switch.shared.guest.is_connected() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let mut guest3 = TcpStream::connect(switch.guest_addr()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !switch.shared.guest.is_connected() {
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let down = numbered_frame(9);
+        network.write_all(&down).unwrap();
+        guest3
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut got_down = vec![0u8; down.len()];
+        guest3.read_exact(&mut got_down).unwrap();
+        assert_eq!(got_down, down);
         drop(switch);
     }
 }

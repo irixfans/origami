@@ -332,16 +332,37 @@ fn start_inner(
     cfg.pcap_file = pcap_file.map(Path::to_path_buf);
     // Behind slirp the switch carries a guest's whole traffic, and QEMU
     // sends each frame with a call of its own, which a Unix socket makes
-    // cheaper than loopback TCP. A hosted private network keeps the
-    // address Instigator's contract names.
+    // cheaper than loopback TCP. It also keeps other users and web pages
+    // off the machine's network. A named endpoint keeps its address.
     if let Some(root) = socket_root {
         let dir = tempfile::Builder::new().prefix("sw-").tempdir_in(root)?;
         if dir.path().as_os_str().len() > 80 {
             return Err("share socket path is too long".into());
         }
         cfg.socket_dir = Some(dir.keep());
-    } else if !private {
-        cfg.socket_dir = origami_net::socket_dir();
+    } else if !private || file.network.endpoint.is_none() {
+        #[cfg(unix)]
+        {
+            let rt = crate::control::runtime_dir()?;
+            crate::control::prepare_runtime_dir(&rt).map_err(|e| {
+                format!("cannot prepare share socket directory {}: {e}", rt.display())
+            })?;
+            let dir = tempfile::Builder::new()
+                .prefix("sw-")
+                .tempdir_in(&rt)
+                .map_err(|e| {
+                    format!("cannot create share socket directory in {}: {e}", rt.display())
+                })?;
+            if dir.path().as_os_str().len() > 80 {
+                return Err(format!(
+                    "share socket path in {} is too long ({} bytes)",
+                    rt.display(),
+                    dir.path().as_os_str().len()
+                )
+                .into());
+            }
+            cfg.socket_dir = Some(dir.keep());
+        }
     }
     let socket_dir = cfg.socket_dir.clone();
     let result = Switch::start(cfg, server);
@@ -375,7 +396,7 @@ fn start_inner(
 
 /// The path of a Unix-socket endpoint nobody is listening at, clearing away
 /// the socket a killed host left.
-fn unused_socket(dir: &Path, endpoint: &str) -> Option<PathBuf> {
+pub(crate) fn unused_socket(dir: &Path, endpoint: &str) -> Option<PathBuf> {
     let path = crate::resolve(dir, endpoint);
     #[cfg(unix)]
     let stale = dead_socket(&path) && fs::remove_file(&path).is_ok();
@@ -662,6 +683,18 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// Connects as the guest's NIC does to a network hosted with no endpoint.
+    #[cfg(unix)]
+    fn connect_nic(endpoint: &str) -> std::os::unix::net::UnixStream {
+        assert!(!endpoint.starts_with("tcp:"), "{endpoint}");
+        std::os::unix::net::UnixStream::connect(endpoint).unwrap()
+    }
+
+    #[cfg(windows)]
+    fn connect_nic(endpoint: &str) -> std::net::TcpStream {
+        std::net::TcpStream::connect(endpoint.strip_prefix("tcp:").unwrap()).unwrap()
+    }
+
     #[test]
     fn a_private_network_without_a_server_is_hosted() {
         use std::io::{Read, Write};
@@ -675,9 +708,8 @@ mod tests {
         let dir = Path::new("/nonexistent/machine");
         let running = start(dir, &f).unwrap().expect("hosted");
         let endpoint = running.hosted_endpoint().unwrap();
-        let address = endpoint.strip_prefix("tcp:").unwrap();
         // The NIC's end: ask who has 10.98.0.2 and hear the stack answer.
-        let mut nic = std::net::TcpStream::connect(address).unwrap();
+        let mut nic = connect_nic(&endpoint);
         let mut arp = vec![0xff; 6];
         arp.extend_from_slice(&[0x08, 0, 0x69, 0x12, 0x34, 0x56, 0x08, 0x06]);
         arp.extend_from_slice(&[0, 1, 8, 0, 6, 4, 0, 1, 0x08, 0, 0x69, 0x12, 0x34, 0x56]);
@@ -725,7 +757,7 @@ mod tests {
         let machine = Path::new("/nonexistent/indy");
         let running = start_with_pcap(state, machine, &f, None).unwrap().unwrap();
         let endpoint = running.hosted_endpoint().unwrap();
-        let mut nic = std::net::TcpStream::connect(endpoint.strip_prefix("tcp:").unwrap()).unwrap();
+        let mut nic = connect_nic(&endpoint);
         nic.set_read_timeout(Some(std::time::Duration::from_secs(5)))
             .unwrap();
         // A broadcast BOOTP request, as the PROM sends one.
@@ -763,5 +795,31 @@ mod tests {
         assert!(start_with_pcap(&state, &machine, &f, None)
             .unwrap()
             .is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn socket_dir_never_falls_back_to_tcp_and_errors_on_bad_runtime_dir() {
+        let bad_base = tempfile::tempdir().unwrap();
+        let bad_file = bad_base.path().join("origami");
+        fs::write(&bad_file, b"not a directory").unwrap();
+        let saved = std::env::var_os("XDG_RUNTIME_DIR");
+        // SAFETY: test-local check; restored immediately below.
+        std::env::set_var("XDG_RUNTIME_DIR", bad_base.path());
+        let mut f = file("private");
+        f.share.clear();
+        f.identity = Some(Identity::new("08:00:69:12:34:56", None));
+        let err = start(Path::new("/nonexistent/machine"), &f)
+            .err()
+            .expect("must fail instead of falling back to TCP")
+            .to_string();
+        match saved {
+            Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
+            None => std::env::remove_var("XDG_RUNTIME_DIR"),
+        }
+        assert!(
+            err.contains(&bad_file.display().to_string()),
+            "error must name the runtime directory: {err}"
+        );
     }
 }
