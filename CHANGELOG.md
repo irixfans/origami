@@ -137,10 +137,6 @@ Fixed:
 - O2: a new machine starts with the right date.
 - O2: `origami run` opens a window, as it does for other machines with
   graphics. `presets`, `show` and the apps said an O2 has no graphics.
-- O2: rebooting from IRIX reaches the PROM again. It stalled as IRIX went
-  down, and the machine had to be reset.
-- O2: a machine no longer stops with a QEMU crash when the guest changes the
-  display timing while the screen is being redrawn.
 - O2: Windows NT Setup no longer stops with STOP 0x2E, and PROM settings
   changed with `setenv` are all saved. Writes to the flash could fail when
   your computer was busy.
@@ -154,11 +150,6 @@ Fixed:
   running. They reported unmapped memory.
 - Onyx2: live video preview from a DIVO board shows a picture instead of
   staying black.
-- Audio input: recordings on machines with RAD1 audio no longer have runs of
-  silence when your computer is busy. A recording now starts with 50 ms of
-  silence.
-- Windows: QEMU no longer hangs when a machine is stopped within a second or
-  two of starting.
 - Origin 300, Origin 3000 and Onyx 3000: IOC3 serial ports A and B can be
   read, bound to a socket or chosen as the console. Only the L1 line was
   offered, so anything IRIX wrote to them was lost.
@@ -213,6 +204,35 @@ Fixed:
   work on those runs.
 
 This release comes with QEMU sgi-origami 11.1.90-19.
+
+## 0.8.2 - 2026-12-24
+
+Fixes for stopping and installing on Windows, for the O2 and for ready-made
+Indigo2 disks.
+
+Changed:
+- Audio input: a recording on a machine with RAD1 audio starts with 50 ms of
+  silence, the cost of the fix for gaps below.
+
+Fixes:
+- Windows: cancelling or finishing an install no longer leaves the machine's
+  console locked until Origami is closed.
+- Windows: QEMU no longer hangs when a machine is stopped within a second or
+  two of starting.
+- Windows: a machine's network closes even if something connected to it has
+  stopped reading.
+- macOS: a request that is answered quickly no longer fails with "Invalid
+  argument".
+- Indigo2: New Machine lists the ready-made IRIX disk.
+- O2: rebooting from IRIX reaches the PROM again. It stalled as IRIX went
+  down, and the machine had to be reset.
+- O2: a machine no longer stops with a QEMU crash when the guest changes the
+  display timing while the screen is being redrawn.
+- Audio input: recordings on machines with RAD1 audio no longer have runs of
+  silence when your computer is busy.
+- A guest reset straight after a machine starts is counted.
+
+This release uses QEMU sgi-origami 11.1.90-17.
 
 ## 0.8.1 - 2026-12-23
 
