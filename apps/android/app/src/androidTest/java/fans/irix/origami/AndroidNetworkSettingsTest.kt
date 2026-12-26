@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -23,14 +24,17 @@ import uniffi.origami_ffi.OrigamiNetworkMode
 class AndroidNetworkSettingsTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun settings(forwards: List<OrigamiForward>) = OrigamiMachineSettings(
+    private fun settings(
+        forwards: List<OrigamiForward>,
+        mode: OrigamiNetworkMode = OrigamiNetworkMode.USER,
+    ) = OrigamiMachineSettings(
         1u, "r4400", "R4400", 1u, listOf(1u), 128u,
         listOf(128u), emptyList(), emptyList(), OrigamiScsiAddress(0u, 1u), OrigamiScsiAddress(0u, 6u),
-        OrigamiNetworkSetting(OrigamiNetworkMode.USER, null, null, null, "", null, "", "", emptyList()),
+        OrigamiNetworkSetting(mode, null, null, null, "", null, "", "", emptyList()),
         forwards, emptyList(), "a", emptyList(), hostGpu = false,
     )
 
-    @Test fun networkDoesNotOfferAddingRulesButKeepsExistingRuleRemoval() {
+    @Test fun networkAddsAndRemovesForwardRulesWhileStopped() {
         val forward = OrigamiForward("ssh", "tcp", 2222u.toUShort(), 22u.toUShort())
         val changes = mutableListOf<OrigamiChange>()
         var locked by mutableStateOf(false)
@@ -54,18 +58,27 @@ class AndroidNetworkSettingsTest {
         compose.onNodeWithText("ssh").assertIsDisplayed()
         compose.onNodeWithText(settingText(OrigamiUiString.REMOVE)).performClick()
         compose.runOnIdle { assertEquals(listOf(OrigamiChange.RemoveForward("ssh")), changes) }
-        compose.onNodeWithText(settingText(OrigamiUiString.ADD_A_PORT_FORWARD)).assertDoesNotExist()
-
-        compose.runOnIdle { locked = true }
+        compose.onNodeWithText(settingText(OrigamiUiString.ADD_A_PORT_FORWARD)).performClick()
+        compose.onNodeWithText(settingText(OrigamiUiString.NAME)).performTextReplacement("guest-ssh")
+        compose.onNodeWithText(settingText(OrigamiUiString.HOST_PORT)).performTextReplacement("65536")
+        compose.onNodeWithText(settingText(OrigamiUiString.ADD)).assertIsNotEnabled()
+        compose.onNodeWithText(settingText(OrigamiUiString.HOST_PORT)).performTextReplacement("2022")
+        compose.onNodeWithText(settingText(OrigamiUiString.ADD)).performClick()
+        compose.runOnIdle {
+            val added = forward.copy(name = "guest-ssh", hostPort = 2022u.toUShort())
+            assertEquals(listOf(OrigamiChange.RemoveForward("ssh"), OrigamiChange.AddForward(added)), changes)
+            locked = true
+        }
         compose.onNodeWithText(settingText(OrigamiUiString.REMOVE)).assertIsNotEnabled()
+        compose.onNodeWithText(settingText(OrigamiUiString.ADD_A_PORT_FORWARD)).assertIsNotEnabled()
     }
 
-    @Test fun emptyNetworkHidesPortForwardHeadingAndAddAction() {
+    @Test fun offlineNetworkHidesPortForwardHeadingAndAddAction() {
         compose.setContent {
             AndroidMachineSettings(
                 name = "Octane2",
                 model = "Octane2",
-                settings = settings(emptyList()),
+                settings = settings(emptyList(), OrigamiNetworkMode.NONE),
                 locked = false,
                 busy = false,
                 expanded = false,

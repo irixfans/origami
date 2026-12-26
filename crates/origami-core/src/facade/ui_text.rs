@@ -211,6 +211,7 @@ ui_strings! {
     ProcessorAndMemory => "Processor & memory",
     ProcessorsOnEachNodeBoard => "Processors on each node board, such as 4,4",
     ProcessorsPerNode => "Processors per node",
+    Protocol => "Protocol",
     QuitAndLeaveRunning => "Quit and leave running",
     Reading => "Reading…",
     Recommended => "Recommended",

@@ -466,6 +466,11 @@ impl Engine for RunnerEngine {
         self.inner.describe()
     }
 
+    fn private_network_problem(&self, build: &Build, mode: &str) -> Option<String> {
+        (matches!(mode, "user" | "private") && !crate::describe::private_user_network(build))
+            .then(|| "This QEMU configuration currently runs offline on Android".into())
+    }
+
     fn firmware(
         &self,
         build: &Build,

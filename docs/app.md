@@ -558,6 +558,13 @@ The app copies a chosen image into private storage, leaving the original
 intact. Leave room for both copies. Settings can add a disk or change the CD
 later. **Import** and **Export** in the library move a machine through Files.
 
+New machines start offline. Iris and the QEMU Octane and Octane2 support
+**Shared (NAT)** networking. The other QEMU models run offline on Android.
+In **Settings → Network**, a stopped machine using Shared (NAT) can add or
+remove TCP and UDP port forwards. Connect to a forwarded port at
+`127.0.0.1` on the Android device. Saved forwards are inactive in other
+network modes.
+
 A running machine fills the screen, with a toolbar over the picture. Touch
 works as a trackpad, where dragging moves the pointer and a tap clicks, or as
 direct touch, where the pointer goes where you touch. Choose in Preferences or

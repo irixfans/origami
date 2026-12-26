@@ -140,7 +140,14 @@ sealed interface NetworkProblem {
     data class Core(val message: String) : NetworkProblem
 }
 
-data class NetworkSetting(val key: String, val mode: OrigamiNetworkMode?, val pending: Boolean, val error: NetworkProblem?, val outboundAvailable: Boolean = true)
+data class NetworkSetting(
+    val key: String,
+    val mode: OrigamiNetworkMode?,
+    val pending: Boolean,
+    val error: NetworkProblem?,
+    val outboundAvailable: Boolean = true,
+    val blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+)
 
 internal class NetworkSettings {
     data class Request(val key: String, val generation: Long, val saving: Boolean)
@@ -164,14 +171,22 @@ internal class NetworkSettings {
         return next
     }
 
-    fun complete(completed: Request, mode: OrigamiNetworkMode, outboundAvailable: Boolean = true) {
+    fun complete(
+        completed: Request,
+        mode: OrigamiNetworkMode,
+        outboundAvailable: Boolean = true,
+        blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+    ) {
         if (request != completed) return
+        val problem = blockedModes[mode]
         value = when {
+            problem != null ->
+                NetworkSetting(completed.key, null, false, NetworkProblem.Core(problem), outboundAvailable, blockedModes)
             mode == OrigamiNetworkMode.NONE || mode == OrigamiNetworkMode.PRIVATE ||
                 (mode == OrigamiNetworkMode.USER && outboundAvailable) ->
-                NetworkSetting(completed.key, mode, false, null, outboundAvailable)
-            mode == OrigamiNetworkMode.USER -> NetworkSetting(completed.key, null, false, NetworkProblem.OutboundUnavailable, false)
-            else -> NetworkSetting(completed.key, null, false, NetworkProblem.InvalidMode, outboundAvailable)
+                NetworkSetting(completed.key, mode, false, null, outboundAvailable, blockedModes)
+            mode == OrigamiNetworkMode.USER -> NetworkSetting(completed.key, null, false, NetworkProblem.OutboundUnavailable, false, blockedModes)
+            else -> NetworkSetting(completed.key, null, false, NetworkProblem.InvalidMode, outboundAvailable, blockedModes)
         }
     }
 
@@ -179,7 +194,7 @@ internal class NetworkSettings {
         if (request != completed) return false
         val problem = coreMessage?.let { NetworkProblem.Core(it) }
             ?: if (completed.saving) NetworkProblem.Save else NetworkProblem.Load
-        value = NetworkSetting(completed.key, null, false, problem, value?.outboundAvailable == true)
+        value = NetworkSetting(completed.key, null, false, problem, value?.outboundAvailable == true, value?.blockedModes.orEmpty())
         return true
     }
 
@@ -875,13 +890,15 @@ private fun NetworkChoices(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             networkModes.forEach { choice ->
                 val selected = network?.mode == choice.mode
-                val enabled = !pending && (choice.mode != OrigamiNetworkMode.USER || network?.outboundAvailable == true)
+                val blocked = network?.blockedModes?.get(choice.mode)
+                val enabled = !pending && blocked == null &&
+                    (choice.mode != OrigamiNetworkMode.USER || network?.outboundAvailable == true)
                 OrigamiListItem(
                     modifier = Modifier.selectable(selected = selected, enabled = enabled,
                         role = Role.RadioButton, onClick = { onNetwork(key, choice.mode) }),
                     leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
                     headlineContent = { Text(choice.label) },
-                    supportingContent = { Text(choice.detail) },
+                    supportingContent = { Text(blocked ?: choice.detail) },
                 )
             }
             if (pending) {

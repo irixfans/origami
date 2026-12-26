@@ -4,8 +4,9 @@ Kotlin and Jetpack Compose for the library, settings and screens, over the
 same core as the other apps. It binds `origami-ffi` through UniFFI for
 machines, operations and events, and draws the machine's picture by importing
 Android hardware buffers into Vulkan (see
-`crates/origami-display/android-hardware-buffer.md`). It runs Iris Indy and
-QEMU Octane2 machines from existing IRIX disks.
+`crates/origami-display/android-hardware-buffer.md`). It runs the installed
+engines' configurations from ready-made or existing disks, where the Android
+runner and the device's available memory allow.
 
 How to build, sign and test it is in
 [Developing Origami](../../dev/development.md#android). What it does for a
@@ -26,8 +27,9 @@ user, and how to install it, is in [the app guide](../../docs/app.md#android).
 
 ## Try it with a disk
 
-Open **Machines → New machine**, choose Indy or Octane2, then pick a
-ready-made IRIX disk or a local image. The Indy carries its own PROM.
+Open **Machines → New machine**, choose an engine and model, then pick a
+ready-made disk where one is listed for that configuration, or choose a local
+image. Iris carries its own PROM.
 To use local files, copy them where the picker can see them:
 
 ```sh

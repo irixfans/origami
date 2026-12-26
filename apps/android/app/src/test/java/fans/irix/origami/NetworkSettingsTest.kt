@@ -81,6 +81,20 @@ class NetworkSettingsTest {
         assertTrue(state.canStart("one"))
     }
 
+    @Test fun aModelWithOfflineOnlyNetworkingCanRecoverFromAnImportedPrivateMode() {
+        val state = NetworkSettings()
+        val request = state.load("one")
+        val reason = "This QEMU configuration currently runs offline on Android"
+        val blocked = mapOf(OrigamiNetworkMode.USER to reason, OrigamiNetworkMode.PRIVATE to reason)
+        state.complete(request, OrigamiNetworkMode.PRIVATE, outboundAvailable = false, blockedModes = blocked)
+        assertFalse(state.canStart("one"))
+        assertEquals(NetworkProblem.Core(reason), state.forMachine("one")?.error)
+        state.complete(requireNotNull(state.save("one")), OrigamiNetworkMode.NONE,
+            outboundAvailable = false, blockedModes = blocked)
+        assertTrue(state.canStart("one"))
+        assertEquals(blocked, state.forMachine("one")?.blockedModes)
+    }
+
     @Test fun unsupportedPersistedModesRequireAnExplicitChoice() {
         val state = NetworkSettings()
         val request = state.load("one")

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -56,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import uniffi.origami_ffi.OrigamiAlertKind
@@ -65,6 +67,7 @@ import uniffi.origami_ffi.OrigamiMemoryChoice
 import uniffi.origami_ffi.OrigamiDriveRow
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiEmptyKind
+import uniffi.origami_ffi.OrigamiForward
 import uniffi.origami_ffi.OrigamiMachineSettings
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
@@ -161,6 +164,7 @@ internal fun AndroidMachineSettings(
     modules: OrigamiModulePane? = null,
     modulesProblem: String? = null,
     onModules: (OrigamiModuleAction) -> Unit = {},
+    blockedNetworkModes: Map<OrigamiNetworkMode, String> = emptyMap(),
 ) {
     val panes = MachineSettingsPane.entries.filter { it != MachineSettingsPane.MODULES || modules != null || modulesProblem != null }
     val access = AndroidSettingsAccess(locked, busy)
@@ -168,10 +172,14 @@ internal fun AndroidMachineSettings(
     var fold by remember(name, engines) { mutableStateOf<OrigamiEngineRow?>(null) }
     var detach by rememberSaveable(name) { mutableStateOf<String?>(null) }
     var addShare by rememberSaveable(name) { mutableStateOf(false) }
+    var addForward by rememberSaveable(name) { mutableStateOf(false) }
+    val canForward = settings.network.mode == OrigamiNetworkMode.USER &&
+        OrigamiNetworkMode.USER !in blockedNetworkModes
     LaunchedEffect(access.hardware) {
         if (!access.hardware) {
             detach = null
             addShare = false
+            addForward = false
         }
     }
 
@@ -307,7 +315,7 @@ internal fun AndroidMachineSettings(
                 SettingChoice(
                     settingText(OrigamiUiString.MODE),
                     modes.firstOrNull { it.mode == settings.network.mode }?.label.orEmpty(),
-                    modes.map { SettingOption(it.mode, it.label, detail = it.detail) },
+                    modes.map { SettingOption(it.mode, it.label, it.mode !in blockedNetworkModes, it.detail) },
                     access.hardware, onNetwork,
                 )
                 if (!localNetworkAvailable && onAllowLocalNetwork != null && settings.network.mode == OrigamiNetworkMode.USER) {
@@ -316,7 +324,7 @@ internal fun AndroidMachineSettings(
                         actionLabel = origamiSettingsLabel(OrigamiSettingsLabel.ALLOW), onAction = onAllowLocalNetwork)
                 }
                 settings.network.mac?.let { CopyableSetting(settingText(OrigamiUiString.ETHERNET_ADDRESS), it) }
-                if (settings.forwards.isNotEmpty()) {
+                if (canForward || settings.forwards.isNotEmpty()) {
                     SectionHeader(settingText(OrigamiUiString.PORT_FORWARDS))
                     settings.forwards.forEach { forward ->
                         SettingValue(forward.name, origamiPortForwardSummary(forward.protocol, forward.hostPort, forward.guestPort),
@@ -325,6 +333,14 @@ internal fun AndroidMachineSettings(
                                     Text(settingText(OrigamiUiString.REMOVE))
                                 }
                             })
+                    }
+                }
+                if (canForward) {
+                    SettingActions(outlined = true) {
+                        OutlinedButton(onClick = { addForward = true }, enabled = access.hardware) {
+                            ButtonIcon(R.drawable.ic_add)
+                            Text(settingText(OrigamiUiString.ADD_A_PORT_FORWARD))
+                        }
                     }
                 }
             }
@@ -387,6 +403,12 @@ internal fun AndroidMachineSettings(
         }
     }
 
+    if (addForward && canForward && access.hardware) {
+        PortForwardDialog(onClose = { addForward = false }) { forward ->
+            addForward = false
+            onChange(OrigamiChange.AddForward(forward))
+        }
+    }
     val canAddShare = sharesPolicy?.canAdd ?: true
     if (addShare && access.hardware && canAddShare && onShareFolder != null) {
         ShareFolderDialog(onClose = { addShare = false }) { shareName ->
@@ -417,6 +439,46 @@ internal fun AndroidMachineSettings(
             }
         })
     }
+}
+
+@Composable
+private fun PortForwardDialog(onClose: () -> Unit, onAdd: (OrigamiForward) -> Unit) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var protocol by rememberSaveable { mutableStateOf("tcp") }
+    var host by rememberSaveable { mutableStateOf("2222") }
+    var guest by rememberSaveable { mutableStateOf("22") }
+    val hostPort = host.toUShortOrNull()?.takeIf { it != 0u.toUShort() }
+    val guestPort = guest.toUShortOrNull()?.takeIf { it != 0u.toUShort() }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(settingText(OrigamiUiString.PORT_FORWARDS)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, singleLine = true,
+                    label = { Text(settingText(OrigamiUiString.NAME)) })
+                SettingChoice(
+                    settingText(OrigamiUiString.PROTOCOL), protocol.uppercase(),
+                    listOf(SettingOption("tcp", "TCP"), SettingOption("udp", "UDP")), true,
+                ) { protocol = it }
+                OutlinedTextField(host, { host = it }, singleLine = true,
+                    label = { Text(settingText(OrigamiUiString.HOST_PORT)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = host.isNotEmpty() && hostPort == null)
+                OutlinedTextField(guest, { guest = it }, singleLine = true,
+                    label = { Text(settingText(OrigamiUiString.GUEST_PORT)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = guest.isNotEmpty() && guestPort == null)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (hostPort != null && guestPort != null) onAdd(OrigamiForward(name.trim(), protocol, hostPort, guestPort))
+            }, enabled = name.isNotBlank() && hostPort != null && guestPort != null) {
+                Text(settingText(OrigamiUiString.ADD))
+            }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(settingText(OrigamiUiString.CANCEL)) } },
+    )
 }
 
 @Composable

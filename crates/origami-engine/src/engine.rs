@@ -59,6 +59,11 @@ pub trait Engine: Send + Sync {
         None
     }
 
+    /// Why this network mode cannot run with private runner sockets.
+    fn private_network_problem(&self, _build: &Build, _mode: &str) -> Option<String> {
+        None
+    }
+
     /// The firmware images that create `build`'s stores: the files given,
     /// else the engine's verified downloads of the kinds it reads.
     fn firmware(

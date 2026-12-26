@@ -168,6 +168,7 @@ mirror!(
     ProcessorAndMemory,
     ProcessorsOnEachNodeBoard,
     ProcessorsPerNode,
+    Protocol,
     QuitAndLeaveRunning,
     Reading,
     Recommended,

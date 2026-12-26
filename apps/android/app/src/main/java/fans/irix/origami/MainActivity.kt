@@ -162,6 +162,7 @@ import uniffi.origami_ffi.origamiSettingsLabel
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiReadyDisk
+import uniffi.origami_ffi.OrigamiNetworkChoice
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiSharesPolicy
@@ -188,6 +189,8 @@ private data class SettingsPage(
     val modules: OrigamiModulePane?,
     val modulesProblem: String?,
     val sharesPolicy: OrigamiSharesPolicy,
+    val networkModes: List<OrigamiNetworkChoice>,
+    val blockedNetworkModes: Map<OrigamiNetworkMode, String>,
 )
 
 /** A start on an engine the person chose, with its own [standIns] in place of the machine's parts. */
@@ -1422,11 +1425,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { core ->
-            val mode = core.openMachine(key).use { it.settings().network.mode }
-            val outboundAvailable = origamiHostNetworkModes().any { it.mode == OrigamiNetworkMode.USER }
+            val (mode, choices) = core.openMachine(key).use {
+                it.settings().network.mode to it.networkChoices()
+            }
+            val outboundAvailable = choices.any { it.enabled && it.choice.mode == OrigamiNetworkMode.USER }
+            val blocked = choices.filterNot { it.enabled }.associate { it.choice.mode to it.choice.detail }
             runOnUiThread {
                 if (!isDestroyed && local === session) {
-                    networkSettings.complete(request, mode, outboundAvailable)
+                    networkSettings.complete(request, mode, outboundAvailable, blocked)
                     resumeLocalNetworkStart()
                     if (pendingNetworkStart == key && navigation.selectedKey == key &&
                         networkSettings.forMachine(key)?.pending == false) {
@@ -1440,8 +1446,9 @@ class MainActivity : ComponentActivity() {
 
     private fun saveNetwork(key: String, mode: OrigamiNetworkMode) {
         val local = session ?: return
-        val outboundAvailable = networkSettings.forMachine(key)?.outboundAvailable == true
-        if (mode == OrigamiNetworkMode.USER && !outboundAvailable) return
+        val setting = networkSettings.forMachine(key) ?: return
+        val outboundAvailable = setting.outboundAvailable
+        if (mode in setting.blockedModes || mode == OrigamiNetworkMode.USER && !outboundAvailable) return
         val request = networkSettings.save(key) ?: return
         local.withCore(onFailure = { failure ->
             runOnUiThread { networkSettings.fail(request, (failure as? CoreException)?.let { origamiErrorInfo(it).message }) }
@@ -1451,7 +1458,7 @@ class MainActivity : ComponentActivity() {
                 machine.settings().network.mode
             }
             if (saved != mode) throw IOException(origamiAndroidError(OrigamiAndroidError.COULD_NOT_SAVE_NETWORK_SETTINGS))
-            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable) }
+            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable, setting.blockedModes) }
         }
     }
 
@@ -1808,12 +1815,14 @@ class MainActivity : ComponentActivity() {
                 val stopped = view.state == OrigamiMachineState.NOT_RUNNING || view.state == OrigamiMachineState.EXITED
                 val engines = runCatching { if (stopped) machine.engineRows() else emptyList() }
                 val modulePane = runCatching { modules ?: machine.modulePane() }
+                val networkChoices = machine.networkChoices()
                 SettingsPage(key, view.name, settingsModelLabel(machines, key, view.product), settings,
                     runCatching { machine.bootConsole() }.getOrNull(),
                     settings.memoryChoices, rows,
                     core.engines().firstOrNull { it.id == view.engine }?.name ?: view.engine,
                     engines.getOrDefault(emptyList()), problem(engines), modulePane.getOrNull(), problem(modulePane),
-                    machine.sharesPolicy())
+                    machine.sharesPolicy(),
+                    networkChoices.map { it.choice }, networkChoices.filterNot { it.enabled }.associate { it.choice.mode to it.choice.detail })
             }
             runOnUiThread {
                 if (!isDestroyed && settingsKey == key) {
@@ -2691,7 +2700,8 @@ class MainActivity : ComponentActivity() {
                             name = page.name, model = page.model, settings = page.settings,
                             locked = state != OrigamiMachineState.NOT_RUNNING && state != OrigamiMachineState.EXITED,
                             busy = importing || settingsBusy || cdBusyKey == page.key || cdTransferKey == page.key || diskRepairKey == page.key || diskAddKey == page.key, expanded = expanded,
-                            networkModes = origamiHostNetworkModes(),
+                            networkModes = page.networkModes,
+                            blockedNetworkModes = page.blockedNetworkModes,
                             bootConsole = page.bootConsole,
                             onChange = { change -> editSettings(page.key) { it.applyChange(change) } },
                             onNetwork = { mode -> editSettings(page.key) { it.setNetwork(mode, "", null, null) } },

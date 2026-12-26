@@ -667,21 +667,45 @@ impl Machine {
         &self.inner.name
     }
 
+    fn private_network_problem(
+        &self,
+        file: &origami_machine::MachineFile,
+        mode: &str,
+    ) -> CoreResult<Option<String>> {
+        let engine = self.inner.engine();
+        if !self.inner.shared.android_memory.enforces(&engine.info().id) {
+            return Ok(None);
+        }
+        let machines = engine.describe().map_err(CoreError::engine)?;
+        let build = machines.build(&file.machine).map_err(CoreError::machine)?;
+        Ok(engine.private_network_problem(&build, mode))
+    }
+
     /// The network modes this host offers for this machine, each marked
     /// selected where the machine's file has it and enabled where the host
     /// starts machines in it. Reads the machine's file: off the UI thread.
     pub fn network_choices(&self) -> CoreResult<Vec<MachineNetworkChoice>> {
-        let current = self.settings()?.network.mode;
+        let file =
+            origami_machine::read_machine(self.inner.dir.path()).map_err(CoreError::machine)?;
         let startable = self.inner.shared.startable_modes;
         let profile = self.inner.shared.profile;
-        Ok(super::network::network_modes(&profile)
+        super::network::network_modes(&profile)
             .into_iter()
-            .map(|choice| MachineNetworkChoice {
-                selected: choice.mode == current,
-                enabled: startable.is_none_or(|modes| modes.contains(&choice.mode)),
-                choice,
+            .map(|mut choice| {
+                let mode = choice.mode.as_str();
+                let problem = self.private_network_problem(&file, mode)?;
+                let enabled =
+                    problem.is_none() && startable.is_none_or(|modes| modes.contains(&choice.mode));
+                if let Some(problem) = problem {
+                    choice.detail = problem;
+                }
+                Ok(MachineNetworkChoice {
+                    selected: mode == file.network.mode,
+                    enabled,
+                    choice,
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Why this machine cannot be started now, in the core's words, or none
@@ -716,15 +740,19 @@ impl Machine {
                 return problem(StartProblemKind::Memory, &why);
             }
         }
-        if let Some(modes) = self.inner.shared.startable_modes {
-            match self.settings() {
-                Ok(settings) if modes.contains(&settings.network.mode) => {}
-                _ => {
-                    return problem(
-                        StartProblemKind::NetworkMode,
-                        super::LibraryLabel::ChooseANetworkMode.text(),
-                    )
-                }
+        if self.inner.shared.startable_modes.is_some() {
+            let choices = self.network_choices();
+            let selected = choices
+                .as_ref()
+                .ok()
+                .and_then(|choices| choices.iter().find(|choice| choice.selected));
+            if !selected.is_some_and(|choice| choice.enabled) {
+                return problem(
+                    StartProblemKind::NetworkMode,
+                    selected
+                        .map(|choice| choice.choice.detail.as_str())
+                        .unwrap_or(super::LibraryLabel::ChooseANetworkMode.text()),
+                );
             }
         }
         None
@@ -1436,6 +1464,9 @@ impl Machine {
     ) -> CoreResult<crate::Report> {
         let file =
             origami_machine::read_machine(self.inner.dir.path()).map_err(CoreError::machine)?;
+        if let Some(problem) = self.private_network_problem(&file, mode.as_str())? {
+            return Err(CoreError::new(ErrorKind::Unsupported, problem));
+        }
         let change = super::network::change(
             &self.inner.shared.profile,
             &file,
