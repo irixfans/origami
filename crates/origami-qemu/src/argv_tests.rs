@@ -28,7 +28,7 @@ fn drive(bus: u32, target: u32) -> Drive {
     }
 }
 
-/// The shift with which some releases of QEMU have the product count instructions.
+/// The shift an O2 counts instructions with, and an Indigo did in builds that were never released.
 fn counted_shift(product: &str) -> Option<u32> {
     match product {
         "indigo" => Some(5),

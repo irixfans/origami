@@ -85,7 +85,7 @@ pub(crate) fn test_machines() -> Description {
     machines
 }
 
-/// The machines of the last release whose O2 counts instructions.
+/// The machines of 11.1.90-19, the last release that lists them by topology.
 #[cfg(test)]
 pub(crate) fn test_released() -> Description {
     test_reply(include_str!("../../../tests/fixtures/sgi-machines.json"))
