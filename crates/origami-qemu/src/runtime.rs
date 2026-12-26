@@ -1350,14 +1350,12 @@ fn launch_arguments(
             // connection; the NIC talks to the switch alone.
             args.extend(["-netdev".into(), backend]);
             args.extend(crate::shares::netdev_arguments(ports));
-            args.extend(["-net".into(), nic_option(build, file, "share-guest")]);
+            args.extend(nic_arguments(build, file, "share-guest"));
         }
-        (Some(backend), None) => args.extend([
-            "-netdev".into(),
-            backend,
-            "-net".into(),
-            nic_option(build, file, "net0"),
-        ]),
+        (Some(backend), None) => {
+            args.extend(["-netdev".into(), backend]);
+            args.extend(nic_arguments(build, file, "net0"));
+        }
         (None, _) => args.extend(["-nic".into(), "none".into()]),
     }
     Ok(args)
@@ -1398,6 +1396,34 @@ fn mac_property(build: &Build) -> &str {
         .default_network()
         .and_then(|adapter| adapter.mac.as_ref()?.machine_property.as_deref())
         .unwrap_or("mac")
+}
+
+/// The `-net` options that connect `netdev` to the machine's default onboard
+/// Ethernet. QEMU gives them to its ports in order, so each port of the same
+/// model before that one takes an option of its own, with no network.
+fn nic_arguments(build: &Build, file: &MachineFile, netdev: &str) -> Vec<String> {
+    let networks = &build.networks;
+    let default = networks.iter().position(|adapter| adapter.default);
+    let default = default.unwrap_or(0);
+    let model = networks.get(default).and_then(|n| n.nic_model.as_ref());
+    let before = networks.iter().take(default);
+    let before = before.filter(|adapter| adapter.nic_model.as_ref() == model);
+    let unconnected = before.map(|_| match model {
+        Some(model) => format!("nic,model={model}"),
+        None => "nic".into(),
+    });
+    let connected = nic_option(build, file, netdev);
+    let options = unconnected.chain([connected]);
+    options.flat_map(|option| ["-net".into(), option]).collect()
+}
+
+/// Whether hub 0 has only the ports that `nic_arguments` leaves without a
+/// network, and nothing that the user's own options put there.
+fn leaves_ports_unconnected(args: &[String]) -> bool {
+    let nets = args.windows(2).filter(|pair| pair[0].ends_with("-net"));
+    let mut nets = nets.map(|pair| &*pair[1]).peekable();
+    nets.peek().is_some_and(|first| !first.contains("netdev="))
+        && nets.all(|net| net.starts_with("nic"))
 }
 
 /// The `-net nic` binding net0 to the machine's default onboard Ethernet.
@@ -2236,19 +2262,20 @@ pub fn launch(
     }
     // The switch runs in the runner, which also waits on QEMU, so it
     // lives exactly as long as the guest.
+    let guest = origami_machine::mac::on_network(build, file);
     #[cfg(unix)]
     let share_net = match options.runner.sockets.private_dir() {
         Some(root) => origami_machine::shares::start_private_with_pcap(
             state_dir,
             dir,
-            file,
+            &guest,
             root,
             options.pcap_file.as_deref(),
         )?,
         None => origami_machine::shares::start_with_pcap(
             state_dir,
             dir,
-            file,
+            &guest,
             options.pcap_file.as_deref(),
         )?,
     };
@@ -2256,7 +2283,7 @@ pub fn launch(
     let share_net = origami_machine::shares::start_with_pcap(
         state_dir,
         dir,
-        file,
+        &guest,
         options.pcap_file.as_deref(),
     )?;
     check()?;
@@ -2521,7 +2548,8 @@ pub fn launch(
         options.runner.lifetime == Lifetime::TiedToHost,
     )?;
     if let Some(stderr) = child.take_stderr() {
-        std::thread::spawn(move || crate::quiet::relay(stderr));
+        let expected = leaves_ports_unconnected(&args).then_some(crate::quiet::UNCONNECTED);
+        std::thread::spawn(move || crate::quiet::relay(stderr, expected));
     }
     let probe = run_record::Record {
         pid: std::process::id(),
@@ -5147,6 +5175,34 @@ mod tests {
             args[1],
             format!("user,id=net0,hostfwd=tcp:127.0.0.1:{}-:22", pb[0].host_port)
         );
+    }
+
+    #[test]
+    fn a_default_nic_after_another_gets_the_network() {
+        let machines = test_machines();
+        let build = machines.builds.iter().find(|build| {
+            let modules: Vec<_> = build.modules.iter().map(|module| &*module.at).collect();
+            build.product == "origin300" && modules == ["2", "1"]
+        });
+        let build = build.unwrap();
+        let mut file = machine(build);
+        file.network.mode = "user".into();
+        let dir = Path::new("/machine");
+        let args = arguments(&machines, dir, &file, build, Display::None).unwrap();
+        let nics = args.windows(2).filter(|pair| pair[0] == "-net");
+        let nics: Vec<_> = nics.map(|pair| &*pair[1]).collect();
+        let expected = [
+            "nic,model=sgi-ioc3-eth",
+            "nic,model=sgi-ioc3-eth,netdev=net0",
+        ];
+        assert_eq!(nics, expected);
+
+        assert!(leaves_ports_unconnected(&args));
+        let users = ["-net".to_string(), "user".into()];
+        assert!(!leaves_ports_unconnected(&[args, users.to_vec()].concat()));
+        let one = preset(&machines, "origin300-2").unwrap();
+        let args = arguments(&machines, dir, &machine(&one), &one, Display::None).unwrap();
+        assert!(!leaves_ports_unconnected(&args));
     }
 
     #[test]

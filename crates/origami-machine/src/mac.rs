@@ -45,6 +45,21 @@ pub fn span(build: &Build) -> u32 {
         .unwrap_or(0)
 }
 
+/// `file` as its network sees the machine: with the address of the port the
+/// network is on, which the machine list may derive from the machine's own.
+pub fn on_network(build: &Build, file: &MachineFile) -> MachineFile {
+    let mut file = file.clone();
+    let port = build.networks.iter().find(|adapter| adapter.default);
+    let mac = port.and_then(|adapter| adapter.mac.as_ref());
+    let offset = mac.filter(|mac| mac.derived).map_or(0, |mac| mac.offset);
+    if let Some(identity) = &mut file.identity {
+        if let Some(own) = number(&identity.mac) {
+            identity.mac = text(own + u64::from(offset));
+        }
+    }
+    file
+}
+
 fn number(mac: &str) -> Option<u64> {
     if !crate::valid_mac(mac) {
         return None;
@@ -352,6 +367,20 @@ mod tests {
         let mut offer = preset(&machines, "origin200-1").unwrap().clone();
         offer.networks[0].mac.as_mut().unwrap().offset = offset;
         offer
+    }
+
+    #[test]
+    fn the_network_sees_the_address_of_the_default_port() {
+        let mut file = MachineFile::parse(
+            "format = 5\n[engine]\nid = \"qemu\"\n[machine]\nmodel = \"origin300\"\n\
+             nodes = 1\ncpus_per_node = 2\nmemory_per_node = \"1024MiB\"\n",
+        )
+        .unwrap();
+        file.identity = Some(crate::Identity::new("08:00:69:00:00:ff", None));
+        let address = |build: &Build| on_network(build, &file).identity.unwrap().mac;
+        let last = crate::test_support::origin300_module_1_last();
+        assert_eq!(address(&last), "08:00:69:00:01:00");
+        assert_eq!(address(&with_offset(0)), "08:00:69:00:00:ff");
     }
 
     #[test]

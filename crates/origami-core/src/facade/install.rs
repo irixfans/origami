@@ -14,7 +14,7 @@ use super::operation::{Control as OpControl, InstallFailure, Operation};
 use super::serve_events::{self, LogTail, Status};
 use crate::Report;
 use origami_machine::addressing::Addresses;
-use origami_machine::{install, vocabulary, Build, MachineFile};
+use origami_machine::{install, mac, vocabulary, Build, MachineFile};
 use std::cell::Cell;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -1129,9 +1129,11 @@ impl Core {
         let (dir, engine) = (PathBuf::from(machine.key()), machine.engine());
         self.install_operation(&machine, CHECK_TITLE, move |control| {
             let loaded = crate::open(engine.as_ref(), &dir).map_err(CoreError::machine)?;
+            let build = loaded.build().map_err(CoreError::machine)?;
+            let file = mac::on_network(&build, &loaded.file);
             control.progress("Checking the install media");
             let (mut command, document) =
-                install::check_command(|| Ok(instigator), &dir, &loaded.file, full)
+                install::check_command(|| Ok(instigator), &dir, &file, full)
                     .map_err(CoreError::machine)?;
             match child::run(&mut command, Some(document), control)? {
                 None => Err(cancelled("the check")),
@@ -1154,14 +1156,16 @@ impl Core {
         let (halted, name) = (self.halted(), machine.key().to_owned());
         self.install_operation(&machine, SERVE_TITLE, move |control| {
             let loaded = crate::open(engine.as_ref(), &dir).map_err(CoreError::machine)?;
-            let line = serving_line(&dir, &loaded.file).map_err(CoreError::machine)?;
+            let build = loaded.build().map_err(CoreError::machine)?;
+            let file = mac::on_network(&build, &loaded.file);
+            let line = serving_line(&dir, &file).map_err(CoreError::machine)?;
             // From 0.6.0 the server reports JSON events and exits 0 once the guest leaves.
             let json = serve_events::writes_json(&instigator);
             let install::ServeSetup {
                 mut command,
                 log_path,
                 ..
-            } = install::serve_setup(|| Ok(instigator), &dir, &loaded.file, json)
+            } = install::serve_setup(|| Ok(instigator), &dir, &file, json)
                 .map_err(CoreError::machine)?;
             control.progress(line.clone());
             let (mut status, mut tail) = (Status::new(line), LogTail::new(log_path));

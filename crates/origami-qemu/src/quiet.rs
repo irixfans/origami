@@ -72,13 +72,26 @@ pub(crate) fn lines_lossy(stream: impl Read, mut each: impl FnMut(String)) {
     }
 }
 
-/// Copy QEMU's error output to this process's, collapsed, until it closes.
-/// Returns the last non-blank line.
-pub(crate) fn relay(stream: impl Read) -> Option<String> {
+/// What QEMU says of a port that Origami leaves without a network.
+pub(crate) const UNCONNECTED: &str = "warning: hub 0 is not connected to host network";
+
+/// Copy QEMU's error output to this process's, collapsed and without the lines
+/// that end in `expected`, until it closes. Returns the last non-blank line.
+pub(crate) fn relay(stream: impl Read, expected: Option<&str>) -> Option<String> {
+    relay_to(stream, expected, |line| eprintln!("{line}"))
+}
+
+fn relay_to(
+    stream: impl Read,
+    expected: Option<&str>,
+    mut out: impl FnMut(&str),
+) -> Option<String> {
     let mut collapse = Collapse::default();
-    let mut out = |line: &str| eprintln!("{line}");
     let mut last = None;
     lines_lossy(stream, |line| {
+        if expected.is_some_and(|expected| line.ends_with(expected)) {
+            return;
+        }
         collapse.line(&line, &mut out);
         if !line.trim().is_empty() {
             last = Some(line);
@@ -120,6 +133,18 @@ mod tests {
             run(&["x", "x"]),
             ["x", "(the last line repeated 1 more times)"]
         );
+    }
+
+    #[test]
+    fn only_an_expected_line_is_left_out() {
+        let log = format!("qemu-system-mips64: {UNCONNECTED}\nboom\n");
+        let relayed = |expected| {
+            let mut got = Vec::new();
+            relay_to(log.as_bytes(), expected, |line| got.push(line.to_owned()));
+            got
+        };
+        assert_eq!(relayed(Some(UNCONNECTED)), ["boom"]);
+        assert_eq!(relayed(None).len(), 2);
     }
 
     #[test]

@@ -2883,6 +2883,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 }
                 InstallAction::Serve { instigator } => {
                     let loaded = origami_core::open(engines.of(dir), dir)?;
+                    let file = origami_machine::mac::on_network(&loaded.build()?, &loaded.file);
                     let status = install::serve(
                         || {
                             if instigator.is_some()
@@ -2894,7 +2895,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                             }
                         },
                         dir,
-                        &loaded.file,
+                        &file,
                     )?;
                     if !status.success() {
                         return Err(format!("Instigator exited with {status}").into());

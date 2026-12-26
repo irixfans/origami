@@ -5,7 +5,7 @@
 use crate::Report;
 use origami_engine::Engine;
 use origami_machine::model::Machine;
-use origami_machine::{control, install, read_machine, Result};
+use origami_machine::{control, install, mac, read_machine, Result};
 use std::path::{Path, PathBuf};
 
 /// What `install-init` configures.
@@ -103,7 +103,8 @@ pub fn install_check(
     instigator: impl FnOnce() -> Result<PathBuf>,
 ) -> Result<Report> {
     let loaded = crate::open(engine, dir)?;
-    install::check(instigator, dir, &loaded.file, full)?;
+    let file = mac::on_network(&loaded.build()?, &loaded.file);
+    install::check(instigator, dir, &file, full)?;
     let mut report = Report::default();
     report.result("install media validated");
     Ok(report)
