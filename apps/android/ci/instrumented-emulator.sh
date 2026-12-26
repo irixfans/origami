@@ -45,6 +45,8 @@ deadline=$(( $(date +%s) + ${BOOT_SECONDS:-600} ))
 until [ "$(adbt 60 -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
   kill -0 "$pid" 2>/dev/null || { echo "the $name emulator exited; see $ANDROID_AVD_HOME/$name.log" >&2; exit 1; }
   [ "$(date +%s)" -lt "$deadline" ] || { echo "$name did not boot in time" >&2; exit 1; }
+  # Before System UI can freeze on a busy host: a dialog already on screen stays there and covers every test.
+  timeout -k 5 20 "$adb" -s "$serial" shell settings put global hide_error_dialogs 1 > /dev/null 2>&1 || true
   sleep 3
 done
 echo "$serial"
