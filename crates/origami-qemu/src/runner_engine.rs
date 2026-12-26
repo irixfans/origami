@@ -1956,9 +1956,15 @@ mod tests {
         empty[..4].copy_from_slice(b"QFI\xfb");
         (empty[39], empty[47]) = (1, 72);
         assert!(writes(&empty).is_empty());
-        let (mut snapshot, mut data) = (empty, empty);
-        (snapshot[63], data[79]) = (1, 1);
-        for held in [&snapshot[..], &data, &empty[..76], b"not a qcow2"] {
+        let (mut snapshot, mut data, mut no_table) = (empty, empty, empty);
+        (snapshot[63], data[79], no_table[39]) = (1, 1, 0);
+        for held in [
+            &snapshot[..],
+            &data,
+            &no_table,
+            &empty[..76],
+            b"not a qcow2",
+        ] {
             assert_eq!(writes(held), std::slice::from_ref(&folder));
         }
     }

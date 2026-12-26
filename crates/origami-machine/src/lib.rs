@@ -471,7 +471,7 @@ pub fn is_empty_overlay(path: &Path) -> bool {
         file.seek(SeekFrom::Start(offset))?;
         let mut table = Vec::new();
         file.take(size).read_to_end(&mut table)?;
-        Ok(table.len() as u64 == size && table.iter().all(|&byte| byte == 0))
+        Ok(size > 0 && table.len() as u64 == size && table.iter().all(|&byte| byte == 0))
     };
     empty().unwrap_or(false)
 }
