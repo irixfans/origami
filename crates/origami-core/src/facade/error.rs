@@ -1,6 +1,7 @@
 //! The one error type front ends see. `kind` is what a program branches on;
 //! `message` is a sentence safe to show.
 
+use origami_machine::describe::{Problem, Problems};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,8 +76,12 @@ impl CoreError {
         if let Some(kinded) = Self::from_kind(&*error, ErrorKind::Invalid) {
             return kinded;
         }
+        let problems = error.downcast_ref::<Problems>();
+        let no_program = |p: &Problems| p.0.iter().any(|p| p.code == Problem::NO_PROGRAM);
         let kind = if error.downcast_ref::<std::io::Error>().is_some() {
             ErrorKind::Io
+        } else if problems.is_some_and(no_program) {
+            ErrorKind::Unsupported
         } else {
             ErrorKind::Invalid
         };

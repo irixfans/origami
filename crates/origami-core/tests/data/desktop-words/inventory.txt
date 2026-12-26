@@ -1669,6 +1669,7 @@
 " or "
 "Ask"
 "Iris"
+"Origami cannot run a {name} in this version, unless you give it a QEMU of your own that has {program}"
 "QEMU (Origami)"
 "a number"
 "its usual processor"

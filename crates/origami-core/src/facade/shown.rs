@@ -339,14 +339,20 @@ pub fn machine_card(
         ),
         ShownState::Paused => card(String::new(), "", vec![act(Resume, "Resume")]),
         // Proposed words, not yet approved: the engine's problem goes under details.
-        ShownState::CantOpen => Card {
-            details: error.map(|e| e.message.clone()),
-            ..card(
-                format!("{name} can't be opened"),
-                "Origami couldn't read this machine's settings.",
-                if platform == Platform::Android { vec![] } else { vec![act(ShowInFolder, &show_in_label(platform))] },
-            )
-        },
+        ShownState::CantOpen => {
+            // Settings that were read, for a machine that this version does not run.
+            let unsupported = error.filter(|e| e.kind == ErrorKind::Unsupported);
+            Card {
+                details: error.filter(|_| unsupported.is_none()).map(|e| e.message.clone()),
+                ..card(
+                    format!("{name} can't be opened"),
+                    &unsupported.map_or("Origami couldn't read this machine's settings.".into(), |e| {
+                        format!("{}.", e.message)
+                    }),
+                    if platform == Platform::Android { vec![] } else { vec![act(ShowInFolder, &show_in_label(platform))] },
+                )
+            }
+        }
         // Installing has a state word but no card: the guide sits beside the picture.
         _ => return None,
     })
@@ -677,5 +683,9 @@ mod tests {
         assert_eq!(card.title, "fuel can't be opened");
         assert_eq!(card.details.as_deref(), Some("format 1 is too old"));
         assert_eq!(card.actions[0].label, "Show in Finder");
+        let problem = CoreError::new(ErrorKind::Unsupported, "It does not run here");
+        let card = machine_card(ShownState::CantOpen, Some(&problem), "m", Platform::Linux);
+        let card = card.unwrap();
+        assert_eq!((&*card.body, card.details), ("It does not run here.", None));
     }
 }

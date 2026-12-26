@@ -588,6 +588,8 @@ impl Problem {
     pub const STAND_IN: &'static str = "stand-in";
     /// The code of a problem that goes once the drive in its part is folded.
     pub const UNFOLDED: &'static str = "unfolded";
+    /// The code where the program that runs the machine is missing.
+    pub const NO_PROGRAM: &'static str = "no-program";
 
     pub fn new(code: &str, part: &str, message: impl ToString) -> Self {
         Self {
@@ -905,9 +907,26 @@ impl Description {
         engine_name(&self.engine)
     }
 
-    /// `error`, which says a machine is unknown, with the programs that may
-    /// have it.
-    pub fn with_absent_programs(&self, error: String) -> String {
+    /// That `product` cannot run, where the program for it is known to be missing.
+    fn missing_program(&self, product: &str) -> Option<String> {
+        let product = vocabulary::get().product(product)?;
+        let program = product.qemu_program.as_deref()?;
+        let is = |absent: &String| absent.trim_end_matches(".exe") == program;
+        self.absent_programs.iter().any(is).then(|| {
+            let name = &product.name;
+            format!(
+                "Origami cannot run a {name} in this version, unless you give it a QEMU of \
+                 your own that has {program}"
+            )
+        })
+    }
+
+    /// `error`, which says `product` is unknown, with the programs that may
+    /// have it, or in its place the one that does.
+    pub fn with_absent_programs(&self, product: &str, error: String) -> String {
+        if let Some(error) = self.missing_program(product) {
+            return error;
+        }
         match self.absent_programs.is_empty() {
             true => error,
             false => format!(
@@ -986,7 +1005,11 @@ impl Description {
         let problem = |code, part, message| vec![Problem::new(code, part, message)];
         let machine = self.machine(product).ok_or_else(|| {
             let error = format!("{} has no {product}", self.engine_name());
-            problem("machine", "system", self.with_absent_programs(error))
+            let code = match self.missing_program(product) {
+                Some(_) => Problem::NO_PROGRAM,
+                None => "machine",
+            };
+            problem(code, "system", self.with_absent_programs(product, error))
         })?;
         let made_of = |build: &&Build| {
             build.product == *product

@@ -95,7 +95,7 @@ fn check_product(known: &[&Arc<Description>], product: &str) -> Result<()> {
     let products = products.join(", ");
     let error = format!("no engine here builds the product {product}; choose {products}");
     let error = known.iter().fold(error, |error, machines| {
-        machines.with_absent_programs(error)
+        machines.with_absent_programs(product, error)
     });
     Err(error.into())
 }

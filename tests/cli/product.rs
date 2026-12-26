@@ -110,6 +110,47 @@ fn a_wrong_part_of_a_product_lists_the_right_ones() {
     }
 }
 
+const NO_MAGNUM: &str = "Origami cannot run a MIPS Magnum in this version, unless you give it \
+                         a QEMU of your own that has qemu-system-mips64el";
+
+#[test]
+fn a_magnum_is_refused_plainly_where_its_qemu_is_missing() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("magnum");
+    let options = ["--product", "magnum"];
+    let error = fail(
+        root.path(),
+        &create(dir.to_str().unwrap(), "unread", &options),
+    );
+    assert!(error.contains(NO_MAGNUM), "{error}");
+    assert!(!error.contains("choose"), "{error}");
+    assert!(!dir.exists());
+}
+
+#[test]
+fn a_magnum_made_elsewhere_is_refused_and_left_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join("magnum");
+    let path = dir.to_str().unwrap();
+    let prom = support::synthetic_prom(root);
+    let o2 = ["--product", "o2"];
+    ok(root, &create(path, prom.to_str().unwrap(), &o2));
+    let file = dir.join("machine.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let text = text.replacen("\"o2\"", "\"magnum\"", 1);
+    std::fs::write(&file, &text).unwrap();
+    for args in [
+        &["info", "-m", path][..],
+        &["run", "-m", path],
+        &["config", "show", "-m", path],
+    ] {
+        let error = fail(root, args);
+        assert!(error.contains(NO_MAGNUM), "{args:?}: {error}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it, and nobody can download one.
 #[test]

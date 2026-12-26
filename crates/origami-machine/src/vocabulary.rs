@@ -43,6 +43,8 @@ pub struct Product {
     pub family: Option<String>,
     /// The system board, where a disk made for another does not boot.
     pub board: Option<String>,
+    /// The QEMU program that runs it, where a release comes without.
+    pub qemu_program: Option<String>,
 }
 
 fn yes() -> bool {
