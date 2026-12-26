@@ -1419,6 +1419,12 @@ def engines():
         a.req("invoke machine.force-quit octane2")
         a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
 
+        # A disk the guest never wrote to moves without a copy, so write one block.
+        overlays = os.path.join(lib, "octane2", "state", "overlays")
+        for name in os.listdir(overlays):
+            r = sh(os.path.join(os.environ["ORIGAMI_RUNTIME_DIR"], "qemu-img"), "bench", "-q", "-w", "-c", "1", "-d", "1",
+                   "-f", "qcow2", os.path.join(overlays, name, "disk.qcow2"))
+            check("the disk holds a write", r.returncode == 0, r.stderr)
         with open(file, "w") as f:
             f.write(plain)
         a.req("alerts on")
