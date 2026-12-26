@@ -941,8 +941,8 @@ refuse a change of modules.
 
 A machine from Origami 0.3 or older must be upgraded once before other
 commands accept it, and so must a newer one whose files in `state/` have other
-names now, or which recorded a node board. The rest open as they are. Stop
-the machine, then run the new release's CLI:
+names now. The rest open as they are. Stop the machine, then run the new
+release's CLI:
 
 ```sh
 origami config upgrade -m my-octane
