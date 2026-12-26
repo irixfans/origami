@@ -261,6 +261,7 @@ struct DisplayListener {
 impl DisplayListener {
     fn bind(path: PathBuf) -> std::io::Result<DisplayListener> {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        check_socket_path(&path).map_err(|e| std::io::Error::other(e.to_string()))?;
         // Bound in a directory only we can enter, then moved into place, so
         // the socket never exists for others at the umask's mode. The
         // temporary path is shorter than `display.sock`, so it fits too.
@@ -360,12 +361,125 @@ pub fn display_socket(dir: &Path) -> PathBuf {
     socket_tmp().join(format!("{}.sock", shm_name(dir)))
 }
 
-fn socket_tmp() -> PathBuf {
-    if cfg!(windows) {
-        std::env::temp_dir()
-    } else {
-        PathBuf::from("/tmp")
+pub(crate) fn socket_tmp() -> PathBuf {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        PathBuf::from(format!("/tmp/origami-{uid}"))
     }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir()
+    }
+}
+
+/// Create and verify the per-user fallback socket directory (`/tmp/origami-<uid>`
+/// on Unix) before placing or connecting to sockets inside it.
+pub fn ensure_socket_tmp() -> Result<PathBuf> {
+    let dir = socket_tmp();
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        ensure_socket_dir_at(&dir, uid)?;
+    }
+    Ok(dir)
+}
+
+/// Verify the per-user fallback socket directory when `path` lives inside it.
+pub fn check_socket_path(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: geteuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::geteuid() };
+        check_socket_path_in(path, &socket_tmp(), uid)?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(crate) fn check_socket_path_in(
+    path: &Path,
+    expected_tmp: &Path,
+    expected_uid: u32,
+) -> Result<()> {
+    if path.parent() == Some(expected_tmp) {
+        ensure_socket_dir_at(expected_tmp, expected_uid)?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn ensure_socket_dir_at(dir: &Path, expected_uid: u32) -> Result<()> {
+    use std::ffi::CString;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+
+    let refuse = |meta: &fs::Metadata| -> String {
+        format!(
+            "cannot use socket directory {} (owner uid {}, mode {:04o}; expected uid {} mode 0700): \
+             an administrator must remove it",
+            dir.display(),
+            meta.uid(),
+            meta.mode() & 0o7777,
+            expected_uid
+        )
+    };
+
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => {
+            return Err(format!("cannot create socket directory {}: {e}", dir.display()).into());
+        }
+    }
+
+    // Check only the final path component via lstat so macOS /tmp -> private/tmp is allowed.
+    let lmeta = fs::symlink_metadata(dir)
+        .map_err(|e| format!("cannot inspect socket directory {}: {e}", dir.display()))?;
+    if lmeta.file_type().is_symlink()
+        || !lmeta.is_dir()
+        || lmeta.uid() != expected_uid
+        || (lmeta.mode() & 0o7777) != 0o700
+    {
+        return Err(refuse(&lmeta).into());
+    }
+
+    let cpath = CString::new(dir.as_os_str().as_bytes())
+        .map_err(|_| format!("invalid socket directory path {}", dir.display()))?;
+    // SAFETY: cpath is a valid NUL-terminated path; open returns a fresh fd or -1.
+    let fd = unsafe {
+        libc::open(
+            cpath.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(format!(
+            "cannot open socket directory {} safely: {e}; an administrator must remove it",
+            dir.display()
+        )
+        .into());
+    }
+    // SAFETY: fd is an open descriptor owned by this call.
+    let file = unsafe { fs::File::from_raw_fd(fd) };
+    let fmeta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat socket directory {}: {e}", dir.display()))?;
+    if !fmeta.is_dir()
+        || fmeta.uid() != expected_uid
+        || (fmeta.mode() & 0o7777) != 0o700
+        || fmeta.dev() != lmeta.dev()
+        || fmeta.ino() != lmeta.ino()
+    {
+        return Err(refuse(&fmeta).into());
+    }
+    Ok(())
 }
 
 /// The Unix sockets QEMU listens on for a run: its console chardev, QMP, and
@@ -388,7 +502,7 @@ impl RunSockets {
             if own.as_os_str().len() <= SOCKET_PATH_MAX {
                 return Ok(own);
             }
-            let short = socket_tmp().join(format!("{}-{name}.sock", shm_name(dir)));
+            let short = ensure_socket_tmp()?.join(format!("{}-{name}.sock", shm_name(dir)));
             if short.as_os_str().len() > SOCKET_PATH_MAX {
                 return Err(format!(
                     "the temporary directory is too deep for a socket: {}",
@@ -2530,6 +2644,11 @@ pub fn launch(
             if let Some(path) = sock {
                 let _ = fs::remove_file(path);
             }
+        }
+        if matches!(display, Display::Shm { .. } | Display::ShmV4 { fd: None }) {
+            let path = display_socket(state_dir);
+            check_socket_path(&path)?;
+            let _ = fs::remove_file(&path);
         }
     }
     let mut command = packaged_command(&qemu);
@@ -5041,10 +5160,92 @@ mod tests {
         let sockets = RunSockets::of(&long).unwrap();
         let all = [&sockets.console, &sockets.qmp, &sockets.events];
         assert!(all.iter().all(|p| p.as_os_str().len() <= SOCKET_PATH_MAX));
+        assert!(all.iter().all(|p| p.starts_with(socket_tmp())));
         let names: std::collections::HashSet<_> =
             all.iter().map(|p| p.file_name().unwrap()).collect();
         assert_eq!(names.len(), 3);
         assert_ne!(sockets, RunSockets::of(&other).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn socket_tmp_dir_creates_0700_and_refuses_tampering() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        // SAFETY: geteuid has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+
+        let good = root.path().join("origami-good");
+        ensure_socket_dir_at(&good, uid).unwrap();
+        assert_eq!(
+            fs::metadata(&good).unwrap().permissions().mode() & 0o7777,
+            0o700
+        );
+        // Existing valid directory passes re-check.
+        ensure_socket_dir_at(&good, uid).unwrap();
+
+        // Wrong owner must fail naming dir, owner, mode, and administrator.
+        let wrong_owner = ensure_socket_dir_at(&good, uid.wrapping_add(1))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            wrong_owner.contains(&good.display().to_string()),
+            "{wrong_owner}"
+        );
+        assert!(wrong_owner.contains(&format!("uid {uid}")), "{wrong_owner}");
+        assert!(wrong_owner.contains("0700"), "{wrong_owner}");
+        assert!(wrong_owner.contains("administrator"), "{wrong_owner}");
+
+        // Wrong mode must fail.
+        fs::set_permissions(&good, fs::Permissions::from_mode(0o755)).unwrap();
+        let wrong_mode = ensure_socket_dir_at(&good, uid).unwrap_err().to_string();
+        assert!(wrong_mode.contains("0755"), "{wrong_mode}");
+        assert!(wrong_mode.contains("administrator"), "{wrong_mode}");
+
+        // Symlink must fail even when pointing to a valid 0700 directory.
+        let target = root.path().join("target");
+        ensure_socket_dir_at(&target, uid).unwrap();
+        let link = root.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let sym_err = ensure_socket_dir_at(&link, uid).unwrap_err().to_string();
+        assert!(sym_err.contains(&link.display().to_string()), "{sym_err}");
+        assert!(sym_err.contains("administrator"), "{sym_err}");
+
+        // Regular file must fail.
+        let file = root.path().join("not-a-dir");
+        fs::write(&file, b"x").unwrap();
+        let file_err = ensure_socket_dir_at(&file, uid).unwrap_err().to_string();
+        assert!(file_err.contains(&file.display().to_string()), "{file_err}");
+        assert!(file_err.contains("administrator"), "{file_err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_socket_path_refuses_tampered_dir_on_connect_and_ignores_other_dirs() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        // SAFETY: geteuid has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+        let tmp = root.path().join("origami-tmp");
+        ensure_socket_dir_at(&tmp, uid).unwrap();
+        let sock = tmp.join("qmp.sock");
+        check_socket_path_in(&sock, &tmp, uid).unwrap();
+
+        // A tampered fallback directory (mode changed or swapped for a symlink) fails recheck.
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(check_socket_path_in(&sock, &tmp, uid).is_err());
+
+        fs::remove_dir(&tmp).unwrap();
+        let decoy = root.path().join("decoy");
+        ensure_socket_dir_at(&decoy, uid).unwrap();
+        std::os::unix::fs::symlink(&decoy, &tmp).unwrap();
+        assert!(check_socket_path_in(&sock, &tmp, uid).is_err());
+
+        // Sockets outside the fallback directory are not gated by tmp dir checks.
+        let own = root.path().join("state").join("qmp.sock");
+        check_socket_path_in(&own, &tmp, uid).unwrap();
     }
 
     #[test]

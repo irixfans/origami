@@ -153,7 +153,9 @@ impl Link {
         let (missed, _) = read_range(&self.log, self.log_from);
         let connected = match (g.line.take(), socket) {
             (Some(line), _) => Ok(line),
-            (None, Some(path)) => Stream::connect_unix(&path, Duration::from_secs(2)),
+            (None, Some(path)) => origami_qemu::runtime::check_socket_path(&path)
+                .map_err(|e| io::Error::other(e.to_string()))
+                .and_then(|()| Stream::connect_unix(&path, Duration::from_secs(2))),
             _ => TcpStream::connect_timeout(&addr.into(), Duration::from_secs(2)).map(Stream::Tcp),
         };
         let stream = match connected {

@@ -563,7 +563,7 @@ impl Engine for RunnerEngine {
         #[cfg(unix)]
         let socket = match self.options.sockets.private_dir() {
             Some(root) => machine_control::PrivatePaths::new(root, &dir)?.display,
-            None => runtime::display_socket(&dir),
+            None => attach_display_socket(&dir, running.as_ref())?,
         };
         #[cfg(not(unix))]
         let socket = runtime::display_socket(&dir);
@@ -1154,6 +1154,38 @@ impl FrameSource for Shown {
     }
 }
 
+#[cfg(unix)]
+fn attach_display_socket(
+    dir: &Path,
+    existing: Option<&machine_control::Record>,
+) -> Result<PathBuf> {
+    let path = runtime::display_socket(dir);
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    attach_display_socket_in(&path, &runtime::socket_tmp(), uid, existing)
+}
+
+#[cfg(unix)]
+fn attach_display_socket_in(
+    path: &Path,
+    expected_tmp: &Path,
+    expected_uid: u32,
+    existing: Option<&machine_control::Record>,
+) -> Result<PathBuf> {
+    runtime::check_socket_path_in(path, expected_tmp, expected_uid)?;
+    if existing.is_some_and(|r| r.control_socket.is_none())
+        && path.parent() == Some(expected_tmp)
+        && !path.exists()
+    {
+        return Err(
+            "this machine was started by an older Origami with its display socket outside \
+             the private socket directory; restart the machine to attach its display"
+                .into(),
+        );
+    }
+    Ok(path.to_path_buf())
+}
+
 /// Whether the runner started the machine on display protocol 4, as its run
 /// record says. A record that cannot be read is an error: guessing would
 /// attach the wrong protocol to a running machine.
@@ -1338,6 +1370,8 @@ struct SocketLink {
 
 impl origami_display::Link for SocketLink {
     fn connect(&mut self) -> std::io::Result<origami_display::Conn> {
+        runtime::check_socket_path(&self.socket)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         let (conn, interrupt) = origami_display::connect_socket_blocking(&self.socket)?;
         *lock(&self.shown.interrupt) = Some(interrupt);
         // A drop that came before the interrupt was stored would wait forever.
@@ -1462,6 +1496,10 @@ impl origami_display::v4::serve::Host for RunnerHost<'_> {
 
     fn first_connection_limit(&self) -> Option<Duration> {
         Some(Duration::from_secs(300))
+    }
+
+    fn before_connect(&self, socket: &Path) -> std::result::Result<(), String> {
+        runtime::check_socket_path(socket).map_err(|e| e.to_string())
     }
 }
 
@@ -2274,6 +2312,49 @@ mod tests {
         assert!(runs_protocol_4(dir.path()).unwrap());
         write("not json");
         assert!(runs_protocol_4(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn long_path_older_run_record_asks_for_restart_while_checking_socket_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let long = root.path().join("m".repeat(100));
+        std::fs::create_dir_all(long.join("state")).unwrap();
+        // Shape of a v0.8.2 run.json: QMP/console paths and display_protocol, no control_socket or display path.
+        std::fs::write(
+            machine_control::path(&long),
+            r#"{"pid":1,"qmp_port":0,"qmp_socket":"/tmp/origami-old-qmp.sock","console_port":0,"engine_socket":"/tmp/origami-old-console.sock","control_port":49152,"name":"m","display_protocol":4}"#,
+        )
+        .unwrap();
+        let older = machine_control::read(&long).unwrap();
+        assert!(older.control_socket.is_none());
+
+        let err = attach_display_socket(&long, Some(&older))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("restart the machine"), "{err}");
+        assert!(err.contains("private socket directory"), "{err}");
+
+        // A short-path 0.8.2 record and a 0.9.0 record both still attach normally.
+        let short = Path::new("/tmp/m");
+        assert!(attach_display_socket(short, Some(&older)).is_ok());
+        let mut newer = older.clone();
+        newer.control_socket = Some(long.join("state/control.sock"));
+        assert!(attach_display_socket(&long, Some(&newer)).is_ok());
+
+        // Tampered fallback directory is refused before returning the restart instruction.
+        // SAFETY: geteuid has no preconditions.
+        let uid = unsafe { libc::geteuid() };
+        let bad_tmp = root.path().join("bad-tmp");
+        std::fs::create_dir(&bad_tmp).unwrap();
+        std::fs::set_permissions(&bad_tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let sock = bad_tmp.join("origami-old.sock");
+        let dir_err = attach_display_socket_in(&sock, &bad_tmp, uid, Some(&older))
+            .unwrap_err()
+            .to_string();
+        assert!(dir_err.contains("0755"), "{dir_err}");
     }
 
     #[test]

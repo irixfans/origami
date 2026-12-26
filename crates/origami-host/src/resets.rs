@@ -114,7 +114,12 @@ fn run(
 fn connect(port: u16, socket: Option<&Path>, deadline: Instant) -> Option<Stream> {
     while Instant::now() < deadline {
         let connected = match socket {
-            Some(path) => Stream::connect_unix(path, Duration::from_secs(2)),
+            Some(path) => {
+                if origami_qemu::runtime::check_socket_path(path).is_err() {
+                    return None;
+                }
+                Stream::connect_unix(path, Duration::from_secs(2))
+            }
             None => TcpStream::connect(("127.0.0.1", port)).map(Stream::Tcp),
         };
         if let Ok(s) = connected {

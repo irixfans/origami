@@ -35,6 +35,10 @@ pub trait Host {
     fn first_connection_limit(&self) -> Option<Duration> {
         None
     }
+    /// Validate `socket` before each connect attempt; an error aborts the loop.
+    fn before_connect(&self, _socket: &Path) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A session shorter than this that the viewer ended itself.
@@ -59,6 +63,11 @@ pub fn serve(socket: &Path, viewer: &Viewer, host: &impl Host) {
         }
     };
     while !host.stopped() {
+        if let Err(e) = host.before_connect(socket) {
+            eprintln!("origami: display: {e}");
+            viewer.connect_failed(e);
+            return;
+        }
         let connected = UnixStream::connect(socket).and_then(|stream| {
             // Without a second handle nothing could end a blocked read.
             let end = stream.try_clone()?;
@@ -181,5 +190,27 @@ mod tests {
         assert!(ends_display(&SessionError::Protocol("x".into()), &h));
         assert!(ends_display(&SessionError::Unavailable("x".into()), &h));
         assert!(!ends_display(&SessionError::Closed, &h));
+    }
+
+    #[test]
+    fn before_connect_error_aborts_serve_without_connecting() {
+        struct Refuses;
+        impl Host for Refuses {
+            fn stopped(&self) -> bool {
+                false
+            }
+            fn set_interrupt(&self, _: Interrupt) {
+                panic!("must not connect when before_connect fails");
+            }
+            fn wake(&self) {}
+            fn alive(&self, _: u32) -> bool {
+                panic!("must abort before polling alive");
+            }
+            fn before_connect(&self, _: &Path) -> Result<(), String> {
+                Err("tampered socket dir".into())
+            }
+        }
+        let viewer = Viewer::new();
+        serve(Path::new("/nonexistent/display.sock"), &viewer, &Refuses);
     }
 }

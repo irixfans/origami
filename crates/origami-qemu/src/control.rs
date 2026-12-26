@@ -65,6 +65,7 @@ fn listener_is(stream: &std::os::unix::net::UnixStream, pid: u32) -> Result<()> 
 
 fn connect(record: &Record, read_timeout: Duration) -> Result<Stream> {
     let stream = if let Some(path) = &record.qmp_socket {
+        crate::runtime::check_socket_path(path)?;
         let stream = Stream::connect_unix(path, Duration::from_secs(2))?;
         #[cfg(any(target_os = "linux", target_os = "android"))]
         if let (Stream::Unix(socket), true) = (&stream, record.qemu_pid != 0) {
@@ -898,6 +899,7 @@ fn last_line_since(path: &Path, start: u64) -> String {
 /// chardev, for a machine whose runner is gone. Nothing else shares it.
 pub fn console_direct(record: &Record) -> Result<()> {
     let stream = if let Some(path) = &record.engine_socket {
+        crate::runtime::check_socket_path(path)?;
         Stream::connect_unix(path, Duration::from_secs(2))?
     } else {
         let port = if record.engine_console != 0 {

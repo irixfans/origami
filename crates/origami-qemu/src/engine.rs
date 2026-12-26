@@ -273,6 +273,13 @@ impl Engine for QemuEngine {
             .filter(|(_, drive)| drive.kind.as_str() == "cdrom")
             .map(|(index, drive)| (drive.name.clone(), format!("drive{index}")))
             .collect();
+        let display_path = if matches!(display, Display::Shm { .. }) {
+            let path = runtime::display_socket(dir.path());
+            runtime::check_socket_path(&path)?;
+            Some(path)
+        } else {
+            None
+        };
         let plan = QemuPlan {
             program: self.rt.qemu_for_build(build),
             args,
@@ -280,8 +287,7 @@ impl Engine for QemuEngine {
             qmp: sockets.qmp,
             console: sockets.console,
             name: w.name.clone(),
-            display: matches!(display, Display::Shm { .. })
-                .then(|| runtime::display_socket(dir.path())),
+            display: display_path,
             removable,
             heads: runtime::head_devices(build, &file),
         };
@@ -786,11 +792,14 @@ impl Session for QemuSession {
             .engine_socket
             .as_deref()
             .ok_or("no console socket")?;
-        match Stream::connect_unix(socket, Duration::from_secs(5)) {
+        let stream = runtime::check_socket_path(socket).and_then(|()| {
+            Stream::connect_unix(socket, Duration::from_secs(5)).map_err(Into::into)
+        });
+        match stream {
             Ok(stream) => Ok(Box::new(SocketConsole(stream))),
             Err(error) => {
                 self.console_taken.store(false, Ordering::SeqCst);
-                Err(error.into())
+                Err(error)
             }
         }
     }
