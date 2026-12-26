@@ -37,6 +37,7 @@ case "$*" in
   *"wm density"*) echo "Physical density: 420" ;;
   *"devices -l"*) echo "List of devices attached" ;;
   *"logcat -d -t"*) echo "fake logcat line" ;;
+  *"logcat -d") echo "fake failed run log" ;;
   *"cat /data/anr"*) echo "fake anr trace" ;;
   *"ps -A"*) echo "4242 1 S futex_wait_queue 00:07 fake-qemu" ;;
   *"am instrument"*)
@@ -45,7 +46,7 @@ case "$*" in
     echo "INSTRUMENTATION_STATUS_CODE: 1"
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
     echo "INSTRUMENTATION_STATUS: test=works"
-    echo "INSTRUMENTATION_STATUS_CODE: 0"
+    echo "INSTRUMENTATION_STATUS_CODE: ${FAKE_TEST_CODE:-0}"
     echo "INSTRUMENTATION_CODE: -1" ;;
 esac
 exit 0
@@ -113,6 +114,14 @@ class InstrumentedRun(unittest.TestCase):
         self.assertIn("together PASS FooTest#works", self.read("final.txt"))
         self.assertNotIn("STALLED", stdout + stderr)
         self.assertEqual(self.read("evidence.txt"), "")
+        self.assertEqual(self.read("together.logcat.txt"), "")
+
+    def test_a_failed_test_keeps_the_device_log_of_its_run(self):
+        rc, stdout, stderr = self.run_script(FAKE_TEST_CODE="-2")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("together FAIL FooTest#works", self.read("final.txt"))
+        self.assertIn("fake failed run log", self.read("FooTest.logcat.txt"))
+        self.assertIn("fake failed run log", self.read("together.logcat.txt"))
 
     def test_a_logcat_clear_that_never_answers_is_a_stall(self):
         rc, stdout, stderr = self.run_script(hang="*logcat -c*")

@@ -38,6 +38,8 @@ adbt 30 shell cmd overlay enable com.android.internal.systemui.navbar.gestural >
 adbt 30 shell settings put secure immersive_mode_confirmations confirmed
 adbt 30 shell input keyevent KEYCODE_WAKEUP
 adbt 30 shell wm dismiss-keyguard
+# All classes together run for over 10 minutes; keep enough log to reach back to a failure.
+adbt 30 logcat -G 16M
 
 # The classes that own @Test methods: a file can hold several, named apart from it.
 [ $# -gt 0 ] || set -- $(awk '/^(open |abstract |internal )?class [A-Za-z0-9_]+/ { match($0, /class [A-Za-z0-9_]+/); c = substr($0, RSTART + 6, RLENGTH - 6) } /^ *@Test/ { print c }' \
@@ -89,6 +91,10 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   elif ! grep -q '^INSTRUMENTATION_CODE:' "$log"; then echo "$label DIED" | tee -a "$out/results.txt"
   # A class name that matches nothing runs zero tests and would otherwise pass.
   elif [ ! -s "$out/tally.tmp" ]; then echo "$label NOTESTS" | tee -a "$out/results.txt"
+  fi
+  # The log is cleared below, so evidence gathered at the end of the job is too late for a failed test.
+  if [ ! -s "$out/tally.tmp" ] || grep -qE ' (FAIL|CRASH) ' "$out/tally.tmp"; then
+    adbt 60 logcat -d > "$out/$label${alone:+.$alone}.logcat.txt" 2>&1 || true
   fi
   rm -f "$out/tally.tmp"
   adbt 30 logcat -c
