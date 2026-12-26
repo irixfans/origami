@@ -53,6 +53,14 @@ const PICKS: [Pick; 2] = [
     },
 ];
 
+fn ordered_picks(platform: super::Platform) -> [&'static Pick; 2] {
+    let mut order = [&PICKS[0], &PICKS[1]];
+    if platform != super::Platform::Android {
+        order.reverse();
+    }
+    order
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMachineMedia {
     pub picks: Vec<NewMachinePick>,
@@ -285,7 +293,7 @@ impl Core {
         let catalogue = self.catalogue()?;
         let mut picks = Vec::new();
         let mut verified = std::collections::HashMap::new();
-        for pick in &PICKS {
+        for pick in ordered_picks(self.inner.config.profile.platform) {
             let Some(offering) = catalogue.iter().find(|o| {
                 o.id == pick.offering
                     && o.engine == pick.engine
@@ -696,6 +704,22 @@ mod tests {
         assert!(fits(&ip28, ("indigo2-ip28", "")));
         assert!(!fits(&ip28, ("indigo2", "")));
     }
+    #[test]
+    fn android_starts_with_indy_and_desktop_starts_with_octane2() {
+        use super::super::Platform;
+        let choices = |platform| ordered_picks(platform).map(|pick| (pick.engine, pick.offering));
+        assert_eq!(
+            choices(Platform::Android),
+            [("iris", "indy.1"), ("qemu", "octane2.1")]
+        );
+        for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
+            assert_eq!(
+                choices(platform),
+                [("qemu", "octane2.1"), ("iris", "indy.1")]
+            );
+        }
+    }
+
     #[test]
     fn offline_picks_require_a_cached_named_disk() {
         use origami_engine::fake::FakeEngine;
