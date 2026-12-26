@@ -878,7 +878,9 @@ origami run -m my-fuel --engine qemu
 ```
 
 `run --engine` also remembers the engine once the machine has started. The
-machine keeps its disks, flash and NVRAM. An input that only one engine takes
+machine keeps its disks and NVRAM. iris writes only an O2's flash, and the built-in iris
+starts any other machine from its own PROM, so boot settings that a PROM keeps in flash,
+as an Octane's does, are not shared between the engines. An input that only one engine takes
 stays with that engine, and is back when the machine is. A processor or board the
 engine cannot build stops the move, and the message names the processors both have.
 
