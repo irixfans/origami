@@ -373,7 +373,11 @@ fn raw_identity(link: &Path, base: &Path) -> Result<Option<(BaseIdentity, bool)>
         return Ok(None);
     }
     let record = raw_record(link);
+    let empty = origami_machine::is_empty_iris_overlay(&overlay);
     if !present(&record.join("base.json"))? {
+        if empty {
+            return Ok(None);
+        }
         // An iris that ran before Origami kept a record left only the link.
         let fold = match link.is_symlink() && link.canonicalize().ok() == base.canonicalize().ok() {
             true => "put both in a new image with `origami drive fold`, or ",
@@ -386,6 +390,15 @@ fn raw_identity(link: &Path, base: &Path) -> Result<Option<(BaseIdentity, bool)>
             base.display()
         )
         .into());
+    }
+    if empty {
+        // Keep the fast stat check when unchanged; only refresh on mismatch.
+        if let Ok(recorded) = identity(&record) {
+            if recorded.matches(base)? {
+                return Ok(Some((recorded, false)));
+            }
+        }
+        return Ok(None);
     }
     current_identity(&record, base, &overlay).map(Some)
 }
@@ -535,9 +548,11 @@ pub(crate) fn disposable(
                 if saved != base {
                     raw_identity(&saved, &base)?;
                 }
-                for suffix in [".overlay", ".overlay.dirty"] {
-                    if present(&beside(&saved, suffix))? {
-                        std::fs::copy(beside(&saved, suffix), beside(&link, suffix))?;
+                if !origami_machine::is_empty_iris_overlay(&beside(&saved, ".overlay")) {
+                    for suffix in [".overlay", ".overlay.dirty"] {
+                        if present(&beside(&saved, suffix))? {
+                            std::fs::copy(beside(&saved, suffix), beside(&link, suffix))?;
+                        }
                     }
                 }
             }
@@ -992,5 +1007,77 @@ mod tests {
         let _running = origami_machine::control::lock_for_edit(dir.path(), "test").unwrap();
         let again = tempfile::tempdir().unwrap();
         assert!(disposable_disks(again.path(), dir.path(), &file).is_err());
+    }
+
+    #[test]
+    fn empty_raw_overlay_accepts_a_changed_base_and_keeps_fast_path_when_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = overlaid(dir.path(), &["base.raw"]);
+        let first = machine_disks(dir.path(), &file, false).unwrap();
+        let link = PathBuf::from(&first.file.drive[0].image);
+        let overlay = beside(&link, ".overlay");
+        let record = raw_record(&link).join("base.json");
+        std::fs::write(&overlay, b"").unwrap();
+        first.attached().unwrap();
+
+        // Unchanged base takes the fast stat check without rewriting base.json.
+        let before_ino = std::fs::symlink_metadata(&record).unwrap().ino();
+        assert!(matches!(
+            raw_identity(&link, &dir.path().join("base.raw")).unwrap(),
+            Some((_, false))
+        ));
+        let unchanged = machine_disks(dir.path(), &file, false).unwrap();
+        unchanged.attached().unwrap();
+        assert_eq!(
+            std::fs::symlink_metadata(&record).unwrap().ino(),
+            before_ino
+        );
+
+        // Changed base refreshes base.json and works for disposable runs too.
+        std::fs::write(dir.path().join("other.raw"), b"different").unwrap();
+        file.drive[0].image = "other.raw".into();
+        let scratch = tempfile::tempdir().unwrap();
+        let disp = disposable_disks(scratch.path(), dir.path(), &file).unwrap();
+        assert!(!Path::new(&format!("{}.overlay", disp.file.drive[0].image)).exists());
+        let refreshed = machine_disks(dir.path(), &file, false).unwrap();
+        refreshed.attached().unwrap();
+        assert!(identity(&raw_record(&link))
+            .unwrap()
+            .matches(&dir.path().join("other.raw"))
+            .unwrap());
+
+        // A missing base.json is also refreshed when the overlay is empty.
+        std::fs::remove_file(&record).unwrap();
+        let recreated = machine_disks(dir.path(), &file, false).unwrap();
+        recreated.attached().unwrap();
+        assert!(record.is_file());
+    }
+
+    #[test]
+    fn dirty_or_non_empty_raw_overlay_still_refuses_a_changed_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = overlaid(dir.path(), &["base.raw"]);
+        let first = machine_disks(dir.path(), &file, false).unwrap();
+        let link = PathBuf::from(&first.file.drive[0].image);
+        let overlay = beside(&link, ".overlay");
+        let dirty = beside(&link, ".overlay.dirty");
+        first.attached().unwrap();
+
+        std::fs::write(dir.path().join("other.raw"), b"different").unwrap();
+        file.drive[0].image = "other.raw".into();
+
+        // Zero-byte overlay with a `.dirty` sidecar is refused.
+        std::fs::write(&overlay, b"").unwrap();
+        std::fs::write(&dirty, b"").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        assert!(machine_disks(dir.path(), &file, false).is_err());
+        assert!(disposable_disks(scratch.path(), dir.path(), &file).is_err());
+        std::fs::remove_file(&dirty).unwrap();
+
+        // Non-empty overlay without a `.dirty` sidecar is also refused.
+        std::fs::write(&overlay, b"raw writes").unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        assert!(machine_disks(dir.path(), &file, false).is_err());
+        assert!(disposable_disks(scratch.path(), dir.path(), &file).is_err());
     }
 }

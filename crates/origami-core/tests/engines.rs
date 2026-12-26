@@ -249,6 +249,41 @@ fn a_folded_disk_goes_to_the_other_engine_with_the_guests_writes() {
     assert_eq!(f.other_option().problems, []);
 }
 
+#[cfg(unix)]
+#[test]
+fn fold_ignores_an_empty_iris_overlay() {
+    let (f, _, overlay) = with_overlay();
+    let disks = f.dir.join("state/disks");
+    fs::create_dir_all(&disks).unwrap();
+    fs::write(disks.join("disk-1.img.overlay"), b"").unwrap();
+    fold(&f).unwrap();
+    assert!(!overlay.exists());
+
+    // Alone, an empty iris overlay leaves nothing to fold.
+    let f = fixture(|_| ());
+    let image = f.dir.join("drives/disk.raw");
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    fs::write(&image, [b'B'; 1024]).unwrap();
+    f.edit(|file| {
+        let mut drive = f.disk("drives/disk.raw");
+        drive.overlay = true;
+        file.drive.push(drive);
+    });
+    let disks = f.dir.join("state/disks");
+    fs::create_dir_all(&disks).unwrap();
+    fs::write(disks.join("disk-1.raw.overlay"), b"").unwrap();
+    assert_eq!(f.other_option().problems, []);
+    let report = fold(&f).unwrap();
+    assert!(report
+        .lines
+        .iter()
+        .any(|l| l.text.contains("nothing outside")));
+    assert_eq!(
+        read_machine(&f.dir).unwrap().drive[0].image,
+        "drives/disk.raw"
+    );
+}
+
 /// Two disks with overlays, in a library the apps' core has open.
 #[cfg(unix)]
 fn two_overlays() -> (Fixture, PathBuf, facade::Core, facade::Machine) {

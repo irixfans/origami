@@ -6,6 +6,8 @@ Fixes:
 - Windows: when the guest changes resolution, the picture fills its window and
   clicks land where you point. Any machine with VPro V12 graphics does this
   as IRIX starts its desktop.
+- An iris run that wrote nothing to a raw disk no longer stops the machine
+  starting on QEMU or folding its disks.
 
 ## 0.9.0 - 2026-12-26
 

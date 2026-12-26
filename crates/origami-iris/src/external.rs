@@ -1964,6 +1964,12 @@ mod tests {
         let overlay = format!("{path}.overlay");
         let kind = iris::block_node::ImageKind::Disk;
         let mut disk = iris::block_node::open_image(path, kind, true, None).unwrap();
+        // The file is there, but the guest has written nothing.
+        assert!(Path::new(&overlay).is_file());
+        for built_in in [true, false] {
+            assert!(dir.external_iris_writes(drive, built_in).is_empty());
+        }
+        assert!(engine.guest_writes(&dir, drive).is_empty());
         disk.write(512, &[7; 512]).unwrap();
         disk.flush().unwrap();
         // The iris built into Origami reads them too, so a move leaves nothing behind.

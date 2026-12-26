@@ -56,6 +56,7 @@ impl MachineDir {
     pub fn linked_iris_writes(&self, drive: &Drive) -> Vec<PathBuf> {
         let mut writes = self.guest_writes("iris-overlays", &[".diff.chd", ".overlay"], drive);
         writes.extend(self.shared_iris_writes(drive));
+        writes.retain(|path| !crate::is_empty_iris_overlay(path));
         writes
     }
 
@@ -94,14 +95,14 @@ pub fn iris_disk_record(link: &Path) -> PathBuf {
     with_suffix(link, ".base").join("base.json")
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut path = path.as_os_str().to_owned();
     path.push(suffix);
     path.into()
 }
 
 /// What cannot be looked at counts as there.
-fn there(path: &Path) -> bool {
+pub(crate) fn there(path: &Path) -> bool {
     match path.symlink_metadata() {
         Ok(_) => true,
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
@@ -111,5 +112,102 @@ fn there(path: &Path) -> bool {
 impl AsRef<Path> for MachineDir {
     fn as_ref(&self) -> &Path {
         &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn disk(image: &str) -> Drive {
+        Drive {
+            name: "system".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: image.into(),
+            read_only: false,
+            overlay: true,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        }
+    }
+
+    #[test]
+    fn empty_iris_overlay_matches_only_zero_byte_overlay_without_dirty_sidecar() {
+        let root = tempfile::tempdir().unwrap();
+        let overlay = root.path().join("disk-1.raw.overlay");
+        fs::write(&overlay, b"").unwrap();
+        assert!(crate::is_empty_iris_overlay(&overlay));
+
+        let dirty = with_suffix(&overlay, ".dirty");
+        fs::write(&dirty, b"").unwrap();
+        assert!(!crate::is_empty_iris_overlay(&overlay));
+        fs::remove_file(&dirty).unwrap();
+
+        fs::write(&overlay, b"x").unwrap();
+        assert!(!crate::is_empty_iris_overlay(&overlay));
+
+        let diff = root.path().join("disk-1.chd.diff.chd");
+        fs::write(&diff, b"").unwrap();
+        assert!(!crate::is_empty_iris_overlay(&diff));
+    }
+
+    #[test]
+    fn iris_write_queries_ignore_empty_raw_overlays() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = MachineDir::new(root.path());
+        let drive = disk("drives/disk.raw");
+        let link = dir.iris_disk_link(&drive);
+        let overlay = with_suffix(&link, ".overlay");
+        let record = iris_disk_record(&link);
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(&record, b"{}").unwrap();
+        fs::write(&overlay, b"").unwrap();
+
+        assert!(crate::iris_disk_writes(dir.path(), &drive)
+            .unwrap()
+            .is_empty());
+        assert!(dir.linked_iris_writes(&drive).is_empty());
+        for built_in in [true, false] {
+            assert!(dir.external_iris_writes(&drive, built_in).is_empty());
+        }
+
+        // A `.dirty` sidecar means writes may be recorded even at zero bytes.
+        let dirty = with_suffix(&overlay, ".dirty");
+        fs::write(&dirty, b"").unwrap();
+        let expected = std::slice::from_ref(&overlay);
+        assert_eq!(
+            crate::iris_disk_writes(dir.path(), &drive).unwrap(),
+            expected
+        );
+        assert_eq!(dir.linked_iris_writes(&drive), expected);
+        assert!(dir.external_iris_writes(&drive, true).is_empty());
+        assert_eq!(dir.external_iris_writes(&drive, false), expected);
+        fs::remove_file(&dirty).unwrap();
+
+        // Any bytes in the overlay count as writes.
+        fs::write(&overlay, b"written").unwrap();
+        assert_eq!(
+            crate::iris_disk_writes(dir.path(), &drive).unwrap(),
+            expected
+        );
+        assert_eq!(dir.linked_iris_writes(&drive), expected);
+        assert!(dir.external_iris_writes(&drive, true).is_empty());
+        assert_eq!(dir.external_iris_writes(&drive, false), expected);
+        fs::remove_file(&overlay).unwrap();
+
+        // A zero-byte CHD diff is never ignored.
+        let chd_drive = disk("drives/disk.chd");
+        let diff = with_suffix(&dir.iris_disk_link(&chd_drive), ".diff.chd");
+        fs::write(&diff, b"").unwrap();
+        assert_eq!(
+            crate::iris_disk_writes(dir.path(), &chd_drive).unwrap(),
+            std::slice::from_ref(&diff)
+        );
+        assert_eq!(dir.external_iris_writes(&chd_drive, true), [diff]);
     }
 }

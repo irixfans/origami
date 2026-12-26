@@ -440,7 +440,10 @@ pub fn iris_disk_writes(machine: &Path, drive: &Drive) -> Result<Vec<PathBuf>> {
         let name = name.to_string_lossy();
         if name.starts_with(&prefix) && (name.ends_with(".overlay") || name.ends_with(".diff.chd"))
         {
-            found.push(entry.path());
+            let path = entry.path();
+            if !is_empty_iris_overlay(&path) {
+                found.push(path);
+            }
         }
     }
     found.sort();
@@ -474,6 +477,14 @@ pub fn is_empty_overlay(path: &Path) -> bool {
         Ok(size > 0 && table.len() as u64 == size && table.iter().all(|&byte| byte == 0))
     };
     empty().unwrap_or(false)
+}
+
+/// Whether `path` is an iris raw overlay with no guest writes yet: zero bytes
+/// and no `.dirty` sidecar beside it.
+pub fn is_empty_iris_overlay(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "overlay")
+        && fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() == 0)
+        && !dir::there(&dir::with_suffix(path, ".dirty"))
 }
 
 /// QEMU block format name for a disk image path.
