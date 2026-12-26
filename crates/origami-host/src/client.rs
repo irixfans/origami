@@ -248,6 +248,15 @@ pub fn running(dir: &Path) -> Result<Option<Record>> {
     }
 }
 
+/// The record of the machine in `dir` if an Origami up to 0.8 started it and
+/// its runner is still there.
+pub fn started_by_older(dir: &Path) -> Result<Option<Record>> {
+    let Ok(record) = read(dir) else {
+        return Ok(None);
+    };
+    Ok(qemu::OlderRunner::find(dir, &record, PROBE_TIMEOUT)?.map(|_| record))
+}
+
 /// Reset the guest: through the runner for an engine with no QMP, else QMP.
 pub fn reset(dir: &Path) -> Result<()> {
     let record = read(dir)?;

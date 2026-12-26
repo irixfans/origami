@@ -5,11 +5,11 @@ use origami_machine::console::{Console, Transport};
 use origami_machine::control::{clear_if_current, is_locked, is_stopping, read, Record};
 use origami_machine::error::{Kind, Kinded};
 use origami_machine::Result;
-use origami_protocol::{Request, Stream};
+use origami_protocol::Stream;
 use qapi::qmp;
 use std::fs;
-use std::io::{self, BufReader};
-use std::net::{SocketAddrV4, TcpStream};
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -402,22 +402,15 @@ fn runner_client(
         return Ok(None);
     };
     client.set_reply_timeout(reply);
-    let ours = client.ping().and_then(|_| {
-        // Another machine's runner can have the port of one that is gone.
-        let checked = record.control_socket.is_some();
-        Ok(checked || client.call_data(&Request::Status {})?["pid"] == record.pid)
-    });
-    match ours {
-        Ok(true) => Ok(Some(client)),
+    match client.ping() {
+        Ok(_) => Ok(Some(client)),
         Err(error @ origami_protocol::ClientError::Timeout) => Err(error),
-        _ => Ok(None),
+        Err(_) => Ok(None),
     }
 }
 
-/// Fail unless the lock's holder is the runner `record` names. A runner that
-/// was killed leaves its record, and its process id can be another program's.
-/// An older origami did not name the runner of a separate iris: `older` says
-/// how to end that.
+/// Fail unless the lock's holder is the runner `record` names (guards against PID reuse).
+/// `older` tells the user how to end an older separate iris whose runner was not named.
 fn check_runner(dir: &Path, record: &Record, older: &str) -> Result<()> {
     if crate::runtime::named_runner(dir) == Some(record.pid) {
         return Ok(());
@@ -450,6 +443,77 @@ fn only_runner(
     client
 }
 
+/// The runner of an Origami up to 0.8: it takes one JSON request a line on a
+/// loopback port, which no newer record names.
+pub struct OlderRunner {
+    stream: BufReader<TcpStream>,
+    /// How long it has for each whole reply.
+    reply: Duration,
+}
+
+impl OlderRunner {
+    /// Connect to the runner `record` names for `dir`, or return `None` if it does not answer
+    /// as this runner (avoiding sending commands to another program reusing the port).
+    pub fn find(dir: &Path, record: &Record, reply: Duration) -> Result<Option<OlderRunner>> {
+        if record.control_port == 0 || !is_locked(dir)? || !process_alive(record.pid) {
+            return Ok(None);
+        }
+        let address = (Ipv4Addr::LOCALHOST, record.control_port).into();
+        let Ok(stream) = TcpStream::connect_timeout(&address, PROBE_TIMEOUT) else {
+            return Ok(None);
+        };
+        let stream = BufReader::new(stream);
+        let mut runner = OlderRunner { stream, reply };
+        match runner.ask(r#"{"cmd":"status"}"#) {
+            Ok(status) if status["data"]["pid"] == record.pid => Ok(Some(runner)),
+            Err(error) if timed_out(&error) => Err("the machine's runner did not answer".into()),
+            _ => Ok(None),
+        }
+    }
+
+    fn ask(&mut self, request: &str) -> io::Result<serde_json::Value> {
+        let deadline = Instant::now() + self.reply;
+        writeln!(self.stream.get_mut(), "{request}")?;
+        let mut line = Vec::new();
+        while !line.ends_with(b"\n") && line.len() < 1 << 16 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.get_ref().set_read_timeout(Some(left))?;
+            let got = self.stream.fill_buf()?;
+            if got.is_empty() {
+                break;
+            }
+            let end = got.iter().position(|&b| b == b'\n');
+            let used = end.map_or(got.len(), |end| end + 1);
+            line.extend_from_slice(&got[..used]);
+            self.stream.consume(used);
+        }
+        Ok(serde_json::from_slice(&line)?)
+    }
+
+    /// Ask for a clean stop. No reply is no failure: the runner may be busy
+    /// stopping, or gone.
+    fn stop(&mut self) -> Result<()> {
+        match self.ask(r#"{"cmd":"stop","args":{"clean":true}}"#) {
+            Ok(reply) if reply["ok"] == false => Err(format!(
+                "the runner did not stop the machine: {}",
+                reply["error"].as_str().unwrap_or("no reason given")
+            )
+            .into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+fn timed_out(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
 /// Ask the machine to quit, then wait until its runner has exited.
 ///
 /// QEMU's quit is a clean exit, and that is when a CHD disk folds its
@@ -465,6 +529,9 @@ pub fn stop(dir: &Path) -> Result<()> {
     stop_within(dir, COMMAND_TIMEOUT)
 }
 
+const NO_ANSWER: &str = "the machine's runner did not answer, so it was not asked to stop; \
+     `origami stop --force` ends it at once";
+
 /// [`stop`], giving a runner `reply` to say its quit was sent.
 fn stop_within(dir: &Path, reply: Duration) -> Result<()> {
     let record = read(dir)?;
@@ -476,7 +543,16 @@ fn stop_within(dir: &Path, reply: Duration) -> Result<()> {
     let runner_gone = record.qemu_pid != 0 && !locked;
     // iris has no QMP: its runner is the only one that can be asked.
     let has_qmp = record.qmp_port != 0 || record.qmp_socket.is_some();
-    if locked {
+    if locked && record.control_port != 0 {
+        if let Ok(Some(mut runner)) = OlderRunner::find(dir, &record, RUNNER_REPLY) {
+            runner.stop()?;
+            return wait_until_stopped(dir, record.pid, is_ephemeral);
+        }
+        if !has_qmp {
+            check_runner(dir, &record, "quit iris or restart the computer")?;
+            return Err(NO_ANSWER.into());
+        }
+    } else if locked {
         let runner = if has_qmp {
             runner_client(&record, PROBE_TIMEOUT)
         } else {
@@ -486,11 +562,7 @@ fn stop_within(dir: &Path, reply: Duration) -> Result<()> {
             check_runner(dir, &record, "quit iris or restart the computer")?;
         }
         if runner.is_err() && !has_qmp {
-            return Err(
-                "the machine's runner did not answer, so it was not asked to stop; \
-                        `origami stop --force` ends it at once"
-                    .into(),
-            );
+            return Err(NO_ANSWER.into());
         }
         if let Ok(Some(mut client)) = runner {
             let request = origami_protocol::Request::Stop {
@@ -597,6 +669,45 @@ fn wait_until(dir: &Path) -> Result<()> {
 /// changes are not folded back into the image (they stay in its `.diff.chd`),
 /// and the guest gets no chance to sync its disks. For a machine that does
 /// not answer `stop`.
+/// Whether `pid` started before `state/run.json` was written (with 2 s clock slack),
+/// preventing a recycled PID or rogue listener on an old control port from being killed.
+fn process_predates_run_record(dir: &Path, pid: u32) -> bool {
+    let Ok(md) = std::fs::metadata(dir.join("state").join("run.json")) else {
+        return false;
+    };
+    let Ok(written) = md.modified() else {
+        return false;
+    };
+    let Some(started) = process_start_time(pid) else {
+        return false;
+    };
+    started <= written + Duration::from_secs(2)
+}
+
+#[cfg(target_os = "linux")]
+fn process_start_time(pid: u32) -> Option<std::time::SystemTime> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let after_comm = stat.rsplit_once(')')?.1;
+    // Field 22 in /proc/pid/stat is starttime (19th whitespace token after ")").
+    let start_ticks: u64 = after_comm.split_whitespace().nth(19)?.parse().ok()?;
+    let proc_stat = std::fs::read_to_string("/proc/stat").ok()?;
+    let btime: u64 = proc_stat
+        .lines()
+        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+    // SAFETY: sysconf(_SC_CLK_TCK) has no preconditions.
+    let clk_tck = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if clk_tck <= 0 {
+        return None;
+    }
+    let start_secs = btime.checked_add(start_ticks / (clk_tck as u64))?;
+    std::time::UNIX_EPOCH.checked_add(Duration::from_secs(start_secs))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn process_start_time(_pid: u32) -> Option<std::time::SystemTime> {
+    None
+}
+
 pub fn force_stop(dir: &Path) -> Result<()> {
     let record = read(dir)?;
     if record.private {
@@ -617,7 +728,17 @@ pub fn force_stop(dir: &Path) -> Result<()> {
     if engine == 0 {
         return Err("this machine's run record does not name QEMU's process (an older origami started it); use stop".into());
     }
-    check_runner(dir, &record, "stop it without force")?;
+    if matches!(OlderRunner::find(dir, &record, PROBE_TIMEOUT), Ok(Some(_))) {
+        if !process_predates_run_record(dir, record.pid) {
+            return Err(format!(
+                "cannot confirm pid {} started before state/run.json was written; stop it without --force",
+                record.pid
+            )
+            .into());
+        }
+    } else {
+        check_runner(dir, &record, "stop it without force")?;
+    }
     origami_machine::control::note_stop(dir, "force");
     kill(engine)?;
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -1263,8 +1384,10 @@ pub(crate) mod private_qmp_tests {
 
     /// An iris machine's runner, slow to answer as on a loaded host. A stop
     /// lets go of the machine lock, as the runner's exit would.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     struct SlowRunner(std::sync::Mutex<Option<origami_machine::control::EditLock>>);
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     impl origami_protocol::Handler for SlowRunner {
         fn engine(&self) -> String {
             std::thread::sleep(Duration::from_secs(3));
@@ -1274,32 +1397,109 @@ pub(crate) mod private_qmp_tests {
         fn handle(
             &self,
             _: &origami_protocol::Conn,
-            request: origami_protocol::Request,
+            _: origami_protocol::Request,
         ) -> origami_protocol::Outcome {
-            if matches!(request, Request::Status {}) {
-                let status = serde_json::json!({ "pid": std::process::id() });
-                return origami_protocol::Outcome::Reply(origami_protocol::Reply::data(status));
-            }
             drop(self.0.lock().unwrap().take());
             origami_protocol::Outcome::Reply(origami_protocol::Reply::ok())
         }
     }
 
-    #[test]
-    fn a_slow_runner_without_qmp_is_still_sent_the_stop() {
-        let dir = tempfile::tempdir().unwrap();
-        let lock = origami_machine::control::lock_for_edit(dir.path(), "test").unwrap();
-        let runner = std::sync::Arc::new(SlowRunner(std::sync::Mutex::new(Some(lock))));
-        let server = origami_protocol::Server::bind("127.0.0.1:0", runner).unwrap();
-        // No runner.pid: an older origami wrote none for a separate iris.
-        // The port is a runner's, but not the one this record names.
-        let mut record = Record {
-            pid: u32::MAX,
-            control_port: server.local_addr().port(),
+    /// What listens on a record's port: it answers a status request with
+    /// `status`, and lets go of the lock on a stop. Returns all it was sent.
+    fn older_runner(dir: &Path, status: String, pid: u32) -> std::sync::mpsc::Receiver<String> {
+        let mut lock = Some(origami_machine::control::lock_for_edit(dir, "test").unwrap());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let record = Record {
+            pid,
+            control_port: listener.local_addr().unwrap().port(),
             ..Default::default()
         };
-        assert!(runner_client(&record, RUNNER_REPLY).unwrap().is_none());
-        record.pid = std::process::id();
+        origami_machine::control::write(dir, &record).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                for line in BufReader::new(stream.try_clone().unwrap()).lines() {
+                    let line = line.unwrap();
+                    let stop = line.contains("stop");
+                    let reply = if stop { r#"{"ok":true}"# } else { &status };
+                    // Before the reply, after which the test may look.
+                    let _ = tx.send(line);
+                    writeln!(stream, "{reply}").unwrap();
+                    if stop {
+                        drop(lock.take());
+                    }
+                }
+            }
+        });
+        rx
+    }
+
+    #[test]
+    fn a_machine_an_older_origami_started_is_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid = std::process::id();
+        let status = format!(r#"{{"ok":true,"data":{{"state":"running","pid":{pid}}}}}"#);
+        let sent = older_runner(dir.path(), status, pid);
+        stop(dir.path()).unwrap();
+        assert_eq!(
+            sent.try_iter().collect::<Vec<_>>(),
+            [
+                r#"{"cmd":"status"}"#,
+                r#"{"cmd":"stop","args":{"clean":true}}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn another_program_on_an_older_runners_port_is_sent_no_stop() {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "control::private_qmp_tests::sleeps", "--ignored"])
+            .spawn()
+            .unwrap();
+        for status in [
+            r#"{"ok":true,"data":{"pid":1}}"#,
+            r#"{"ok":false}"#,
+            "HTTP/1.1 400 Bad Request",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let sent = older_runner(dir.path(), status.into(), child.id());
+            for stop in [stop, force_stop] {
+                let error = stop(dir.path()).unwrap_err().to_string();
+                assert!(error.contains("cannot tell"), "{status}: {error}");
+            }
+            let sent: Vec<_> = sent.try_iter().collect();
+            assert_eq!(sent, [r#"{"cmd":"status"}"#; 2], "{status}");
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "the process was killed"
+            );
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    #[ignore = "a process for another test to run"]
+    fn sleeps() {
+        std::thread::sleep(Duration::from_secs(60));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn a_slow_runner_without_qmp_is_still_sent_the_stop() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let lock = origami_machine::control::lock_for_edit(dir.path(), "test").unwrap();
+        let runner = std::sync::Arc::new(SlowRunner(std::sync::Mutex::new(Some(lock))));
+        let socket = dir.path().join("control");
+        let _server = origami_protocol::Server::bind_unix(&socket, runner).unwrap();
+        let record = Record {
+            pid: std::process::id(),
+            control_socket: Some(socket),
+            ..Default::default()
+        };
         origami_machine::control::write(dir.path(), &record).unwrap();
         let machine = dir.path().to_owned();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1660,6 +1860,31 @@ mod starting_tests {
     use std::io::{BufRead, Write};
     use std::net::TcpListener;
 
+    /// A peer that keeps sending without ending its line cannot hold a stop up.
+    #[test]
+    fn an_older_runner_has_one_time_limit_for_its_whole_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            for _ in 0..100 {
+                if write!(peer, " ").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let mut runner = OlderRunner {
+            stream: BufReader::new(stream),
+            reply: Duration::from_millis(300),
+        };
+        let asked = Instant::now();
+        assert!(timed_out(&runner.ask("{}").unwrap_err()));
+        assert!(asked.elapsed() < Duration::from_secs(3));
+        drop(runner);
+        server.join().unwrap();
+    }
+
     /// A QEMU whose main loop is busy answers its first command late. The
     /// start probe waits for that reply, as it waits for any command.
     #[test]
@@ -1686,5 +1911,34 @@ mod starting_tests {
         });
         assert!(verified_qmp_starting(&record).is_ok());
         server.join().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn process_predates_run_record_accepts_current_pid_and_rejects_newer_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        std::fs::create_dir(&state).unwrap();
+        let rec = Record {
+            pid: std::process::id(),
+            control_port: 1,
+            ..Default::default()
+        };
+        origami_machine::control::write(dir.path(), &rec).unwrap();
+        assert!(process_predates_run_record(dir.path(), std::process::id()));
+
+        // Backdate state/run.json by 60 seconds so a freshly spawned child started after it.
+        let path = dir.path().join("state").join("run.json");
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(old).unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let predates = process_predates_run_record(dir.path(), child.id());
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(!predates, "child spawned after run.json must not predate it");
     }
 }

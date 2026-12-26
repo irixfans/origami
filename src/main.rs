@@ -689,6 +689,17 @@ fn serve_runtime(args: &cli::ServeArgs) -> Result<runtime::Runtime> {
 }
 
 fn live_status(control_dir: &Path) -> Result<Value> {
+    if let Some(record) = origami_host::client::started_by_older(control_dir)? {
+        return Ok(json!({
+            "state": "running",
+            "summary": format!(
+                "running (pid {}), started by an older Origami; `origami stop` is the only command it takes",
+                record.pid
+            ),
+            "pid": record.pid,
+            "older_origami": true,
+        }));
+    }
     if let Some(record) = origami_host::client::running(control_dir)? {
         if origami_host::client::runner_gone(control_dir, &record)? {
             return Ok(json!({

@@ -225,7 +225,7 @@ fn a_forced_stop_ends_a_separate_iris() {
         "/crates/origami-iris/src/machines.json"
     );
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n--help) exit;;\n--machine*) exec cat {machines};;\n\
+        "#!/bin/sh\ncase \"$*\" in\n--help) echo --config --machine --validate --json; exit;;\n--machine*) exec cat {machines};;\n\
          *--validate*) echo '{{\"problems\": []}}'; exit;;\nesac\n\
          port=$(sed -n 's/^monitor_port = //p' \"$2\")\n\
          echo \"no monitor: can't bind 127.0.0.1:$port\"\nexec sleep 60\n"
