@@ -2,7 +2,7 @@
 //! may be pressed and what is wrong with each field.
 
 use super::core::{FirmwareSource, OfferingSummary};
-use super::disks::{disk_options, DiskChoice, DiskOption};
+use super::disks::{disk_options_for, DiskChoice, DiskOption};
 use super::{Core, CoreResult};
 
 /// What the person has chosen so far.
@@ -116,7 +116,8 @@ impl Core {
                 ),
             }
         }
-        let disks: Vec<DiskChoiceState> = disk_options(form.ready_available)
+        let runs_irix = offering.is_none_or(|o| o.runs_irix);
+        let disks: Vec<DiskChoiceState> = disk_options_for(form.ready_available, runs_irix)
             .into_iter()
             .map(|option| {
                 let offered = !(option.choice == DiskChoice::Install && profile.media_copied_in);
@@ -133,7 +134,7 @@ impl Core {
         let ready = match form.disk {
             DiskChoice::Ready => form.ready_chosen,
             DiskChoice::Image => form.image_chosen,
-            DiskChoice::NoDisk | DiskChoice::Install => true,
+            DiskChoice::NoDisk | DiskChoice::Install | DiskChoice::Empty => true,
         };
         match chosen {
             Some(d) if !d.offered => problem(

@@ -16,7 +16,7 @@ enum DiskChoice: Int, CaseIterable, Identifiable {
     init(_ choice: OrigamiDiskChoice) {
         switch choice {
         case .ready: self = .ready
-        case .install: self = .empty
+        case .install, .empty: self = .empty
         case .image: self = .image
         case .noDisk: self = .noDisk
         }

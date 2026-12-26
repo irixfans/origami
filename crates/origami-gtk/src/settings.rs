@@ -1968,6 +1968,7 @@ fn new_machine_dialog(
         let id = match o.choice {
             DiskChoice::Ready => "ready",
             DiskChoice::Install => "install",
+            DiskChoice::Empty => "empty",
             DiskChoice::Image => "image",
             DiskChoice::NoDisk => "none",
         };
@@ -2363,7 +2364,7 @@ fn new_machine_dialog(
                     offering: o.id.clone(),
                     engine: engines.get(engine.selected() as usize).cloned(),
                     system_disk: match choice.get() {
-                        DiskChoice::Install => Some(SystemDisk::Empty {
+                        DiskChoice::Install | DiskChoice::Empty => Some(SystemDisk::Empty {
                             gb: size.value() as u32,
                         }),
                         DiskChoice::Image => {

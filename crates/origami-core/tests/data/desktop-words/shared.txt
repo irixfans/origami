@@ -571,11 +571,57 @@ disk options ready=true: [
         recommended: false,
     },
 ]
+disk options non-irix ready=true: [
+    DiskOption {
+        choice: Ready,
+        title: "Ready-made disk",
+        caption: "An operating system installed and ready to start.",
+        recommended: true,
+    },
+    DiskOption {
+        choice: Empty,
+        title: "Empty disk",
+        caption: "Start with an empty disk to install an operating system from a CD or image.",
+        recommended: false,
+    },
+    DiskOption {
+        choice: Image,
+        title: "Use a disk image I already have",
+        caption: "A .chd, .qcow2, .img or .raw file.",
+        recommended: false,
+    },
+    DiskOption {
+        choice: NoDisk,
+        title: "No disk",
+        caption: "Add one later in Settings.",
+        recommended: false,
+    },
+]
 disk options ready=false: [
     DiskOption {
         choice: Install,
         title: "Install IRIX from discs",
         caption: "Start with an empty disk and run the install assistant.",
+        recommended: false,
+    },
+    DiskOption {
+        choice: Image,
+        title: "Use a disk image I already have",
+        caption: "A .chd, .qcow2, .img or .raw file.",
+        recommended: false,
+    },
+    DiskOption {
+        choice: NoDisk,
+        title: "No disk",
+        caption: "Add one later in Settings.",
+        recommended: false,
+    },
+]
+disk options non-irix ready=false: [
+    DiskOption {
+        choice: Empty,
+        title: "Empty disk",
+        caption: "Start with an empty disk to install an operating system from a CD or image.",
         recommended: false,
     },
     DiskOption {

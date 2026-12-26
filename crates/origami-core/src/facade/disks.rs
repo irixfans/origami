@@ -90,6 +90,7 @@ pub struct DiskLabels {
 pub enum DiskChoice {
     Ready,
     Install,
+    Empty,
     Image,
     NoDisk,
 }
@@ -107,25 +108,50 @@ pub struct DiskOption {
 /// The disk choices in the order to list them; the first is the default. A
 /// ready-made disk leads when the catalogue offers one for the model and engine.
 pub fn disk_options(ready_available: bool) -> Vec<DiskOption> {
+    disk_options_for(ready_available, true)
+}
+
+/// The disk choices for an IRIX or non-IRIX machine, in listing order.
+pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOption> {
     let option = |choice, title: &str, caption: &str, recommended| DiskOption {
         choice,
         title: title.into(),
         caption: caption.into(),
         recommended,
     };
-    let all = [
+    let ready = if runs_irix {
         option(
             DiskChoice::Ready,
             "Ready-made IRIX disk",
             "IRIX installed and ready to start.",
             true,
-        ),
+        )
+    } else {
+        option(
+            DiskChoice::Ready,
+            "Ready-made disk",
+            "An operating system installed and ready to start.",
+            true,
+        )
+    };
+    let second = if runs_irix {
         option(
             DiskChoice::Install,
             "Install IRIX from discs",
             "Start with an empty disk and run the install assistant.",
             false,
-        ),
+        )
+    } else {
+        option(
+            DiskChoice::Empty,
+            "Empty disk",
+            "Start with an empty disk to install an operating system from a CD or image.",
+            false,
+        )
+    };
+    let all = [
+        ready,
+        second,
         option(
             DiskChoice::Image,
             "Use a disk image I already have",
@@ -680,6 +706,20 @@ mod tests {
         let without = disk_options(false);
         assert_eq!(without[0].choice, DiskChoice::Install);
         assert!(without.iter().all(|o| !o.recommended));
+        let non_irix = disk_options_for(true, false);
+        assert_eq!(
+            non_irix.iter().map(|o| o.choice).collect::<Vec<_>>(),
+            [
+                DiskChoice::Ready,
+                DiskChoice::Empty,
+                DiskChoice::Image,
+                DiskChoice::NoDisk,
+            ]
+        );
+        assert_eq!(non_irix[0].title, "Ready-made disk");
+        assert_eq!(non_irix[1].title, "Empty disk");
+        let non_irix_no_ready = disk_options_for(false, false);
+        assert_eq!(non_irix_no_ready[0].choice, DiskChoice::Empty);
     }
 
     #[test]

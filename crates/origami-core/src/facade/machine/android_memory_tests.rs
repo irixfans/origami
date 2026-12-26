@@ -902,7 +902,7 @@ fn an_offering_says_where_its_firmware_comes_from_and_which_memory_this_host_run
 }
 
 #[test]
-fn the_android_profile_refuses_an_image_used_in_place_and_an_empty_disk() {
+fn the_android_profile_refuses_an_image_used_in_place() {
     let root = tempfile::tempdir().unwrap();
     let core = Core::new(
         android_config(root.path()),
@@ -913,24 +913,71 @@ fn the_android_profile_refuses_an_image_used_in_place_and_an_empty_disk() {
     core.set_android_memory_info(host_memory());
     let image = root.path().join("disk.img");
     std::fs::write(&image, vec![0u8; 1 << 16]).unwrap();
-    for system_disk in [
-        super::super::SystemDisk::Image {
+    let refused = core.create_machine(CreateRequest {
+        name: "m".into(),
+        offering: "octane2.1".into(),
+        memory_per_node_mib: Some(64),
+        system_disk: Some(super::super::SystemDisk::Image {
             file: image,
             copy: false,
             overlay: false,
-        },
-        super::super::SystemDisk::Empty { gb: 1 },
-    ] {
-        let refused = core.create_machine(CreateRequest {
-            name: "m".into(),
-            offering: "octane2.1".into(),
-            memory_per_node_mib: Some(64),
-            system_disk: Some(system_disk),
-            ..Default::default()
-        });
-        assert_eq!(refused.err().map(|e| e.kind), Some(ErrorKind::Invalid));
-    }
+        }),
+        ..Default::default()
+    });
+    assert_eq!(refused.err().map(|e| e.kind), Some(ErrorKind::Invalid));
     assert!(!root.path().join("m").exists());
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn the_android_profile_creates_a_non_irix_machine_with_an_empty_disk() {
+    use super::super::{DiskChoice, NewMachineForm, SystemDisk};
+    let root = tempfile::tempdir().unwrap();
+    let mut config = android_config(root.path());
+    // HostProfile::android() filters offerings and memory admission to the current IRIX allowlist.
+    config.profile.offerings = None;
+    config.profile.memory_admission = false;
+    let core = Core::new(
+        config,
+        vec![Arc::new(QemuTestEngine::with_engine("qemu", "altix350"))],
+        None,
+    )
+    .unwrap();
+    let check = core
+        .check_new_machine(&NewMachineForm {
+            offering: Some(("altix350.1".into(), "qemu".into())),
+            name: "altix".into(),
+            memory_mib: Some(64),
+            disk: DiskChoice::Empty,
+            ready_chosen: false,
+            image_chosen: false,
+            firmware_chosen: true,
+            ready_available: false,
+        })
+        .unwrap();
+    assert!(check.can_create, "{:?}", check.problems);
+    assert!(check
+        .disks
+        .iter()
+        .find(|d| d.option.choice == DiskChoice::Empty)
+        .is_some_and(|d| d.offered));
+
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let created = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            memory_per_node_mib: Some(64),
+            boot_prom: Some(prom),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let machine = core.open_machine(&key).unwrap();
+    assert_eq!(machine.settings().unwrap().drives.len(), 1);
 }
 
 // Private creation publishes with renameat2, which only Linux and Android have.

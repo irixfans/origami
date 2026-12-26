@@ -220,7 +220,7 @@ internal fun MediaSetup(
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
         OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null
         OrigamiDiskChoice.NO_DISK -> onDiskChoice != null
-        OrigamiDiskChoice.INSTALL -> false
+        OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
     val canCreate = identityReady && nameProblem == null && !nameValidationPending && memoryAllowed && !loading &&
         catalogueError == null && selectedDiskProblem == null && firmwareProblem == null &&

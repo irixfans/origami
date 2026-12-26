@@ -51,6 +51,7 @@ mirror!(
     f::DiskChoice,
     Ready,
     Install,
+    Empty,
     Image,
     NoDisk
 );
@@ -558,7 +559,13 @@ pub struct OrigamiDiskOption {
 /// The New machine disk choices in listing order; the first is the default.
 #[uniffi::export]
 pub fn origami_disk_options(ready_available: bool) -> Vec<OrigamiDiskOption> {
-    f::disk_options(ready_available)
+    origami_disk_options_for(ready_available, true)
+}
+
+/// The New machine disk choices for an IRIX or non-IRIX machine, in listing order.
+#[uniffi::export]
+pub fn origami_disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<OrigamiDiskOption> {
+    f::disk_options_for(ready_available, runs_irix)
         .into_iter()
         .map(|o| OrigamiDiskOption {
             choice: o.choice.into(),

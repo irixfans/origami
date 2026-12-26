@@ -757,7 +757,10 @@ mod tests {
             all.extend([e.title, e.sentence].map(String::from));
             all.extend(e.button.map(String::from));
         }
-        for o in disk_options(true) {
+        for o in disk_options(true)
+            .into_iter()
+            .chain(crate::facade::disk_options_for(true, false))
+        {
             all.extend([o.title, o.caption]);
         }
         all.extend([

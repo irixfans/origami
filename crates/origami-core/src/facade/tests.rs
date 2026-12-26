@@ -1075,6 +1075,128 @@ fn moving_the_subnet_or_the_network_returns_the_lease_advice() {
     assert!(error.to_string().contains("private"), "{error}");
 }
 
+fn altix_core(root: &Path, user_firmware: bool) -> (Core, Arc<FakeEngine>) {
+    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "altix350".into();
+            b.id.product = "altix350".into();
+        }
+    }));
+    let mut config = Config::new(root);
+    if user_firmware {
+        config.profile.user_firmware_engines = &["altix"];
+    }
+    (
+        Core::new(config, vec![engine.clone()], None).unwrap(),
+        engine,
+    )
+}
+
+#[test]
+fn moving_a_non_irix_machine_gives_generic_network_restart_advice() {
+    use crate::NetworkMode::{Tap, User};
+    let root = tempfile::tempdir().unwrap();
+    let (core, _) = altix_core(root.path(), false);
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    let moved = machine
+        .set_network(User, "", None, Some("10.42.0.0/24"))
+        .unwrap();
+    let advice: Vec<_> = moved
+        .lines
+        .iter()
+        .filter(|l| l.kind == crate::Kind::Advice)
+        .collect();
+    assert_eq!(advice.len(), 1);
+    assert!(!advice[0].text.contains("IRIX"));
+    assert!(advice[0].text.contains("restart networking in the guest"));
+    assert_eq!(advice[0].copy_text(), None);
+    let tap = machine.set_network(Tap, "tap0", None, None).unwrap();
+    assert!(tap
+        .lines
+        .iter()
+        .any(|l| l.kind == crate::Kind::Advice && !l.text.contains("IRIX")));
+}
+
+#[test]
+fn non_irix_new_machine_offers_empty_disk_checks_firmware_and_creates_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let core = altix_core(root.path(), true);
+    let mut form = NewMachineForm {
+        offering: Some(("altix350.1".into(), "altix".into())),
+        name: "linuxbox".into(),
+        memory_mib: Some(128),
+        disk: DiskChoice::Empty,
+        ready_chosen: false,
+        image_chosen: false,
+        firmware_chosen: false,
+        ready_available: true,
+    };
+    let check = core.check_new_machine(&form).unwrap();
+    assert_eq!(
+        check
+            .disks
+            .iter()
+            .map(|d| d.option.choice)
+            .collect::<Vec<_>>(),
+        [
+            DiskChoice::Ready,
+            DiskChoice::Empty,
+            DiskChoice::Image,
+            DiskChoice::NoDisk,
+        ]
+    );
+    assert!(!check.can_create);
+    assert_eq!(
+        check
+            .problems
+            .iter()
+            .map(|p| (p.field, p.kind))
+            .collect::<Vec<_>>(),
+        [(FormField::Firmware, FormProblemKind::Missing)]
+    );
+
+    form.disk = DiskChoice::Install;
+    form.firmware_chosen = true;
+    let bad_choice = core.check_new_machine(&form).unwrap();
+    assert_eq!(bad_choice.problems[0].field, FormField::Disk);
+
+    form.disk = DiskChoice::Empty;
+    assert!(core.check_new_machine(&form).unwrap().can_create);
+
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "linuxbox".into(),
+            offering: "altix350.1".into(),
+            boot_prom: Some(prom),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    assert_eq!(machine.settings().unwrap().drives.len(), 1);
+    let summary = core
+        .list_machines()
+        .unwrap()
+        .into_iter()
+        .find(|m| m.name == "linuxbox")
+        .unwrap();
+    assert!(!summary.runs_irix);
+}
+
 #[test]
 fn a_share_says_how_the_guest_mounts_it_or_why_it_cannot() {
     use crate::NetworkMode::{None as Off, Tap, User};

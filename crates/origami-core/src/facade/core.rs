@@ -807,7 +807,7 @@ impl Core {
         if self.inner.config.profile.media_copied_in
             && matches!(
                 request.system_disk,
-                Some(SystemDisk::Image { copy: false, .. } | SystemDisk::Empty { .. })
+                Some(SystemDisk::Image { copy: false, .. })
             )
         {
             return Err(CoreError::new(

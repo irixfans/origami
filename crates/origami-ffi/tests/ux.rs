@@ -140,6 +140,21 @@ fn a_drop_is_classified() {
         origami_disk_options(true)[0].choice,
         OrigamiDiskChoice::Ready
     );
+    let non_irix = origami_disk_options_for(true, false);
+    assert_eq!(
+        non_irix.iter().map(|o| o.choice).collect::<Vec<_>>(),
+        [
+            OrigamiDiskChoice::Ready,
+            OrigamiDiskChoice::Empty,
+            OrigamiDiskChoice::Image,
+            OrigamiDiskChoice::NoDisk,
+        ]
+    );
+    assert_eq!(non_irix[0].title, "Ready-made disk");
+    assert_eq!(
+        origami_disk_options_for(false, false)[0].choice,
+        OrigamiDiskChoice::Empty
+    );
 }
 
 #[test]

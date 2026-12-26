@@ -299,6 +299,10 @@ fn shared() -> String {
     w.section("disks");
     for ready in [true, false] {
         w.item(&format!("disk options ready={ready}"), disk_options(ready));
+        w.item(
+            &format!("disk options non-irix ready={ready}"),
+            disk_options_for(ready, false),
+        );
     }
     w.item("disk labels", disk_labels());
     for bytes in [0, 999_999, 4_000_000, 3_300_000_000] {
