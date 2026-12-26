@@ -252,8 +252,8 @@ fn a_machine_iris_has_no_processor_for_is_told_which_one_both_have() {
         let run = [&["run", "-m", path, "--engine", "iris"], iris].concat();
         let error = support::schema_5(root, &run).unwrap_err();
         for said in [
-            "Iris has no o2 with the processor r10000-195mhz-1mb; \
-             QEMU (Origami) and Iris both have r12000-400mhz-2mb\n",
+            "Iris cannot run an O2 with the R10000 195 MHz, 1 MB cache processor. \
+             Both engines have the R12000 400 MHz, 2 MB cache\n",
             &format!("`origami config set -m '{path}' --processor r12000-400mhz-2mb`"),
         ] {
             assert!(error.contains(said), "{error}");

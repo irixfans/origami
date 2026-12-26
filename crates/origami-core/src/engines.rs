@@ -251,26 +251,34 @@ impl<'a> View<'a> {
         let (Some(theirs), Some(ours)) = (theirs, machines.machine(name)) else {
             return;
         };
+        let names = vocabulary::get();
         let ids = theirs.processors.iter();
-        let ids = ids.map(|p| vocabulary::get().processor_id(&p.id, name));
+        let ids = ids.map(|p| names.processor_id(&p.id, name));
         let shared: Vec<_> = ids
             .filter(|id| {
                 let same = |p: &origami_machine::describe::ProcessorOption| {
-                    vocabulary::get().processor_id(&p.id, name) == *id
+                    names.processor_id(&p.id, name) == *id
                 };
                 ours.processors.iter().any(same)
             })
             .collect();
-        let (from, to) = (
-            engine_name(&self.file.engine.id),
-            engine_name(&option.engine),
-        );
-        let both = match shared.is_empty() {
-            true => format!("{from} and {to} have no processor for it in common"),
-            false => format!("{from} and {to} both have {}", shared.join(", ")),
+        let shown = |id: &str| names.processor_name(id).unwrap_or_else(|| id.into());
+        let label = names.product_label(name);
+        let a = match label.starts_with(['A', 'I', 'O']) {
+            true => "an",
+            false => "a",
         };
-        problem.message = format!("{to} has no {name} with the processor {processor}; {both}");
-        if vocabulary::get().replaceable_processor(name) {
+        let all: Vec<_> = shared.iter().map(|id| shown(id)).collect();
+        let both = match all.is_empty() {
+            true => "The two engines have no processor for it in common".into(),
+            false => format!("Both engines have the {}", all.join(" and the ")),
+        };
+        problem.message = format!(
+            "{} cannot run {a} {label} with the {} processor. {both}",
+            engine_name(&option.engine),
+            shown(names.processor_id(processor, name)),
+        );
+        if names.replaceable_processor(name) {
             option.shared_processors = shared.into_iter().map(str::to_string).collect();
         }
     }

@@ -754,16 +754,21 @@ fn a_switch_keeps_the_processor_the_machine_had() {
         "{message}"
     );
 
-    // One they both have is named.
+    // Those they both have are named, as the vocabulary does where it knows them.
+    let known = "r12000-400mhz-2mb";
     let mut f = fixture(|machines| {
         machines.machines[0].processors[0].id = "shared-cpu".into();
         machines.builds[0].processor.id = "shared-cpu".into();
+        take_processor(machines, known, true);
     });
     f.fake = FakeEngine::second("fake", |machines| {
         take_processor(machines, "shared-cpu", true);
+        take_processor(machines, known, true);
     });
     let message = f.problem().1;
-    assert!(message.contains("both have shared-cpu"), "{message}");
+    let both = "with the fake-cpu processor. \
+                Both engines have the shared-cpu and the R12000 400 MHz, 2 MB cache";
+    assert!(message.ends_with(both), "{message}");
 }
 
 /// Only the fake takes `password-clear-input`, which goes with it when the

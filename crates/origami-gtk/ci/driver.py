@@ -1363,8 +1363,8 @@ def engines():
         a.req("invoke machine.settings o2")
         a.wait("the engines", lambda: radio("iris").get("found"), 30, 0.5)
         rows = {r["name"]: r["subtitle"] for r in a.req("rows settings.engine-row").get("rows", [])}
-        check("an engine that cannot run the machine is greyed out and says why",
-              radio("iris").get("sensitive") is False and "no processor module" in rows.get("settings.engine-row.iris", ""), rows)
+        check("an engine that cannot run the machine is greyed out", radio("iris").get("sensitive") is False, radio("iris"))
+        check("and names the processor it lacks", "R10000" in rows.get("settings.engine-row.iris", ""), rows)
         check("the machine's own engine is chosen", radio("qemu").get("active") and radio("qemu").get("sensitive"), radio("qemu"))
         shot("engines-o2")
         close()
