@@ -420,14 +420,22 @@ fn ensure_socket_dir_at(dir: &Path, expected_uid: u32) -> Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 
     let refuse = |meta: &fs::Metadata| -> String {
-        format!(
-            "cannot use socket directory {} (owner uid {}, mode {:04o}; expected uid {} mode 0700): \
-             an administrator must remove it",
-            dir.display(),
-            meta.uid(),
-            meta.mode() & 0o7777,
-            expected_uid
-        )
+        let mode = meta.mode() & 0o7777;
+        if meta.uid() == expected_uid {
+            format!(
+                "cannot use socket directory {} (mode {mode:04o}; expected a directory with mode 0700): \
+                 run `rm -r {}` and start again",
+                dir.display(),
+                dir.display()
+            )
+        } else {
+            format!(
+                "cannot use socket directory {} (owner uid {}, mode {mode:04o}; expected uid {expected_uid} mode 0700): \
+                 an administrator must remove it",
+                dir.display(),
+                meta.uid()
+            )
+        }
     };
 
     match fs::DirBuilder::new().mode(0o700).create(dir) {
@@ -461,7 +469,7 @@ fn ensure_socket_dir_at(dir: &Path, expected_uid: u32) -> Result<()> {
     if fd < 0 {
         let e = std::io::Error::last_os_error();
         return Err(format!(
-            "cannot open socket directory {} safely: {e}; an administrator must remove it",
+            "cannot open socket directory {} safely: {e}; remove it or ask an administrator to remove it",
             dir.display()
         )
         .into());
@@ -5197,27 +5205,27 @@ mod tests {
         assert!(wrong_owner.contains("0700"), "{wrong_owner}");
         assert!(wrong_owner.contains("administrator"), "{wrong_owner}");
 
-        // Wrong mode must fail.
+        // Wrong mode owned by us must tell the user to rm -r it.
         fs::set_permissions(&good, fs::Permissions::from_mode(0o755)).unwrap();
         let wrong_mode = ensure_socket_dir_at(&good, uid).unwrap_err().to_string();
         assert!(wrong_mode.contains("0755"), "{wrong_mode}");
-        assert!(wrong_mode.contains("administrator"), "{wrong_mode}");
+        assert!(wrong_mode.contains("rm -r"), "{wrong_mode}");
 
-        // Symlink must fail even when pointing to a valid 0700 directory.
+        // Symlink owned by us must tell the user to rm -r it.
         let target = root.path().join("target");
         ensure_socket_dir_at(&target, uid).unwrap();
         let link = root.path().join("link");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let sym_err = ensure_socket_dir_at(&link, uid).unwrap_err().to_string();
         assert!(sym_err.contains(&link.display().to_string()), "{sym_err}");
-        assert!(sym_err.contains("administrator"), "{sym_err}");
+        assert!(sym_err.contains("rm -r"), "{sym_err}");
 
-        // Regular file must fail.
+        // Regular file owned by us must tell the user to rm -r it.
         let file = root.path().join("not-a-dir");
         fs::write(&file, b"x").unwrap();
         let file_err = ensure_socket_dir_at(&file, uid).unwrap_err().to_string();
         assert!(file_err.contains(&file.display().to_string()), "{file_err}");
-        assert!(file_err.contains("administrator"), "{file_err}");
+        assert!(file_err.contains("rm -r"), "{file_err}");
     }
 
     #[cfg(unix)]

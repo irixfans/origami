@@ -215,7 +215,7 @@ impl Running {
 /// or a private network with no server listening. Returns None for any
 /// other.
 pub fn start(dir: &Path, file: &MachineFile) -> Result<Option<Running>> {
-    start_inner(dir, dir, file, None, None)
+    start_inner(dir, dir, file, None, None, None)
 }
 
 /// Like [`start`], also starting the switch for user networking when
@@ -228,7 +228,7 @@ pub fn start_with_pcap(
     file: &MachineFile,
     pcap_file: Option<&Path>,
 ) -> Result<Option<Running>> {
-    start_inner(dir, machine, file, None, pcap_file)
+    start_inner(dir, machine, file, None, pcap_file, None)
 }
 
 #[cfg(unix)]
@@ -253,7 +253,7 @@ pub fn start_private_with_pcap(
     if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
         return Err("share socket root must be private and owned by this user".into());
     }
-    start_inner(dir, machine, file, Some(socket_root), pcap_file)
+    start_inner(dir, machine, file, Some(socket_root), pcap_file, None)
 }
 
 fn start_inner(
@@ -262,6 +262,7 @@ fn start_inner(
     file: &MachineFile,
     socket_root: Option<&Path>,
     pcap_file: Option<&Path>,
+    runtime_override: Option<&Path>,
 ) -> Result<Option<Running>> {
     let private = file.network.mode == "private";
     if socket_root.is_some() && private && file.network.endpoint.is_some() {
@@ -345,15 +346,24 @@ fn start_inner(
     } else if !private || file.network.endpoint.is_none() {
         #[cfg(unix)]
         {
-            let rt = crate::control::runtime_dir()?;
+            let rt = match runtime_override {
+                Some(path) => path.to_path_buf(),
+                None => crate::control::runtime_dir()?,
+            };
             crate::control::prepare_runtime_dir(&rt).map_err(|e| {
-                format!("cannot prepare share socket directory {}: {e}", rt.display())
+                format!(
+                    "cannot prepare share socket directory {}: {e}",
+                    rt.display()
+                )
             })?;
             let dir = tempfile::Builder::new()
                 .prefix("sw-")
                 .tempdir_in(&rt)
                 .map_err(|e| {
-                    format!("cannot create share socket directory in {}: {e}", rt.display())
+                    format!(
+                        "cannot create share socket directory in {}: {e}",
+                        rt.display()
+                    )
                 })?;
             if dir.path().as_os_str().len() > 80 {
                 return Err(format!(
@@ -365,6 +375,10 @@ fn start_inner(
             }
             cfg.socket_dir = Some(dir.keep());
         }
+        #[cfg(not(unix))]
+        let _ = runtime_override;
+    } else {
+        let _ = runtime_override;
     }
     let socket_dir = cfg.socket_dir.clone();
     let result = Switch::start(cfg, server);
@@ -830,20 +844,20 @@ mod tests {
         let bad_base = tempfile::tempdir().unwrap();
         let bad_file = bad_base.path().join("origami");
         fs::write(&bad_file, b"not a directory").unwrap();
-        let saved = std::env::var_os("XDG_RUNTIME_DIR");
-        // SAFETY: test-local check; restored immediately below.
-        std::env::set_var("XDG_RUNTIME_DIR", bad_base.path());
         let mut f = file("private");
         f.share.clear();
         f.identity = Some(Identity::new("08:00:69:12:34:56", None));
-        let err = start(Path::new("/nonexistent/machine"), &f)
-            .err()
-            .expect("must fail instead of falling back to TCP")
-            .to_string();
-        match saved {
-            Some(v) => std::env::set_var("XDG_RUNTIME_DIR", v),
-            None => std::env::remove_var("XDG_RUNTIME_DIR"),
-        }
+        let err = start_inner(
+            Path::new("/nonexistent/machine"),
+            Path::new("/nonexistent/machine"),
+            &f,
+            None,
+            None,
+            Some(&bad_file),
+        )
+        .err()
+        .expect("must fail instead of falling back to TCP")
+        .to_string();
         assert!(
             err.contains(&bad_file.display().to_string()),
             "error must name the runtime directory: {err}"

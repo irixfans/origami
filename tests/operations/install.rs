@@ -565,7 +565,7 @@ fn fake_instigator(dir: &Path, switches: &str) -> PathBuf {
 
 /// The machine's end of its private network, as the guest's QEMU connects to it.
 #[cfg(unix)]
-fn join_network(machine: &Path) -> origami_protocol::Stream {
+fn join_network(machine: &Path, serve: &Operation) -> origami_protocol::Stream {
     use origami_protocol::{Address, Stream};
     let file = origami_machine::read_machine(machine).unwrap();
     let endpoint = file.network.endpoint.unwrap();
@@ -574,7 +574,7 @@ fn join_network(machine: &Path) -> origami_protocol::Stream {
         None => Address::Unix(machine.join(endpoint)),
     };
     let mut stream = None;
-    wait_until("the server to listen", TIMEOUT, || {
+    wait_on(serve, "the server to listen", || {
         stream = Stream::connect(&address, TIMEOUT).ok();
         stream.is_some()
     });
@@ -585,7 +585,8 @@ fn join_network(machine: &Path) -> origami_protocol::Stream {
 #[test]
 fn the_media_server_starts_after_one_that_was_killed() {
     let machine = machine("serve-stale");
-    let socket = machine.join("install/network.sock");
+    let file = origami_machine::read_machine(&machine).unwrap();
+    let socket = origami_machine::resolve(&machine, file.network.endpoint.as_deref().unwrap());
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
     // Another test's child can hold it open until it runs its own program.
     wait_until("the socket to have no listener", TIMEOUT, || {
@@ -593,7 +594,7 @@ fn the_media_server_starts_after_one_that_was_killed() {
     });
     let core = core_with(Some(fake_instigator(machine.parent().unwrap(), "json")));
     let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
-    drop(join_network(&machine));
+    drop(join_network(&machine, &serve));
     assert_eq!(serve.wait(Some(TIMEOUT)), OperationState::Succeeded);
 }
 
@@ -609,7 +610,7 @@ fn the_media_server_still_serves_a_machine_file_that_names_a_port() {
     origami_machine::write_machine(&machine, &file).unwrap();
     let core = core_with(Some(fake_instigator(machine.parent().unwrap(), "json")));
     let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
-    drop(join_network(&machine));
+    drop(join_network(&machine, &serve));
     assert_eq!(serve.wait(Some(TIMEOUT)), OperationState::Succeeded);
 }
 
@@ -622,7 +623,7 @@ fn the_media_server_shows_the_installer_load_and_a_clean_leave_is_success() {
         "json,hold-loading",
     )));
     let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
-    let guest = join_network(&machine);
+    let guest = join_network(&machine, &serve);
     wait_until("the load to reach 42%", TIMEOUT, || {
         serve.progress() == "Loading the installer, 42%"
     });
@@ -638,7 +639,7 @@ fn the_media_server_follows_the_machine_through_the_load_and_the_installer() {
     let machine = machine("serve-json-run");
     let core = core_with(Some(fake_instigator(machine.parent().unwrap(), "json")));
     let serve = core.install_serve(machine.to_str().unwrap()).unwrap();
-    let guest = join_network(&machine);
+    let guest = join_network(&machine, &serve);
     wait_until("the installer to connect", TIMEOUT, || {
         serve.progress() == "The installer is talking to the server."
     });

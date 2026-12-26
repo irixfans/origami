@@ -341,16 +341,57 @@ pub struct Initialised {
     pub assigned_mac: Option<String>,
 }
 
+/// Keep fallback install sockets in a private subdirectory so `runtime_dir`
+/// session scans never probe them as runner control sockets.
+#[cfg(unix)]
+fn prepare_install_socket_dir(rt: &Path) -> Result<PathBuf> {
+    crate::control::prepare_runtime_dir(rt).map_err(|e| {
+        format!(
+            "cannot prepare install socket directory {}: {e}",
+            rt.display()
+        )
+    })?;
+    let inst_dir = rt.join("inst");
+    crate::control::prepare_runtime_dir(&inst_dir).map_err(|e| {
+        format!(
+            "cannot prepare install socket directory {}: {e}",
+            inst_dir.display()
+        )
+    })?;
+    Ok(inst_dir)
+}
+
 /// Where Instigator listens for the machine, and a loopback port kept free
-/// for it where a socket cannot be used.
+/// for it where Unix sockets are unavailable (Windows).
 fn private_endpoint(dir: &Path) -> Result<(String, Option<TcpListener>)> {
-    const SOCKET: &str = "install/network.sock";
-    // macOS takes 103 bytes, the shortest of the systems with these sockets.
-    if cfg!(unix) && dir.join(SOCKET).as_os_str().len() <= 103 {
-        return Ok((SOCKET.into(), None));
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        const SOCKET: &str = "install/network.sock";
+        // macOS takes 103 bytes, the shortest of the systems with these sockets.
+        if dir.join(SOCKET).as_os_str().len() <= 103 {
+            return Ok((SOCKET.into(), None));
+        }
+        let rt = crate::control::runtime_dir()?;
+        let inst_dir = prepare_install_socket_dir(&rt)?;
+        let hash = &crate::sha256_hex(dir.as_os_str().as_bytes())[..12];
+        let sock = inst_dir.join(format!("{hash}.sock"));
+        if sock.as_os_str().len() > 103 {
+            return Err(format!(
+                "install socket path {} is too long ({} bytes)",
+                sock.display(),
+                sock.as_os_str().len()
+            )
+            .into());
+        }
+        Ok((sock.to_string_lossy().into_owned(), None))
     }
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    Ok((format!("tcp:{}", listener.local_addr()?), Some(listener)))
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        Ok((format!("tcp:{}", listener.local_addr()?), Some(listener)))
+    }
 }
 
 /// Create `dir/install` (mode 0700 on Unix so its socket is private to this user).
@@ -792,9 +833,17 @@ pub fn serve_setup(
     if let Some(address) = tcp_endpoint(endpoint)? {
         command.arg("--network-tcp").arg(address.to_string());
     } else {
+        let socket_path = resolve(dir, endpoint);
+        #[cfg(unix)]
+        if let Ok(rt) = crate::control::runtime_dir() {
+            let inst_dir = rt.join("inst");
+            if socket_path.parent() == Some(inst_dir.as_path()) {
+                prepare_install_socket_dir(&rt)?;
+            }
+        }
         // A server that was killed leaves its socket, which would stop this one.
         crate::shares::unused_socket(dir, endpoint);
-        command.arg("--network-socket").arg(resolve(dir, endpoint));
+        command.arg("--network-socket").arg(socket_path);
     }
     let capture_dir = install_dir.join(format!(
         "instigator-{}",
@@ -1992,10 +2041,22 @@ mod tests {
         let manifest = read_media(&machine).unwrap();
         let endpoint = file.network.endpoint.as_deref().unwrap();
         if cfg!(unix) {
-            assert_eq!(endpoint, "install/network.sock");
+            if machine.join("install/network.sock").as_os_str().len() <= 103 {
+                assert_eq!(endpoint, "install/network.sock");
+            } else {
+                assert!(endpoint.ends_with(".sock"), "{endpoint}");
+                assert!(endpoint.len() <= 103, "{endpoint}");
+            }
+            let (short, port) = private_endpoint(Path::new("/tmp/m")).unwrap();
+            assert!(port.is_none());
+            assert_eq!(short, "install/network.sock");
             let deep = machine.join("d".repeat(100));
-            let (endpoint, _port) = private_endpoint(&deep).unwrap();
-            assert!(endpoint.starts_with("tcp:127.0.0.1:"), "{endpoint}");
+            let (endpoint, port) = private_endpoint(&deep).unwrap();
+            assert!(port.is_none(), "Unix deep path must not fall back to TCP");
+            assert!(endpoint.ends_with(".sock"), "{endpoint}");
+            assert!(endpoint.len() <= 103, "{endpoint}");
+            let expected_dir = crate::control::runtime_dir().unwrap().join("inst");
+            assert_eq!(Path::new(&endpoint).parent(), Some(expected_dir.as_path()));
         } else {
             assert!(endpoint.starts_with("tcp:127.0.0.1:"), "{endpoint}");
         }
@@ -2636,6 +2697,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let dir = ensure_install_dir(root.path()).unwrap();
-        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
     }
 }

@@ -666,10 +666,6 @@ fn wait_until(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-/// End the machine's QEMU at once, without a clean exit. A CHD disk's
-/// changes are not folded back into the image (they stay in its `.diff.chd`),
-/// and the guest gets no chance to sync its disks. For a machine that does
-/// not answer `stop`.
 /// Whether `pid` started before `state/run.json` was written (with 2 s clock slack),
 /// preventing a recycled PID or rogue listener on an old control port from being killed.
 fn process_predates_run_record(dir: &Path, pid: u32) -> bool {
@@ -685,7 +681,7 @@ fn process_predates_run_record(dir: &Path, pid: u32) -> bool {
     started <= written + Duration::from_secs(2)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn process_start_time(pid: u32) -> Option<std::time::SystemTime> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let after_comm = stat.rsplit_once(')')?.1;
@@ -704,11 +700,134 @@ fn process_start_time(pid: u32) -> Option<std::time::SystemTime> {
     std::time::UNIX_EPOCH.checked_add(Duration::from_secs(start_secs))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Subset-exact layout of macOS `struct proc_bsdinfo` (`<sys/proc_info.h>`),
+/// omitted from `libc 0.2`.
+#[cfg(any(target_os = "macos", test))]
+#[repr(C)]
+struct ProcBsdInfo {
+    pbi_flags: u32,
+    pbi_status: u32,
+    pbi_xstatus: u32,
+    pbi_pid: u32,
+    pbi_ppid: u32,
+    pbi_uid: u32,
+    pbi_gid: u32,
+    pbi_ruid: u32,
+    pbi_rgid: u32,
+    pbi_svuid: u32,
+    pbi_svgid: u32,
+    rfu_1: u32,
+    pbi_comm: [u8; 16],
+    pbi_name: [u8; 32],
+    pbi_nfiles: u32,
+    pbi_pgid: u32,
+    pbi_pjobc: u32,
+    e_tdev: u32,
+    e_tpgid: u32,
+    pbi_nice: i32,
+    pbi_start_tvsec: u64,
+    pbi_start_tvusec: u64,
+}
+
+#[cfg(any(target_os = "macos", test))]
+const _: () = assert!(std::mem::size_of::<ProcBsdInfo>() == 136);
+
+#[cfg(target_os = "macos")]
+fn process_start_time(pid: u32) -> Option<std::time::SystemTime> {
+    const PROC_PIDTBSDINFO: libc::c_int = 3;
+    extern "C" {
+        fn proc_pidinfo(
+            pid: libc::c_int,
+            flavor: libc::c_int,
+            arg: u64,
+            buffer: *mut libc::c_void,
+            buffersize: libc::c_int,
+        ) -> libc::c_int;
+    }
+    // SAFETY: zeroed ProcBsdInfo is a valid POD struct for proc_pidinfo.
+    let mut info: ProcBsdInfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<ProcBsdInfo>() as libc::c_int;
+    // SAFETY: info points to `size` writable bytes.
+    let got = unsafe {
+        proc_pidinfo(
+            pid as libc::c_int,
+            PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut ProcBsdInfo).cast(),
+            size,
+        )
+    };
+    if got != size {
+        return None;
+    }
+    std::time::UNIX_EPOCH.checked_add(Duration::from_secs(info.pbi_start_tvsec))
+}
+
+#[cfg(windows)]
+fn process_start_time(pid: u32) -> Option<std::time::SystemTime> {
+    use std::ffi::c_void;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const UNIX_EPOCH_IN_100NS: u64 = 116_444_736_000_000_000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn GetProcessTimes(
+            process: *mut c_void,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    // SAFETY: OpenProcess returns a fresh handle or null on failure.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let (mut creation, mut exit, mut kernel, mut user) = (
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+        FileTime::default(),
+    );
+    // SAFETY: handle is open and all four FileTime pointers are valid.
+    let ok = unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
+    // SAFETY: handle is owned by this call.
+    unsafe {
+        CloseHandle(handle);
+    }
+    if ok == 0 {
+        return None;
+    }
+    let ticks = (u64::from(creation.high) << 32) | u64::from(creation.low);
+    let unix_100ns = ticks.checked_sub(UNIX_EPOCH_IN_100NS)?;
+    std::time::UNIX_EPOCH.checked_add(Duration::from_secs(unix_100ns / 10_000_000))
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+)))]
 fn process_start_time(_pid: u32) -> Option<std::time::SystemTime> {
     None
 }
 
+/// End the machine's QEMU at once, without a clean exit. A CHD disk's
+/// changes are not folded back into the image (they stay in its `.diff.chd`),
+/// and the guest gets no chance to sync its disks. For a machine that does
+/// not answer `stop`.
 pub fn force_stop(dir: &Path) -> Result<()> {
     let record = read(dir)?;
     if record.private {
@@ -1915,7 +2034,14 @@ mod starting_tests {
         server.join().unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[test]
+    fn macos_proc_bsdinfo_layout_matches_xnu_abi() {
+        assert_eq!(std::mem::size_of::<ProcBsdInfo>(), 136);
+        assert_eq!(std::mem::offset_of!(ProcBsdInfo, pbi_start_tvsec), 120);
+        assert_eq!(std::mem::offset_of!(ProcBsdInfo, pbi_start_tvusec), 128);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn process_predates_run_record_accepts_current_pid_and_rejects_newer_child() {
         let dir = tempfile::tempdir().unwrap();
@@ -1941,6 +2067,9 @@ mod starting_tests {
         let predates = process_predates_run_record(dir.path(), child.id());
         let _ = child.kill();
         let _ = child.wait();
-        assert!(!predates, "child spawned after run.json must not predate it");
+        assert!(
+            !predates,
+            "child spawned after run.json must not predate it"
+        );
     }
 }
