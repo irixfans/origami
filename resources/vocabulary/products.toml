@@ -10,7 +10,6 @@ irix-releases = ["6.5.22", "6.2", "5.3"]
 [[product]]
 id = "indigo"
 name = "IRIS Indigo"
-unlisted = true
 default-board = "entry"
 processor-models = { r3000a-33-0m = "indigo-r3000" }
 installer = "arcs"

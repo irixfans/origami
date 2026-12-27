@@ -3662,6 +3662,54 @@ fn r3000_indigo(root: &Path) -> (Core, String) {
 }
 
 #[test]
+fn new_machine_offers_and_creates_both_qemu_indigo_boards() {
+    let root = tempfile::tempdir().unwrap();
+    let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+    let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+    }));
+    let machines = engine.describe().unwrap();
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let offered = core.catalogue().unwrap();
+    let indigos: Vec<_> = offered.iter().filter(|o| o.product == "indigo").collect();
+    assert_eq!(indigos.len(), 2);
+    assert_ne!(indigos[0].label, indigos[1].label);
+    for (id, processor, prom) in [
+        ("indigo.1", "r4000-100-1m", "ip20-prom"),
+        ("indigo.1.r3000a-33-0m", "r3000a-33-0m", "ip12-prom"),
+    ] {
+        let offer = indigos.iter().find(|o| o.id == id).unwrap();
+        assert_eq!(offer.engine, "qemu", "{id}");
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded, "{id}");
+        assert!(offer.has_display, "{id}");
+        let created = core
+            .create_machine(CreateRequest {
+                name: processor.into(),
+                offering: offer.id.clone(),
+                engine: Some(offer.engine.clone()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded, "{id}");
+        let key = created.result_machine().unwrap();
+        let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        assert_eq!(file.engine.id, "qemu", "{id}");
+        let build = machines.build(&file.machine).unwrap();
+        assert_eq!(build.id, id);
+        assert_eq!(build.processor.id, processor, "{id}");
+        let boot_prom = build
+            .firmware
+            .iter()
+            .find(|input| input.name == "boot-prom" && input.required)
+            .unwrap();
+        assert_eq!(boot_prom.kind, prom, "{id}");
+        assert_eq!(file.pipe.len(), 1, "{id}");
+        assert_eq!(file.pipe[0].product, "entry", "{id}");
+    }
+}
+
+#[test]
 fn upgrade_asks_for_a_missing_user_supplied_indigo_prom() {
     let root = tempfile::tempdir().unwrap();
     let engine = FakeEngine::second("qemu", |machines| {
@@ -3723,13 +3771,9 @@ fn upgrade_asks_for_a_missing_user_supplied_indigo_prom() {
 }
 
 #[test]
-fn an_indigo_is_not_offered_and_an_existing_one_still_runs() {
+fn an_existing_indigo_can_be_changed_and_started() {
     let root = tempfile::tempdir().unwrap();
     let (core, key) = r3000_indigo(root.path());
-    let offered = core.catalogue().unwrap();
-    assert!(!offered.is_empty());
-    assert!(offered.iter().all(|o| o.product != "indigo"));
-
     assert_eq!(core.list_machines().unwrap().len(), 1);
     let machine = core.open_machine(&key).unwrap();
     let change = Change::CreateDisk { size_mib: 64 };

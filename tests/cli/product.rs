@@ -573,7 +573,7 @@ fn a_machine_that_reads_its_prom_at_each_start_keeps_it() {
     let dir = root.join("indigo");
     let path = dir.to_str().unwrap();
     let listed = fail(root, &["create", path, "--product", "cray"]);
-    assert!(!listed.contains("indigo (needs"), "{listed}");
+    assert!(listed.contains(", indigo, "), "{listed}");
     assert!(!dir.exists());
 
     let prom = root.join("ip20prom.bin");

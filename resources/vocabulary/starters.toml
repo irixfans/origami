@@ -2,6 +2,18 @@
 # own default; an engine is named where the starter is for one of several.
 
 [[starter]]
+id = "indigo"
+product = "indigo"
+processors = [1]
+processor = "r4000-100-1m"
+
+[[starter]]
+id = "indigo-r3000"
+product = "indigo"
+processors = [1]
+processor = "r3000a-33-0m"
+
+[[starter]]
 id = "indy"
 product = "indy"
 processors = [1]

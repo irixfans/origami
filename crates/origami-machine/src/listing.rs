@@ -453,6 +453,8 @@ mod tests {
             table(&crate::test_machines()).unwrap(),
             "\
 PRESET                       MACHINE               CPUS  GRAPHICS
+indigo                       IRIS Indigo              1  Entry
+indigo-r3000                 IRIS Indigo              1  Entry
 origin200-1                  Origin 200               1  none
 origin200-2                  Origin 200               2  none
 origin200-rad4               Origin 200               2  RAD4
