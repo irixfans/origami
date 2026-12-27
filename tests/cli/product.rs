@@ -364,6 +364,47 @@ fn origin_rejects_changed_bios_files_before_launch() {
     assert!(!dir.join("logs/fake-qemu.log").exists());
 }
 
+#[test]
+fn origin300_bios_size_error_points_to_a_compatible_qemu() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join("o300");
+    let path = dir.to_str().unwrap();
+    let bios = root.join("short.bin");
+    std::fs::write(&bios, [1, 2, 3]).unwrap();
+    ok(
+        root,
+        &[
+            "create",
+            path,
+            "--preset",
+            "origin300-2",
+            "--bios",
+            bios.to_str().unwrap(),
+        ],
+    );
+    ok(root, &["net", "set", "-m", path, "--mode", "none"]);
+    let start = |error| {
+        let output = support::origami(root)
+            .env("ORIGAMI_FAKE", format!("schema-5,exit-early={error}"))
+            .args(["serve", path, "--display", "none"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    let size = "origin300: PROM image must be exactly 16777216 bytes";
+    let failure = start(size);
+    assert!(
+        failure.contains(size) && failure.contains("origami run --qemu DIR"),
+        "{failure}"
+    );
+    let unrelated = start("origin300: unrelated startup failure");
+    assert!(unrelated.contains("unrelated startup failure"));
+    assert!(!unrelated.contains("origami run --qemu DIR"));
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it, and nobody can download one. The list of products leaves it out.
 #[test]

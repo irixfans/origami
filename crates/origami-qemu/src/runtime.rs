@@ -1025,6 +1025,15 @@ pub fn network_hint(file: &MachineFile) -> Option<String> {
     }
 }
 
+fn origin300_bios_hint(stderr: &str) -> Option<&'static str> {
+    let (_, size) = stderr.rsplit_once(": PROM image must be exactly ")?;
+    size.strip_suffix(" bytes")?.parse::<u64>().ok()?;
+    Some(concat!(
+        "This QEMU requires a full-size Origin 300 BIOS payload. ",
+        "For a short BIOS, use `origami run --qemu DIR` with a compatible developer QEMU build.",
+    ))
+}
+
 /// The `-M` piece that parks an idle guest CPU.
 const IDLE_PARK: &str = ",idle-detect=on";
 
@@ -2749,10 +2758,18 @@ pub fn launch(
         ChildIo::new(Io::Null, Io::Inherit, Io::Pipe),
         options.runner.lifetime == Lifetime::TiedToHost,
     )?;
-    if let Some(stderr) = child.take_stderr() {
-        let expected = leaves_ports_unconnected(&args).then_some(crate::quiet::UNCONNECTED);
-        std::thread::spawn(move || crate::quiet::relay(stderr, expected));
-    }
+    let expected = leaves_ports_unconnected(&args).then_some(crate::quiet::UNCONNECTED);
+    let stderr_tail = child.take_stderr().and_then(|stderr| {
+        if build.product != "origin300" || file.machine.bios.is_none() {
+            std::thread::spawn(move || crate::quiet::relay(stderr, expected));
+            return None;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(crate::quiet::relay(stderr, expected));
+        });
+        Some(receive)
+    });
     let probe = run_record::Record {
         pid: std::process::id(),
         qmp_socket: Some(sockets.qmp.clone()),
@@ -2816,7 +2833,14 @@ pub fn launch(
         }
         ready::Wait::Exited(status) => {
             let hint = network_hint(file).map_or(String::new(), |hint| format!("\n{hint}"));
-            Err(format!("QEMU exited before QMP was ready ({status}){hint}").into())
+            let mut message = format!("QEMU exited before QMP was ready ({status}){hint}");
+            let last = stderr_tail
+                .and_then(|tail| tail.recv_timeout(Duration::from_millis(250)).ok().flatten());
+            if let Some(hint) = last.as_deref().and_then(origin300_bios_hint) {
+                message.push('\n');
+                message.push_str(hint);
+            }
+            Err(message.into())
         }
         ready::Wait::Ready | ready::Wait::Cancelled => {
             // A cancelled start ends QEMU outright, greeted or not.

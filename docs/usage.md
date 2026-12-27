@@ -114,8 +114,9 @@ to give its I/O board a PROM image.
 
 Short Origin 300 BIOS images need a QEMU build that accepts raw firmware
 smaller than the node flash. The bundled `sgi-origami-11.1.90-19` build requires
-a full-size payload. Set `ORIGAMI_QEMU` to a compatible developer runtime.
-Use `--prom` for the standard flash-backed setup.
+a full-size payload. Run with `origami run --qemu DIR` or set `ORIGAMI_QEMU`
+to select a compatible developer runtime. Use `--prom` for the standard
+flash-backed setup.
 
 Presets with a BaseIO or GIGAchannel board, such as the Origin 2000 and
 Onyx2, also need an IO PROM. `--io-prom FILE` supplies a local one.

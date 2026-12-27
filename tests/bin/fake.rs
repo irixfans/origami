@@ -28,7 +28,7 @@
 //!
 //! Misbehaviour is asked for with `ORIGAMI_FAKE`, a comma-separated list:
 //!
-//! - `exit-early`: QEMU exits with status 1 before opening anything;
+//! - `exit-early[=MESSAGE]`: QEMU exits with status 1 before opening anything;
 //! - `no-qmp`: QEMU stays alive and never opens QMP;
 //! - `hang`: QEMU opens QMP, accepts clients and never answers;
 //! - `ignore-term`: QEMU ignores SIGTERM, as a hung one does;
@@ -380,8 +380,13 @@ fn qemu(args: &[String]) -> Result<(), String> {
     }
     let log = Log::open();
     log.line(format!("argv {}", json!(args)));
-    if switches.has("exit-early") {
-        return Err("exiting early, as asked".into());
+    if let Some(message) = switches.text("exit-early") {
+        let message = if message.is_empty() {
+            "exiting early, as asked"
+        } else {
+            message
+        };
+        return Err(message.into());
     }
     log.line(format!("pid {}", std::process::id()));
     let lifetime = Duration::from_secs(switches.number("lifetime").unwrap_or(120));
