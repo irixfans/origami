@@ -97,12 +97,19 @@ class RealRuntimeTest {
 
     private fun assertSupportedOfferings(core: OrigamiCore) {
         val offerings = core.catalogue()
-        assertTrue(offerings.any { it.engine == "iris" && it.product == "indy" })
-        assertTrue(offerings.any { it.engine == "qemu" && it.product == "octane2" })
-        // A packaged IA64 executable alone does not make the managed Altix offering eligible.
-        assertTrue(offerings.filter { it.product == "altix350" }.all {
-            it.engine == "qemu" && it.id == "altix350.1" && it.cpus == 1u
-        })
+        val altixProducts = setOf("altix330", "altix350")
+        val (altix, sgi) = offerings.partition { it.product in altixProducts }
+        assertEquals(
+            setOf("iris" to "indy", "qemu" to "octane2"),
+            sgi.map { it.engine to it.product }.toSet(),
+        )
+        for (offering in altix) {
+            assertEquals("qemu", offering.engine)
+            if (offering.product == "altix350") {
+                assertEquals("altix350.1", offering.id)
+                assertEquals(1u, offering.cpus)
+            }
+        }
     }
 
     private fun ByteArray.sha256(): String =
