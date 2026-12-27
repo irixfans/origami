@@ -1398,6 +1398,7 @@ fn launch_arguments(
             dir,
             build,
             drive,
+            file.identity.as_ref(),
             index,
             drive_cache,
             vendor_specific_prop,
@@ -1582,11 +1583,44 @@ fn drive_cache(format: &str, read_only: bool, cache: DriveCache) -> String {
     }
 }
 
+fn sas_wwn(dir: &Path, identity: Option<&origami_machine::Identity>, drive: &Drive) -> u64 {
+    let mut seed = Vec::new();
+    seed.extend_from_slice(b"origami-sas-wwn-v1\0");
+    if let Some(id) = identity.filter(|id| {
+        !id.mac.is_empty()
+            || id.emu_id.is_some()
+            || id.serial.as_deref().is_some_and(|s| !s.is_empty())
+    }) {
+        seed.push(1);
+        seed.extend_from_slice(id.mac.as_bytes());
+        seed.push(0);
+        if let Some(emu_id) = id.emu_id {
+            seed.extend_from_slice(&emu_id.to_le_bytes());
+        }
+        seed.push(0);
+        if let Some(serial) = &id.serial {
+            seed.extend_from_slice(serial.as_bytes());
+        }
+    } else {
+        seed.push(2);
+        let resolved = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        seed.extend_from_slice(resolved.as_os_str().as_encoded_bytes());
+    }
+    seed.push(0);
+    seed.extend_from_slice(&drive.bus.to_le_bytes());
+    seed.extend_from_slice(&drive.target.to_le_bytes());
+    let hex = origami_machine::sha256_hex(&seed);
+    let bits = u64::from_str_radix(&hex[..9], 16).expect("sha256 hex");
+    0x5080_0690_0000_0000 | bits
+}
+
+#[allow(clippy::too_many_arguments)]
 fn add_drive(
     args: &mut Vec<String>,
     dir: &Path,
     build: &Build,
     drive: &Drive,
+    identity: Option<&origami_machine::Identity>,
     index: usize,
     cache: DriveCache,
     vendor_specific_prop: VendorSpecificProp,
@@ -1616,20 +1650,21 @@ fn add_drive(
         "tape" => "scsi-tape",
         _ => "scsi-hd",
     };
-    // A port on a Fibre Channel private loop needs names of its own. These
-    // are synthetic, NAA type 2 with no vendor part, and the loop ID keeps
-    // every port's apart.
     let bus = build.scsi_bus_name(drive.bus);
-    let loop_names = if build
+    let bus_kind = build
         .scsi_bus(drive.bus)
-        .is_some_and(|adapter| adapter.kind == "fc-loop")
-    {
-        format!(
+        .map(|adapter| adapter.kind.as_str());
+    let loop_names = match bus_kind {
+        // Synthetic NAA-2 loop names keep Fibre Channel private loop ports distinct.
+        Some("fc-loop") => format!(
             ",port_wwn=0x21000000000000{0:02x},wwn=0x20000000000000{0:02x}",
             drive.target
-        )
-    } else {
-        String::new()
+        ),
+        // QEMU's mptsas leaves SAS disk WWNs at 0, so mint a stable per-machine NAA-5 WWN.
+        Some("sas") if device == "scsi-hd" => {
+            format!(",wwn=0x{:016x}", sas_wwn(dir, identity, drive))
+        }
+        _ => String::new(),
     };
     let block_size = build
         .scsi_bus(drive.bus)
@@ -4137,6 +4172,81 @@ mod tests {
             device_for("fuel-1", 1),
             "scsi-hd,bus=scsi.0,scsi-id=1,lun=0,drive=drive0"
         );
+    }
+
+    #[test]
+    fn a_sas_disk_gets_a_stable_per_machine_and_per_target_naa5_wwn() {
+        let machines = test_machines();
+        let mut build = preset(&machines, "fuel-1").unwrap();
+        build.product = "altix330".into();
+        build.scsi_buses = vec![origami_machine::ScsiBus {
+            bus: "scsi.0".into(),
+            at: None,
+            targets: vec![0, 1, 2, 3],
+            kind: "sas".into(),
+            cdrom_block_size: None,
+        }];
+        let drive = |target: u32, kind: &str| origami_machine::Drive {
+            name: format!("drive-{target}"),
+            kind: kind.into(),
+            bus: 0,
+            target,
+            image: format!("disk{target}.qcow2"),
+            read_only: false,
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let wwn_of = |dir: &Path, id: Option<origami_machine::Identity>, target: u32| {
+            let mut file = machine(&build);
+            file.identity = id;
+            file.drive.push(drive(target, "disk"));
+            let args = arguments(&machines, dir, &file, &build, Display::None).unwrap();
+            let dev = args
+                .iter()
+                .find(|a| a.starts_with("scsi-hd,"))
+                .expect("scsi-hd");
+            let raw = dev
+                .split(',')
+                .find_map(|part| part.strip_prefix("wwn="))
+                .expect("wwn property");
+            let wwn = u64::from_str_radix(raw.strip_prefix("0x").expect("hex wwn"), 16).unwrap();
+            assert_ne!(wwn, 0);
+            assert_eq!(wwn >> 60, 0x5, "expected NAA-5 WWN, got {raw}");
+            raw.to_string()
+        };
+
+        let id1 = origami_machine::Identity::new("08:00:69:e1:00:10", Some(1));
+        let id2 = origami_machine::Identity::new("08:00:69:e1:00:20", Some(2));
+        let dir_a = Path::new("/machines/altix-a");
+        let dir_b = Path::new("/machines/altix-b");
+
+        let a1 = wwn_of(dir_a, Some(id1.clone()), 1);
+        assert_eq!(a1, wwn_of(dir_a, Some(id1.clone()), 1));
+        assert_eq!(a1, wwn_of(dir_b, Some(id1.clone()), 1));
+        assert_ne!(a1, wwn_of(dir_a, Some(id1), 2));
+        assert_ne!(a1, wwn_of(dir_a, Some(id2), 1));
+        assert_ne!(wwn_of(dir_a, None, 1), wwn_of(dir_b, None, 1));
+        let empty = origami_machine::Identity {
+            mac: String::new(),
+            emu_id: None,
+            serial: None,
+        };
+        assert_ne!(
+            wwn_of(dir_a, Some(empty.clone()), 1),
+            wwn_of(dir_b, Some(empty), 1)
+        );
+
+        let mut cd_file = machine(&build);
+        cd_file.drive.push(drive(0, "cdrom"));
+        let cd_args = arguments(&machines, dir_a, &cd_file, &build, Display::None).unwrap();
+        let cd_dev = cd_args
+            .iter()
+            .find(|a| a.starts_with("scsi-cd,"))
+            .expect("scsi-cd");
+        assert!(!cd_dev.contains("wwn="), "{cd_dev}");
     }
 
     #[test]
