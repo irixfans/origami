@@ -1282,7 +1282,7 @@ mod tests {
     fn ephemeral_prepare_creates_overlays_for_writable_disks_only() {
         let base_dir = tempfile::tempdir().unwrap();
         let eph_dir = tempfile::tempdir().unwrap();
-        std::fs::write(base_dir.path().join("a.qcow2"), b"q").unwrap();
+        std::fs::write(base_dir.path().join("a.img"), b"QFI\xfb").unwrap();
         std::fs::write(base_dir.path().join("b.raw"), b"r").unwrap();
         std::fs::write(base_dir.path().join("c.iso"), b"iso").unwrap();
         let catalog = crate::test_machines();
@@ -1301,7 +1301,7 @@ mod tests {
                 kind: "disk".into(),
                 bus: 0,
                 target: 1,
-                image: "a.qcow2".into(),
+                image: "a.img".into(),
                 read_only: false,
                 overlay: false,
                 vendor: None,

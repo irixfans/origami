@@ -461,10 +461,22 @@ pub fn iris_disk_writes(machine: &Path, drive: &Drive) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// Whether `path` names a qcow2 image.
+/// Whether `path` has a qcow2 suffix or a qcow2 file signature.
 pub fn is_qcow2(path: &Path) -> bool {
-    path.extension()
+    use std::io::Read;
+
+    if path
+        .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("qcow2"))
+    {
+        return true;
+    }
+    let mut magic = [0u8; 4];
+    path.is_file()
+        && fs::File::open(path)
+            .and_then(|mut file| file.read_exact(&mut magic))
+            .is_ok()
+        && magic == *b"QFI\xfb"
 }
 
 /// Whether the qcow2 at `path` is known to hold no guest data: no snapshot, and a
@@ -1076,6 +1088,20 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_format_recognizes_qcow2_without_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes, format) in [
+            ("disk.img", &b"QFI\xfb"[..], "qcow2"),
+            ("disk.raw", &b"QFI"[..], "raw"),
+            ("disk.chd", &b"MComprHD"[..], "chd"),
+        ] {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(disk_format(&path), format, "{name}");
+        }
+    }
 
     #[test]
     fn private_tcp_endpoint_stays_on_loopback() {
