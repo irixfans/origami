@@ -27,6 +27,13 @@ machine.stop: (
     ],
     "Power off the machine (Ctrl+Shift+P)",
 )
+machine.shut-down: (
+    "Shut down",
+    "Ask the system to shut down",
+    MachineRunning,
+    [],
+    "Ask the system to shut down",
+)
 machine.cancel-start: (
     "Cancel start",
     "Stop starting the machine",
@@ -493,6 +500,20 @@ PowerOffFailed { names: ["fuel", "indy"] }: Alert {
         },
         AlertButton {
             label: "Force quit",
+            role: Destructive,
+        },
+    ],
+}
+ShutDownSlow { name: "fuel" }: Alert {
+    title: "fuel is still shutting down",
+    body: "fuel has not turned off yet. Keep waiting for the system to finish, or power it off like pulling the power cord.",
+    buttons: [
+        AlertButton {
+            label: "Keep waiting",
+            role: Safe,
+        },
+        AlertButton {
+            label: "Power off",
             role: Destructive,
         },
     ],

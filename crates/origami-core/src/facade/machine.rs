@@ -46,7 +46,7 @@ use origami_machine::model;
 use origami_machine::vocabulary::{self, Shipped};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Called from an engine thread when a head has a new picture. It must be
@@ -236,6 +236,10 @@ pub struct MachineView {
     pub console: ConsoleView,
     /// Whether host audio is muted for this run; false once the machine stops.
     pub host_audio_muted: bool,
+    /// Whether this machine can be asked to shut down via an ACPI power button.
+    pub can_shut_down: bool,
+    /// Whether an ACPI shut down outlasted `stop_patience` without exiting.
+    pub shut_down_slow: bool,
     /// The long call in flight on this machine.
     pub operation: Option<u64>,
 }
@@ -353,6 +357,7 @@ pub(crate) struct Run {
     /// When the power button was last pressed; a guest may ignore it, so it
     /// counts for a while only.
     power_button: Option<Instant>,
+    shut_down_slow: bool,
     /// How the runner says the machine ended, read once when it exits.
     exit_note: Option<origami_machine::control::Exit>,
     /// Samples the session's CPU threads; made by the first `cpu_load`.
@@ -420,6 +425,8 @@ pub(crate) struct MachineInner {
     engine: Mutex<Arc<dyn Engine>>,
     pub(crate) shared: Shared,
     pub(crate) run: Mutex<Run>,
+    exit_wake: Condvar,
+    can_shut_down: AtomicBool,
     pub(crate) console: Arc<Console>,
     held: Mutex<Held>,
     hooks: Mutex<Arc<Vec<Hook>>>,
@@ -503,7 +510,7 @@ impl Machine {
             .path()
             .file_name()
             .map_or_else(|| key.clone(), |n| n.to_string_lossy().into_owned());
-        Machine {
+        let machine = Machine {
             inner: Arc::new(MachineInner {
                 removed: AtomicBool::new(false),
                 console: Console::new(shared.ring_bytes),
@@ -524,6 +531,7 @@ impl Machine {
                     start_op: None,
                     stop_requested: None,
                     power_button: None,
+                    shut_down_slow: false,
                     exit_note: None,
                     cpu: None,
                     osview: None,
@@ -531,6 +539,8 @@ impl Machine {
                     start_error: None,
                     copy: None,
                 }),
+                exit_wake: Condvar::new(),
+                can_shut_down: AtomicBool::new(false),
                 held: Mutex::default(),
                 hooks: Mutex::new(Arc::new(Vec::new())),
                 next_hook: AtomicU64::new(1),
@@ -546,7 +556,9 @@ impl Machine {
                 visible_heads: Mutex::new(vec![]),
                 watching: AtomicBool::new(false),
             }),
-        }
+        };
+        machine.inner.refresh_can_shut_down();
+        machine
     }
 
     /// Whether two handles share the same in-process machine.
@@ -743,6 +755,14 @@ impl Machine {
         self.inner.view()
     }
 
+    pub fn can_shut_down(&self) -> bool {
+        if self.inner.live(&self.inner.run.lock().unwrap()) {
+            self.inner.can_shut_down.load(Ordering::Acquire)
+        } else {
+            self.inner.refresh_can_shut_down()
+        }
+    }
+
     /// The machine's Diagnostics group for the window and its copy button; see
     /// [`diagnostics_report`](super::diagnostics_report). Reads the machine's folder
     /// but never waits on the engine, so a timer on the UI thread may call it.
@@ -891,8 +911,10 @@ impl Machine {
     /// another part for each that `stand_ins` names.
     pub fn start_on(&self, engine: Option<&str>, stand_ins: &[String]) -> CoreResult<Operation> {
         let inner = &self.inner;
-        let mut run = inner.run.lock().unwrap();
         self.check_not_removed()?;
+        // Refresh OS detection while stopped so can_shut_down stays cached once running.
+        let _ = inner.refresh_can_shut_down();
+        let mut run = inner.run.lock().unwrap();
         if run.phase != Phase::Idle || inner.live(&run) {
             let message = if run.phase == Phase::Editing {
                 "the machine's settings are being changed"
@@ -906,6 +928,7 @@ impl Machine {
         run.start_error = None;
         run.stop_requested = None;
         run.power_button = None;
+        run.shut_down_slow = false;
         run.exit_note = None;
         let machine = self.inner.clone();
         let engine = engine.map(str::to_owned);
@@ -973,6 +996,7 @@ impl Machine {
                 run.phase = Phase::Stopping;
             }
             run.stop_requested = Some(how);
+            run.shut_down_slow = false;
             session
         };
         inner.shared.slot.raise(&[EventKind::State]);
@@ -1003,7 +1027,9 @@ impl Machine {
                         run.phase = Phase::Idle;
                     }
                     if result.is_err() && run.stop_requested == Some(how) {
-                        run.stop_requested = None;
+                        // A failing Force stop during a Clean wait must not clear the clean stop flag.
+                        run.stop_requested =
+                            (run.phase == Phase::Stopping).then_some(StopKind::Clean);
                     }
                 }
                 machine.finish_operation();
@@ -1013,6 +1039,88 @@ impl Machine {
         ))
     }
 
+    /// Ask a guest whose OS and hardware support ACPI power buttons to shut down
+    /// cleanly, waiting up to `stop_patience` without ever pulling the cord.
+    pub fn shut_down(&self) -> CoreResult<Operation> {
+        self.run_shut_down(true)
+    }
+
+    /// Extend the patience window after a slow shutdown without re-sending the button.
+    pub fn keep_waiting_shut_down(&self) -> CoreResult<Operation> {
+        self.run_shut_down(false)
+    }
+
+    fn run_shut_down(&self, send_power_button: bool) -> CoreResult<Operation> {
+        if !self.can_shut_down() {
+            return Err(CoreError::new(
+                ErrorKind::Unsupported,
+                "This machine cannot shut down from the host.",
+            ));
+        }
+        let inner = &self.inner;
+        let session = {
+            let mut run = inner.run.lock().unwrap();
+            let session = inner.live_session(&run)?;
+            if run.phase == Phase::Editing {
+                return Err(CoreError::new(ErrorKind::Busy, "The machine is busy."));
+            }
+            if run.phase == Phase::Stopping {
+                return Err(CoreError::new(
+                    ErrorKind::Busy,
+                    "the machine is already stopping",
+                ));
+            }
+            if !matches!(session.status().state, RunState::Running) {
+                return Err(CoreError::new(ErrorKind::Busy, "The machine is paused."));
+            }
+            run.phase = Phase::Stopping;
+            run.stop_requested = Some(StopKind::Clean);
+            run.power_button = Some(Instant::now());
+            run.shut_down_slow = false;
+            session
+        };
+        inner.shared.slot.raise(&[EventKind::State]);
+        let machine = self.inner.clone();
+        let title = if send_power_button {
+            "Shut down"
+        } else {
+            "Keep waiting"
+        };
+        Ok(self.spawn(title, false, move |_| {
+            if send_power_button {
+                if let Err(err) = session.control(Control::PowerButton).map_err(CoreError::engine) {
+                    let mut run = machine.run.lock().unwrap();
+                    run.phase = Phase::Idle;
+                    run.stop_requested = None;
+                    run.power_button = None;
+                    drop(run);
+                    machine.finish_operation();
+                    return Err(err);
+                }
+            }
+            let exited = machine.wait_for_exit(&session, machine.shared.stop_patience);
+            let mut run = machine.run.lock().unwrap();
+            run.phase = Phase::Idle;
+            if exited {
+                drop(run);
+                machine.finish_operation();
+                Ok(None)
+            } else {
+                // Keep power_button set so a late guest exit within patience stays clean.
+                run.stop_requested = None;
+                run.shut_down_slow = true;
+                drop(run);
+                machine.finish_operation();
+                Err(CoreError::new(
+                    ErrorKind::Busy,
+                    format!(
+                        "{} has not turned off yet. Keep waiting for the system to finish, or power it off like pulling the power cord.",
+                        machine.name
+                    ),
+                ))
+            }
+        }))
+    }
     pub fn control(&self, control: Control) -> CoreResult<()> {
         self.inner
             .session()?
@@ -1022,6 +1130,10 @@ impl Machine {
             self.inner.run.lock().unwrap().power_button = Some(Instant::now());
         }
         if control == Control::Reset {
+            let mut run = self.inner.run.lock().unwrap();
+            run.shut_down_slow = false;
+            run.power_button = None;
+            drop(run);
             self.inner.asked_resets.fetch_add(1, Ordering::AcqRel);
         }
         self.inner.shared.slot.raise(&[EventKind::State]);
@@ -1992,6 +2104,7 @@ impl MachineInner {
         let mut model = model::Machine::from_file(&loaded.machines, &loaded.file).map_err(stale)?;
         model.engine.id = engine.info().id;
         *self.model.lock().unwrap() = model;
+        self.refresh_can_shut_down();
         Ok(())
     }
 
@@ -2073,8 +2186,60 @@ impl MachineInner {
         run.stop_requested.or(asked).or(button)
     }
 
+    /// Refreshes cached `can_shut_down` off the UI thread.
+    pub(crate) fn refresh_can_shut_down(&self) -> bool {
+        let can = self.compute_can_shut_down();
+        self.can_shut_down.store(can, Ordering::Release);
+        can
+    }
+
+    fn compute_can_shut_down(&self) -> bool {
+        if !self
+            .engine()
+            .info()
+            .capabilities
+            .controls
+            .contains(&Control::PowerButton)
+        {
+            return false;
+        }
+        let Ok(file) = origami_machine::read_machine(self.dir.path()) else {
+            return false;
+        };
+        if !vocabulary::get().acpi_power_button(&file.machine.product) {
+            return false;
+        }
+        let Some(drive) = super::core::system_drive(&file) else {
+            return false;
+        };
+        let path = origami_machine::resolve(self.dir.path(), &drive.image);
+        // Require a detected Linux guest rather than shares' permissive unknown fallback.
+        super::disks::label(&path)
+            .ok()
+            .is_some_and(|label| label.starts_with("Linux"))
+    }
+
+    fn wait_for_exit(&self, session: &Arc<dyn Session>, patience: Duration) -> bool {
+        let deadline = Instant::now() + patience;
+        let mut run = self.run.lock().unwrap();
+        loop {
+            if matches!(session.status().state, RunState::Exited { .. }) {
+                return true;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            let (guard, _) = self
+                .exit_wake
+                .wait_timeout(run, left.min(Duration::from_millis(25)))
+                .unwrap();
+            run = guard;
+        }
+    }
+
     fn view(&self) -> MachineView {
-        let (phase, session, operation, frames, start_error, serial) = {
+        let (phase, session, operation, frames, start_error, serial, run_shut_down_slow) = {
             let run = self.run.lock().unwrap();
             (
                 run.phase,
@@ -2083,6 +2248,7 @@ impl MachineInner {
                 run.frames.clone(),
                 run.start_error.clone(),
                 run.serial,
+                run.shut_down_slow,
             )
         };
         let facts = session.as_ref().map(|s| s.status().state);
@@ -2179,6 +2345,9 @@ impl MachineInner {
             && (self.shared.timing.no_picture_after.is_none()
                 || self.stage.lock().unwrap().no_picture_for((serial, resets)));
         let (connected, down_reason, total) = self.console.status();
+        let can_shut_down = self.can_shut_down.load(Ordering::Acquire);
+        let shut_down_slow =
+            run_shut_down_slow && matches!(facts, Some(RunState::Running)) && phase == Phase::Idle;
         MachineView {
             key: self.key.clone(),
             name: self.name.clone(),
@@ -2208,6 +2377,8 @@ impl MachineInner {
                         | MachineState::Paused
                         | MachineState::Stopping
                 ),
+            can_shut_down,
+            shut_down_slow,
             operation: operation
                 .filter(|_| matches!(state, MachineState::Starting | MachineState::Stopping)),
         }
@@ -2215,6 +2386,7 @@ impl MachineInner {
 
     /// The engine has news: a new picture, or the exit.
     fn engine_woke(&self) {
+        self.exit_wake.notify_all();
         self.shared
             .slot
             .raise(&[EventKind::State, EventKind::Display]);

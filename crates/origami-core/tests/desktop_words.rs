@@ -54,6 +54,7 @@ fn alert_slot(k: &AlertKind) -> usize {
         AlertKind::RemoveModule { .. } => 11,
         AlertKind::QuitCopying { .. } => 12,
         AlertKind::LowMemory { .. } => 13,
+        AlertKind::ShutDownSlow { .. } => 14,
     }
 }
 
@@ -150,6 +151,8 @@ fn view(state: MachineState) -> MachineView {
             total: 143,
         },
         host_audio_muted: false,
+        can_shut_down: false,
+        shut_down_slow: false,
         operation: None,
     }
 }
@@ -549,6 +552,7 @@ fn platform(p: Platform) -> String {
         AlertKind::CloseWindow { name: name() },
         AlertKind::PowerOffFailed { names: one() },
         AlertKind::PowerOffFailed { names: two() },
+        AlertKind::ShutDownSlow { name: name() },
         AlertKind::DetachDrive {
             name: "Disk 2".into(),
         },
@@ -604,7 +608,7 @@ fn platform(p: Platform) -> String {
             disk_left,
         });
     }
-    covers(&kinds, alert_slot, 14);
+    covers(&kinds, alert_slot, 15);
     for kind in &kinds {
         w.item(&format!("{kind:?}"), alert(kind, p));
     }

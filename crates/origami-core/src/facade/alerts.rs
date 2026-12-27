@@ -51,6 +51,10 @@ pub enum AlertKind {
     PowerOffFailed {
         names: Vec<String>,
     },
+    /// A guest asked to shut down did not go off within the wait window.
+    ShutDownSlow {
+        name: String,
+    },
     /// `disk_left` are disk images that stay where they are.
     Remove {
         name: String,
@@ -162,6 +166,16 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
             "A clean stop can take a while when a disk is saving its changes. Force quit ends the machine at once, and changes not yet saved to its disk may be lost."
                 .into(),
             vec![cancel(), button("Force quit", Destructive)],
+        ),
+        AlertKind::ShutDownSlow { name } => (
+            format!("{name} is still shutting down"),
+            format!(
+                "{name} has not turned off yet. Keep waiting for the system to finish, or power it off like pulling the power cord."
+            ),
+            vec![
+                button(UiString::KeepWaiting.text(), Safe),
+                button(UiString::PowerOff.text(), Destructive),
+            ],
         ),
         AlertKind::CloseWindow { name } => (
             format!("Close {name}'s window?"),
@@ -497,6 +511,20 @@ mod tests {
             alert(&two, Platform::Linux).title,
             "2 machines did not power off"
         );
+    }
+
+    #[test]
+    fn a_slow_shutdown_offers_keep_waiting_and_power_off() {
+        let slow = alert(
+            &AlertKind::ShutDownSlow {
+                name: "Altix".into(),
+            },
+            Platform::Linux,
+        );
+        assert_eq!(slow.title, "Altix is still shutting down");
+        assert_eq!(labels(&slow), ["Keep waiting", "Power off"]);
+        assert_eq!(slow.buttons[0].role, ButtonRole::Safe);
+        assert_eq!(slow.buttons[1].role, ButtonRole::Destructive);
     }
 
     #[test]

@@ -1383,6 +1383,288 @@ fn share_guest_os_detects_windows_and_gpt_linux_disks() {
 }
 
 #[test]
+fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
+    use origami_engine::Engine;
+
+    struct NoPowerButton(Arc<FakeEngine>);
+    impl Engine for NoPowerButton {
+        fn info(&self) -> origami_engine::EngineInfo {
+            let mut info = self.0.info();
+            info.capabilities
+                .controls
+                .retain(|c| *c != Control::PowerButton);
+            info
+        }
+        fn describe(&self) -> origami_engine::Result<Arc<origami_engine::Description>> {
+            self.0.describe()
+        }
+        fn firmware(
+            &self,
+            build: &origami_machine::Build,
+            boot_prom: Option<&Path>,
+            io_prom: Option<&Path>,
+        ) -> origami_engine::Result<origami_machine::stores::FirmwareSet> {
+            self.0.firmware(build, boot_prom, io_prom)
+        }
+        fn validate(
+            &self,
+            machine: &origami_machine::model::Machine,
+            dir: &origami_machine::dir::MachineDir,
+        ) -> origami_engine::Report {
+            self.0.validate(machine, dir)
+        }
+        fn prepare_stores(
+            &self,
+            o: &origami_machine::Build,
+            proms: &origami_machine::stores::FirmwareSet,
+            state: &Path,
+        ) -> origami_engine::Result<()> {
+            self.0.prepare_stores(o, proms, state)
+        }
+        fn create_disk(&self, stem: &Path, size_mib: u64) -> origami_engine::Result<PathBuf> {
+            self.0.create_disk(stem, size_mib)
+        }
+        fn plan(
+            &self,
+            machine: &origami_machine::model::Machine,
+            dir: &origami_machine::dir::MachineDir,
+            wiring: &origami_engine::Wiring,
+        ) -> origami_engine::Result<origami_engine::LaunchPlan> {
+            self.0.plan(machine, dir, wiring)
+        }
+        fn launch(
+            &self,
+            plan: origami_engine::LaunchPlan,
+            wake: origami_engine::Wake,
+        ) -> origami_engine::Result<Arc<dyn origami_engine::Session>> {
+            self.0.launch(plan, wake)
+        }
+    }
+
+    let make = |root: &Path, product: &str, with_button: bool| {
+        let product_name = product.to_string();
+        let fake = Arc::new(FakeEngine::second(product, move |machines| {
+            for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+                m.name = product_name.clone();
+            }
+            for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+                b.product = product_name.clone();
+                b.id.product = product_name.clone();
+            }
+        }));
+        let engine: Arc<dyn Engine> = if with_button {
+            fake
+        } else {
+            Arc::new(NoPowerButton(fake))
+        };
+        let core = Core::new(Config::new(root), vec![engine], None).unwrap();
+        let op = core
+            .create_machine(CreateRequest {
+                name: format!("m-{product}"),
+                offering: format!("{product}.1"),
+                system_disk: Some(SystemDisk::Empty { gb: 1 }),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+        let key = op.result_machine().unwrap();
+        core.open_machine(&key).unwrap()
+    };
+
+    let seed_os = |m: &Machine, label: &str| {
+        let settings = m.settings().unwrap();
+        let disk_path = Path::new(m.key()).join(&settings.drives[0].image);
+        super::disks::seed_label_for_test(&disk_path, label);
+    };
+
+    // Empty / unknown disk on Altix -> false; detected Linux -> true; Windows/IRIX/BSD -> false.
+    let altix_root = tempfile::tempdir().unwrap();
+    let altix = make(altix_root.path(), "altix350", true);
+    assert!(!altix.can_shut_down());
+    assert!(!altix.view().can_shut_down);
+
+    seed_os(&altix, "Linux (Debian GNU/Linux 12)");
+    assert!(altix.can_shut_down());
+    assert!(altix.view().can_shut_down);
+
+    for non_linux in ["OpenBSD 6.9", "Windows NT 4.0", "IRIX 6.5.30"] {
+        seed_os(&altix, non_linux);
+        assert!(!altix.can_shut_down(), "{non_linux}");
+        assert!(!altix.view().can_shut_down, "{non_linux}");
+    }
+    assert_eq!(
+        altix.shut_down().err().unwrap().kind,
+        ErrorKind::Unsupported
+    );
+
+    // Engine without Control::PowerButton (like Iris) -> false even with a Linux disk.
+    let no_btn_root = tempfile::tempdir().unwrap();
+    let iris_altix = make(no_btn_root.path(), "altix350", false);
+    seed_os(&iris_altix, "Linux (Debian GNU/Linux 12)");
+    assert!(!iris_altix.can_shut_down());
+
+    // Hardware without ACPI power button (Magnum, IRIX Origin 200) -> false.
+    let magnum_root = tempfile::tempdir().unwrap();
+    let magnum = make(magnum_root.path(), "magnum", true);
+    seed_os(&magnum, "Linux (Debian GNU/Linux 12)");
+    assert!(!magnum.can_shut_down());
+
+    let f = fixture();
+    let origin = f.core.open_machine(&f.create("irix", "fake.1")).unwrap();
+    assert!(!origin.can_shut_down());
+}
+
+#[test]
+fn shut_down_sends_power_button_and_exits_cleanly() {
+    let root = tempfile::tempdir().unwrap();
+    let (core, engine) = altix_core(root.path(), false);
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let session = engine.sessions().pop().unwrap();
+
+    let down = machine.shut_down().unwrap();
+    assert_eq!(down.wait(Some(WAIT)), OperationState::Succeeded);
+    assert_eq!(session.controls(), vec![Control::PowerButton]);
+    assert!(session.stops().is_empty());
+    let view = machine.view();
+    assert_eq!(view.state, MachineState::Exited);
+    assert_eq!(view.exit_reason, Some(ExitReason::HostStopped));
+    assert_eq!(view.shown(false), ShownState::Stopped);
+    assert!(!view.shut_down_slow);
+}
+
+#[test]
+fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "altix350".into();
+            b.id.product = "altix350".into();
+        }
+    }));
+    let mut cfg = Config::new(root.path());
+    cfg.stop_patience = Duration::from_millis(80);
+    let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let session = engine.sessions().pop().unwrap();
+    session.ignore_power_button();
+
+    let slow = machine.shut_down().unwrap();
+    let OperationState::Failed(err) = slow.wait(Some(WAIT)) else {
+        panic!("expected slow shut_down to time out");
+    };
+    assert_eq!(err.kind, ErrorKind::Busy);
+    assert_eq!(session.controls(), vec![Control::PowerButton]);
+    assert!(
+        session.stops().is_empty(),
+        "must never pull the cord on timeout"
+    );
+
+    let view = machine.view();
+    assert_eq!(view.state, MachineState::Running);
+    assert!(view.shut_down_slow);
+
+    // Control::Reset clears slow-shutdown notice; Keep waiting re-extends patience.
+    machine.control(Control::Reset).unwrap();
+    assert!(!machine.view().shut_down_slow);
+
+    let slow2 = machine.shut_down().unwrap();
+    assert!(matches!(slow2.wait(Some(WAIT)), OperationState::Failed(_)));
+    assert!(machine.view().shut_down_slow);
+    let wait_op = machine.keep_waiting_shut_down().unwrap();
+    assert!(!machine.view().shut_down_slow);
+    std::thread::sleep(Duration::from_millis(20));
+    session.shut_down();
+    assert_eq!(wait_op.wait(Some(WAIT)), OperationState::Succeeded);
+    assert_eq!(
+        session.controls(),
+        vec![Control::PowerButton, Control::Reset, Control::PowerButton]
+    );
+    assert!(session.stops().is_empty());
+    assert_eq!(machine.view().shown(false), ShownState::Stopped);
+}
+
+#[test]
+fn reset_after_slow_shutdown_clears_power_button_intent() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "altix350".into();
+            b.id.product = "altix350".into();
+        }
+    }));
+    let mut cfg = Config::new(root.path());
+    cfg.stop_patience = Duration::from_millis(60);
+    let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let session = engine.sessions().pop().unwrap();
+    session.ignore_power_button();
+
+    assert!(matches!(
+        machine.shut_down().unwrap().wait(Some(WAIT)),
+        OperationState::Failed(_)
+    ));
+    assert!(machine.view().shut_down_slow);
+    machine.control(Control::Reset).unwrap();
+    assert!(!machine.view().shut_down_slow);
+    session.shut_down();
+    assert_eq!(
+        machine.view().exit_reason,
+        Some(ExitReason::GuestPoweredOff)
+    );
+}
+
+#[test]
 fn a_share_says_how_the_guest_mounts_it_or_why_it_cannot() {
     use crate::NetworkMode::{None as Off, Tap, User};
     let f = fixture();

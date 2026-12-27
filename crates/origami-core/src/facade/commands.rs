@@ -182,6 +182,13 @@ pub fn commands_for(platform: Platform) -> Vec<Command> {
             MachineLive,
             ["Alt+Cmd+P", "Ctrl+Shift+P", "Ctrl+Shift+P"],
         ),
+        command(
+            "machine.shut-down",
+            UiString::ShutDown.text(),
+            "Ask the system to shut down",
+            MachineRunning,
+            ["", "", ""],
+        ),
         // Force quit and reset have no shortcut: they always confirm.
         command(
             "machine.cancel-start",

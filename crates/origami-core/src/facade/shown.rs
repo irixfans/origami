@@ -481,6 +481,8 @@ mod tests {
                 total: 0,
             },
             host_audio_muted: false,
+            can_shut_down: false,
+            shut_down_slow: false,
             operation: None,
         }
     }

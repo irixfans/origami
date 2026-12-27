@@ -500,6 +500,7 @@ impl Engine for FakeEngine {
         console.write_out(BANNER);
         let session = Arc::new(FakeSession {
             ignores_stop: AtomicBool::new(false),
+            ignores_power_button: AtomicBool::new(false),
             stop_ask_error: Mutex::new(None),
             id: MachineId(self.next_id.fetch_add(1, Ordering::Relaxed)),
             dir: plan.dir().to_path_buf(),
@@ -519,6 +520,7 @@ impl Engine for FakeEngine {
                 state,
                 problem: None,
                 controls: vec![],
+                stops: vec![],
                 media: vec![],
                 screendumps: vec![],
                 input: vec![],
@@ -534,6 +536,7 @@ struct Record {
     state: RunState,
     problem: Option<RunProblem>,
     controls: Vec<Control>,
+    stops: Vec<Stop>,
     media: Vec<(String, Option<PathBuf>)>,
     screendumps: Vec<(usize, PathBuf)>,
     input: Vec<InputEvent>,
@@ -541,6 +544,7 @@ struct Record {
 
 pub struct FakeSession {
     ignores_stop: AtomicBool,
+    ignores_power_button: AtomicBool,
     stop_ask_error: Mutex<Option<String>>,
     id: MachineId,
     dir: PathBuf,
@@ -624,6 +628,11 @@ impl FakeSession {
         self.ignores_stop.store(true, Ordering::Release);
     }
 
+    /// PowerButton keeps the guest running until stopped or exited explicitly.
+    pub fn ignore_power_button(&self) {
+        self.ignores_power_button.store(true, Ordering::Release);
+    }
+
     /// Make telling the machine to quit fail with `message`.
     pub fn fail_stop_ask(&self, message: &str) {
         *self.stop_ask_error.lock().unwrap() = Some(message.into());
@@ -662,6 +671,11 @@ impl FakeSession {
     /// The controls sent, in order.
     pub fn controls(&self) -> Vec<Control> {
         self.record.lock().unwrap().controls.clone()
+    }
+
+    /// The stop calls sent, in order.
+    pub fn stops(&self) -> Vec<Stop> {
+        self.record.lock().unwrap().stops.clone()
     }
 
     /// The media changes made, in order: the drive and the image, None for
@@ -747,8 +761,8 @@ impl Session for FakeSession {
             Control::Reset | Control::Nmi | Control::PowerButton => {}
         }
         drop(record);
-        // The power button makes the guest shut down and exit.
-        if c == Control::PowerButton {
+        // The power button makes the guest shut down and exit unless ignored.
+        if c == Control::PowerButton && !self.ignores_power_button.load(Ordering::Acquire) {
             self.exit(Some(0), None, None);
         }
         Ok(())
@@ -800,6 +814,7 @@ impl Session for FakeSession {
     }
 
     fn stop(&self, how: Stop) -> Result<()> {
+        self.record.lock().unwrap().stops.push(how);
         match how {
             Stop::Clean { .. } if self.ignores_stop.load(Ordering::Acquire) => {
                 while !matches!(self.record.lock().unwrap().state, RunState::Exited { .. }) {

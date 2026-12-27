@@ -318,6 +318,8 @@ mod tests {
                 total: 143,
             },
             host_audio_muted: false,
+            can_shut_down: false,
+            shut_down_slow: false,
             operation: None,
         }
     }
@@ -711,6 +713,9 @@ mod tests {
                 },
                 AlertKind::PowerOffFailed {
                     names: vec!["Fuel".into()],
+                },
+                AlertKind::ShutDownSlow {
+                    name: "Fuel".into(),
                 },
                 AlertKind::Remove {
                     name: "Fuel".into(),
