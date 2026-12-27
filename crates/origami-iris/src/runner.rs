@@ -101,7 +101,10 @@ pub fn serve_with_options(
     let state_dir = disposable.as_ref().map_or(dir, |d| d.path.as_path());
     let (detect_disk_full, start_muted) = (runner.disk_full_detection, runner.start_muted);
     origami_host::apply_host_tuning();
-    install_panic_exit();
+    // In the unit tests it would end them all at the first failure, unnamed.
+    if !cfg!(test) {
+        install_panic_exit();
+    }
     let file = match machine_file {
         Some(path) => toml::from_str::<Texts>(&std::fs::read_to_string(path)?)?.parse()?,
         None => read_machine(dir)?,
