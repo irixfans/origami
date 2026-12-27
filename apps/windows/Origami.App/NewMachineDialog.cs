@@ -505,6 +505,7 @@ public static class NewMachineDialog
             }
         };
         await host.ShowDialogAsync(dlg);
+        ++nameCheck;
         return created is { } key ? (key, openInstall) : null;
     }
 

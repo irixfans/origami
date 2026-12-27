@@ -714,6 +714,7 @@ public static class Selftest
         if (selected != null) w.SelectForTest(selected);
         // --- New machine: its groups, its disk list in the core's order, and its errors under their fields ---
         var offeredName = await OpenNewWithModel();
+        var availableName = offeredName?.Text ?? "";
         Check("new machine: choosing a model suggests an unused name", offeredName is { Text.Length: > 0 }
             && core.Machines().All(m => m.Name != offeredName.Text), offeredName?.Text ?? "");
         if (FindOpen<Expander>(w, "new.disk.change") is { } details) details.IsExpanded = true;
@@ -751,6 +752,10 @@ public static class Selftest
                 nameError?.Text ?? "no text");
             var refusalText = nameError?.Text;
             await Capture(w, dir, "new-machine-error");
+            FindOpen<TextBox>(w, "new.name")!.Text = availableName;
+            Check("new machine: a valid name clears the refusal and enables Create",
+                await Until(() => FindOpen<TextBlock>(w, "new.name.error") is { Visibility: Visibility.Collapsed }
+                    && FindButton(w, "Create") is { IsEnabled: true }, 5000), availableName);
             // Advanced open, with a machine ID the core refuses, its sentence under the field.
             var adv = FindOpen<Expander>(w, "new.advanced")!;
             adv.IsExpanded = true;
