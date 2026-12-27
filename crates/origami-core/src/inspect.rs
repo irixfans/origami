@@ -225,7 +225,7 @@ pub fn show(engine: &dyn Engine, dir: &Path) -> std::result::Result<Report, Inco
                     .join(" ")
             ));
         }
-        let guest = share_guest_os(&dir, &file);
+        let guest = share_guest_os(dir, &file);
         for share in &file.share {
             report.detail(format!("share {}: {}", share.name, share.path.display()));
             if guest == shares::GuestOs::Windows {
