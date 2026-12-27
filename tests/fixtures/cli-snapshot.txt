@@ -41,6 +41,7 @@ Options:
   -V, --version              Show version and Git identity for each bundled executable
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami help
@@ -86,6 +87,7 @@ Options:
   -V, --version              Show version and Git identity for each bundled executable
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami ps --help
@@ -98,6 +100,7 @@ Usage: origami ps [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami presets --help
@@ -114,6 +117,7 @@ Options:
       --all                  Show every preset in detail
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 
 Example: origami presets octane2-vpro
@@ -135,6 +139,7 @@ Options:
   -m, --machine <DIR_OR_ID>    Target machine directory, running session ID, or unique basename
       --nodes <N>              Node boards, each with the one number --processors gives or the usual one
       --processors <N,...>     Processors on each node board, such as 2,2
+      --qemu <DIR>             Packaged QEMU runtime directory or raw Meson build directory
       --module <AT=TYPE:CPUS>  A module the machine is made of, by its location, such as 001c04=c-brick:4 or 001c07=c-brick:4,partition=2; repeatable
       --cable <PORT,PORT>      A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
       --engine <ENGINE>        Engine to create the machine for; omit for one that can build it [possible values: qemu, iris]
@@ -174,6 +179,7 @@ Options:
       --keep-mac             Preserve the source machine's MAC address and machine ID
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 
 Example: origami clone o200 o200-copy
@@ -189,12 +195,6 @@ Options:
       --command
           Print the resolved engine command instead of machine info
 
-      --json
-          Emit structured JSON on stdout
-
-      --qemu <DIR>
-          Packaged QEMU runtime directory or raw Meson build directory
-
       --display <DISPLAY>
           Local window, VNC server, shared-memory display or no graphics
 
@@ -204,6 +204,9 @@ Options:
           - shm:   Publish the display through shared memory for origami-gui
           - none
 
+      --json
+          Emit structured JSON on stdout
+
   -m, --machine <DIR_OR_ID>
           Target machine directory, running session ID, or unique basename
 
@@ -212,6 +215,9 @@ Options:
 
       --display-gpu <UUID>
           With --display shm: the Vulkan deviceUUID (32 hex digits) of the viewer's adapter, so QEMU exports scanout memory the viewer imports without a copy
+
+      --qemu <DIR>
+          Packaged QEMU runtime directory or raw Meson build directory
 
       --icount <SHIFT|off>
           With --command, count instructions with shift SHIFT (0..=10), or `off` to not count
@@ -245,6 +251,9 @@ Options:
       --prom-only
           Boot with drives detached (diskless to firmware)
 
+      --qemu <DIR>
+          Packaged QEMU runtime directory or raw Meson build directory
+
       --rtc <ISO8601|host|vm>
           Guest RTC mode (`host`, `vm`, or ISO-8601 timestamp)
 
@@ -258,9 +267,6 @@ Options:
 
       --stand-in <PART>
           Let the engine fit its own part for one the machine records a part number or revision of, such as `system` or `graphics/xbow` (repeatable)
-
-      --qemu <DIR>
-          Packaged QEMU runtime directory or raw Meson build directory
 
       --iris <BIN>
           External iris binary to run instead of the linked-in iris crate
@@ -318,25 +324,22 @@ Arguments:
           Machine directory
 
 Options:
-      --qemu <DIR>
-          Packaged QEMU runtime directory or raw Meson build directory
-
       --engine <ENGINE>
           Engine to run the machine with
           
           [possible values: qemu, iris]
 
-      --json
-          Emit structured JSON on stdout
-
       --iris <BIN>
           External iris binary to run instead of the linked-in iris crate
 
-  -m, --machine <DIR_OR_ID>
-          Target machine directory, running session ID, or unique basename
+      --json
+          Emit structured JSON on stdout
 
       --iris-ports
           Open a separate iris's monitor, GDB stub and L1 console on local network ports. Other programs on this computer, and some web pages, can connect to them. Not available on macOS
+
+  -m, --machine <DIR_OR_ID>
+          Target machine directory, running session ID, or unique basename
 
       --display <DISPLAY>
           Local window, VNC server, shared-memory display or no graphics
@@ -346,6 +349,9 @@ Options:
           - vnc
           - shm:   Publish the display through shared memory for origami-gui
           - none
+
+      --qemu <DIR>
+          Packaged QEMU runtime directory or raw Meson build directory
 
       --vnc-port <VNC_PORT>
           VNC TCP port (default 5900)
@@ -404,6 +410,7 @@ Options:
       --json                     Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>      Target machine directory, running session ID, or unique basename
       --timeout-ms <TIMEOUT_MS>  How long --halt waits before giving up and leaving the machine running [default: 300000]
+      --qemu <DIR>               Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                     Print help
 
 Without --halt this does not halt the guest system, which can lose recent writes.
@@ -418,6 +425,7 @@ Usage: origami reset [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami pause --help
@@ -430,6 +438,7 @@ Usage: origami pause [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami resume --help
@@ -442,6 +451,7 @@ Usage: origami resume [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami console --help
@@ -455,6 +465,7 @@ Options:
   -l, --line <UART>          Serial line to connect (default: primary console)
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami attach --help
@@ -467,6 +478,7 @@ Usage: origami attach [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami vnc --help
@@ -481,6 +493,7 @@ Options:
       --head <HEAD>          Display head index [default: 0]
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami ssh --help
@@ -498,6 +511,7 @@ Options:
       --json                 Emit structured JSON on stdout
   -p, --port <GUEST_PORT>    Forwarded guest TCP port [default: 22]
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami logs --help
@@ -513,6 +527,7 @@ Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
   -n, --lines <LINES>        Number of trailing lines to show
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami disk --help
@@ -532,6 +547,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami config --help
@@ -553,6 +569,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami drive --help
@@ -575,6 +592,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami net --help
@@ -593,6 +611,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami share --help
@@ -611,6 +630,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami serial --help
@@ -632,6 +652,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami port --help
@@ -650,6 +671,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami guest --help
@@ -670,6 +692,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami screen --help
@@ -688,6 +711,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami input --help
@@ -709,6 +733,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami debug --help
@@ -736,6 +761,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami mcp --help
@@ -748,6 +774,7 @@ Usage: origami mcp [OPTIONS]
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami install --help
@@ -768,6 +795,7 @@ Commands:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 --- stderr
 === origami presets
@@ -1640,6 +1668,7 @@ Arguments:
 Options:
       --json                 Emit structured JSON on stdout
   -m, --machine <DIR_OR_ID>  Target machine directory, running session ID, or unique basename
+      --qemu <DIR>           Packaged QEMU runtime directory or raw Meson build directory
   -h, --help                 Print help
 
 Example: origami net forward add -m o200 ssh 2222:22/tcp

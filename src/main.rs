@@ -41,12 +41,13 @@ fn main() -> ExitCode {
     let cli = cli::Cli::parse();
     let json_out = cli.json;
     let machine_arg = cli.machine.as_deref();
+    let qemu = cli.qemu.as_deref();
     let runner = matches!(cli.command, Some(Action::Serve(_)));
     let result = if cli.version {
-        let rt = runtime::Runtime::locate();
+        let rt = runtime::Runtime::locate_with_qemu(qemu);
         rt.map(|rt| version_report(&rt, json_out))
     } else if let Some(action) = cli.command {
-        command(action, machine_arg, json_out)
+        command(action, machine_arg, qemu, json_out)
     } else {
         Err("missing subcommand; run `origami --help`".into())
     };
@@ -639,8 +640,8 @@ fn serve_external_iris(
 }
 
 /// The runtime a runner process serves with: the paths its parent passed, or the located product.
-fn serve_runtime(args: &cli::ServeArgs) -> Result<runtime::Runtime> {
-    if let Some(dir) = &args.qemu {
+fn serve_runtime(args: &cli::ServeArgs, qemu: Option<&Path>) -> Result<runtime::Runtime> {
+    if let Some(dir) = qemu {
         if args.qemu_executable.is_some()
             || args.qemu_img_executable.is_some()
             || args.machine_init_executable.is_some()
@@ -829,7 +830,12 @@ fn read_logs(
     Ok(())
 }
 
-fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<()> {
+fn command(
+    action: Action,
+    machine_arg: Option<&str>,
+    qemu: Option<&Path>,
+    json_out: bool,
+) -> Result<()> {
     if matches!(action, Action::Mcp) {
         return mcp::McpServer::new().serve_stdio();
     }
@@ -944,10 +950,8 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
         return Ok(());
     }
     let rt = match &action {
-        Action::Serve(args) => serve_runtime(args)?,
-        Action::Run(args) => runtime::Runtime::locate_with_qemu(args.qemu.as_deref())?,
-        Action::Info(args) => runtime::Runtime::locate_with_qemu(args.qemu.as_deref())?,
-        _ => runtime::Runtime::locate()?,
+        Action::Serve(args) => serve_runtime(args, qemu)?,
+        _ => runtime::Runtime::locate_with_qemu(qemu)?,
     };
     let engines = Engines::new(&rt)?;
     match action {
@@ -1204,7 +1208,7 @@ fn command(action: Action, machine_arg: Option<&str>, json_out: bool) -> Result<
                 for warning in origami_machine::emu_id::running_twin_warnings(dir, file) {
                     eprintln!("warning: {warning}");
                 }
-                let qemu_override = args.qemu.is_some()
+                let qemu_override = qemu.is_some()
                     || std::env::var_os("ORIGAMI_QEMU").is_some_and(|v| !v.is_empty());
                 let start = runtime::Start {
                     hold: args.hold,
@@ -3054,7 +3058,7 @@ mod tests {
     fn a_release_digest_without_the_executable_paths_is_an_error() {
         let digest = "ab".repeat(32);
         let args = serve_args(&["--android-release-digest", &digest]);
-        let error = serve_runtime(&args).unwrap_err().to_string();
+        let error = serve_runtime(&args, None).unwrap_err().to_string();
         assert!(error.contains("required together"), "{error}");
     }
 
@@ -3073,7 +3077,7 @@ mod tests {
             "--android-release-digest",
             &digest,
         ]);
-        let runtime = serve_runtime(&args).unwrap();
+        let runtime = serve_runtime(&args, None).unwrap();
         assert_eq!(runtime.release_digest(), Some(digest.as_str()));
     }
 
@@ -3180,5 +3184,26 @@ mod tests {
         assert_eq!(warns("WAYLAND_DISPLAY"), None);
         assert_eq!(warns("DISPLAY"), None);
         assert_eq!(no_desktop_warning(runtime::Display::None, |_| false), None);
+    }
+
+    #[test]
+    fn qemu_flag_applies_globally_to_presets_create_and_serve() {
+        let presets = cli::Cli::try_parse_from(["origami", "presets", "--qemu", "/ia64"]).unwrap();
+        assert_eq!(presets.qemu.as_deref(), Some(std::path::Path::new("/ia64")));
+        let create = cli::Cli::try_parse_from([
+            "origami",
+            "create",
+            "--preset",
+            "altix350",
+            "machine-dir",
+            "--qemu",
+            "/ia64",
+        ])
+        .unwrap();
+        assert_eq!(create.qemu.as_deref(), Some(std::path::Path::new("/ia64")));
+        let serve =
+            cli::Cli::try_parse_from(["origami", "serve", "machine-dir", "--qemu", "/ia64"])
+                .unwrap();
+        assert_eq!(serve.qemu.as_deref(), Some(std::path::Path::new("/ia64")));
     }
 }

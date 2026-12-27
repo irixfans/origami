@@ -24,6 +24,9 @@ pub struct Cli {
     /// Target machine directory, running session ID, or unique basename
     #[arg(short = 'm', long = "machine", global = true, value_name = "DIR_OR_ID")]
     pub machine: Option<String>,
+    /// Packaged QEMU runtime directory or raw Meson build directory
+    #[arg(long, global = true, value_name = "DIR")]
+    pub qemu: Option<PathBuf>,
     #[command(subcommand)]
     pub command: Option<Action>,
 }
@@ -1092,9 +1095,6 @@ pub struct InfoArgs {
     /// Print the resolved engine command instead of machine info
     #[arg(long)]
     pub command: bool,
-    /// Packaged QEMU runtime directory or raw Meson build directory
-    #[arg(long, value_name = "DIR")]
-    pub qemu: Option<PathBuf>,
     #[command(flatten)]
     pub display: DisplayArgs,
     /// With --command, count instructions with shift SHIFT (0..=10), or `off` to not count
@@ -1423,9 +1423,6 @@ pub struct RunArgs {
     /// number or revision of, such as `system` or `graphics/xbow` (repeatable)
     #[arg(long = "stand-in", value_name = "PART")]
     pub stand_ins: Vec<String>,
-    /// Packaged QEMU runtime directory or raw Meson build directory
-    #[arg(long, value_name = "DIR")]
-    pub qemu: Option<PathBuf>,
     /// External iris binary to run instead of the linked-in iris crate
     #[arg(long, value_name = "BIN")]
     pub iris: Option<PathBuf>,
@@ -1460,9 +1457,6 @@ pub struct ServeArgs {
     /// Machine directory
     #[arg(value_name = "DIR")]
     pub dir: PathBuf,
-    /// Packaged QEMU runtime directory or raw Meson build directory
-    #[arg(long, value_name = "DIR")]
-    pub qemu: Option<PathBuf>,
     /// Engine to run the machine with
     #[arg(long, value_enum)]
     pub engine: Option<EngineChoice>,
