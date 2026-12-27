@@ -135,21 +135,42 @@ Arguments:
   <DIR>  Destination machine directory
 
 Options:
-      --preset <PRESET>        Machine preset from origami presets
-      --json                   Emit structured JSON on stdout
-      --product <ID>           SGI product instead of a preset, such as origin200; a wrong one lists them
-  -m, --machine <DIR_OR_ID>    Target machine directory, running session ID, or unique basename
-      --nodes <N>              Node boards, each with the one number --processors gives or the usual one
-      --processors <N,...>     Processors on each node board, such as 2,2
-      --qemu <DIR>             Packaged QEMU runtime directory or raw Meson build directory
-      --module <AT=TYPE:CPUS>  A module the machine is made of, by its location, such as 001c04=c-brick:4 or 001c07=c-brick:4,partition=2; repeatable
-      --cable <PORT,PORT>      A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
-      --engine <ENGINE>        Engine to create the machine for; omit for one that can build it [possible values: qemu, iris]
-      --prom <FILE>            Local boot PROM instead of a download
-      --io-prom <FILE>         Local IO PROM for presets with a BASEIO or GIGAchannel board
-      --processor <ID>         Processor module, where there is a choice (see origami presets)
-      --memory-per-node <MiB>  Memory per node in MiB [alias: --memory]
-  -h, --help                   Print help
+      --preset <PRESET>
+          Machine preset from origami presets
+      --json
+          Emit structured JSON on stdout
+      --product <ID>
+          SGI product instead of a preset, such as origin200; a wrong one lists them
+  -m, --machine <DIR_OR_ID>
+          Target machine directory, running session ID, or unique basename
+      --nodes <N>
+          Node boards, each with the one number --processors gives or the usual one
+      --processors <N,...>
+          Processors on each node board, such as 2,2
+      --qemu <DIR>
+          Packaged QEMU runtime directory or raw Meson build directory
+      --module <AT=TYPE:CPUS>
+          A module the machine is made of, by its location, such as 001c04=c-brick:4 or 001c07=c-brick:4,partition=2; repeatable
+      --cable <PORT,PORT>
+          A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
+      --bios <FILE>
+          Boot a local BIOS directly on an Origin 2000
+      --engine <ENGINE>
+          Engine to create the machine for; omit for one that can build it [possible values: qemu, iris]
+      --qemu-device <MODEL[,KEY=VALUE]...>
+          Attach a developer QEMU device. Compatibility is not promised
+      --iris-raster <IRIS_RASTER>
+          Use a developer Iris raster backend. Compatibility is not promised [possible values: wgpu]
+      --prom <FILE>
+          Local boot PROM instead of a download
+      --io-prom <FILE>
+          Local IO PROM for presets with a BASEIO or GIGAchannel board
+      --processor <ID>
+          Processor module, where there is a choice (see origami presets)
+      --memory-per-node <MiB>
+          Memory per node in MiB [alias: --memory]
+  -h, --help
+          Print help
 
 Graphics options:
       --graphics <PRODUCT>             Graphics product, such as si, v12 or ir2, or none for no graphics; omit for the preset's

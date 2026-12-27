@@ -140,7 +140,9 @@
 
 == origami-core/src/create.rs
 " and "
+"--bios and --prom cannot be used together"
 "--set {}{slot}"
+"cannot read BIOS image {}: {error}"
 "created {}"
 "it has no graphics"
 "needs {}"
@@ -152,6 +154,7 @@
 "{product} ({first})"
 "{product} takes at most {most} graphics pipe(s)"
 "{} holds {} CPUs, so each node has {}"
+"{} is not a nonempty BIOS image"
 "{}, on {id}"
 
 == origami-core/src/engines.rs
@@ -1560,6 +1563,7 @@
 "This machine has no screen."
 "This machine is running. Hardware settings are locked until it is powered off."
 "This machine isn't supported on Android."
+"This machine starts with networking off."
 "This picture size is not supported on this device. Try Fit."
 "Touch"
 "Trackpad"
@@ -1844,8 +1848,10 @@
 
 == origami-machine/src/describe.rs
 " or "
+"--bios is not supported for {} on {}"
 "Ask"
 "Iris"
+"Option::is_none"
 "Origami cannot run a {name} in this version, unless you give it a QEMU of your own that has {program}"
 "QEMU (Origami)"
 "a number"
@@ -1867,6 +1873,7 @@
 "{text:?} is not a machine configuration"
 "{} MHz {}, {} MB secondary cache"
 "{} does not build this {product}"
+"{} does not take an I/O PROM"
 "{} has no {product}"
 "{} lists no processor {}"
 "{} lists no {}"
@@ -2365,11 +2372,16 @@
 
 == origami-machine/src/stores.rs
 " --prom FILE"
+"cannot read {}: {error}"
+"missing firmware provenance for {}"
 "missing machine state {}"
 "missing machine state {}. Add it with origami config upgrade -m {}{prom}"
 "missing machine state {}. Restore it from a backup, or create a new machine with origami create and attach this machine's disks"
+"wrong firmware kind recorded for {}: {}"
+"{} has SHA-256 {found}, expected {}"
 "{} has {other} and not {file}, which is what machine.toml calls that part; rename it"
 "{} is in the way: it is what a module that was taken out held. Move it aside"
+"{} must be a regular file, expected {} bytes, found {}"
 
 == origami-machine/src/supervisor.rs
 "ORIGAMI_SUPERVISOR_TEST_DIR"
