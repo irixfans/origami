@@ -892,7 +892,12 @@ mod tests {
             let sn1 = ["origin3", "onyx3"].iter().any(|name| id.starts_with(name));
             let bricks = sn1 && !["origin300", "origin350", "onyx350"].contains(&id);
             assert_eq!(v.usb_input_only(id), bricks, "{id}");
-            let memory = (id == "origin200").then_some(256);
+            let memory = match id {
+                "origin200" => Some(256),
+                "origin3200" | "origin3400" | "origin3800" | "onyx3000" | "onyx3400" => Some(512),
+                "origin3900" => Some(1024),
+                _ => None,
+            };
             assert_eq!(v.default_memory_mib(id), memory, "{id}");
             assert_eq!(v.irix_releases(id, "").is_some(), old, "{id}");
         }

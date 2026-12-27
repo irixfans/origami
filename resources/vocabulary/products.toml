@@ -111,35 +111,41 @@ id = "origin3200"
 family = "origin3000"
 name = "Origin 3200"
 usb-input-only = true
+default-memory-mib = 512
 
 [[product]]
 id = "origin3400"
 family = "origin3000"
 name = "Origin 3400"
 usb-input-only = true
+default-memory-mib = 512
 
 [[product]]
 id = "origin3800"
 family = "origin3000"
 name = "Origin 3800"
 usb-input-only = true
+default-memory-mib = 512
 
 [[product]]
 id = "origin3900"
 family = "origin3000"
 name = "Origin 3900"
 usb-input-only = true
+default-memory-mib = 1024
 
 [[product]]
 id = "onyx3000"
 name = "Onyx 3000"
 usb-input-only = true
+default-memory-mib = 512
 
 [[product]]
 id = "onyx3400"
 name = "Onyx 3400"
 model = "onyx3000"
 usb-input-only = true
+default-memory-mib = 512
 
 [[product]]
 id = "onyx4"

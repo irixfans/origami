@@ -284,4 +284,20 @@ mod tests {
             assert_eq!(default_memory(build), build.memory.default, "{name}");
         }
     }
+
+    #[test]
+    fn big_origin_3000_presets_start_with_smaller_default_memory() {
+        let machines = crate::test_machines();
+        for (name, expected) in [
+            ("origin3200", 512),
+            ("origin3400", 512),
+            ("onyx3000-vpro", 512),
+            ("onyx3400-infinite-reality", 512),
+            ("origin3900", 1024),
+        ] {
+            let build = &preset(&machines, name).unwrap();
+            assert_eq!(default_memory(build), expected, "{name}");
+            assert!(build.memory.accepted.contains(&expected), "{name}");
+        }
+    }
 }

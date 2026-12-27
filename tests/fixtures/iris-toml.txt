@@ -290,7 +290,7 @@ cpus = 4
 profile = "tezro_ip53"
 
 ## onyx3000.4-4
-banks = [512, 512]
+banks = [256, 256]
 headless = false
 monitor_port = 0
 nat_subnet = "10.98.0.0/24"

@@ -1080,7 +1080,7 @@ Settings (create --set NAME[.SLOT]=VALUE):
   origin300-l1cmd-compat (boolean), default off (approximated)
   idle-detect (boolean), default off (approximated)
 
-origin3200: Origin 3200, 8 CPUs, 4096 MiB per node, no graphics
+origin3200: Origin 3200, 8 CPUs, 512 MiB per node, no graphics
 
 Settings (create --set NAME[.SLOT]=VALUE):
   board-id-word (integer), default 2 (approximated)
@@ -1097,7 +1097,7 @@ Settings (create --set NAME[.SLOT]=VALUE):
 Processor modules (create --processor ID): r12000-400mhz-8mb (default),
   r14000-500mhz-8mb, r14000-600mhz-8mb, r16000-800mhz-8mb
 
-origin3400: Origin 3400, 16 CPUs, 4096 MiB per node, no graphics
+origin3400: Origin 3400, 16 CPUs, 512 MiB per node, no graphics
 
 Settings (create --set NAME[.SLOT]=VALUE):
   board-id-word (integer), default 2 (approximated)
@@ -1113,7 +1113,7 @@ Settings (create --set NAME[.SLOT]=VALUE):
 Processor modules (create --processor ID): r12000-400mhz-8mb (default),
   r14000-600mhz-8mb
 
-origin3900: Origin 3900, 16 CPUs, 2048 MiB per node, no graphics
+origin3900: Origin 3900, 16 CPUs, 1024 MiB per node, no graphics
 
 Settings (create --set NAME[.SLOT]=VALUE):
   board-id-word (integer), default 1 (approximated)
@@ -1162,7 +1162,7 @@ Settings (create --set NAME[.SLOT]=VALUE):
 Processor modules (create --processor ID): r16000-800mhz-8mb (default),
   r16000-1000mhz-16mb
 
-onyx3000-vpro: Onyx 3000, 8 CPUs, 4096 MiB per node, VPro V12 in vbrick-v12
+onyx3000-vpro: Onyx 3000, 8 CPUs, 512 MiB per node, VPro V12 in vbrick-v12
 
 Graphics (create --graphics PRODUCT [--graphics-slot SLOT]; * = default):
   v12   VPro V12 (default)
@@ -1188,7 +1188,7 @@ Settings (create --set NAME[.SLOT]=VALUE):
 Processor modules (create --processor ID): r12000-400mhz-8mb (default),
   r14000-500mhz-8mb, r14000-600mhz-8mb, r16000-800mhz-8mb
 
-onyx3400-infinite-reality: Onyx 3400, 16 CPUs, 4096 MiB per node,
+onyx3400-infinite-reality: Onyx 3400, 16 CPUs, 512 MiB per node,
     InfiniteReality3 in gbrick0-pipe0-pipe
 
 Graphics (create --graphics PRODUCT [--graphics-slot SLOT]; * = default):
