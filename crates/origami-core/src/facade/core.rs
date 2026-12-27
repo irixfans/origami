@@ -563,7 +563,8 @@ impl Core {
             let machines = self.inner.describe(index)?;
             for o in &machines.builds {
                 if (o.target != "ia64" && vocabulary::get().unlisted(&o.product))
-                    || (o.product == "altix350" && o.cpus != 1) {
+                    || (o.product == "altix350" && o.cpus != 1)
+                {
                     continue;
                 }
                 let firmware = firmware_source(&self.inner.config.profile, &id, o);
@@ -622,6 +623,7 @@ impl Core {
                                 mib,
                                 allowed: false,
                                 problem: Some(problem.clone()),
+                                warning: None,
                             }
                         } else {
                             self.memory_choice(&id, o.nodes, mib)
@@ -2185,6 +2187,23 @@ mod altix_tests {
             build.firmware.clear();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
         }
+    }
+
+    #[test]
+    fn the_350_app_gate_rejects_other_configurations_and_cpu_counts() {
+        let described = engine().describe().unwrap();
+        let mut build = described
+            .builds
+            .iter()
+            .find(|build| build.product == "altix350")
+            .unwrap()
+            .clone();
+        assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+        build.cpus = 2;
+        assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+        build.cpus = 1;
+        build.id = "altix350.2".parse().unwrap();
+        assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
     }
 
     #[test]

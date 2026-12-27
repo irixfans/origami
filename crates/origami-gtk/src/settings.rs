@@ -2161,7 +2161,9 @@ fn new_machine_dialog(
         .title(UiString::Disk.text())
         .build();
     disk_group.set_widget_name("new.disk-group");
-    let disk_details = adw::ExpanderRow::builder().title(UiString::ChangeSystemDisk.text()).build();
+    let disk_details = adw::ExpanderRow::builder()
+        .title(UiString::ChangeSystemDisk.text())
+        .build();
     disk_details.set_widget_name("new.disk-details");
     disk_group.add(&disk_details);
     let disk_space = gtk::Label::builder()

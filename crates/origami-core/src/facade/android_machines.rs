@@ -61,7 +61,11 @@ pub(super) fn launch_problem(
     if build.product == "altix350"
         && (engine.info().id != "qemu" || !altix350_gui_configuration(build))
     {
-        return Some(AndroidError::ThisMachineIsntSupportedOnAndroid.text().into());
+        return Some(
+            AndroidError::ThisMachineIsntSupportedOnAndroid
+                .text()
+                .into(),
+        );
     }
     engine.private_launch_problem(build)
 }
@@ -300,6 +304,12 @@ mod tests {
             low_memory: false,
         };
         assert!(!admit_memory(just_short, 1, 2048).allowed);
+        let at_limit = AndroidHostMemory {
+            total_bytes: 4696 * MIB,
+            available_bytes: 4696 * MIB,
+            low_memory: false,
+        };
+        assert!(admit_memory(at_limit, 1, 2048).allowed);
 
         let six_gb = AndroidHostMemory {
             total_bytes: 6 * GIB,

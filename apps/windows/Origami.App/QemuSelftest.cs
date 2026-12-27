@@ -112,22 +112,15 @@ public static class Selftest
             if (await Until(() => FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
                 && FindOpen<UIC.ContentDialog>(null) is { IsPrimaryButtonEnabled: true }, 30_000))
             {
-                parity["new_machine_fields"] = new[]
-                {
-                    FindOpen<UIC.TextBlock>("new.choose")?.Text,
-                    FindOpen<UIC.Button>("new.all")?.Content as string,
-                    FindOpen<UIC.TextBlock>("new.disk.heading")?.Text,
-                    FindOpen<UIC.TextBox>("new.name")?.Header as string,
-                    FindOpen<UIC.Expander>("new.advanced")?.Header as string,
-                };
+                var chooseField = FindOpen<UIC.TextBlock>("new.choose")?.Text;
+                var diskField = FindOpen<UIC.TextBlock>("new.disk.heading")?.Text;
+                var nameField = FindOpen<UIC.TextBox>("new.name")?.Header as string;
+                var advancedField = FindOpen<UIC.Expander>("new.advanced")?.Header as string;
                 await Grab(dir, "windows-ready-disk", w.Hwnd);
-                if (FindOpen<UIC.Expander>("new.advanced") is { } advanced) advanced.IsExpanded = true;
-                await Until(() => FindOpen<UIC.ComboBox>("new.engine") != null, 3000);
-                var engineField = FindOpen<UIC.ComboBox>("new.engine")?.Header as string;
                 Press(FindOpen<UIC.Button>("new.all"));
-                await Until(() => FindOpen<UIC.AutoSuggestBox>("new.search") is { } field && field.ActualHeight > 0, 3000);
-                var modelField = FindOpen<UIC.AutoSuggestBox>("new.search")?.Header as string;
-                parity["new_machine_expert_fields"] = new[] { engineField, modelField };
+                await Until(() => FindOpen<UIC.TextBlock>("new.catalogue.heading") is { ActualHeight: > 0 }, 3000);
+                var catalogueField = FindOpen<UIC.TextBlock>("new.catalogue.heading")?.Text;
+                parity["new_machine_fields"] = new[] { chooseField, catalogueField, diskField, nameField, advancedField };
             }
             else Add("windows-ready-disk.png", false, "the selected machine was not ready to create");
             await CloseDialog();

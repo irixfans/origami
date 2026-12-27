@@ -343,8 +343,7 @@ private func runDocsShots(out: String) {
     // The names the other apps must match: tools/screenshots parity compares these files.
     let names: [String: Any] = ["platform": "macos", "sidebar_heading": Labels.sidebarHeading,
                                 "settings_tabs": MachineSettings.Pane.allCases.map(\.rawValue),
-                                "new_machine_fields": Labels.NewMachine.fields, "new_machine_expert_fields": Labels.NewMachine.expertFields,
-                                "install_steps": installSteps,
+                                "new_machine_fields": Labels.NewMachine.fields, "install_steps": installSteps,
                                 "about": [ui(.aboutOrigami), origamiVersionLine(version: origamiAppVersion())],
                                 "dialog_titles": [ui(.newMachine), ui(.settings), ui(.diagnostics), ui(.installIrix)],
                                 "toolbar_tooltips": [ui(.showOrHideTheEmulated), ui(.openTheMainMenu)]]
