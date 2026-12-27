@@ -1,0 +1,50 @@
+name: Windows runtime
+
+# The tests that start the packaged QEMU, on our own Windows runner. Started by hand on a branch,
+# since GitHub runs them on Windows only once a change is on main.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime:
+    if: github.server_url != 'https://github.com'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The runner's user keeps one git config for every job, so a URL redirect left there breaks cargo's fetches.
+      - name: Use this job's own git settings
+        run: |
+          $own = "$env:RUNNER_TEMP\gitconfig"
+          git config --file $own core.autocrlf (git config core.autocrlf)
+          git config --file $own safe.directory '*'
+          if ($LASTEXITCODE) { throw 'could not write the git settings' }
+          "GIT_CONFIG_GLOBAL=$own" >> $env:GITHUB_ENV
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE) { throw 'rustup could not install stable' }
+          rustup default stable
+          rustc -Vv
+      - uses: ./.github/actions/qapi-schema-copies
+      - name: Runtime tests
+        run: |
+          cargo xtask test --only runtime
+          if ($LASTEXITCODE) { throw 'runtime tests failed' }
