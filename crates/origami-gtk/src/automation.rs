@@ -695,7 +695,8 @@ fn run(app: &Rc<App>, line: &str) -> Value {
                             return c.is_mapped()
                                 && matches!(
                                     id.as_str(),
-                                    "new.all-machines"
+                                    "new.machine"
+                                        | "new.all-machines"
                                         | "new.disk-group"
                                         | "new.name"
                                         | "new.advanced"

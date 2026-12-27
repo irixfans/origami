@@ -539,8 +539,8 @@ newest three full releases (not release candidates), the same APKs as the releas
 page, so either source updates the other. The fingerprint is of the
 key that signs the repository's index, not of the APK's key.
 
-Machines live in the app's private storage. **New Machine** opens the
-machine list. Search by model, processor, or board. Where a model has several
+Machines live in the app's private storage. In **New Machine**, open **All
+machines** to search by model, processor, or board. Where a model has several
 configurations or engines, choose among them under **Advanced**. A configuration
 the device cannot run stays visible under **Unavailable**. Configurations
 without a compatible ready-made disk also appear there until you choose a disk

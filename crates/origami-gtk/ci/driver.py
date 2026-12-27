@@ -3127,6 +3127,9 @@ def docs():
         time.sleep(8)
         a.req("activate new.disk-details open")
         a.wait("Ready-made disk", lambda: a.req("activate new.disk.ready").get("ok"), 60, 1)
+        shown = a.req("audit new.dialog").get("labels", [])
+        check("New Machine shows disk choices without recommendations",
+              any("Ready-made" in label for label in shown) and "Recommended" not in shown, shown)
         a.wait("plain IRIX 6.5.30", lambda: a.req("activate new.release IRIX 6.5.30,").get("ok"), 60, 1)
         a.req("activate new.name octane2")
         time.sleep(2)

@@ -2031,6 +2031,7 @@ fn new_machine_dialog(
     let g = adw::PreferencesGroup::builder()
         .title(UiString::ChooseAMachine.text())
         .build();
+    g.set_widget_name("new.machine");
     // The engine comes first: it decides which models are offered.
     let known = app.core.engines();
     let engines: Vec<String> = known.iter().map(|e| e.id.clone()).collect();
@@ -2195,14 +2196,6 @@ fn new_machine_dialog(
             .build();
         row.set_widget_name(&format!("new.disk-row.{id}"));
         row.add_prefix(&radio);
-        if o.recommended {
-            row.add_suffix(
-                &gtk::Label::builder()
-                    .label(UiString::Recommended.text())
-                    .css_classes(["caption", "dim-label"])
-                    .build(),
-            );
-        }
         disk_details.add_row(&row);
         radios.push((o.choice, row, radio));
     }
@@ -2535,13 +2528,18 @@ fn new_machine_dialog(
                 };
                 retry.set_visible(failed);
                 ready_row.set_visible(failed || !found.is_empty());
+                let selected = ready_disks
+                    .borrow()
+                    .get(release.selected() as usize)
+                    .and_then(|previous| found.iter().position(|disk| disk.name == previous.name))
+                    .unwrap_or(0);
                 ready_chosen.set(!found.is_empty());
                 let labels = gtk::StringList::new(
                     &found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
                 );
                 *ready_disks.borrow_mut() = found;
                 release.set_model(Some(&labels));
-                release.set_selected(0);
+                release.set_selected(selected as u32);
                 if !failed && !ready_chosen.get() {
                     disk_details.set_expanded(true);
                 }

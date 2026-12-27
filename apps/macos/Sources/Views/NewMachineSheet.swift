@@ -179,10 +179,7 @@ struct NewMachineSheet: View {
         Picker(Labels.NewMachine.disk, selection: $model.disk) {
             ForEach(model.options, id: \.title) { o in
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(o.title)
-                        if o.recommended { Text(ui(.recommended)).font(.caption).foregroundStyle(Color.accentColor) }
-                    }
+                    Text(o.title)
                     under(o.caption)
                 }
                 .tag(DiskChoice(o.choice))
