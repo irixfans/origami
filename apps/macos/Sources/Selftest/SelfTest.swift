@@ -1878,7 +1878,7 @@ func runSelfTest(library: String, out: String) {
         check("disk-in-place-stays-where-it-is",
               placed.first?.image.hasSuffix("/disk-irix-6.5.30.img") == true && !FileManager.default.fileExists(atPath: library + "/placebox/drives/disk-irix-6.5.30.img"),
               ["drives": placed.map(\.image)])
-        check("disk-in-place-warns-that-irix-writes-into-it", placeNote.contains("IRIX will write into this file"), ["note": placeNote])
+        check("disk-in-place-warns-that-machine-writes-into-it", placeNote.contains("The machine will write into this file"), ["note": placeNote])
         // The CD: attached while stopped, then swapped and ejected on the running machine, whose file keeps the first.
         if makeFakeMachine(host, library: library, name: "cdvic") == nil {
             app.rescanNow()

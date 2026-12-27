@@ -35,6 +35,7 @@ enum MachineState: Equatable {
 
 /// A core error that reached the app as an operation's failure rather than a thrown one.
 struct InfoError: Error { let info: OrigamiErrorInfo }
+private struct SlowShutDownError: Error {}
 
 enum PointerMode: String { case follow, capture }
 
@@ -87,6 +88,7 @@ final class MachineModel: ObservableObject, Identifiable {
     @Published private(set) var hasPicture = false
     /// The emulator is up (the first starting stage).
     @Published private(set) var emulatorUp = false
+    @Published private(set) var canShutDown = false
 
     weak var view: MachineView?
     /// The machine's screens, when it has several, and the windows open on them.
@@ -205,6 +207,7 @@ final class MachineModel: ObservableObject, Identifiable {
         else if view.startError == nil, startError?.kind == .notMoved { startError = nil }
         let full = view.problem == .diskWriteNoSpace ? view.lastError : nil
         if diskFull != full { diskFull = full }
+        if canShutDown != view.canShutDown { canShutDown = view.canShutDown }
         let up = view.state == .running || view.state == .paused
         if emulatorUp != up { emulatorUp = up }
         // What the stage shows means nothing while the emulator is down.
@@ -380,6 +383,7 @@ final class MachineModel: ObservableObject, Identifiable {
             return
         }
         busy = nil
+        if error is SlowShutDownError { expectedStop = false; refresh(); done?(error); return }
         // Stopping a machine that has already ended is not a failure.
         if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); return }
         if let error {
@@ -443,6 +447,24 @@ final class MachineModel: ObservableObject, Identifiable {
         background(force ? "Stopping…" : "Saving…", { s in
             try Self.finish(try s.machine.stop(how: force ? .force : .clean))
         }, done: done)
+    }
+
+    func shutDown(keepWaiting: Bool = false, done: (@MainActor (_ slow: Bool, _ error: Error?) -> Void)? = nil) {
+        guard isRunning, state == .running, busy == nil else { done?(false, nil); return }
+        expectedStop = true
+        set(.stopping)
+        let label = keepWaiting ? "Keep waiting…" : "Shutting down…"
+        background(label, { s in
+            do {
+                let op = keepWaiting ? try s.machine.keepWaitingShutDown() : try s.machine.shutDown()
+                try Self.finish(op)
+            } catch {
+                if s.machine.view().shutDownSlow { throw SlowShutDownError() }
+                throw error
+            }
+        }, done: { e in
+            if e is SlowShutDownError { done?(true, nil) } else { done?(false, e) }
+        })
     }
 
     func reset(done: (@MainActor (Error?) -> Void)? = nil) {
@@ -1011,6 +1033,7 @@ final class AppModel: ObservableObject {
         let m = target ?? current
         switch command {
         case .start: return m?.canStart ?? false
+        case .shutDown: return (m?.canShutDown ?? false) && m?.state == .running && m?.busy == nil
         case .powerOff: return (m?.canStop ?? false) && m?.state != .starting
         case .cancelStart: return m?.state == .starting
         case .cpuLoad: return m?.state == .running
@@ -1067,6 +1090,8 @@ final class AppModel: ObservableObject {
         let m = target ?? current
         switch command {
         case .start: if let m { start(m) }
+        case .shutDown:
+            if let m { runShutDown(m, keepWaiting: false) }
         case .powerOff:
             if let m, confirmed(.powerOff(name: m.name)) {
                 m.stop { [weak self, weak m] e in if let e, let m { self?.stopFailed(m, e) } }
@@ -1300,5 +1325,19 @@ final class AppModel: ObservableObject {
     /// Power Off did not finish: offer a force quit.
     func stopFailed(_ m: MachineModel, _ error: Error) {
         if confirmed(.powerOffFailed(names: [m.name])) { m.stop(force: true) }
+    }
+
+    private func runShutDown(_ m: MachineModel, keepWaiting: Bool) {
+        m.shutDown(keepWaiting: keepWaiting) { [weak self, weak m] slow, e in
+            guard let self, let m else { return }
+            if let e { self.stopFailed(m, e); return }
+            if slow {
+                if self.confirmed(.shutDownSlow(name: m.name)) {
+                    m.stop { [weak self, weak m] e in if let e, let m { self?.stopFailed(m, e) } }
+                } else {
+                    self.runShutDown(m, keepWaiting: true)
+                }
+            }
+        }
     }
 }

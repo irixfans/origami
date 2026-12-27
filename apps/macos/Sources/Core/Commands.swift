@@ -6,7 +6,7 @@ import SwiftUI
 
 enum CommandID: String, CaseIterable {
     case newMachine, chooseLibrary, closeWindow
-    case start, powerOff, forceQuit, reset, pause, resume, mute, screenshot
+    case start, shutDown, powerOff, forceQuit, reset, pause, resume, mute, screenshot
     case captureInput, followMouse, pasteAsTyping
     case console, consolePanel, consoleWindow, diagnostics, library, settings, installIrix, showInFinder, rename, clone, remove, cancelStart, cpuLoad
     case showLibrary, fit, actualSize, pointScale, doubleScale
@@ -28,6 +28,7 @@ enum CommandID: String, CaseIterable {
         switch self {
         case .newMachine: return "machine.new"
         case .start: return "machine.start"
+        case .shutDown: return "machine.shut-down"
         case .powerOff: return "machine.stop"
         case .forceQuit: return "machine.force-quit"
         case .reset: return "machine.reset"
@@ -67,6 +68,7 @@ enum CommandID: String, CaseIterable {
         case .chooseLibrary: return Info(title: "Choose library folder…", menu: .file, key: "o", modifiers: .command)
         case .closeWindow: return Info(title: "Close", menu: .file, key: "w", modifiers: .command)
         case .start: return Info(title: "Start", menu: .machine, key: "r", modifiers: .command)
+        case .shutDown: return Info(title: ui(.shutDown), menu: .machine, key: nil, modifiers: [])
         case .powerOff: return Info(title: "Power off", menu: .machine, key: "p", modifiers: [.command, .option])
         case .forceQuit: return Info(title: "Force quit", menu: .machine, key: nil, modifiers: [])
         case .reset: return Info(title: "Reset", menu: .machine, key: nil, modifiers: [])

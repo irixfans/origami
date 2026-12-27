@@ -6,6 +6,7 @@ import Foundation
 final class SettingsModel: ObservableObject {
     let machine: MachineModel
     @Published private(set) var settings: OrigamiMachineSettings?
+    @Published private(set) var sharesPolicy: OrigamiSharesPolicy?
     /// What went wrong, in the core's words, shown under the pane.
     @Published private(set) var error: String?
     @Published private(set) var working = false
@@ -33,7 +34,7 @@ final class SettingsModel: ObservableObject {
     @Published var bridgeDevice = ""
     @Published var bridgeShare = ""
     @Published var subnetText = ""
-    /// A folder picked to share, waiting for the name IRIX will call it.
+    /// A folder picked to share, waiting for the name the guest will call it.
     struct ShareDraft: Identifiable { let dir: URL; var name: String; var id: String { dir.path } }
     @Published var draft: ShareDraft?
     let networkChoices = origamiHostNetworkModes()
@@ -49,13 +50,13 @@ final class SettingsModel: ObservableObject {
 
     func load() {
         guard !working else { return }
-        run { m in (try m.settings(), []) }
+        run { m in (try m.settings(), try m.sharesPolicy(), []) }
     }
 
     func apply(_ change: OrigamiChange) {
         guard !working else { return }
         if locked { error = ui(.powerOffToChangeHardwareSettings); return }
-        run { m in let lines = try m.applyChange(change: change); return (try m.settings(), lines) }
+        run { m in let lines = try m.applyChange(change: change); return (try m.settings(), try m.sharesPolicy(), lines) }
     }
 
     /// Insert a CD-ROM image in a new drive at `target`, while stopped.
@@ -66,7 +67,7 @@ final class SettingsModel: ObservableObject {
     /// Swap or eject the CD in `drive`. Unlike the other edits it works while the machine runs.
     func changeMedia(_ drive: String, to url: URL?) {
         guard !working else { return }
-        run { m in _ = try m.changeMedia(drive: drive, image: url?.path); return (try m.settings(), []) }
+        run { m in _ = try m.changeMedia(drive: drive, image: url?.path); return (try m.settings(), try m.sharesPolicy(), []) }
     }
 
     /// Add the chosen image as a disk at `target`; a copy shows progress and can be cancelled.
@@ -84,12 +85,14 @@ final class SettingsModel: ObservableObject {
                 if case .failed(_, let message) = op.wait(timeoutMs: nil) { failure = message }
             } catch { failure = Self.say(error) }
             let settings = failure == nil ? (try? host.core.openMachine(key: key).settings()) : nil
+            let policy = failure == nil ? (try? host.core.openMachine(key: key).sharesPolicy()) : nil
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.ticker?.invalidate(); self.progress = nil; self.operation = nil
                     (self.working, self.copying) = (false, false)
                     if let failure { self.error = failure; done(false); return }
                     if let settings { self.settings = settings; self.error = nil; self.readRows() }
+                    if let policy { self.sharesPolicy = policy }
                     done(true)
                 }
             }
@@ -268,20 +271,20 @@ final class SettingsModel: ObservableObject {
 
     func setHostGpu(_ on: Bool) { apply(.setHostGpu(on: on)) }
 
-    private func run(_ work: @escaping @Sendable (OrigamiMachine) throws -> (OrigamiMachineSettings, [OrigamiReportLine])) {
+    private func run(_ work: @escaping @Sendable (OrigamiMachine) throws -> (OrigamiMachineSettings, OrigamiSharesPolicy, [OrigamiReportLine])) {
         let host = machine.coreHost
         let key = machine.record.key
         let open = machine.session?.machine
         working = true
         DispatchQueue.global(qos: .userInitiated).async {
-            let result: Result<(OrigamiMachineSettings, [OrigamiReportLine]), Error>
+            let result: Result<(OrigamiMachineSettings, OrigamiSharesPolicy, [OrigamiReportLine]), Error>
             do { result = .success(try work(try open ?? host.core.openMachine(key: key))) } catch { result = .failure(error) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.working = false
                     switch result {
-                    case .success(let (s, lines)):
-                        self.settings = s; self.error = nil; self.readRows()
+                    case .success(let (s, policy, lines)):
+                        self.settings = s; self.sharesPolicy = policy; self.error = nil; self.readRows()
                         self.notes = lines.filter { $0.shown != nil }
                         self.readNetwork(s.network)
                     case .failure(let e): self.error = Self.say(e)

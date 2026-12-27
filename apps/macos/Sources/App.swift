@@ -157,6 +157,10 @@ struct OrigamiCommands: Commands {
         case .mute:
             // One item that changes its name, as Pause does.
             Button(app.current?.muted == true ? ui(.unmute) : c.title) { app.invoke(c) }.disabled(!enabled)
+        case .shutDown:
+            if app.current?.canShutDown == true {
+                Button(c.title) { app.invoke(c) }.disabled(!enabled)
+            }
         default:
             if let key = c.info.key {
                 Button(c.title) { app.invoke(c) }.keyboardShortcut(key, modifiers: c.info.modifiers).disabled(!enabled)
@@ -176,7 +180,7 @@ struct OrigamiCommands: Commands {
         // Close is ours: the standard one would close the library window, which quits.
         CommandGroup(replacing: .saveItem) { item(.closeWindow) }
         CommandMenu(ui(.machine)) {
-            item(.start); item(.cancelStart); item(.powerOff); item(.forceQuit); item(.reset)
+            item(.start); item(.cancelStart); item(.shutDown); item(.powerOff); item(.forceQuit); item(.reset)
             Divider()
             item(.pause); item(.mute); item(.screenshot)
             Divider()

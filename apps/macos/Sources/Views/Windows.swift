@@ -351,9 +351,15 @@ struct MachineSettings: View {
     }
 
     @ViewBuilder private func sharesPane(_ s: OrigamiMachineSettings) -> some View {
+        let policy = edit.sharesPolicy
+        let canAdd = policy?.canAdd ?? true
         if s.shares.isEmpty {
-            let e = origamiEmptyState(kind: .noSharedFolders)
-            ContentUnavailableView { Text(e.title).font(.headline) } description: { Text(e.sentence) }
+            if canAdd {
+                let e = origamiEmptyState(kind: .noSharedFolders)
+                ContentUnavailableView { Text(e.title).font(.headline) } description: { Text(e.sentence) }
+            } else {
+                ContentUnavailableView { Text(ui(.sharedFolders)).font(.headline) } description: { Text(policy?.note ?? "") }
+            }
         }
         ForEach(s.shares, id: \.name) { sh in
             VStack(alignment: .leading, spacing: 4) {
@@ -376,9 +382,9 @@ struct MachineSettings: View {
                 }
             }
         }
-        Button(ui(.shareAFolder)) { if let dir = PathPicker.chooseFolder(ui(.choose)) { edit.chooseShareFolder(dir) } }.disabled(locked || edit.working)
+        Button(ui(.shareAFolder)) { if let dir = PathPicker.chooseFolder(ui(.choose)) { edit.chooseShareFolder(dir) } }.disabled(locked || edit.working || !canAdd)
         if !s.shares.isEmpty {
-            Text(ui(.runTheseAsRootIn)).font(.caption).foregroundStyle(.secondary)
+            Text(policy?.note ?? ui(.runTheseAsRootIn)).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -553,7 +559,7 @@ struct CableSheet: View {
     }
 }
 
-/// Name a folder before it is shared: what IRIX will call it.
+/// Name a folder before it is shared: what the guest will call it.
 struct ShareNameSheet: View {
     @ObservedObject var edit: SettingsModel
     @Environment(\.dismiss) private var dismiss

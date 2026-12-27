@@ -248,7 +248,7 @@ enum ToolbarTip {
     private static func tip(_ id: String) -> String { origamiCommandTooltip(id: id, platform: thisPlatform) ?? "" }
     /// By the toolbar item's label.
     static var byLabel: [String: String] {
-        [ui(.showOrHideTheLibrary): ui(.showOrHideTheLibrary), ui(.start): tip("machine.start"), ui(.powerOff): tip("machine.stop"),
+        [ui(.showOrHideTheLibrary): ui(.showOrHideTheLibrary), ui(.start): tip("machine.start"), ui(.shutDown): tip("machine.shut-down"), ui(.powerOff): tip("machine.stop"),
          ui(.captureMouse): tip("machine.capture-mouse"), ui(.console): tip("view.console"), ui(.cpuLoad): tip("view.cpu-load"), ui(.cancelStart): tip("machine.cancel-start"),
          ui(.diagnostics): tip("window.diagnostics"), ui(.settings): tip("machine.settings"), ui(.installIrix): ui(.installIrix)]
     }
@@ -354,15 +354,24 @@ struct PowerControl: View {
                 .help(CommandID.cancelStart.tooltip ?? "")
         } else {
             let paused = model.state == .paused
+            let useShutDown = model.canShutDown && model.state == .running
             Menu {
+                if useShutDown {
+                    Button(CommandID.powerOff.title) { app.invoke(.powerOff, on: model) }.disabled(!app.isEnabled(.powerOff, on: model))
+                    Divider()
+                }
                 Button(paused ? CommandID.resume.title : CommandID.pause.title) { app.invoke(paused ? .resume : .pause, on: model) }
                     .disabled(!app.isEnabled(paused ? .resume : .pause, on: model))
                 Button(CommandID.reset.title) { app.invoke(.reset, on: model) }.disabled(!app.isEnabled(.reset, on: model))
                 Divider()
                 Button(CommandID.forceQuit.title) { app.invoke(.forceQuit, on: model) }.disabled(!app.isEnabled(.forceQuit, on: model))
-            } label: { Label(ui(.powerOff), systemImage: "power") } primaryAction: { app.invoke(.powerOff, on: model) }
-            .disabled(!app.isEnabled(.powerOff, on: model) && !app.isEnabled(.forceQuit, on: model))
-            .help(CommandID.powerOff.tooltip ?? "")
+            } label: {
+                Label(useShutDown ? ui(.shutDown) : ui(.powerOff), systemImage: "power")
+            } primaryAction: {
+                app.invoke(useShutDown ? .shutDown : .powerOff, on: model)
+            }
+            .disabled(useShutDown ? !app.isEnabled(.shutDown, on: model) : (!app.isEnabled(.powerOff, on: model) && !app.isEnabled(.forceQuit, on: model)))
+            .help((useShutDown ? CommandID.shutDown.tooltip : CommandID.powerOff.tooltip) ?? "")
         }
     }
 }
