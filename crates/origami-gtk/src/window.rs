@@ -2446,6 +2446,11 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let e = m.entry.borrow().clone();
     let error = m.error.borrow().clone();
     let card = machine_card(shown, error.as_ref(), &e.name, Platform::Linux);
+    let login_hint = if matches!(shown, ShownState::Stopped | ShownState::Exited) {
+        m.machine.ready_login_hint()
+    } else {
+        None
+    };
     rebuild_veil(m, shown, card.as_ref());
 
     let page = adw::StatusPage::builder().vexpand(true).build();
@@ -2466,6 +2471,9 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
             page.set_description(Some(&c.body));
             if !c.actions.is_empty() {
                 body.append(&card_buttons(&c.actions));
+            }
+            if let Some(hint) = &login_hint {
+                body.append(&ready_login_hint_label(hint));
             }
             if shown == ShownState::Saving {
                 let bar = gtk::ProgressBar::builder().pulse_step(0.1).build();
@@ -2500,6 +2508,9 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
                 .css_classes(["suggested-action", "pill"])
                 .build();
             body.append(&start);
+            if let Some(hint) = &login_hint {
+                body.append(&ready_login_hint_label(hint));
+            }
         }
     }
     let flow = gtk::FlowBox::builder()
@@ -2531,6 +2542,20 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
         }
     }
     m.hero.append(&page);
+}
+
+fn ready_login_hint_label(hint: &str) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(hint)
+        .wrap(true)
+        .max_width_chars(60)
+        .justify(gtk::Justification::Center)
+        .halign(gtk::Align::Center)
+        .selectable(true)
+        .css_classes(["dim-label"])
+        .build();
+    label.set_widget_name("machine.ready-login-hint");
+    label
 }
 
 /// The app icon from the binary, so About shows it where the icon theme has none (a run outside an install).

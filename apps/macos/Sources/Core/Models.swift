@@ -50,6 +50,7 @@ final class MachineModel: ObservableObject, Identifiable {
     /// Opened on first use; nil until then.
     private(set) var session: MachineSession?
     @Published private(set) var state: MachineState = .stopped
+    @Published private(set) var readyLoginHint: String?
     /// Set while a power action runs ("Starting…", "Saving…", "Resetting…").
     @Published private(set) var busy: String?
     @Published private(set) var picture: (width: Int, height: Int)?
@@ -106,6 +107,7 @@ final class MachineModel: ObservableObject, Identifiable {
     private(set) var startedAt: Date?
     private var expectedStop = false
     private var noPictureTimer: DispatchWorkItem?
+    private var readyLoginHintRequest = 0
     var id: String { record.key }
     var name: String { record.name }
 
@@ -152,6 +154,24 @@ final class MachineModel: ObservableObject, Identifiable {
                 failure = "The machine stopped while Origami was not watching it."
                 set(.stoppedUnexpectedly)
             } else if state != .stoppedUnexpectedly { set(.stopped) }
+        }
+    }
+
+    /// Read the saved Ready disk sign-in off the UI thread; a newer library refresh wins.
+    func refreshReadyLoginHint() {
+        readyLoginHintRequest += 1
+        let request = readyLoginHintRequest
+        let key = record.key
+        let core = host.core
+        if readyLoginHint != nil { readyLoginHint = nil }
+        DispatchQueue.global(qos: .utility).async {
+            let hint = try? core.openMachine(key: key).readyLoginHint()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard request == self.readyLoginHintRequest, self.record.key == key else { return }
+                    if self.readyLoginHint != hint { self.readyLoginHint = hint }
+                }
+            }
         }
     }
 
@@ -1011,7 +1031,10 @@ final class AppModel: ObservableObject {
 
     /// The core said something changed; pull what we show.
     func changed(_ keys: Set<String>, library: Bool) {
-        if library { rescan() }
+        if library {
+            rescan()
+            for key in keys { models.first { $0.id == key }?.refreshReadyLoginHint() }
+        }
         for k in keys { models.first { $0.id == k }?.refresh() }
     }
 
