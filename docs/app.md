@@ -203,6 +203,9 @@ machine's page shows what the start is doing while the emulator launches: the
 emulator, then the screen, and the newest line from the console. Until the
 machine is up, the button reads Cancel start rather than Power off.
 
+On Linux, macOS and Windows, if the computer has less free memory than the
+machine needs, the app asks before starting it.
+
 ![The starting screen](images/app/linux-starting.png)
 
 When the guest draws, its screen replaces the page. This is an Octane2 that has
@@ -225,9 +228,10 @@ pointer track yours while it is over the screen. *Capture on click* takes the
 mouse and keyboard when you click and hands them back on Ctrl+Alt (Linux).
 
 Power off, Reset and Force quit ask first, and the safe answer, Cancel, is the
-default. Power off asks the guest to stop. If the guest has not stopped after 30
-seconds, the app offers Force quit, which ends the emulator at once. The guest
-does not get to write its disks. When you quit the app with machines running,
+default. Power off is like pulling the power cord, so shut the guest down first
+(`halt -p` in IRIX). The emulator then saves its disks. If it has not finished
+after 30 seconds, the app offers Force quit, which ends it at once, and changes
+not yet saved may be lost. When you quit the app with machines running,
 Keep running leaves them going without it.
 
 A machine with more than one screen, such as an Onyx2 with two graphics pipes,
