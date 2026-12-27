@@ -101,7 +101,7 @@ jobs:
           print(out)
           # `origami --version` prints "not found" for a part that did not answer.
           assert "not found" not in out, out
-          assert "\nQEMU (" in out and "\nInstigator " in out, out
+          assert "\nQEMU (" in out and "\nIris " in out and "\nInstigator " in out, out
           PY
       - uses: actions/upload-artifact@v4
         if: matrix.part == 'package' || !matrix.part

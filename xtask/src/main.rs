@@ -469,6 +469,22 @@ fn describe_in(tree: &Path, pushed: Option<&str>) -> String {
         .unwrap_or(version)
 }
 
+fn cli_build_args(target: Option<&str>) -> Vec<&str> {
+    let mut args = vec![
+        "build",
+        "--release",
+        "--locked",
+        "--bin",
+        "origami",
+        "--features",
+        "iris",
+    ];
+    if let Some(target) = target {
+        args.extend(["--target", target]);
+    }
+    args
+}
+
 /// Every app puts its own iris runner at bin/origami, so the plain one is not built.
 fn skips_plain_runner(options: &Options) -> bool {
     options.app && options.prebuilt.is_none()
@@ -515,9 +531,7 @@ fn dist(options: &Options) -> Result<()> {
         Some(dir) => dir.join(&name),
         None => {
             if !skip_plain {
-                let mut build = cargo(&["build", "--release", "--locked", "--bin", "origami"]);
-                build.args(options.target.iter().flat_map(|t| ["--target", t]));
-                run(build)?;
+                run(cargo(&cli_build_args(options.target.as_deref())))?;
             }
             release.join(&name)
         }
@@ -945,6 +959,36 @@ mod tests {
         };
         assert!(!skips_plain_runner(&prebuilt));
         assert!(!skips_plain_runner(&Options::default()));
+    }
+
+    #[test]
+    fn cli_dist_builds_with_iris_feature() {
+        assert_eq!(
+            cli_build_args(None),
+            vec![
+                "build",
+                "--release",
+                "--locked",
+                "--bin",
+                "origami",
+                "--features",
+                "iris"
+            ]
+        );
+        assert_eq!(
+            cli_build_args(Some("aarch64-apple-darwin")),
+            vec![
+                "build",
+                "--release",
+                "--locked",
+                "--bin",
+                "origami",
+                "--features",
+                "iris",
+                "--target",
+                "aarch64-apple-darwin",
+            ]
+        );
     }
 
     #[test]

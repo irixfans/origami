@@ -961,6 +961,13 @@ fn command(
             let engine = preset
                 .as_deref()
                 .map_or(&engines.qemu as &dyn Engine, |p| engines.for_preset(p));
+            if engine.info().id == origami_iris::ENGINE && !iris_available() {
+                return Err(format!(
+                    "preset '{}' requires iris: {NO_IRIS}",
+                    preset.as_deref().unwrap_or("")
+                )
+                .into());
+            }
             let iris =
                 (preset.is_none() && iris_available()).then_some(&engines.iris as &dyn Engine);
             let text = origami_core::listing(engine, iris, preset.as_deref(), all)?;
