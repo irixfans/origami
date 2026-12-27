@@ -309,6 +309,14 @@ impl Machine {
                     }
                 }
                 let format = format_of(&source)?;
+                if origami_machine::is_chd(&source)
+                    && super::super::disks::diff_beside_if_present(&source)?.is_some()
+                {
+                    return Err(CoreError::new(
+                        ErrorKind::Unsupported,
+                        super::super::disks::chd_diff_refusal(&source),
+                    ));
+                }
                 let root = dir.join("drives");
                 if !std::fs::symlink_metadata(&root)?.is_dir() {
                     return Err(CoreError::new(

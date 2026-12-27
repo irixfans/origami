@@ -466,6 +466,7 @@
 "the copy was cancelled"
 "{:.1} GB"
 "{name} already uses this file. Two machines writing to one disk will corrupt it."
+"{name}.diff.chd holds saved changes beside {name}. Fold them into {name} first."
 "{} MB"
 "{} is not a regular file"
 "{} of {}"

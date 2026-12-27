@@ -257,6 +257,65 @@ fn disks_are_imported_swapped_and_named() {
 }
 
 #[test]
+fn copying_a_chd_with_a_diff_through_ffi_keeps_the_diff() {
+    let lab = Lab::new(None);
+    let chd = lab.root.path().join("disk.chd");
+    let diff = lab.root.path().join("disk.chd.diff.chd");
+    let chd_bytes = include_bytes!("../../origami-core/tests/fixtures/private-disk.chd");
+    let mut diff_bytes = chd_bytes.to_vec();
+    diff_bytes[84] ^= 0x55;
+    std::fs::write(&chd, chd_bytes).unwrap();
+    std::fs::write(&diff, &diff_bytes).unwrap();
+
+    let chd_str = chd.to_str().unwrap().to_string();
+    let check = lab.core.check_disk_image(chd_str.clone(), None).unwrap();
+    assert_eq!(check.bytes, (chd_bytes.len() + diff_bytes.len()) as u64);
+    assert!(check.problem.is_none());
+
+    let prom = lab.root.path().join("prom.bin");
+    let create_op = lab
+        .core
+        .create_machine(OrigamiCreateRequest {
+            name: "chd-copy".into(),
+            offering: "fake.1".into(),
+            memory_per_node_mib: None,
+            graphics: None,
+            boot_prom: Some(prom.to_str().unwrap().into()),
+            io_prom: None,
+            engine: None,
+            system_disk: Some(OrigamiSystemDisk::Image {
+                path: chd_str.clone(),
+                copy: true,
+                overlay: true,
+            }),
+            identity: None,
+        })
+        .unwrap();
+    assert_eq!(
+        create_op.wait(Some(WAIT_MS)),
+        OrigamiOperationState::Succeeded
+    );
+    let key = create_op.result_machine().unwrap();
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&key).join("drives/disk.chd.diff.chd")).unwrap(),
+        diff_bytes
+    );
+
+    let machine = lab.core.open_machine(key.clone()).unwrap();
+    let import_op = machine
+        .import_drive(chd_str, OrigamiDriveKind::Disk, at(2), true, true)
+        .unwrap();
+    assert_eq!(
+        import_op.wait(Some(WAIT_MS)),
+        OrigamiOperationState::Succeeded
+    );
+    assert_eq!(
+        std::fs::read(std::path::Path::new(&key).join("drives/disk-2.chd.diff.chd")).unwrap(),
+        diff_bytes
+    );
+}
+
+#[test]
 fn a_bridged_network_is_set_by_the_core_and_returns_advice_to_copy() {
     let lab = Lab::new(None);
     let machine = lab.core.open_machine(lab.key.clone()).unwrap();

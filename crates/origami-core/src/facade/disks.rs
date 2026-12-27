@@ -381,9 +381,45 @@ pub(crate) fn regular_size(path: &Path) -> CoreResult<u64> {
     Ok(meta.len())
 }
 
+pub(crate) struct CopiedDisk {
+    pub path: PathBuf,
+    pub diff: Option<PathBuf>,
+}
+
+pub(crate) fn diff_beside(path: &Path) -> PathBuf {
+    let mut diff = path.as_os_str().to_os_string();
+    diff.push(".diff.chd");
+    PathBuf::from(diff)
+}
+
+fn path_present(path: &Path) -> CoreResult<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub(crate) fn diff_beside_if_present(path: &Path) -> CoreResult<Option<PathBuf>> {
+    let diff = diff_beside(path);
+    Ok(path_present(&diff)?.then_some(diff))
+}
+
+pub(crate) fn chd_diff_refusal(path: &Path) -> String {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    format!("{name}.diff.chd holds saved changes beside {name}. Fold them into {name} first.")
+}
+
 /// Copy `src` to a new file in `dir/drives`, reporting progress and stopping
 /// when cancelled. A failed or cancelled copy leaves no file behind.
 pub(crate) fn copy_into(src: &Path, dir: &Path, control: &Control) -> CoreResult<PathBuf> {
+    copy_disk_into(src, dir, control).map(|copied| copied.path)
+}
+
+pub(crate) fn copy_disk_into(src: &Path, dir: &Path, control: &Control) -> CoreResult<CopiedDisk> {
     copy_into_inner(
         src,
         dir,
@@ -406,7 +442,19 @@ pub(crate) fn copy_private_disk(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir.join("drives"), std::fs::Permissions::from_mode(0o700))?;
     }
-    copy_into_inner(src, dir, control, managed, expected_sha256)
+    copy_into_inner(src, dir, control, managed, expected_sha256).map(|copied| copied.path)
+}
+
+fn open_dest(path: &Path, managed: bool) -> CoreResult<std::fs::File> {
+    // A file that was not made here is not ours to delete.
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if managed {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    Ok(options.open(path)?)
 }
 
 fn copy_into_inner(
@@ -415,8 +463,21 @@ fn copy_into_inner(
     control: &Control,
     managed: bool,
     #[cfg(unix)] expected_sha256: Option<&str>,
-) -> CoreResult<PathBuf> {
-    let total = regular_size(src)?;
+) -> CoreResult<CopiedDisk> {
+    let src_bytes = regular_size(src)?;
+    let diff_src = if origami_machine::is_chd(src) {
+        diff_beside_if_present(src)?
+    } else {
+        None
+    };
+    if managed && diff_src.is_some() {
+        return Err(CoreError::new(
+            ErrorKind::Unsupported,
+            chd_diff_refusal(src),
+        ));
+    }
+    let diff_bytes = diff_src.as_deref().map(regular_size).transpose()?;
+    let total = src_bytes.saturating_add(diff_bytes.unwrap_or(0));
     let drives = dir.join("drives");
     std::fs::create_dir_all(&drives)?;
     let free = free_space(&drives);
@@ -438,28 +499,25 @@ fn copy_into_inner(
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
     let mut dest = drives.join(format!("{stem}{ext}"));
+    let mut dest_diff = diff_beside(&dest);
     for n in 2.. {
-        if !dest.exists() {
+        if !path_present(&dest)? && !path_present(&dest_diff)? {
             break;
         }
         dest = drives.join(format!("{stem}-{n}{ext}"));
+        dest_diff = diff_beside(&dest);
     }
     let from = std::fs::File::open(src)?;
-    // A file that was not made here is not ours to delete.
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    if managed {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut to = options.open(&dest)?;
+    let mut to = open_dest(&dest, managed)?;
     #[cfg(unix)]
     let mut digest = (managed || expected_sha256.is_some())
         .then(origami_machine::protected_media::ImportDigest::new);
+    let mut copied_diff = None;
     let result = copy_file(
         from,
         &mut to,
+        src_bytes,
+        0,
         total,
         control,
         #[cfg(unix)]
@@ -478,18 +536,41 @@ fn copy_into_inner(
                 digest.finish(dir, &dest, &to).map_err(CoreError::machine)?;
             }
         }
+        if let (Some(diff_src), Some(diff_total)) = (diff_src.as_deref(), diff_bytes) {
+            let diff_from = std::fs::File::open(diff_src)?;
+            let mut diff_to = open_dest(&dest_diff, managed)?;
+            copied_diff = Some(dest_diff.clone());
+            copy_file(
+                diff_from,
+                &mut diff_to,
+                diff_total,
+                src_bytes,
+                total,
+                control,
+                #[cfg(unix)]
+                None,
+            )?;
+        }
         Ok(())
     });
     if result.is_err() {
         let _ = std::fs::remove_file(&dest);
+        if let Some(diff) = &copied_diff {
+            let _ = std::fs::remove_file(diff);
+        }
     }
-    result.map(|()| dest)
+    result.map(|()| CopiedDisk {
+        path: dest,
+        diff: copied_diff,
+    })
 }
 
 fn copy_file(
     mut from: std::fs::File,
     to: &mut std::fs::File,
-    total: u64,
+    file_total: u64,
+    offset: u64,
+    grand_total: u64,
     control: &Control,
     #[cfg(unix)] mut digest: Option<&mut origami_machine::protected_media::ImportDigest>,
 ) -> CoreResult<()> {
@@ -522,8 +603,13 @@ fn copy_file(
             digest.update(&buf[..n]);
         }
         done += n as u64;
-        control.progress(format!("{} of {}", size_label(done), size_label(total)));
-        control.fraction(done as f32 / total.max(1) as f32);
+        let overall = offset.saturating_add(done);
+        control.progress(format!(
+            "{} of {}",
+            size_label(overall),
+            size_label(grand_total)
+        ));
+        control.fraction(overall as f32 / grand_total.max(1) as f32);
     }
     to.sync_all()?;
     if control.is_cancelled() {
@@ -532,7 +618,7 @@ fn copy_file(
             "the copy was cancelled",
         ));
     }
-    if done != total {
+    if done != file_total {
         return Err(CoreError::new(
             ErrorKind::Io,
             "The source disk changed during copying.",

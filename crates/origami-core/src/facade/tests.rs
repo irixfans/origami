@@ -5123,3 +5123,101 @@ fn a_change_of_modules_is_refused_on_the_row_it_is_about() {
     let pane = machine.change_modules(remove).unwrap().unwrap();
     assert_eq!(pane.modules.len(), 2);
 }
+
+#[test]
+fn copying_a_chd_with_a_diff_does_not_silently_leave_changes_behind() {
+    let f = fixture();
+    let chd = f.root.path().join("source.chd");
+    let diff = f.root.path().join("source.chd.diff.chd");
+    let chd_bytes = include_bytes!("../../tests/fixtures/private-disk.chd");
+    let mut diff_bytes = chd_bytes.to_vec();
+    diff_bytes[84] ^= 0xff;
+    std::fs::write(&chd, chd_bytes).unwrap();
+    std::fs::write(&diff, &diff_bytes).unwrap();
+
+    let check = f.core.check_disk_image(&chd, None).unwrap();
+    assert!(check.problem.is_none(), "{:?}", check.problem);
+    assert_eq!(check.bytes, (chd_bytes.len() + diff_bytes.len()) as u64);
+
+    let (key, state) = f.create_with(
+        "copied",
+        SystemDisk::Image {
+            file: chd.clone(),
+            copy: true,
+            overlay: true,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded, "{state:?}");
+    let machine_dir = Path::new(&key);
+    assert_eq!(
+        std::fs::read(machine_dir.join("drives/source.chd")).unwrap(),
+        chd_bytes
+    );
+    assert_eq!(
+        std::fs::read(machine_dir.join("drives/source.chd.diff.chd")).unwrap(),
+        diff_bytes
+    );
+    assert_eq!(std::fs::read(&chd).unwrap(), chd_bytes);
+    assert_eq!(std::fs::read(&diff).unwrap(), diff_bytes);
+
+    let machine = f.core.open_machine(&key).unwrap();
+    let mut second_req = crate::DriveRequest::new(&chd, crate::DriveKind::Disk, at(0, 2));
+    second_req.overlay = true;
+    let second = machine.import_drive(second_req, true).unwrap();
+    assert_eq!(second.wait(Some(WAIT)), OperationState::Succeeded);
+    assert_eq!(
+        std::fs::read(machine_dir.join("drives/source-2.chd.diff.chd")).unwrap(),
+        diff_bytes
+    );
+
+    // An attach failure after copying must clean up both the image and its diff.
+    let occupied = machine
+        .import_drive(
+            crate::DriveRequest::new(&chd, crate::DriveKind::Disk, at(0, 2)),
+            true,
+        )
+        .unwrap();
+    assert!(matches!(
+        occupied.wait(Some(WAIT)),
+        OperationState::Failed(_)
+    ));
+    assert!(!machine_dir.join("drives/source-3.chd").exists());
+    assert!(!machine_dir.join("drives/source-3.chd.diff.chd").exists());
+
+    // A corrupt diff beside the CHD is caught during check_disk_image.
+    std::fs::write(&diff, b"not a chd").unwrap();
+    let bad = f.core.check_disk_image(&chd, None).unwrap();
+    assert!(bad.problem.is_some());
+
+    // Private hosts (Android) refuse copying or repairing a CHD with a sibling diff.
+    std::fs::write(&diff, &diff_bytes).unwrap();
+    let priv_fix = fixture_private();
+    let priv_check = priv_fix.core.check_disk_image(&chd, None).unwrap();
+    assert!(
+        priv_check
+            .problem
+            .as_deref()
+            .is_some_and(|p| p.contains(".diff.chd")),
+        "{:?}",
+        priv_check.problem
+    );
+    let priv_key = priv_fix.create("priv", "fake.1");
+    let priv_machine = priv_fix.core.open_machine(&priv_key).unwrap();
+    let priv_import = priv_machine
+        .import_drive(
+            crate::DriveRequest::new(&chd, crate::DriveKind::Disk, at(0, 2)),
+            true,
+        )
+        .unwrap();
+    assert!(matches!(
+        priv_import.wait(Some(WAIT)),
+        OperationState::Failed(ref err) if err.message.contains(".diff.chd")
+    ));
+    let first_drive = machine.settings().unwrap().drives[0].name.clone();
+    std::fs::remove_file(machine_dir.join("drives/source.chd")).unwrap();
+    let repair = machine.repair_missing_disk(&chd, &first_drive).unwrap();
+    assert!(matches!(
+        repair.wait(Some(WAIT)),
+        OperationState::Failed(ref err) if err.message.contains(".diff.chd")
+    ));
+}

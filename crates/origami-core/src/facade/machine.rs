@@ -1159,16 +1159,29 @@ impl Machine {
                 let mut request = request;
                 let mut copied = None;
                 if copy {
-                    let file = super::disks::copy_into(&request.file, machine.dir.path(), control)?;
-                    request.file = file.clone();
-                    copied = Some(file);
+                    if machine.shared.profile.publish_after_copy
+                        && origami_machine::is_chd(&request.file)
+                        && super::disks::diff_beside_if_present(&request.file)?.is_some()
+                    {
+                        return Err(CoreError::new(
+                            ErrorKind::Unsupported,
+                            super::disks::chd_diff_refusal(&request.file),
+                        ));
+                    }
+                    let files =
+                        super::disks::copy_disk_into(&request.file, machine.dir.path(), control)?;
+                    request.file = files.path.clone();
+                    copied = Some(files);
                 }
                 machine
                     .apply_locked(&[Change::AttachDrive(request)])
                     .map(|_| ())
                     .inspect_err(|_| {
-                        if let Some(file) = &copied {
-                            let _ = std::fs::remove_file(file);
+                        if let Some(files) = &copied {
+                            let _ = std::fs::remove_file(&files.path);
+                            if let Some(diff) = &files.diff {
+                                let _ = std::fs::remove_file(diff);
+                            }
                         }
                     })
             })();

@@ -258,3 +258,35 @@ fn a_tape_must_be_a_tap_image() {
         assert!(detach.status.success(), "{}", stderr(&detach));
     }
 }
+
+#[test]
+fn clone_keeps_a_chd_diff_beside_the_image() {
+    let root = tempfile::tempdir().unwrap();
+    let src = machine(root.path());
+    let drives_dir = src.join("drives");
+    fs::create_dir_all(&drives_dir).unwrap();
+    let image = chd(&drives_dir, "irix.chd", 512);
+    let diff = drives_dir.join("irix.chd.diff.chd");
+    let mut diff_bytes = fs::read(&image).unwrap();
+    diff_bytes[84] ^= 0xff;
+    fs::write(&diff, &diff_bytes).unwrap();
+
+    let out = attach(
+        root.path(),
+        &src,
+        &image,
+        &["--type", "disk", "--target", "1", "--overlay"],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+
+    let dst = root.path().join("cloned");
+    let cloned = run(
+        root.path(),
+        &["clone", src.to_str().unwrap(), dst.to_str().unwrap()],
+    );
+    assert!(cloned.status.success(), "{}", stderr(&cloned));
+    assert_eq!(
+        fs::read(dst.join("drives/irix.chd.diff.chd")).unwrap(),
+        diff_bytes
+    );
+}

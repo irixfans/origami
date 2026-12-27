@@ -731,8 +731,32 @@ impl Core {
         path: &Path,
         machine: Option<&str>,
     ) -> CoreResult<DiskImageCheck> {
-        let bytes = super::disks::regular_size(path)?;
+        let mut bytes = super::disks::regular_size(path)?;
         let is_chd = origami_machine::is_chd(path);
+        let diff = if is_chd {
+            super::disks::diff_beside_if_present(path)?
+        } else {
+            None
+        };
+        let mut problem = is_chd
+            .then(|| {
+                origami_machine::check_chd(path)
+                    .err()
+                    .map(|e| e.to_string())
+            })
+            .flatten();
+        if let Some(diff) = &diff {
+            bytes = bytes.saturating_add(super::disks::regular_size(diff)?);
+            if problem.is_none() {
+                if self.inner.config.profile.publish_after_copy {
+                    problem = Some(super::disks::chd_diff_refusal(path));
+                } else {
+                    problem = origami_machine::check_chd(diff)
+                        .err()
+                        .map(|e| e.to_string());
+                }
+            }
+        }
         let mine = machine.map(|key| self.resolve(key)).transpose()?;
         let mut room = mine.clone().unwrap_or_else(|| self.inner.root());
         while !room.exists() && room.pop() {}
@@ -757,13 +781,7 @@ impl Core {
             is_chd,
             free_bytes,
             used_by,
-            problem: is_chd
-                .then(|| {
-                    origami_machine::check_chd(path)
-                        .err()
-                        .map(|e| e.to_string())
-                })
-                .flatten(),
+            problem,
         })
     }
 
@@ -1574,6 +1592,12 @@ pub(super) fn check_private_disk(
     }
     if format == origami_engine::DiskFormat::Chd {
         origami_machine::check_chd(disk).map_err(CoreError::machine)?;
+        if super::disks::diff_beside_if_present(disk)?.is_some() {
+            return Err(CoreError::new(
+                ErrorKind::Unsupported,
+                super::disks::chd_diff_refusal(disk),
+            ));
+        }
     }
     let mut header = [0u8; 124];
     use std::io::Read;
