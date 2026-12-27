@@ -51,7 +51,7 @@ rm -rf $app; mkdir -p $app/Contents/MacOS $app/Contents/Resources $app/Contents/
 cp $dylib $app/Contents/Frameworks/liborigami_ffi.dylib
 install_name_tool -id @rpath/liborigami_ffi.dylib $app/Contents/Frameworks/liborigami_ffi.dylib
 include=$root/crates/origami-ffi/include
-swiftc -O -swift-version 5 -target $arch-apple-macos14.0 $swift_defines \
+swiftc -O -j$(sysctl -n hw.ncpu) -swift-version 5 -target $arch-apple-macos14.0 $swift_defines \
     -o $app/Contents/MacOS/OrigamiApp \
     -Xcc -fmodule-map-file=$gen/origami_ffiFFI.modulemap \
     -Xcc -fmodule-map-file=$include/module.modulemap -I $include \
