@@ -224,6 +224,27 @@ fn firmware_source(
     }
 }
 
+fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: FirmwareSource) -> bool {
+    engine == "qemu"
+        && build.target == "ia64"
+        && matches!(build.product.as_str(), "altix330" | "altix350")
+        && (build.product != "altix350" || android_machines::altix350_gui_configuration(build))
+        && firmware == FirmwareSource::Downloaded
+        && build
+            .firmware
+            .iter()
+            .any(|image| image.name == "boot-prom" && image.kind == "snprom" && image.required)
+}
+
+fn altix_has_ready_disk(
+    build: &origami_machine::Build,
+    disks: &[origami_machine::ready::Disk],
+) -> bool {
+    disks
+        .iter()
+        .any(|disk| super::ready::fits(disk, (&build.product, &build.processor.id)))
+}
+
 /// The index, among `(id, product)` pairs, of the model New Machine selects:
 /// the Octane2 by its description id, else any Octane2, else the first.
 pub fn default_offering<'a>(offers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
@@ -315,6 +336,15 @@ pub enum SystemDisk {
     /// when it is not cached, then copied into the machine's folder with its
     /// changes kept apart. The cached file is never written.
     Ready { name: String },
+}
+
+fn altix_accepts_system_disk(disk: Option<&SystemDisk>, copy_required: bool) -> bool {
+    match disk {
+        Some(SystemDisk::Ready { .. }) => true,
+        Some(SystemDisk::Image { copy, .. }) => *copy || !copy_required,
+        Some(SystemDisk::Empty { .. }) => false,
+        None => !copy_required,
+    }
 }
 
 fn system_disk_request(file: &Path, overlay: bool) -> crate::DriveRequest {
@@ -525,16 +555,33 @@ impl Core {
     /// The first call may start an engine's program.
     pub fn catalogue(&self) -> CoreResult<Vec<OfferingSummary>> {
         let mut out = Vec::new();
+        let mut ia64_disks = None;
         for index in 0..self.inner.engines.len() {
             let engine = self.inner.engines[index].as_ref();
             let id = engine.info().id;
             let android = self.inner.android_memory.enforces(&id);
             let machines = self.inner.describe(index)?;
-            // New Machine offers Altix 350 with 1 CPU only while CLI keeps all multi-node sizes.
-            let listed = |o: &&origami_machine::Build| {
-                !vocabulary::get().unlisted(&o.product) && (o.product != "altix350" || o.cpus == 1)
-            };
-            for o in machines.builds.iter().filter(listed) {
+            for o in &machines.builds {
+                if (o.target != "ia64" && vocabulary::get().unlisted(&o.product))
+                    || (o.product == "altix350" && o.cpus != 1) {
+                    continue;
+                }
+                let firmware = firmware_source(&self.inner.config.profile, &id, o);
+                if o.target == "ia64" {
+                    if !managed_altix(&id, o, firmware) {
+                        continue;
+                    }
+                    let disks = ia64_disks.get_or_insert_with(|| {
+                        origami_machine::ready::Cache::selected(
+                            self.inner.config.cache_dir.as_deref(),
+                        )
+                        .and_then(|cache| cache.index())
+                        .unwrap_or_default()
+                    });
+                    if !altix_has_ready_disk(o, disks) {
+                        continue;
+                    }
+                }
                 // An engine with no graphics records says so in its own data.
                 let declared = o.engine.get(&id).and_then(|data| data["display"].as_bool());
                 // One configuration the description cannot describe must not hide the rest.
@@ -609,7 +656,7 @@ impl Core {
                     cpus: o.cpus,
                     memory_default_mib,
                     memory_accepted_mib: o.memory.accepted.clone(),
-                    firmware: firmware_source(&self.inner.config.profile, &id, o),
+                    firmware,
                     memory_choices,
                 });
             }
@@ -950,6 +997,35 @@ impl Core {
                 let (index, offering) =
                     inner.find_offering(&request.offering, request.engine.as_deref())?;
                 let engine = inner.engines[index].clone();
+                if offering.target == "ia64" {
+                    let id = engine.info().id;
+                    let firmware = firmware_source(&inner.config.profile, &id, &offering);
+                    if !managed_altix(&id, &offering, firmware) {
+                        return Err(CoreError::new(
+                            ErrorKind::Unsupported,
+                            "Creating this Itanium machine needs a supported Altix 330 or 350 runtime and managed firmware.",
+                        ));
+                    }
+                    if request.boot_prom.is_some() || request.io_prom.is_some() {
+                        return Err(CoreError::new(
+                            ErrorKind::Invalid,
+                            "This Altix uses its managed firmware.",
+                        ));
+                    }
+                    if !altix_accepts_system_disk(
+                        request.system_disk.as_ref(),
+                        inner.config.profile.media_copied_in,
+                    ) {
+                        return Err(CoreError::new(
+                            ErrorKind::Invalid,
+                            if inner.config.profile.media_copied_in {
+                                "Choose a ready-made disk or an image to copy for this Altix."
+                            } else {
+                                "Choose a ready-made disk, an image, or no system disk for this Altix."
+                            },
+                        ));
+                    }
+                }
                 if control.is_cancelled() {
                     return Err(CoreError::new(
                         ErrorKind::Cancelled,
@@ -2039,6 +2115,142 @@ mod name_tests {
             assert_eq!(name_problem(name, false), None, "{name}");
         }
         assert_eq!(name_problem("Console", true), None);
+    }
+}
+
+#[cfg(test)]
+mod altix_tests {
+    use super::*;
+    use origami_engine::fake::FakeEngine;
+
+    fn engine() -> Arc<FakeEngine> {
+        Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut altix = machines.builds[0].clone();
+            altix.id = "altix330.1".parse().unwrap();
+            altix.product = "altix330".into();
+            altix.target = "ia64".into();
+            altix.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            let mut altix350 = altix.clone();
+            altix350.cpus = 1;
+            altix350.id = "altix350.1".parse().unwrap();
+            altix350.product = "altix350".into();
+            machines.builds.extend([altix, altix350]);
+        }))
+    }
+
+    #[test]
+    fn each_altix_needs_managed_firmware_and_its_own_ready_media() {
+        let described = engine().describe().unwrap();
+        for (model, other) in [("altix330", "altix350"), ("altix350", "altix330")] {
+            let mut build = described
+                .builds
+                .iter()
+                .find(|b| b.product == model)
+                .unwrap()
+                .clone();
+            assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            assert!(!managed_altix("qemu", &build, FirmwareSource::UserSupplied));
+            assert!(!managed_altix("iris", &build, FirmwareSource::Downloaded));
+            assert!(!altix_has_ready_disk(&build, &[]));
+
+            let mut disk: origami_machine::ready::Disk =
+                serde_json::from_value(serde_json::json!({
+                    "name": "fixture",
+                    "url": "",
+                    "sha256": "",
+                    "size": 1,
+                    "version": "",
+                    "board": "",
+                    "machines": [other],
+                }))
+                .unwrap();
+            assert!(!altix_has_ready_disk(&build, std::slice::from_ref(&disk)));
+            disk.machines = vec!["altix".into()];
+            assert!(!altix_has_ready_disk(&build, std::slice::from_ref(&disk)));
+            disk.machines = vec![model.to_ascii_uppercase()];
+            assert!(altix_has_ready_disk(&build, &[disk]));
+
+            build.product = "altix3000".into();
+            assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            build.product = model.into();
+            build.target = "mips64".into();
+            assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            build.target = "ia64".into();
+            build.firmware.clear();
+            assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+        }
+    }
+
+    #[test]
+    fn altix_system_disk_choices_follow_the_host_copy_rules() {
+        let ready = SystemDisk::Ready {
+            name: "fixture".into(),
+        };
+        let empty = SystemDisk::Empty { gb: 8 };
+        let image = |copy| SystemDisk::Image {
+            file: "fixture.img".into(),
+            copy,
+            overlay: false,
+        };
+        for copy_required in [false, true] {
+            assert!(altix_accepts_system_disk(Some(&ready), copy_required));
+            assert!(altix_accepts_system_disk(Some(&image(true)), copy_required));
+            assert!(!altix_accepts_system_disk(Some(&empty), copy_required));
+            assert_eq!(
+                altix_accepts_system_disk(Some(&image(false)), copy_required),
+                !copy_required
+            );
+            assert_eq!(
+                altix_accepts_system_disk(None, copy_required),
+                !copy_required
+            );
+        }
+    }
+
+    #[test]
+    fn an_altix_without_managed_firmware_is_hidden_and_create_leaves_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("library");
+        let cache = temp.path().join("cache");
+        let mut config = Config::new(&library);
+        config.cache_dir = Some(cache.clone());
+        let core = Core::new(config, vec![engine()], None).unwrap();
+        let catalogue = core.catalogue().unwrap();
+        assert!(!catalogue.is_empty());
+        assert!(catalogue
+            .iter()
+            .all(|o| !matches!(o.product.as_str(), "altix330" | "altix350")));
+        let local_prom = temp.path().join("synthetic.bin");
+        std::fs::write(&local_prom, vec![0x5a; 6 * 1024 * 1024]).unwrap();
+        for model in ["altix330", "altix350"] {
+            let operation = core
+                .create_machine(CreateRequest {
+                    name: model.into(),
+                    boot_prom: Some(local_prom.clone()),
+                    engine: Some("qemu".into()),
+                    offering: format!("{model}.1"),
+                    system_disk: Some(SystemDisk::Ready {
+                        name: "fixture".into(),
+                    }),
+                    ..Default::default()
+                })
+                .unwrap();
+            let super::super::OperationState::Failed(error) =
+                operation.wait(Some(std::time::Duration::from_secs(5)))
+            else {
+                panic!("creation did not fail for a missing prerequisite");
+            };
+            assert_eq!(error.kind, ErrorKind::Unsupported);
+            assert!(error.to_string().contains("managed firmware"), "{error}");
+            assert!(!library.join(model).exists());
+        }
+        assert!(!cache.exists());
     }
 }
 

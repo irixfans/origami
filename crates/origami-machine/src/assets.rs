@@ -221,23 +221,28 @@ mod tests {
     }
 
     #[test]
-    fn explicit_prom_cache_checks_bytes_and_keeps_roots_separate() {
+    fn synthetic_snprom_cache_checks_copied_bytes_and_keeps_roots_separate() {
         let a = tempfile::tempdir().unwrap();
         let b = tempfile::tempdir().unwrap();
-        let bytes = b"synthetic firmware";
+        let source = b.path().join("synthetic.bin");
+        let mut bytes = vec![0x5a; 6 * 1024 * 1024];
         let prom = Prom {
-            kind: "test".into(),
-            path: "x/test.bin".into(),
+            kind: "snprom".into(),
+            path: "shub1snprom.bin".into(),
             size: bytes.len() as u64,
-            sha256: crate::sha256_hex(bytes),
+            sha256: crate::sha256_hex(&bytes),
             version: String::new(),
         };
         let folder = a.path().join("proms").join(&prom.sha256);
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("test.bin"), bytes).unwrap();
-        assert!(cached_prom(a.path(), &prom).unwrap().is_some());
+        let cached = folder.join("shub1snprom.bin");
+        std::fs::write(&source, &bytes).unwrap();
+        std::fs::copy(&source, &cached).unwrap();
+        assert_eq!(cached_prom(a.path(), &prom).unwrap(), Some(cached.clone()));
         assert!(cached_prom(b.path(), &prom).unwrap().is_none());
-        std::fs::write(folder.join("test.bin"), b"synthetic firmwarE").unwrap();
+        bytes[0] ^= 1;
+        std::fs::write(&source, &bytes).unwrap();
+        std::fs::copy(&source, &cached).unwrap();
         assert!(cached_prom(a.path(), &prom).unwrap().is_none());
     }
 

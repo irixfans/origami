@@ -768,9 +768,14 @@ uses, which need not be the first one listed.
 
 An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
-connects `l1` to a socket of yours: then you have to send it. Origami's packages do
-not include QEMU's program for the Altix and Prism, `qemu-system-ia64`. To run one,
-build QEMU yourself and name its build directory in `ORIGAMI_QEMU`.
+connects `l1` to a socket of yours: then you have to send it. New Machine lists
+the Altix 330 and Altix 350 when the app has a compatible Itanium QEMU runtime,
+managed firmware, and a ready-made disk for the selected model. On desktop,
+you can choose that disk, import an image, or choose No Disk. On Android,
+the runtime needs to work through the app's private launcher, the offering
+needs to be approved for that host, and you must choose a ready-made disk
+or copy in a compatible image. For other IA64 configurations, point `ORIGAMI_QEMU`
+at a compatible build and use the command line.
 
 A Fuel whose PROM has `console=d` set talks on IOC3 port A. Choose the line
 while the machine is stopped:

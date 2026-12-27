@@ -45,10 +45,24 @@ pub fn requires_local_prom(engine: &str) -> bool {
         .contains(&engine)
 }
 
+pub(super) fn altix350_gui_configuration(build: &origami_machine::Build) -> bool {
+    build.target == "ia64"
+        && build.id.product == "altix350"
+        && build.id.population == [1]
+        && build.id.processor.is_none()
+        && build.id.modules.is_empty()
+        && build.cpus == 1
+}
+
 pub(super) fn launch_problem(
     engine: &dyn origami_engine::Engine,
     build: &origami_machine::Build,
 ) -> Option<String> {
+    if build.product == "altix350"
+        && (engine.info().id != "qemu" || !altix350_gui_configuration(build))
+    {
+        return Some(AndroidError::ThisMachineIsntSupportedOnAndroid.text().into());
+    }
     engine.private_launch_problem(build)
 }
 
