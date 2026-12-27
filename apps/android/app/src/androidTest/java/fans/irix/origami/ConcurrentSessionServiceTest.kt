@@ -307,14 +307,12 @@ class ConcurrentSessionServiceTest {
         val wake = OrigamiEvent(key, listOf(OrigamiEventKind.STATE, OrigamiEventKind.DISPLAY))
         val name = core(binder) { it.openMachine(key).use { machine -> machine.name() } }
         activity.onActivity {
-            fun messages(): Int {
-                var count = 0
-                Looper.getMainLooper().dump({ if (it.startsWith("  Message ")) count++ }, "")
-                return count
+            fun messages(): List<String> = buildList {
+                Looper.getMainLooper().dump({ if (it.startsWith("  Message ")) add(it.trim()) }, "")
             }
-            val initial = messages()
+            val initial = messages().size
             Handler(Looper.getMainLooper()).post {}
-            val before = messages()
+            val before = messages().size
             assertTrue("main queue dump missed a posted callback", before > initial)
 
             for (batch in 1..32) {
@@ -322,8 +320,10 @@ class ConcurrentSessionServiceTest {
                     observer.onEvent(wake)
                     core(binder) { Unit }
                 }
-                val growth = messages() - before
-                assertTrue("$growth main callbacks queued during unchanged inspections", growth <= 12)
+                val queued = messages()
+                val growth = queued.size - before
+                assertTrue("$growth main callbacks queued during unchanged inspections by batch $batch:\n" +
+                    queued.joinToString("\n"), growth <= 12)
             }
             core(binder) { it.openMachine(key).use { machine -> machine.control(OrigamiControl.PAUSE) } }
             observer.onEvent(wake)
