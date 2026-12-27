@@ -2477,24 +2477,26 @@ fn new_machine_dialog(
     };
     let apply_disk_options = {
         let (radios, disk_words) = (radios.clone(), disk_words.clone());
-        Rc::new(move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
-            let options = origami_core::facade::disk_options_for_machine(
-                ready_available,
-                &offering.product,
-                offering.runs_irix,
-                origami_core::facade::Platform::Linux,
-            );
-            for (choice, row, _) in &radios {
-                if let Some(option) = options.iter().find(|option| option.choice == *choice) {
-                    row.set_title(&option.title);
-                    row.set_subtitle(&option.caption);
-                    row.set_visible(*choice != DiskChoice::Ready || ready_available);
-                } else {
-                    row.set_visible(false);
+        Rc::new(
+            move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
+                let options = origami_core::facade::disk_options_for_machine(
+                    ready_available,
+                    &offering.product,
+                    offering.runs_irix,
+                    origami_core::facade::Platform::Linux,
+                );
+                for (choice, row, _) in &radios {
+                    if let Some(option) = options.iter().find(|option| option.choice == *choice) {
+                        row.set_title(&option.title);
+                        row.set_subtitle(&option.caption);
+                        row.set_visible(*choice != DiskChoice::Ready || ready_available);
+                    } else {
+                        row.set_visible(false);
+                    }
                 }
-            }
-            *disk_words.borrow_mut() = options;
-        })
+                *disk_words.borrow_mut() = options;
+            },
+        )
     };
     {
         let (form, parent) = (form.clone(), parent.clone());
@@ -2509,14 +2511,7 @@ fn new_machine_dialog(
             ready_disks.clone(),
             asked.clone(),
         );
-        let (
-            release,
-            radios,
-            choice,
-            touched,
-            ready_chosen,
-            ready,
-        ) = (
+        let (release, radios, choice, touched, ready_chosen, ready) = (
             release.clone(),
             radios.clone(),
             choice.clone(),
@@ -2551,16 +2546,7 @@ fn new_machine_dialog(
             disk_space.set_visible(false);
             login_hint.set_visible(false);
             ready();
-            let (
-                asked,
-                ready_disks,
-                release,
-                radios,
-                choice,
-                touched,
-                ready_chosen,
-                ready,
-            ) = (
+            let (asked, ready_disks, release, radios, choice, touched, ready_chosen, ready) = (
                 asked.clone(),
                 ready_disks.clone(),
                 release.clone(),
