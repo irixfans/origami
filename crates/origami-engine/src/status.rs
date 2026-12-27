@@ -103,6 +103,9 @@ pub fn stage(f: &Facts) -> Reason {
     }
 }
 
+/// The display transport has connected and is waiting for its first region.
+pub const NO_DISPLAY_REGION: &str = "connected, but QEMU has passed no display REGION yet";
+
 /// A sentence for the view's status line.
 pub fn reason(f: &Facts) -> String {
     let stage = stage(f);
@@ -121,7 +124,7 @@ pub fn reason(f: &Facts) -> String {
             None => "display socket not connected".to_string(),
         },
         Reason::NoWelcome => "connected to the display socket, waiting for QEMU's first message".to_string(),
-        Reason::NoRegion => "connected, but QEMU has passed no display REGION yet".to_string(),
+        Reason::NoRegion => NO_DISPLAY_REGION.to_string(),
         Reason::NoPicture => format!(
             "connected with {} region{}, but the guest has set no video mode (is its console serial? see the Serial view)",
             f.link.regions,

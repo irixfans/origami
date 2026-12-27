@@ -2305,6 +2305,10 @@ impl MachineInner {
         let resets = session.as_ref().map_or(0, |session| session.resets())
             + self.asked_resets.load(Ordering::Acquire);
         let (connected, down_reason, total) = self.console.status();
+        let (product, has_display) = {
+            let model = self.model.lock().unwrap();
+            (model.product.clone(), model.has_display())
+        };
         let (state, reason) = match (phase, &facts) {
             (Phase::Starting, _) => (MachineState::Starting, STARTING.to_string()),
             (Phase::Stopping, _) => (MachineState::Stopping, STOPPING.to_string()),
@@ -2314,17 +2318,19 @@ impl MachineInner {
                     .as_ref()
                     .filter(|frames| !frames.heads().iter().any(|h| h.active))
                     .and_then(|frames| frames.why_blank());
-                let reason = match blank {
+                let reason = match blank.as_deref() {
+                    None | Some(origami_engine::status::NO_DISPLAY_REGION)
+                        if (blank.is_none() || !has_display)
+                            && connected
+                            && start_error.is_none()
+                            && self.stage.lock().unwrap().efi_shell_for((serial, resets)) =>
+                    {
+                        WAITING_AT_EFI.into()
+                    }
                     Some(why) => format!(
                         "The machine is running, with no picture: {}.",
                         why.trim_end_matches('.')
                     ),
-                    None if connected
-                        && start_error.is_none()
-                        && self.stage.lock().unwrap().efi_shell_for((serial, resets)) =>
-                    {
-                        WAITING_AT_EFI.into()
-                    }
                     None => RUNNING.to_string(),
                 };
                 (MachineState::Running, reason)
@@ -2354,10 +2360,6 @@ impl MachineInner {
             // A picture of a run that has ended is of no use to a view of the next one.
             self.kept.lock().unwrap().clear();
         }
-        let (product, has_display) = {
-            let model = self.model.lock().unwrap();
-            (model.product.clone(), model.has_display())
-        };
         let heads = frames
             .as_ref()
             .map_or_else(Vec::new, |frames| head_views(&**frames));

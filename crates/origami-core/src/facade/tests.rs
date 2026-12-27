@@ -120,6 +120,22 @@ impl Fixture {
 #[test]
 fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
     use origami_engine::Engine;
+
+    struct NoRegion(String);
+    impl origami_engine::FrameSource for NoRegion {
+        fn heads(&self) -> Vec<origami_engine::HeadInfo> {
+            Vec::new()
+        }
+
+        fn take_frame(&self, _: usize, _: &mut Vec<u8>) -> Option<Frame> {
+            None
+        }
+
+        fn why_blank(&self) -> Option<String> {
+            Some(self.0.clone())
+        }
+    }
+
     for product in ["altix330", "altix350"] {
         let root = tempfile::tempdir().unwrap();
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
@@ -154,6 +170,10 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
         let machine = core.start_machine(product).unwrap();
         let session = engine.session_in(&dir).unwrap();
+        let no_region = origami_engine::status::NO_DISPLAY_REGION;
+        machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
+        assert!(!machine.view().has_display);
+        assert!(machine.view().reason.contains(no_region));
         let see = |line: &str, waiting: bool| {
             session.say(line);
             let deadline = std::time::Instant::now() + WAIT;
@@ -184,9 +204,13 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         see("\r\nEFI Shell version 2.31\r\n", false);
         see("ELILO boot: ", false);
         see("\r\nShell> ", true);
+        let protocol_error = format!("{no_region}; the display connection failed: closed");
+        machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(protocol_error.clone())));
+        assert!(machine.view().reason.contains(&protocol_error));
+        machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
         session.reset_guest();
         machine.inner.stage_step();
-        assert!(machine.view().note().is_none());
+        assert!(machine.view().reason.contains(no_region));
         see("\r\n\x1b[0m", false);
         see("fs12:\\EFI\\BOOT> ", true);
         see("\r\nLoading Linux kernel...\r\n", false);
