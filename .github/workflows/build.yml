@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# On main, one build runs and only the newest push waits behind it. Other runs never wait for each other.
+concurrency:
+  group: build-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   build:
     if: github.server_url == 'https://github.com'
