@@ -497,6 +497,26 @@ pub fn start_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_in
     if !m.state.get().startable() {
         return;
     }
+    if m.machine.start_problem().is_none() {
+        if let Some(alert) = m.machine.start_memory_alert() {
+            if let Some(win) = app.windows.borrow().first().map(|w| w.win.clone()) {
+                let (app_confirm, m) = (app.clone(), m.clone());
+                let engine = engine.map(str::to_owned);
+                let stand_ins = stand_ins.to_vec();
+                alerts::confirm(app, &win, alert, move || {
+                    launch_on(&app_confirm, &m, engine.as_deref(), &stand_ins);
+                });
+                return;
+            }
+        }
+    }
+    launch_on(app, m, engine, stand_ins);
+}
+
+fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: &[String]) {
+    if !m.state.get().startable() {
+        return;
+    }
     m.left_running.set(false);
     m.stop_requested.set(false);
     m.start_failed.set(false);

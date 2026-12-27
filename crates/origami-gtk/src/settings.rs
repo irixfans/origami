@@ -51,6 +51,7 @@ fn group(title: &str, rows: Vec<adw::ActionRow>) -> adw::PreferencesGroup {
 struct Loaded {
     file: origami_machine::MachineFile,
     memory: Vec<u32>,
+    memory_choices: Vec<origami_core::facade::MemoryChoice>,
     cpus: Vec<u32>,
     console_port: String,
     console_ports: Vec<origami_core::facade::ConsolePortSetting>,
@@ -73,6 +74,7 @@ fn load(machine: &origami_core::facade::Machine, dir: &std::path::Path) -> Resul
     let file = origami_machine::read_machine(dir).map_err(|e| e.to_string())?;
     Ok(Loaded {
         memory: settings.memory_allowed_mib,
+        memory_choices: settings.memory_choices,
         cpus: settings.cpus_per_node_allowed,
         console_port: settings.console_port,
         console_ports: settings.console_ports,
@@ -598,6 +600,15 @@ fn build_machine_dialog(
                 });
             }
             g.add(&mem);
+            let memory_choice = l.memory_choices.iter().find(|c| c.mib == current);
+            if let Some(note) =
+                memory_choice.and_then(|c| c.warning.as_deref().or(c.problem.as_deref()))
+            {
+                let row = adw::ActionRow::builder().title(note).title_lines(0).build();
+                row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+                row.set_widget_name("settings.memory-warning");
+                g.add(&row);
+            }
             let nodes = f.machine.boards().count();
             if nodes > 1 {
                 g.add(&value_row(UiString::Nodes.text(), &nodes.to_string()));
