@@ -2141,8 +2141,10 @@ impl MachineInner {
                 format!("the change was saved, but the machine could not be reloaded ({error}); open it again"),
             )
         };
-        let loaded = crate::open(&*engine, dir).map_err(stale)?;
-        let mut model = model::Machine::from_file(&loaded.machines, &loaded.file).map_err(stale)?;
+        let file = origami_machine::read_machine(dir).map_err(stale)?;
+        super::core::check_app_machine(&file)?;
+        let machines = crate::check(&*engine, dir, &file).map_err(stale)?;
+        let mut model = model::Machine::from_file(&machines, &file).map_err(stale)?;
         model.engine.id = engine.info().id;
         *self.model.lock().unwrap() = model;
         self.refresh_can_shut_down();
@@ -2626,6 +2628,7 @@ impl MachineInner {
     }
 
     fn launch(self: &Arc<Self>, control: &OpControl) -> CoreResult<()> {
+        super::core::read_app_machine(self.dir.path())?;
         let engine_id = self.engine().info().id;
         let android_policy = self.shared.android_memory.enforces(&engine_id);
         // A convenience setting must not keep the machine from starting.
@@ -2642,8 +2645,7 @@ impl MachineInner {
                 )
                 .map_err(CoreError::machine)?;
                 self.reconcile_start_media()?;
-                let file =
-                    origami_machine::read_machine(self.dir.path()).map_err(CoreError::machine)?;
+                let file = super::core::read_app_machine(self.dir.path())?;
                 if file.engine.id != engine_id {
                     return Err(CoreError::new(
                         ErrorKind::Invalid,

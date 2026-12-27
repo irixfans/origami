@@ -1456,13 +1456,7 @@ impl Core {
                 ),
             ));
         }
-        let file = origami_machine::read_machine(&path).map_err(CoreError::machine)?;
-        if file.engine.has_developer_options() {
-            return Err(CoreError::new(
-                ErrorKind::Unsupported,
-                "This machine uses developer options. Open it with the Origami command line.",
-            ));
-        }
+        let file = read_app_machine(&path)?;
         let (index, mut machine_model) = self.inner.model_of(&file)?;
         let engine = self.inner.engines[index].clone();
         machine_model.engine.id = engine.info().id;
@@ -1601,6 +1595,22 @@ fn being_changed(name: &str) -> CoreError {
         ErrorKind::Busy,
         format!("{name} is being changed. Try again when that is finished."),
     )
+}
+
+pub(super) fn read_app_machine(dir: &Path) -> CoreResult<origami_machine::MachineFile> {
+    let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
+    check_app_machine(&file)?;
+    Ok(file)
+}
+
+pub(super) fn check_app_machine(file: &origami_machine::MachineFile) -> CoreResult<()> {
+    if file.engine.has_developer_options() {
+        return Err(CoreError::new(
+            ErrorKind::Unsupported,
+            "This machine uses developer options. Open it with the Origami command line.",
+        ));
+    }
+    Ok(())
 }
 
 /// Another process's runner holds the lock and has a run record; an edit

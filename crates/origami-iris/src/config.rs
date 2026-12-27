@@ -47,6 +47,9 @@ fn check_mode(build: &Build, file: &MachineFile, private: bool) -> Result<()> {
     let iris = Iris::built_in();
     let model = iris.model(build)?;
     if private {
+        if file.engine.has_developer_options() {
+            return Err("private runner does not allow developer options".into());
+        }
         check_private_console(build, &model)?;
     }
     if private
@@ -530,6 +533,10 @@ mod tests {
         let config: toml::Table =
             toml::from_str(&text(&build, &file, &Host::default()).unwrap()).unwrap();
         assert_eq!(config["graphics"]["raster"].as_str(), Some("wgpu"));
+        assert!(check_private(&build, &file)
+            .unwrap_err()
+            .to_string()
+            .contains("does not allow developer options"));
     }
 
     #[test]

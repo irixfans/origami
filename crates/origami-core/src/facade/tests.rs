@@ -226,6 +226,7 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
 fn gui_refuses_a_developer_catalogue_before_opening_the_machine() {
     let f = fixture();
     let key = f.create("developer", "fake.1");
+    let already_open = f.core.open_machine(&key).unwrap();
     let dir = Path::new(&key);
     let mut file = origami_machine::read_machine(dir).unwrap();
     let developer = origami_machine::model::DeveloperOptions {
@@ -237,7 +238,17 @@ fn gui_refuses_a_developer_catalogue_before_opening_the_machine() {
         toml::Value::try_from(developer).unwrap(),
     );
     origami_machine::write_machine(dir, &file).unwrap();
-    let error = f.core.open_machine(&key).err().unwrap();
+    let start = already_open.start().unwrap();
+    let OperationState::Failed(error) = start.wait(Some(WAIT)) else {
+        panic!("an already opened machine started with developer settings");
+    };
+    assert_eq!(error.kind, ErrorKind::Unsupported);
+
+    let fresh = fixture();
+    let error = match fresh.core.open_machine(&key) {
+        Ok(_) => panic!("the app reopened a machine with developer settings"),
+        Err(error) => error,
+    };
     assert!(
         error
             .to_string()

@@ -19,22 +19,19 @@ fn create<'a>(dir: &'a str, prom: &'a str, options: &[&'a str]) -> Vec<&'a str> 
 #[cfg(unix)]
 #[test]
 fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
-    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
     let bundled = support::fake_runtime(root).join("qemu-system-mips64");
     let custom = support::fake_runtime(&root.join("developer"));
     let wrapper = custom.join("qemu-system-mips64");
     std::fs::remove_file(&wrapper).unwrap();
-    std::fs::write(
+    support::script(
         &wrapper,
-        format!(
-            "#!/bin/sh\nORIGAMI_FAKE=\"schema-5,onyx350-display=dg5-2-tvo${{ORIGAMI_TEST_REFUSAL:-}}\" exec {} \"$@\"\n",
+        &format!(
+            "ORIGAMI_FAKE=\"schema-5,onyx350-display=dg5-2-tvo${{ORIGAMI_TEST_REFUSAL:-}}\" exec {} \"$@\"\n",
             origami_machine::shell_quote(bundled.to_str().unwrap()),
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let prom = support::synthetic_prom(root);
     let machine = root.join("tvo");
@@ -98,7 +95,7 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
     assert_eq!(file.pipe[0].settings["display"], "dg5-2-tvo");
     assert_eq!(
         file.engine.developer().unwrap().unwrap().qemu_catalogue,
-        Some(custom.clone())
+        Some(dunce::canonicalize(&custom).unwrap())
     );
     let summary = ok(
         root,
