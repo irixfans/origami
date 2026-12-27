@@ -626,21 +626,31 @@ impl EphemeralDir {
                 #[cfg(not(unix))]
                 fs::create_dir(path.join(sub))?;
             }
-            let mut lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), true)?;
-            lock.lock_shared()?;
-            lock.write_all(marker.as_bytes())?;
-            // NFS may otherwise keep the name back until the file is closed.
-            lock.sync_all()?;
             let id = session_id(&path)?;
+            let path = dunce::canonicalize(&path)?;
+            // Write the marker before locking and publish it with the lock held.
+            let mut lease = tempfile::NamedTempFile::new_in(&path)?;
+            lease.write_all(marker.as_bytes())?;
+            lease.as_file().sync_all()?;
+            lease.as_file().lock_shared()?;
+            let lock = lease
+                .persist_noclobber(path.join(EPHEMERAL_LOCK))
+                .map_err(|error| error.error)?;
             Ok(Self {
-                path: dunce::canonicalize(&path)?,
+                path,
                 id,
                 lock: Some(lock),
                 cleanup: true,
             })
         })();
-        if setup.is_err() {
-            let _ = fs::remove_dir_all(&path);
+        if setup.is_err()
+            && fs::symlink_metadata(path.join(EPHEMERAL_LOCK))
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        {
+            for sub in ["state", "logs"] {
+                let _ = fs::remove_dir(path.join(sub));
+            }
+            let _ = fs::remove_dir(&path);
         }
         setup
     }
