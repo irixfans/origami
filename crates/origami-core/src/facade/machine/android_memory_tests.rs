@@ -939,14 +939,15 @@ fn the_android_profile_creates_a_non_irix_machine_with_an_empty_disk() {
     config.profile.memory_admission = false;
     let core = Core::new(
         config,
-        vec![Arc::new(QemuTestEngine::with_engine("qemu", "altix350"))],
+        // Use a listed non-IRIX product because Altix presets remain unlisted for New Machine.
+        vec![Arc::new(QemuTestEngine::with_engine("qemu", "magnum"))],
         None,
     )
     .unwrap();
     let check = core
         .check_new_machine(&NewMachineForm {
-            offering: Some(("altix350.1".into(), "qemu".into())),
-            name: "altix".into(),
+            offering: Some(("magnum.1".into(), "qemu".into())),
+            name: "magnum".into(),
             memory_mib: Some(64),
             disk: DiskChoice::Empty,
             ready_chosen: false,
@@ -966,8 +967,8 @@ fn the_android_profile_creates_a_non_irix_machine_with_an_empty_disk() {
     std::fs::write(&prom, [0u8; 16]).unwrap();
     let created = core
         .create_machine(CreateRequest {
-            name: "altix".into(),
-            offering: "altix350.1".into(),
+            name: "magnum".into(),
+            offering: "magnum.1".into(),
             memory_per_node_mib: Some(64),
             boot_prom: Some(prom),
             system_disk: Some(SystemDisk::Empty { gb: 1 }),

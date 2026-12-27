@@ -1075,24 +1075,33 @@ fn moving_the_subnet_or_the_network_returns_the_lease_advice() {
     assert!(error.to_string().contains("private"), "{error}");
 }
 
-fn altix_core(root: &Path, user_firmware: bool) -> (Core, Arc<FakeEngine>) {
-    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+fn non_irix_core(
+    root: &Path,
+    engine_id: &'static str,
+    product: &str,
+    user_firmware: bool,
+) -> (Core, Arc<FakeEngine>) {
+    let engine = Arc::new(FakeEngine::second(engine_id, |machines| {
         for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
-            m.name = "altix350".into();
+            m.name = product.into();
         }
         for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
-            b.product = "altix350".into();
-            b.id.product = "altix350".into();
+            b.product = product.into();
+            b.id.product = product.into();
         }
     }));
     let mut config = Config::new(root);
     if user_firmware {
-        config.profile.user_firmware_engines = &["altix"];
+        config.profile.user_firmware_engines = &["altix", "magnum"];
     }
     (
         Core::new(config, vec![engine.clone()], None).unwrap(),
         engine,
     )
+}
+
+fn altix_core(root: &Path, user_firmware: bool) -> (Core, Arc<FakeEngine>) {
+    non_irix_core(root, "altix", "altix350", user_firmware)
 }
 
 #[test]
@@ -1131,9 +1140,10 @@ fn moving_a_non_irix_machine_gives_generic_network_restart_advice() {
 #[test]
 fn non_irix_new_machine_offers_empty_disk_checks_firmware_and_creates_disk() {
     let root = tempfile::tempdir().unwrap();
-    let (core, _) = altix_core(root.path(), true);
+    // Use a listed non-IRIX product because Altix presets remain unlisted for New Machine.
+    let (core, _) = non_irix_core(root.path(), "magnum", "magnum", true);
     let mut form = NewMachineForm {
-        offering: Some(("altix350.1".into(), "altix".into())),
+        offering: Some(("magnum.1".into(), "magnum".into())),
         name: "linuxbox".into(),
         memory_mib: Some(128),
         disk: DiskChoice::Empty,
@@ -1179,7 +1189,7 @@ fn non_irix_new_machine_offers_empty_disk_checks_firmware_and_creates_disk() {
     let op = core
         .create_machine(CreateRequest {
             name: "linuxbox".into(),
-            offering: "altix350.1".into(),
+            offering: "magnum.1".into(),
             boot_prom: Some(prom),
             system_disk: Some(SystemDisk::Empty { gb: 1 }),
             ..Default::default()
