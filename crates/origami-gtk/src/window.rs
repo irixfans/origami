@@ -1546,6 +1546,7 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
             }
         }
         ("machine.install-irix", Some(m)) => crate::install::open(app, &w.win, &m),
+        ("machine.eject-cd", Some(m)) => eject_cd(app, w, &m),
         ("view.console", Some(m)) => {
             // An open Console window is brought forward instead of swapping the stage.
             let surface = m.stage_view.borrow().surface;
@@ -1606,6 +1607,46 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
         ("app.quit", _) => app::request_quit(app),
         _ => {}
     }
+}
+
+fn eject_cd(app: &Rc<App>, w: &Rc<Win>, m: &Rc<MachineUi>) {
+    if m.busy.replace(true) {
+        return;
+    }
+    refresh(app);
+    let (app, w, m) = (app.clone(), w.clone(), m.clone());
+    let machine = m.machine.clone();
+    glib::spawn_future_local(async move {
+        let result = gio::spawn_blocking(move || {
+            let cd = machine.cd_change()?;
+            let drive = cd.drive.filter(|_| cd.can_eject).ok_or_else(|| {
+                CoreError::new(
+                    ErrorKind::Invalid,
+                    cd.problem.map_or_else(
+                        || UiString::ThisMachineHasNoCdDrive.text().into(),
+                        |problem| problem.message,
+                    ),
+                )
+            })?;
+            machine.change_media(&drive, None)?;
+            Ok::<_, CoreError>(drive)
+        })
+        .await;
+        m.busy.set(false);
+        match result {
+            Ok(Ok(drive)) => {
+                if m.state.get().is_up() {
+                    m.media.borrow_mut().insert(drive, None);
+                }
+                toast_in(&w, &ToastKind::DiscEjected, || {});
+            }
+            Ok(Err(error)) => w.toasts.add_toast(new_toast(&error.message)),
+            Err(_) => w
+                .toasts
+                .add_toast(new_toast("The CD could not be ejected.")),
+        }
+        refresh(&app);
+    });
 }
 
 /// Change the library window's selection by a shortcut, keeping the keyboard where it was:
@@ -1828,12 +1869,11 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     let running = matches!(st, Some(State::Running | State::NoPicture));
     let selected = m.is_some() || w.list.selected_row().is_some();
     if m.as_ref().is_some_and(|m| m.busy.get())
-        && matches!(id, "machine.pause" | "machine.resume" | "machine.reset")
+        && matches!(
+            id,
+            "machine.pause" | "machine.resume" | "machine.reset" | "machine.eject-cd"
+        )
     {
-        return false;
-    }
-    // Not built yet: the Eject CD command.
-    if id == "machine.eject-cd" {
         return false;
     }
     // The core's commands say when they apply, with the library's selection
