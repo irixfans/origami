@@ -450,6 +450,37 @@ pub(crate) fn chd_diff_refusal(path: &Path) -> String {
     format!("{name}.diff.chd holds saved changes beside {name}. Fold them into {name} first.")
 }
 
+#[cfg(unix)]
+pub(crate) fn allows_private_ready_media(library: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    let Some(anchor) = library.ancestors().find(|path| path.is_dir()) else {
+        return false;
+    };
+    let Ok(meta) = std::fs::symlink_metadata(anchor) else {
+        return false;
+    };
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o722 != 0o700 {
+        return false;
+    }
+    // An owned private ancestor already keeps this library out of shared access.
+    anchor.canonicalize().is_ok_and(|path| {
+        path.ancestors().any(|ancestor| {
+            std::fs::symlink_metadata(ancestor)
+                .is_ok_and(|meta| meta.is_dir() && meta.uid() == uid && meta.mode() & 0o077 == 0)
+        })
+    })
+}
+
+#[cfg(unix)]
+enum Receipt {
+    None,
+    Required,
+    Optional,
+}
+
 /// Copy `src` to a new file in `dir/drives`, reporting progress and stopping
 /// when cancelled. A failed or cancelled copy leaves no file behind.
 pub(crate) fn copy_into(src: &Path, dir: &Path, control: &Control) -> CoreResult<PathBuf> {
@@ -461,7 +492,8 @@ pub(crate) fn copy_disk_into(src: &Path, dir: &Path, control: &Control) -> CoreR
         src,
         dir,
         control,
-        false,
+        #[cfg(unix)]
+        Receipt::None,
         #[cfg(unix)]
         None,
     )
@@ -479,7 +511,28 @@ pub(crate) fn copy_private_disk(
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(dir.join("drives"), std::fs::Permissions::from_mode(0o700))?;
     }
-    copy_into_inner(src, dir, control, managed, expected_sha256).map(|copied| copied.path)
+    let receipt = if managed {
+        Receipt::Required
+    } else {
+        Receipt::None
+    };
+    copy_into_inner(src, dir, control, receipt, expected_sha256).map(|copied| copied.path)
+}
+
+#[cfg(unix)]
+pub(crate) fn copy_ready_chd(
+    src: &Path,
+    dir: &Path,
+    control: &Control,
+    expected_sha256: &str,
+    private_media: bool,
+) -> CoreResult<PathBuf> {
+    let receipt = if private_media {
+        Receipt::Optional
+    } else {
+        Receipt::None
+    };
+    copy_into_inner(src, dir, control, receipt, Some(expected_sha256)).map(|copied| copied.path)
 }
 
 fn open_dest(path: &Path, managed: bool) -> CoreResult<std::fs::File> {
@@ -498,9 +551,13 @@ fn copy_into_inner(
     src: &Path,
     dir: &Path,
     control: &Control,
-    managed: bool,
+    #[cfg(unix)] receipt: Receipt,
     #[cfg(unix)] expected_sha256: Option<&str>,
 ) -> CoreResult<CopiedDisk> {
+    #[cfg(unix)]
+    let managed = !matches!(receipt, Receipt::None);
+    #[cfg(not(unix))]
+    let managed = false;
     let src_bytes = regular_size(src)?;
     let diff_src = if origami_machine::is_chd(src) {
         diff_beside_if_present(src)?
@@ -569,8 +626,12 @@ fn copy_into_inner(
                     "The downloaded disk is damaged. Remove it in Preferences under Storage, then try again.",
                 ));
             }
-            if managed {
-                digest.finish(dir, &dest, &to).map_err(CoreError::machine)?;
+            match receipt {
+                Receipt::None => {}
+                Receipt::Required => digest.finish(dir, &dest, &to).map_err(CoreError::machine)?,
+                Receipt::Optional => {
+                    let _ = digest.finish(dir, &dest, &to);
+                }
             }
         }
         if let (Some(diff_src), Some(diff_total)) = (diff_src.as_deref(), diff_bytes) {

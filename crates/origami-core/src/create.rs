@@ -168,7 +168,16 @@ pub(crate) fn create_from(
     spec: &MachineSpec,
     preset_offer: &Build,
 ) -> Result<Report> {
-    create_from_inner(engine, machines, spec, preset_offer, false)
+    create_from_inner(engine, machines, spec, preset_offer, false, false)
+}
+
+pub(crate) fn create_from_with_private_media(
+    engine: &dyn Engine,
+    machines: &origami_machine::Description,
+    spec: &MachineSpec,
+    preset_offer: &Build,
+) -> Result<Report> {
+    create_from_inner(engine, machines, spec, preset_offer, false, true)
 }
 
 pub(crate) fn create_from_reserved(
@@ -177,7 +186,7 @@ pub(crate) fn create_from_reserved(
     spec: &MachineSpec,
     preset_offer: &Build,
 ) -> Result<Report> {
-    create_from_inner(engine, machines, spec, preset_offer, true)
+    create_from_inner(engine, machines, spec, preset_offer, true, false)
 }
 
 /// A request resolved against one engine's description.
@@ -250,6 +259,7 @@ fn create_from_inner(
     spec: &MachineSpec,
     preset_offer: &Build,
     reserved: bool,
+    private_media: bool,
 ) -> Result<Report> {
     let Plan {
         offer,
@@ -303,6 +313,8 @@ fn create_from_inner(
         });
     let create_configured = if reserved {
         origami_machine::create_configured_in_reserved_dir
+    } else if private_media {
+        origami_machine::create_configured_with_private_media
     } else {
         origami_machine::create_configured_with_network
     };

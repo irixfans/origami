@@ -5448,6 +5448,126 @@ fn the_versions_list_the_app_the_engines_and_the_install_server() {
 
 #[cfg(unix)]
 #[test]
+fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
+    use origami_machine::protected_media::BaseIdentity;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let root = tempfile::tempdir().unwrap();
+    let image = include_bytes!("../../tests/fixtures/private-disk.chd");
+    let sha = origami_machine::sha256_hex(image);
+    let cache = root.path().join("cache");
+    let folder = cache.join("disks").join(&sha);
+    std::fs::create_dir_all(&folder).unwrap();
+    let source = folder.join("ready.chd");
+    std::fs::write(&source, image).unwrap();
+    std::fs::write(
+        cache.join("disks/index.json"),
+        format!(
+            r#"{{"format":1,"disks":[{{"name":"irix/ready.chd","url":"https://origami-dist.irix.fans/irix/ready.chd",
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip30","machines":["fake"]}}]}}"#,
+            image.len()
+        ),
+    ).unwrap();
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let create = |library: &Path, name: &str| {
+        let mut config = Config::new(library);
+        config.profile = HostProfile::desktop();
+        config.cache_dir = Some(cache.clone());
+        let qemu = Arc::new(FakeEngine::second("qemu", |_| {}));
+        let core = Core::new(config, vec![qemu], None).unwrap();
+        core.create_machine(CreateRequest {
+            name: name.into(),
+            offering: "fake.1".into(),
+            engine: Some("qemu".into()),
+            boot_prom: Some(prom.clone()),
+            system_disk: Some(SystemDisk::Ready {
+                name: "irix/ready.chd".into(),
+            }),
+            ..Default::default()
+        })
+        .unwrap()
+        .wait(Some(WAIT))
+    };
+
+    let library = root.path().join("library");
+    assert_eq!(create(&library, "private"), OperationState::Succeeded);
+    let machine = library.join("private");
+    let drives = machine.join("drives");
+    let base = drives.join("ready.chd");
+    let expected = BaseIdentity::read_managed(&machine, &base)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&expected).unwrap(),
+        serde_json::to_value(BaseIdentity::read(&base).unwrap()).unwrap()
+    );
+    assert!(expected.matches(&base).unwrap());
+    assert_eq!(std::fs::read(&source).unwrap(), image);
+
+    let alias = drives.join("alias.chd");
+    symlink(&base, &alias).unwrap();
+    assert!(BaseIdentity::read_managed(&machine, &alias)
+        .unwrap()
+        .is_none());
+    assert!(BaseIdentity::read(&alias).unwrap().matches(&base).unwrap());
+    let mut damaged = image.to_vec();
+    damaged[0] ^= 1;
+    std::fs::write(&base, &damaged).unwrap();
+    assert!(BaseIdentity::read_managed(&machine, &base)
+        .unwrap()
+        .is_none());
+    assert!(expected.reread().is_err());
+
+    assert_eq!(create(&library, "linked"), OperationState::Succeeded);
+    let linked_machine = library.join("linked");
+    let linked_base = linked_machine.join("drives/ready.chd");
+    assert!(BaseIdentity::read_managed(&linked_machine, &linked_base)
+        .unwrap()
+        .is_some());
+    std::fs::hard_link(&linked_base, linked_machine.join("drives/link.chd")).unwrap();
+    assert!(BaseIdentity::read_managed(&linked_machine, &linked_base)
+        .unwrap()
+        .is_none());
+    assert!(BaseIdentity::read(&linked_base)
+        .unwrap()
+        .matches(&linked_base)
+        .unwrap());
+
+    let shared = root.path().join("shared-library");
+    std::fs::create_dir(&shared).unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+    assert_eq!(create(&shared, "shared"), OperationState::Succeeded);
+    assert_eq!(
+        std::fs::metadata(&shared).unwrap().permissions().mode() & 0o777,
+        0o775
+    );
+    let shared_machine = shared.join("shared");
+    let shared_base = shared_machine.join("drives/ready.chd");
+    assert!(BaseIdentity::read_managed(&shared_machine, &shared_base)
+        .unwrap()
+        .is_none());
+    assert!(BaseIdentity::read(&shared_base)
+        .unwrap()
+        .matches(&shared_base)
+        .unwrap());
+    assert!(!shared_machine
+        .join("drives/.origami-base-receipt.json")
+        .exists());
+
+    std::fs::write(&source, &damaged).unwrap();
+    let failed = create(&library, "damaged");
+    assert!(
+        matches!(failed, OperationState::Failed(ref error)
+        if error.kind == ErrorKind::Invalid && error.message.contains("downloaded disk is damaged")),
+        "{failed:?}"
+    );
+    assert!(!library.join("damaged").exists());
+    assert_eq!(std::fs::read(&source).unwrap(), damaged);
+}
+
+#[cfg(unix)]
+#[test]
 fn private_chd_copy_publishes_a_verified_managed_receipt() {
     let f = fixture();
     let prom = f.root.path().join("prom.bin");

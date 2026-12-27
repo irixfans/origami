@@ -979,7 +979,17 @@ pub fn create_configured_with_network(
     init: &MachineInit<'_>,
     options: MachineCreateOptions,
 ) -> Result<()> {
-    create_configured_inner(dir, build, init, options, false)
+    create_configured_inner(dir, build, init, options, false, false)
+}
+
+/// Create a new machine and its drives directory with private permissions.
+pub fn create_configured_with_private_media(
+    dir: &Path,
+    build: &Build,
+    init: &MachineInit<'_>,
+    options: MachineCreateOptions,
+) -> Result<()> {
+    create_configured_inner(dir, build, init, options, false, true)
 }
 
 /// Populate a directory exclusively reserved by the caller.
@@ -989,7 +999,7 @@ pub fn create_configured_in_reserved_dir(
     init: &MachineInit<'_>,
     options: MachineCreateOptions,
 ) -> Result<()> {
-    create_configured_inner(dir, build, init, options, true)
+    create_configured_inner(dir, build, init, options, true, false)
 }
 
 fn create_configured_inner(
@@ -998,6 +1008,7 @@ fn create_configured_inner(
     init: &MachineInit<'_>,
     options: MachineCreateOptions,
     reserved: bool,
+    private_media: bool,
 ) -> Result<()> {
     let MachineCreateOptions {
         memory_per_node,
@@ -1012,13 +1023,22 @@ fn create_configured_inner(
     if let Some(parent) = dir.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
+    let mkdir = |path: &Path, private: bool| {
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::DirBuilderExt;
+            return fs::DirBuilder::new().mode(0o700).create(path);
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        fs::create_dir(path)
+    };
     if !reserved {
-        fs::create_dir(dir)?;
+        mkdir(dir, private_media)?;
     }
     let result = (|| -> Result<()> {
-        for name in ["drives", "logs"] {
-            fs::create_dir(dir.join(name))?;
-        }
+        mkdir(&dir.join("drives"), private_media)?;
+        fs::create_dir(dir.join("logs"))?;
         init.stores
             .create_stores(build, boot_prom, init.io_prom, &dir.join("state"))?;
         let mut machine =

@@ -967,6 +967,15 @@ impl Core {
                     )?),
                     _ => None,
                 };
+                #[cfg(unix)]
+                let desktop_ready_chd = ready_disk.as_ref().filter(|(path, _, _)| {
+                    !atomic && engine.info().id == "qemu" && origami_machine::is_chd(path)
+                });
+                #[cfg(unix)]
+                let private_ready =
+                    desktop_ready_chd.is_some() && super::disks::allows_private_ready_media(&root);
+                #[cfg(not(unix))]
+                let private_ready = false;
                 let system_disk = match &ready_disk {
                     Some((file, _, _)) => Some(SystemDisk::Image {
                         file: file.clone(),
@@ -1029,7 +1038,12 @@ impl Core {
                     .map_err(CoreError::machine)?;
                     Some(stage)
                 } else {
-                    crate::create::create_from(engine.as_ref(), &machines, &spec, &offering)
+                    let create = if private_ready {
+                        crate::create::create_from_with_private_media
+                    } else {
+                        crate::create::create_from
+                    };
+                    create(engine.as_ref(), &machines, &spec, &offering)
                         .map_err(CoreError::machine)?;
                     None
                 };
@@ -1061,6 +1075,14 @@ impl Core {
                             let copied = if atomic {
                                 let checksum = ready_disk.as_ref().map(|(_, _, sha)| sha.as_str());
                                 super::disks::copy_private_disk(file, &dir, control, checksum)?
+                            } else if let Some((_, _, sha)) = desktop_ready_chd {
+                                super::disks::copy_ready_chd(
+                                    file,
+                                    &dir,
+                                    control,
+                                    sha,
+                                    private_ready,
+                                )?
                             } else {
                                 super::disks::copy_into(file, &dir, control)?
                             };
