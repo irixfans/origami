@@ -1789,6 +1789,7 @@
 "lost the machine's console; logs/runner.log may say why"
 
 == origami-machine/src/control.rs
+"\norigami wrapper pending\n"
 "CPU count overflow"
 "LOCALAPPDATA"
 "LOCALAPPDATA is not set"
@@ -1801,9 +1802,11 @@
 "XDG_RUNTIME_DIR"
 "a process from the previous run is still alive"
 "ephemeral directory must be a real directory"
+"ephemeral lock changed"
 "ephemeral lock has multiple links"
 "ephemeral lock marker is too long"
 "ephemeral lock must be a regular file"
+"ephemeral session directory is incomplete"
 "interrupted run recovery requires this machine's lock"
 "interruption count overflow"
 "interruption receipt is too large"
@@ -2027,6 +2030,7 @@
 "MComprHD"
 "MiB"
 "Option::is_none"
+"QFIxfb"
 "Vec::is_empty"
 "Windows private network requires a loopback TCP endpoint"
 "destination already exists: {}"
