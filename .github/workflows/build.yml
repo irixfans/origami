@@ -33,9 +33,10 @@ jobs:
         include:
           - { runner: ubuntu-24.04, platform: linux-x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
-          # GitHub drops one Apple silicon job in four for want of a Mac, so an Intel Mac packages both.
+          # GitHub drops one Apple silicon job in four for want of a Mac, so Intel Macs package both.
           - { runner: macos-15-intel, platform: macos-x86_64, part: tests }
-          - { runner: macos-15-intel, platform: macos-x86_64, part: package, also: aarch64-apple-darwin }
+          - { runner: macos-15-intel, platform: macos-x86_64, part: package }
+          - { runner: macos-15-intel, platform: macos-arm64, part: package, target: aarch64-apple-darwin }
           # Windows runs its tests slowest, so its tests and package are separate jobs side by side.
           - { runner: windows-latest, platform: windows-x86_64, part: unit }
           - { runner: windows-latest, platform: windows-x86_64, part: runtime }
@@ -64,7 +65,7 @@ jobs:
           python-version: '3.12'
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.also && format('--target {0}', matrix.also) || '' }}
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
           rustc -Vv
       - uses: ./.github/actions/qapi-schema-copies
@@ -84,9 +85,9 @@ jobs:
         run: cargo xtask test ${{ matrix.part && matrix.part != 'tests' && format('--only {0}', matrix.part) || '' }}
       - name: Package
         if: matrix.part == 'package' || !matrix.part
-        run: cargo xtask dist --out dist
+        run: cargo xtask dist --out dist ${{ matrix.target && format('--platform {0} --target {1}', matrix.platform, matrix.target) || '' }}
       - name: Start the extracted archive
-        if: matrix.part == 'package' || !matrix.part
+        if: (matrix.part == 'package' || !matrix.part) && !matrix.target
         # Run from a path with spaces, as a user's home may be.
         run: |
           python - <<'PY'
@@ -108,16 +109,6 @@ jobs:
         with:
           name: origami-${{ matrix.platform }}
           path: dist/origami-*
-          if-no-files-found: error
-          retention-days: 3
-      - name: Package for Apple silicon
-        if: matrix.also
-        run: cargo xtask dist --out dist-arm64 --platform macos-arm64 --target ${{ matrix.also }}
-      - uses: actions/upload-artifact@v4
-        if: matrix.also
-        with:
-          name: origami-macos-arm64
-          path: dist-arm64/origami-*
           if-no-files-found: error
           retention-days: 3
 
