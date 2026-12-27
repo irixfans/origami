@@ -5,9 +5,7 @@ import SwiftUI
 struct NewMachineSheet: View {
     @StateObject private var model: NewMachineModel
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("newMachineBrowse") private var preferBrowser = false
     @State private var browsing = false
-    @State private var usedBrowser = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
 
@@ -43,18 +41,12 @@ struct NewMachineSheet: View {
             }
         }
         .frame(width: 460, height: min(browsing ? 600 : model.sheetHeight, Self.screenRoom))
-        .onAppear {
-            browsing = preferBrowser && !AppModel.underTest
-            model.load()
-        }
+        .onAppear { model.load() }
     }
 
     private func create() {
         model.create { ok in
-            if ok {
-                if !AppModel.underTest { preferBrowser = usedBrowser }
-                dismiss()
-            }
+            if ok { dismiss() }
         }
     }
 
@@ -70,33 +62,6 @@ struct NewMachineSheet: View {
 
     @ViewBuilder private var machine: some View {
         Section(Labels.NewMachine.choose) {
-            ForEach(Array(model.picks.enumerated()), id: \.offset) { index, pick in
-                Button {
-                    usedBrowser = false
-                    model.choose(pick)
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: model.isSelected(pick) ? "largecircle.fill.circle" : "circle")
-                            .foregroundStyle(model.isSelected(pick) ? Color.accentColor : Color.secondary)
-                            .accessibilityHidden(true)
-                        if let offer = model.offerings.first(where: { $0.id == pick.offering && $0.engine == pick.engine }) {
-                            NewMachineCard(product: Product.withArt(of: offer), width: 64)
-                                .accessibilityHidden(true)
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(pick.title).fontWeight(.semibold)
-                                if index == 0 { Text(ui(.recommended)).font(.caption).foregroundStyle(Color.accentColor) }
-                            }
-                            under(pick.detail)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(model.isSelected(pick) ? [.isSelected] : [])
-            }
             Button { browsing = true } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -110,7 +75,7 @@ struct NewMachineSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("f", modifiers: .command)
-            if model.offerings.indices.contains(model.selected) && !model.picks.contains(where: model.isSelected) {
+            if model.offerings.indices.contains(model.selected) {
                 let offering = model.offerings[model.selected]
                 LabeledContent(Labels.NewMachine.model, value: model.label(offering))
                 if !offering.hasDisplay { under("This machine has no graphics. You use it through the console.") }
@@ -182,7 +147,6 @@ struct NewMachineSheet: View {
     private func choose(_ index: Int) {
         model.choose(index)
         browsing = false
-        usedBrowser = true
     }
 
     @ViewBuilder private var disk: some View {
@@ -201,7 +165,7 @@ struct NewMachineSheet: View {
             if model.disk == .ready, let hint = model.readyDisk?.loginHint {
                 under(hint)
             }
-            if let problem = model.catalogueProblem {
+            if let problem = model.readyProblem {
                 HStack {
                     under(problem)
                     Spacer()
@@ -278,21 +242,6 @@ struct NewMachineSheet: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-}
-
-/// The 120 x 90 point card for a product, or its glyph.
-struct NewMachineCard: View {
-    let product: Product
-    var width: CGFloat = 120
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        let height = width * 0.75
-        if let id = product.art, let img = Art.image(id, "card-\(scheme == .dark ? "dark" : "light")", points: NSSize(width: width, height: height)) {
-            Image(nsImage: img).resizable().interpolation(.high).frame(width: width, height: height)
-        } else {
-            ChassisGlyph(product: product).scaleEffect(width / 48).frame(width: width, height: height)
         }
     }
 }

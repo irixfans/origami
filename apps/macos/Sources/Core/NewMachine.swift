@@ -26,21 +26,13 @@ enum DiskChoice: Int, CaseIterable, Identifiable {
 @MainActor
 final class NewMachineModel: ObservableObject {
     @Published private(set) var offerings: [OrigamiOffering] = []
-    @Published private(set) var picks: [OrigamiNewMachinePick] = []
-    private var loadingPicks = false
-    @Published private var picksProblem: String?
-    var catalogueProblem: String? { readyProblem ?? picksProblem }
-    private var preferredDisk: String?
     private var suggestedName = ""
     private var selecting = false
-    private var selectedByPerson = false
     @Published var selected = 0 {
         didSet {
             guard selected != oldValue, !selecting else { return }
             // A PROM fits one model, so another choice asks again.
             bootProm = nil
-            selectedByPerson = true
-            preferredDisk = nil
             loadReady()
             refreshIdentity()
         }
@@ -121,9 +113,9 @@ final class NewMachineModel: ObservableObject {
 
     /// The sheet's height: its content, so no choice falls below the fold. The Form scrolls only past the screen.
     var sheetHeight: CGFloat {
-        var height: CGFloat = 330 + 68 * CGFloat(picks.count)
+        var height: CGFloat = 345
         if needsProm { height += 44 }
-        if catalogueProblem != nil { height += 56 }
+        if readyProblem != nil { height += 56 }
         if disk == .ready, readyDisk?.loginHint != nil { height += 44 }
         if disk == .ready, let readyDisk, !readyDisk.spaceRequired.isEmpty { height += 36 }
         if diskExpanded {
@@ -145,19 +137,8 @@ final class NewMachineModel: ObservableObject {
 
     var diskTitle: String { options.first { DiskChoice($0.choice) == disk }?.title ?? ui(.disk) }
 
-    func isSelected(_ pick: OrigamiNewMachinePick) -> Bool {
-        offerings.indices.contains(selected) && offerings[selected].id == pick.offering
-            && offerings[selected].engine == pick.engine
-    }
-
-    func choose(_ pick: OrigamiNewMachinePick) {
-        guard let index = offerings.firstIndex(where: { $0.id == pick.offering && $0.engine == pick.engine }) else { return }
-        choose(index, disk: pick.disk)
-    }
-
-    func choose(_ index: Int, disk initialDisk: OrigamiReadyDisk? = nil) {
+    func choose(_ index: Int) {
         guard offerings.indices.contains(index), let core = app.host?.core else { return }
-        selectedByPerson = true
         let offering = offerings[index]
         selecting = true
         engine = offering.engine
@@ -165,13 +146,11 @@ final class NewMachineModel: ObservableObject {
         selected = index
         selecting = false
         if !offering.hasDisplay { diskExpanded = true }
-        diskTouched = false
-        preferredDisk = initialDisk?.name
         if name.isEmpty || name == suggestedName {
             suggestedName = core.suggestedMachineName(model: offering.product)
             name = suggestedName
         }
-        loadReady(seed: initialDisk)
+        loadReady()
         refreshIdentity()
     }
 
@@ -191,11 +170,12 @@ final class NewMachineModel: ObservableObject {
     }
 
     /// Ask the server for the disks that fit the model, off the main thread; a later model choice wins.
-    private func loadReady(seed: OrigamiReadyDisk? = nil) {
+    private func loadReady(preservingSelection: Bool = false) {
         guard let core = app.host?.core, offerings.indices.contains(selected) else { return }
         asked += 1
         let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
-        readyDisks = seed.map { [$0] } ?? []
+        let preferred = preservingSelection ? readyDisk?.name : nil
+        readyDisks = []
         readyPick = 0
         readyProblem = nil
         readyLoading = true
@@ -211,7 +191,6 @@ final class NewMachineModel: ObservableObject {
                         let found = refresh.entries
                         self.readyProblem = refresh.fetched ? nil : ui(.connectToRefreshReadyMadeDisks)
                         self.readyDisks = found
-                        let preferred = self.preferredDisk
                         self.readyPick = found.firstIndex { $0.name == preferred } ?? 0
                         if found.isEmpty, self.disk == .ready {
                             self.diskTouched = false
@@ -228,27 +207,7 @@ final class NewMachineModel: ObservableObject {
     }
 
     func retryReady() {
-        loadReady()
-        loadPicks()
-    }
-
-    private func loadPicks() {
-        guard !loadingPicks, let core = app.host?.core else { return }
-        loadingPicks = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let refresh = try? core.chooserPicks()
-            let found = refresh?.entries ?? []
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.loadingPicks = false
-                    self.picks = found
-                    self.picksProblem = refresh?.fetched == true ? nil : ui(.connectToRefreshReadyMadeDisks)
-                    if !self.selectedByPerson, self.name.isEmpty, !self.diskTouched, let first = found.first {
-                        self.choose(first)
-                    }
-                }
-            }
-        }
+        loadReady(preservingSelection: true)
     }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -340,7 +299,6 @@ final class NewMachineModel: ObservableObject {
                         }
                         self.loadReady()
                         self.refreshIdentity()
-                        self.loadPicks()
                     case .failure(let e): self.error = "The machines could not be listed: \(e)"
                     }
                 }

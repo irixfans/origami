@@ -1,6 +1,6 @@
 //! Ready-made disks: which ones fit a machine, and the download behind Create.
 
-use super::core::{Core, FirmwareSource};
+use super::core::Core;
 use super::disks::{free_space, size_label};
 use super::error::{CoreError, CoreResult, ErrorKind};
 use super::operation::Control;
@@ -26,48 +26,7 @@ pub struct ReadyDisk {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NewMachinePick {
-    pub offering: String,
-    pub engine: String,
-    pub product: String,
-    pub title: String,
-    pub detail: String,
-    pub disk: ReadyDisk,
-}
-
-struct Pick {
-    offering: &'static str,
-    engine: &'static str,
-    title: &'static str,
-    disk_name: &'static str,
-}
-
-const PICKS: [Pick; 2] = [
-    Pick {
-        offering: "indy.1",
-        engine: "iris",
-        title: "Indy: See an SGI desktop",
-        disk_name: "irix/6.5.22/indy-uber-f83b5c1e.chd",
-    },
-    Pick {
-        offering: "octane2.1",
-        engine: "qemu",
-        title: "Octane2: 3D graphics and games",
-        disk_name: "irix/6.5.30/ip30-games-uber-e8fcdfb3.chd",
-    },
-];
-
-fn ordered_picks(platform: super::Platform) -> [&'static Pick; 2] {
-    let mut order = [&PICKS[0], &PICKS[1]];
-    if platform != super::Platform::Android {
-        order.reverse();
-    }
-    order
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMachineMedia {
-    pub picks: Vec<NewMachinePick>,
     pub offerings: Vec<ReadyOffering>,
 }
 
@@ -93,14 +52,6 @@ pub struct CachedDisk {
     /// What to call it, such as `IRIX 6.5.22 (ip30-uber-05d2f7a8.chd)`.
     pub label: String,
     pub bytes: u64,
-}
-
-impl Pick {
-    fn disk<'a>(&self, disks: &'a [ready::Disk], machine: (&str, &str)) -> Option<&'a ready::Disk> {
-        disks
-            .iter()
-            .find(|disk| disk.name == self.disk_name && fits(disk, machine))
-    }
 }
 
 /// Whether `disk` is for a machine of this product with this processor.
@@ -370,25 +321,6 @@ fn compatible_disks(
 }
 
 impl Core {
-    /// Suggested machines with verified catalogue entries for their preferred disks.
-    pub fn new_machine_picks(&self) -> CoreResult<Vec<NewMachinePick>> {
-        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
-            .map_err(CoreError::machine)?;
-        let disks = cache.index().map_err(CoreError::machine)?;
-        self.new_machine_picks_from(&cache, &disks, true)
-    }
-
-    /// Refresh recommendations, restricting a cached index to usable offline media.
-    pub fn chooser_picks(&self) -> CoreResult<ReadyRefresh<NewMachinePick>> {
-        let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
-            .map_err(CoreError::machine)?;
-        let refresh = cache.refresh_index().map_err(CoreError::machine)?;
-        Ok(ReadyRefresh {
-            entries: self.new_machine_picks_from(&cache, &refresh.disks, refresh.fetched)?,
-            fetched: refresh.fetched,
-        })
-    }
-
     /// Refresh the disks the New Machine form can use for this configuration.
     pub fn chooser_disks(
         &self,
@@ -426,7 +358,7 @@ impl Core {
         }
     }
 
-    /// Read one index for the recommended picks and the full machine list.
+    /// Read one index for the full machine list, including offline firmware status.
     pub fn new_machine_media(&self, online: bool) -> CoreResult<NewMachineMedia> {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
@@ -437,73 +369,8 @@ impl Core {
         }
         .map_err(CoreError::machine)?;
         Ok(NewMachineMedia {
-            picks: self.new_machine_picks_from(&cache, &disks, online)?,
             offerings: self.ready_catalogue_from(&cache, &disks, !online)?,
         })
-    }
-
-    fn new_machine_picks_from(
-        &self,
-        cache: &ready::Cache,
-        disks: &[ready::Disk],
-        online: bool,
-    ) -> CoreResult<Vec<NewMachinePick>> {
-        let catalogue = self.catalogue()?;
-        let library = self.root();
-        let mut picks = Vec::new();
-        let mut verified = std::collections::HashMap::new();
-        let platform = self.inner.config.profile.platform;
-        for pick in ordered_picks(platform) {
-            let Some(offering) = catalogue.iter().find(|o| {
-                o.id == pick.offering
-                    && o.engine == pick.engine
-                    && o.firmware != FirmwareSource::UserSupplied
-                    && o.memory_choices
-                        .iter()
-                        .any(|choice| choice.mib == o.memory_default_mib && choice.allowed)
-            }) else {
-                continue;
-            };
-            let (_, build) = self
-                .inner
-                .find_offering(&offering.id, Some(&offering.engine))?;
-            let Some(disk) = pick.disk(disks, (&build.product, &build.processor.id)) else {
-                continue;
-            };
-            let selected_disk = ready_disk(disk, cache, &library);
-            if !online
-                && (!selected_disk.cached
-                    || !self.firmware_offline(&offering.engine, &build, None, &mut verified))
-            {
-                continue;
-            }
-            let media = if selected_disk.cached {
-                format!("{}, downloaded", release_label(disk))
-            } else {
-                format!(
-                    "{}, {} download",
-                    release_label(disk),
-                    size_label(disk.size)
-                )
-            };
-            let title = if pick.offering == "indy.1" && platform != super::Platform::Android {
-                "Indy: Smaller download, less memory"
-            } else {
-                pick.title
-            };
-            picks.push(NewMachinePick {
-                offering: offering.id.clone(),
-                engine: offering.engine.clone(),
-                product: offering.product.clone(),
-                title: title.into(),
-                detail: format!(
-                    "{media}, {} memory",
-                    super::memory_label(offering.memory_default_mib),
-                ),
-                disk: selected_disk,
-            });
-        }
-        Ok(picks)
     }
 
     /// The disks for the offering, in the server's order. Asks the server, so
@@ -979,22 +846,6 @@ mod tests {
         assert!(!fits(&ip28, ("indigo2", "")));
     }
     #[test]
-    fn android_starts_with_indy_and_desktop_starts_with_octane2() {
-        use super::super::Platform;
-        let choices = |platform| ordered_picks(platform).map(|pick| (pick.engine, pick.offering));
-        assert_eq!(
-            choices(Platform::Android),
-            [("iris", "indy.1"), ("qemu", "octane2.1")]
-        );
-        for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
-            assert_eq!(
-                choices(platform),
-                [("qemu", "octane2.1"), ("iris", "indy.1")]
-            );
-        }
-    }
-
-    #[test]
     fn desktop_offline_disks_require_cached_media_and_configuration_firmware() {
         use origami_engine::{fake::FakeEngine, Engine};
         use std::sync::Arc;
@@ -1060,79 +911,5 @@ mod tests {
         assert!(available(&build, Some(prom.as_path())).entries.is_empty());
         let iris = core.chooser_disks_from(&cache, index(false), "iris", &build, None);
         assert_eq!(iris.entries.len(), 1);
-    }
-
-    #[test]
-    fn offline_picks_require_a_cached_named_disk() {
-        use origami_engine::fake::FakeEngine;
-        use std::sync::Arc;
-
-        let root = tempfile::tempdir().unwrap();
-        let core = Core::new(
-            super::super::Config::new(root.path()),
-            vec![Arc::new(FakeEngine::second("iris", |_| {}))],
-            None,
-        )
-        .unwrap();
-        let cache = ready::Cache::new(root.path());
-        let disk = ready::Disk {
-            name: PICKS[0].disk_name.into(),
-            sha256: origami_machine::sha256_hex(b"x"),
-            ..disk("ip24", &["indy"])
-        };
-        let index = [disk];
-        assert!(core
-            .new_machine_picks_from(&cache, &index, false)
-            .unwrap()
-            .is_empty());
-        let folder = cache.dir_of(&index[0]);
-        std::fs::create_dir_all(&folder).unwrap();
-        let basename = index[0].name.rsplit('/').next().unwrap();
-        std::fs::write(folder.join(basename), b"x").unwrap();
-        let picks = core.new_machine_picks_from(&cache, &index, false).unwrap();
-        assert_eq!(picks.len(), 1);
-        assert_eq!(picks[0].disk.name, PICKS[0].disk_name);
-        assert!(picks[0].disk.cached);
-    }
-
-    #[test]
-    fn picks_choose_their_release_and_edition_independent_of_index_order() {
-        let indy = PICKS.iter().find(|p| p.offering == "indy.1").unwrap();
-        let octane = PICKS.iter().find(|p| p.offering == "octane2.1").unwrap();
-        let indy_disks = [
-            ready::Disk {
-                version: "5.3".into(),
-                ..disk("ip24", &["indy"])
-            },
-            ready::Disk {
-                name: indy.disk_name.into(),
-                ..disk("ip24", &["indy"])
-            },
-        ];
-        assert_eq!(
-            indy.disk(&indy_disks, ("indy", "")).unwrap().version,
-            "6.5.22"
-        );
-        let base = ready::Disk {
-            version: "6.5.30".into(),
-            ..disk("ip30", &["octane2"])
-        };
-        let octane_disks = [
-            base.clone(),
-            ready::Disk {
-                games: vec!["Other game".into()],
-                name: "other.chd".into(),
-                ..base.clone()
-            },
-            ready::Disk {
-                games: vec!["Game".into()],
-                name: octane.disk_name.into(),
-                ..base
-            },
-        ];
-        assert_eq!(
-            octane.disk(&octane_disks, ("octane2", "")).unwrap().name,
-            octane.disk_name
-        );
     }
 }

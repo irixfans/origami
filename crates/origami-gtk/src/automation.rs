@@ -690,12 +690,18 @@ fn run(app: &Rc<App>, line: &str) -> Value {
                 descendants(
                     r,
                     &|c| {
-                        let n = c.widget_name();
-                        n == "new.disk-group"
-                            || (c.is::<adw::PreferencesRow>()
-                                && c.is_mapped()
-                                && !n.starts_with("new.disk-row.")
-                                && !matches!(n.as_str(), "new.size" | "new.image" | "new.release"))
+                        let id = c.widget_name();
+                        if name == "new.dialog" {
+                            return c.is_mapped()
+                                && matches!(
+                                    id.as_str(),
+                                    "new.all-machines"
+                                        | "new.disk-group"
+                                        | "new.name"
+                                        | "new.advanced"
+                                );
+                        }
+                        c.is::<adw::PreferencesRow>() && c.is_mapped()
                     },
                     &mut rows,
                 );

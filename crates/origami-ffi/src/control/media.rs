@@ -44,43 +44,13 @@ pub struct OrigamiReadyOffering {
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiNewMachineMedia {
-    pub picks: Vec<OrigamiNewMachinePick>,
     pub offerings: Vec<OrigamiReadyOffering>,
-}
-
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct OrigamiNewMachinePick {
-    pub offering: String,
-    pub engine: String,
-    pub product: String,
-    pub title: String,
-    pub detail: String,
-    pub disk: OrigamiReadyDisk,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiReadyDiskRefresh {
     pub entries: Vec<OrigamiReadyDisk>,
     pub fetched: bool,
-}
-
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct OrigamiMachinePickRefresh {
-    pub entries: Vec<OrigamiNewMachinePick>,
-    pub fetched: bool,
-}
-
-impl From<f::NewMachinePick> for OrigamiNewMachinePick {
-    fn from(pick: f::NewMachinePick) -> Self {
-        Self {
-            offering: pick.offering,
-            engine: pick.engine,
-            product: pick.product,
-            title: pick.title,
-            detail: pick.detail,
-            disk: pick.disk.into(),
-        }
-    }
 }
 
 impl From<f::ReadyOffering> for OrigamiReadyOffering {
@@ -256,15 +226,6 @@ impl OrigamiCore {
             .collect())
     }
 
-    pub fn new_machine_picks(&self) -> Res<Vec<OrigamiNewMachinePick>> {
-        Ok(self
-            .core
-            .new_machine_picks()?
-            .into_iter()
-            .map(Into::into)
-            .collect())
-    }
-
     pub fn chooser_disks(
         &self,
         offering: String,
@@ -282,18 +243,9 @@ impl OrigamiCore {
         })
     }
 
-    pub fn chooser_picks(&self) -> Res<OrigamiMachinePickRefresh> {
-        let refresh = self.core.chooser_picks()?;
-        Ok(OrigamiMachinePickRefresh {
-            entries: refresh.entries.into_iter().map(Into::into).collect(),
-            fetched: refresh.fetched,
-        })
-    }
-
     pub fn new_machine_media(&self, online: bool) -> Res<OrigamiNewMachineMedia> {
         let media = self.core.new_machine_media(online)?;
         Ok(OrigamiNewMachineMedia {
-            picks: media.picks.into_iter().map(Into::into).collect(),
             offerings: media.offerings.into_iter().map(Into::into).collect(),
         })
     }

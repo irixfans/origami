@@ -2028,7 +2028,9 @@ fn new_machine_dialog(
     dialog.set_widget_name("new.dialog");
     let page = adw::PreferencesPage::new();
     let catalogue = offerings.clone();
-    let g = adw::PreferencesGroup::new();
+    let g = adw::PreferencesGroup::builder()
+        .title(UiString::ChooseAMachine.text())
+        .build();
     // The engine comes first: it decides which models are offered.
     let known = app.core.engines();
     let engines: Vec<String> = known.iter().map(|e| e.id.clone()).collect();
@@ -2073,14 +2075,8 @@ fn new_machine_dialog(
         .activates_default(true)
         .build();
     name.set_widget_name("new.name");
-    let picks_group = adw::PreferencesGroup::builder()
-        .title(UiString::ChooseAMachine.text())
-        .visible(false)
-        .build();
-    page.add(&picks_group);
     let all_machines = adw::ExpanderRow::builder()
         .title(UiString::AllMachines.text())
-        .subtitle(UiString::BrowseMachineCatalogue.text())
         .build();
     all_machines.set_widget_name("new.all-machines");
     g.add(&all_machines);
@@ -2118,26 +2114,19 @@ fn new_machine_dialog(
             }
         })
     };
-    let preferred_disk = Rc::new(RefCell::new(None::<String>));
-    let used_browser = Rc::new(std::cell::Cell::new(false));
-    let picked_radio = Rc::new(glib::WeakRef::<gtk::CheckButton>::new());
-    {
-        let (select, preferred_disk, used_browser, picked_radio) = (
-            select_model.clone(),
-            preferred_disk.clone(),
-            used_browser.clone(),
-            picked_radio.clone(),
-        );
-        machine_search(&dialog, &all_machines, catalogue, move |engine, id| {
-            used_browser.set(true);
-            if let Some(radio) = picked_radio.upgrade() {
-                radio.set_active(false);
+    machine_search(&dialog, &all_machines, catalogue, move |engine, id| {
+        select_model(engine, id);
+    });
+    let show_model = {
+        let (all_machines, offerings) = (all_machines.clone(), offerings.clone());
+        move |combo: &adw::ComboRow| {
+            if let Some(offering) = offerings.borrow().get(combo.selected() as usize) {
+                all_machines.set_subtitle(&offering.label);
             }
-            preferred_disk.borrow_mut().take();
-            select(engine, id);
-        });
-    }
-    all_machines.set_expanded(image.is_none() && app.prefs.borrow().new_machine_browse);
+        }
+    };
+    show_model(&combo);
+    combo.connect_selected_notify(show_model);
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
         .title(UiString::BootProm.text())
@@ -2179,12 +2168,6 @@ fn new_machine_dialog(
         .build();
     retry.set_widget_name("new.disk-retry");
     disk_group.add(&retry);
-    let picks_fault = Rc::new(std::cell::Cell::new(false));
-    let disks_fault = Rc::new(std::cell::Cell::new(false));
-    let show_retry = {
-        let (retry, picks, disks) = (retry.clone(), picks_fault.clone(), disks_fault.clone());
-        Rc::new(move || retry.set_visible(picks.get() || disks.get()))
-    };
     let labels = origami_core::facade::disk_labels();
     let choice = Rc::new(std::cell::Cell::new(DiskChoice::Install));
     let mut radios: Vec<(DiskChoice, adw::ActionRow, gtk::CheckButton)> = Vec::new();
@@ -2476,12 +2459,11 @@ fn new_machine_dialog(
     // The disks that fit the chosen model, asked of the server off the UI thread.
     let asked = Rc::new(std::cell::Cell::new(0u32));
     let refresh_disks = {
-        let (app, offerings, ready_disks, asked, preferred_disk) = (
+        let (app, offerings, ready_disks, asked) = (
             app.clone(),
             offerings.clone(),
             ready_disks.clone(),
             asked.clone(),
-            preferred_disk.clone(),
         );
         let (release, ready_row, install_row, radios, choice, touched, ready_chosen, ready) = (
             release.clone(),
@@ -2498,8 +2480,7 @@ fn new_machine_dialog(
             set_default.clone(),
             disk_summary.clone(),
         );
-        let (prom, disks_fault, show_retry) =
-            (prom.clone(), disks_fault.clone(), show_retry.clone());
+        let (prom, retry) = (prom.clone(), retry.clone());
         let (disk_space, login_hint) = (disk_space.clone(), login_hint.clone());
         Rc::new(move |combo: &adw::ComboRow| {
             let Some(offering) = offerings.borrow().get(combo.selected() as usize).cloned() else {
@@ -2534,13 +2515,12 @@ fn new_machine_dialog(
                 ready_chosen.clone(),
                 ready.clone(),
             );
-            let (disk_details, preferred_disk, set_default, disk_summary) = (
+            let (disk_details, set_default, disk_summary) = (
                 disk_details.clone(),
-                preferred_disk.clone(),
                 set_default.clone(),
                 disk_summary.clone(),
             );
-            let (disks_fault, show_retry) = (disks_fault.clone(), show_retry.clone());
+            let retry = retry.clone();
             glib::spawn_future_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
                     core.chooser_disks(&offering.id, &offering.engine, prom.as_deref())
@@ -2553,21 +2533,15 @@ fn new_machine_dialog(
                     Ok(Ok(refresh)) => (refresh.entries, !refresh.fetched),
                     _ => (Vec::new(), true),
                 };
-                disks_fault.set(failed);
-                show_retry();
+                retry.set_visible(failed);
                 ready_row.set_visible(failed || !found.is_empty());
-                let selected = preferred_disk
-                    .borrow()
-                    .as_ref()
-                    .and_then(|preferred| found.iter().position(|disk| &disk.name == preferred))
-                    .unwrap_or(0);
-                ready_chosen.set(found.get(selected).is_some());
+                ready_chosen.set(!found.is_empty());
                 let labels = gtk::StringList::new(
                     &found.iter().map(|d| d.label.as_str()).collect::<Vec<_>>(),
                 );
                 *ready_disks.borrow_mut() = found;
                 release.set_model(Some(&labels));
-                release.set_selected(selected as u32);
+                release.set_selected(0);
                 if !failed && !ready_chosen.get() {
                     disk_details.set_expanded(true);
                 }
@@ -2613,123 +2587,6 @@ fn new_machine_dialog(
                 refresh(&combo);
             });
         });
-    }
-    if image.is_none() {
-        let (app, combo, name, all_machines) = (
-            app.clone(),
-            combo.clone(),
-            name.clone(),
-            all_machines.clone(),
-        );
-        let (group, touched, used_browser) =
-            (picks_group.clone(), touched.clone(), used_browser.clone());
-        let loading = Rc::new(std::cell::Cell::new(false));
-        let rows = Rc::new(RefCell::new(Vec::<adw::ActionRow>::new()));
-        let load_picks = Rc::new(move || {
-            if loading.replace(true) {
-                return;
-            }
-            let (core, loading) = (app.core.clone(), loading.clone());
-            let (combo, name, all_machines, group, touched) = (
-                combo.clone(),
-                name.clone(),
-                all_machines.clone(),
-                group.clone(),
-                touched.clone(),
-            );
-            let (
-                used_browser,
-                preferred_disk,
-                refresh_disks,
-                set_default,
-                select_model,
-                picked_radio,
-            ) = (
-                used_browser.clone(),
-                preferred_disk.clone(),
-                refresh_disks.clone(),
-                set_default.clone(),
-                select_model.clone(),
-                picked_radio.clone(),
-            );
-            let (rows, picks_fault, show_retry) =
-                (rows.clone(), picks_fault.clone(), show_retry.clone());
-            glib::spawn_future_local(async move {
-                let result = gtk::gio::spawn_blocking(move || core.chooser_picks()).await;
-                loading.set(false);
-                let (picks, failed) = match result {
-                    Ok(Ok(refresh)) => (refresh.entries, !refresh.fetched),
-                    _ => (Vec::new(), true),
-                };
-                picks_fault.set(failed);
-                show_retry();
-                for row in rows.borrow_mut().drain(..) {
-                    group.remove(&row);
-                }
-                let mut first: Option<gtk::CheckButton> = None;
-                for pick in picks {
-                    let radio = gtk::CheckButton::builder()
-                        .valign(gtk::Align::Center)
-                        .build();
-                    if let Some(first) = first.as_ref() {
-                        radio.set_group(Some(first));
-                    }
-                    let subtitle = if first.is_none() {
-                        format!("{}\n{}", UiString::Recommended.text(), pick.detail)
-                    } else {
-                        pick.detail.clone()
-                    };
-                    let row = adw::ActionRow::builder()
-                        .title(&pick.title)
-                        .subtitle(&subtitle)
-                        .activatable_widget(&radio)
-                        .build();
-                    row.set_widget_name(&format!("new.pick.{}", pick.product));
-                    if let Some(art) =
-                        crate::art::of(&pick.product).and_then(|id| crate::art::framed(id, "card"))
-                    {
-                        art.set_size_request(64, 48);
-                        row.add_prefix(&art);
-                    }
-                    row.add_prefix(&radio);
-                    group.add(&row);
-                    group.set_visible(true);
-                    rows.borrow_mut().push(row);
-                    let (combo, touched, used_browser) =
-                        (combo.clone(), touched.clone(), used_browser.clone());
-                    let (preferred_disk, refresh_disks, set_default, select_model) = (
-                        preferred_disk.clone(),
-                        refresh_disks.clone(),
-                        set_default.clone(),
-                        select_model.clone(),
-                    );
-                    let autoselect = first.is_none()
-                        && name.text().is_empty()
-                        && !all_machines.is_expanded()
-                        && !touched.get();
-                    let picked_radio = picked_radio.clone();
-                    radio.connect_toggled(move |radio| {
-                        if radio.is_active() {
-                            picked_radio.set(Some(radio));
-                            used_browser.set(false);
-                            touched.set(false);
-                            *preferred_disk.borrow_mut() = Some(pick.disk.name.clone());
-                            select_model(&pick.engine, &pick.offering);
-                            set_default();
-                            refresh_disks(&combo);
-                        }
-                    });
-                    if first.is_none() {
-                        if autoselect {
-                            radio.set_active(true);
-                        }
-                        first = Some(radio);
-                    }
-                }
-            });
-        });
-        load_picks();
-        retry.connect_activated(move |_| load_picks());
     }
     let err = gtk::Label::builder()
         .wrap(true)
@@ -2800,9 +2657,8 @@ fn new_machine_dialog(
             (choice.clone(), size.clone(), form.clone(), identity.clone());
         let (release, ready_disks) = (release.clone(), ready_disks.clone());
         let (bar, line, stop) = (bar.clone(), line.clone(), stop.clone());
-        let (parent, used_browser) = (parent.clone(), used_browser.clone());
+        let parent = parent.clone();
         let controls = [
-            picks_group.clone(),
             g.clone(),
             disk_group.clone(),
             name_group.clone(),
@@ -2897,14 +2753,8 @@ fn new_machine_dialog(
             match app.core.create_machine(request) {
                 Ok(op) => {
                     let finished = op.clone();
-                    let browse = used_browser.get();
                     disks::follow(op, &bar, &line, &stop, move |state| match state {
                         OperationState::Succeeded => {
-                            {
-                                let mut prefs = app.prefs.borrow_mut();
-                                prefs.new_machine_browse = browse;
-                                prefs.save();
-                            }
                             app::rescan(&app);
                             dialog.close();
                             let opened = finished.result_machine();
