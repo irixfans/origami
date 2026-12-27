@@ -1,6 +1,7 @@
 package fans.irix.origami
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,7 +31,24 @@ class NewMachineChooserTest {
             if (it.id == unsupported.id) "Needs more memory than this device has" else null
         }
         assertEquals(listOf(indy), selected.map { it.offering })
+        val readyOnly = androidBrowseRows(listOf(indy, larger), "", true, setOf(larger.setupKey())) { null }
+        assertEquals(listOf(larger), readyOnly.map { it.offering })
         assertEquals(emptyList<AndroidBrowseRow>(), androidBrowseRows(listOf(indy), "fuel", false, null) { null })
+    }
+
+    @Test fun aMachineWithoutReadyMediaCanBeChosenFromTheCatalogue() {
+        var chosen: OrigamiOffering? = null
+        compose.setContent {
+            BrowseSetupMachines(
+                AndroidChooser(true, "", {}, {}, {}, { chosen = it }, offline = false, firmwareOffline = false),
+                listOf(indy), emptySet(), hasLocalDisk = false,
+            )
+        }
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.UNAVAILABLE_FOR_SETUP)).assertDoesNotExist()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.CHOOSE_A_DISK_IMAGE_FOR_THIS_CONFIGURATION),
+            useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Indy").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(indy, chosen) }
     }
 
     @Test fun searchEnterReturnsTheFirstMatchingConfiguration() {

@@ -58,11 +58,12 @@ internal data class AndroidChooser(
     val offlineReadyKeys: Set<String> = emptySet(),
 )
 
-internal data class AndroidBrowseRow(val offering: OrigamiOffering, val problem: String?)
+internal data class AndroidBrowseRow(val offering: OrigamiOffering, val problem: String?, val note: String? = null)
 
 internal fun androidBrowseRows(
     offerings: List<OrigamiOffering>, query: String, onlyReady: Boolean,
-    readyKeys: Set<String>?, problem: (OrigamiOffering) -> String?,
+    readyKeys: Set<String>?, note: (OrigamiOffering) -> String? = { null },
+    problem: (OrigamiOffering) -> String?,
 ): List<AndroidBrowseRow> {
     val terms = query.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
     return offerings.filter { offering ->
@@ -72,8 +73,8 @@ internal fun androidBrowseRows(
                     .any { it.contains(term, ignoreCase = true) }
             }
     }.groupBy { it.product }.values.map { variants ->
-        variants.map { AndroidBrowseRow(it, problem(it)) }
-            .minWith(compareBy<AndroidBrowseRow> { it.problem != null }.thenBy { it.offering.cpus })
+        variants.map { AndroidBrowseRow(it, problem(it), note(it)) }
+            .minWith(compareBy<AndroidBrowseRow> { it.problem != null }.thenBy { it.note != null }.thenBy { it.offering.cpus })
     }
 }
 
@@ -90,13 +91,13 @@ internal fun BrowseSetupMachines(
     hasLocalDisk: Boolean, modifier: Modifier = Modifier,
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
-    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys) { offering ->
-        androidSetupProblem(offering, readyKeys, hasLocalDisk)
+    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, note = { offering ->
+        setupDiskImageNote(offering, readyKeys, hasLocalDisk)
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
                 chooser.offline && !hasLocalDisk && readyKeys?.contains(offering.setupKey()) == true &&
                     offering.setupKey() !in chooser.offlineReadyKeys
             }
-    }
+    }, problem = ::androidSetupProblem)
     val (available, limited) = rows.partition { it.problem == null }
     val first = available.firstOrNull()
     val focus = remember { FocusRequester() }
@@ -167,6 +168,7 @@ private fun BrowseModel(row: AndroidBrowseRow, readyKeys: Set<String>?, choose: 
                 Text(offering.label)
                 Text(origamiEngineName(offering.engine))
                 if (row.problem != null) Text(row.problem, color = MaterialTheme.colorScheme.error)
+                else if (row.note != null) Text(row.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (readyKeys?.contains(offering.setupKey()) == true)
                     Text(origamiUiString(OrigamiUiString.READY_MADE_DISK))
             }
