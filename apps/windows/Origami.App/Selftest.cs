@@ -51,7 +51,7 @@ public static class Selftest
     /// <summary>Ends the run with one named failure if input does not reach the app; click-only groups skip needFront, as a click activates the window.</summary>
     static async Task RequireInput(MainWindow w, string before, bool needFront, params (int X, int Y)?[] points)
     {
-        var extra = points.OfType<(int X, int Y)>().ToList();
+        var extra = points.Where(p => p.HasValue).Select(p => p!.Value).ToList();
         if (needFront && !Win.FrontIsOurs()) Win.Foreground(w.Hwnd);
         // A momentary activation change settles, as in HoldForeground; give it a second before blaming the desktop.
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -1187,6 +1187,8 @@ public static class Selftest
                 w.Reload();
             }
         }
+        w.SelectForTest(key);
+        await Until(() => w.SelectedKey == key && disp.Attached, 5000);
 
         // --- keyboard, real scancodes through the OS ---
         await RequireInput(w, "the keyboard steps", true);

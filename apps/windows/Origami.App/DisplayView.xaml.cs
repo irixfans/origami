@@ -189,7 +189,9 @@ public sealed partial class DisplayView : UserControl
         if (_hwnd != IntPtr.Zero)
         {
             Views.Remove(_hwnd);
-            Hide();
+            // Recreate the child HWND across attaches so DXGI never reuses an HWND with a prior swap chain.
+            Win32.DestroyWindow(_hwnd);
+            _hwnd = IntPtr.Zero;
         }
         Renderer = "none";
     }
@@ -230,6 +232,7 @@ public sealed partial class DisplayView : UserControl
     /// <summary>The picture's rectangle on screen, physical pixels.</summary>
     public (int X, int Y, int W, int H) ScreenRect()
     {
+        if (_hwnd == IntPtr.Zero) return (0, 0, 0, 0);
         Win32.GetClientRect(_hwnd, out var rc);
         var p = new Win32.POINT();
         Win32.ClientToScreen(_hwnd, ref p);

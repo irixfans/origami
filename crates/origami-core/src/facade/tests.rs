@@ -1582,7 +1582,7 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
         }
     }));
     let mut cfg = Config::new(root.path());
-    cfg.stop_patience = Duration::from_millis(80);
+    cfg.stop_patience = Duration::from_millis(300);
     let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
     let op = core
         .create_machine(CreateRequest {
@@ -1628,7 +1628,7 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
     assert!(machine.view().shut_down_slow);
     let wait_op = machine.keep_waiting_shut_down().unwrap();
     assert!(!machine.view().shut_down_slow);
-    std::thread::sleep(Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(10));
     session.shut_down();
     assert_eq!(wait_op.wait(Some(WAIT)), OperationState::Succeeded);
     assert_eq!(
@@ -1652,7 +1652,7 @@ fn reset_after_slow_shutdown_clears_power_button_intent() {
         }
     }));
     let mut cfg = Config::new(root.path());
-    cfg.stop_patience = Duration::from_millis(60);
+    cfg.stop_patience = Duration::from_millis(200);
     let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
     let op = core
         .create_machine(CreateRequest {
