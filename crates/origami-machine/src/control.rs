@@ -642,17 +642,10 @@ impl EphemeralDir {
         let canonical = dunce::canonicalize(path)?;
         let lock = open_ephemeral_lock(&canonical.join(EPHEMERAL_LOCK), false)?;
         lock.lock_shared()?;
-        for sub in ["state", "logs"] {
-            let sub_path = canonical.join(sub);
-            if !sub_path.exists() {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    fs::DirBuilder::new().mode(0o700).create(&sub_path)?;
-                }
-                #[cfg(not(unix))]
-                fs::create_dir(&sub_path)?;
-            }
+        verify_ephemeral_lock(&canonical, &lock)?;
+        // A reaper closes the lock before unlinking it on NFS.
+        if !canonical.join("state").is_dir() || !canonical.join("logs").is_dir() {
+            return Err("ephemeral session directory is incomplete".into());
         }
         let id = session_id(&canonical)?;
         Ok(Self {
@@ -732,15 +725,11 @@ fn finish_ephemeral_removal(dir: &Path) -> bool {
 
 impl Drop for EphemeralDir {
     fn drop(&mut self) {
-        if self.cleanup {
-            remove_ephemeral_contents(&self.path);
-            if let Some(lock) = self.lock.take() {
-                let _ = lock.unlock();
-                drop(lock);
+        if let Some(lock) = self.lock.take() {
+            // A starter and its runner can both own the directory.
+            if lock.unlock().is_ok() && self.cleanup {
+                try_remove_ephemeral(&self.path, lock);
             }
-            let _ = finish_ephemeral_removal(&self.path);
-        } else if let Some(lock) = self.lock.take() {
-            let _ = lock.unlock();
         }
     }
 }
@@ -787,6 +776,34 @@ fn open_ephemeral_lock(path: &Path, create_new: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 
+fn verify_ephemeral_lock(dir: &Path, lock: &fs::File) -> io::Result<()> {
+    let path = fs::symlink_metadata(dir.join(EPHEMERAL_LOCK))?;
+    if !path.is_file() {
+        return Err(io::Error::other("ephemeral lock must be a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let held = lock.metadata()?;
+        if (path.dev(), path.ino()) != (held.dev(), held.ino()) {
+            return Err(io::Error::other("ephemeral lock changed"));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = lock;
+    Ok(())
+}
+
+fn try_remove_ephemeral(dir: &Path, file: fs::File) -> bool {
+    if file.try_lock().is_err() || verify_ephemeral_lock(dir, &file).is_err() {
+        return false;
+    }
+    remove_ephemeral_contents(dir);
+    let _ = file.unlock();
+    drop(file);
+    finish_ephemeral_removal(dir)
+}
+
 /// Reap orphaned ephemeral directories under `ephemeral_root()`.
 pub fn reap_orphaned_ephemerals() -> usize {
     ephemeral_root()
@@ -831,13 +848,8 @@ pub fn reap_orphaned_ephemerals_in(root: &Path) -> usize {
         let Ok(file) = open_ephemeral_lock(&lock_path, false) else {
             continue;
         };
-        if file.try_lock().is_ok() {
-            remove_ephemeral_contents(&path);
-            let _ = file.unlock();
-            drop(file);
-            if finish_ephemeral_removal(&path) {
-                reaped += 1;
-            }
+        if try_remove_ephemeral(&path, file) {
+            reaped += 1;
         }
     }
     reaped
@@ -1312,6 +1324,45 @@ mod tests {
             !live_path.join("ephemeral.lock").exists(),
             "clean drop removes lock file"
         );
+    }
+
+    #[test]
+    fn dropping_the_starter_keeps_the_attached_runner() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let starter = EphemeralDir::create_in(&eph_root).unwrap();
+        let runner = EphemeralDir::attach(&starter.path).unwrap();
+        let record = runner.path.join("state/run.json");
+        fs::write(&record, b"{}").unwrap();
+        drop(starter);
+        std::thread::scope(|scope| {
+            let reap = || reap_orphaned_ephemerals_in(&eph_root);
+            let first = scope.spawn(reap);
+            let second = scope.spawn(reap);
+            assert_eq!(first.join().unwrap() + second.join().unwrap(), 0);
+        });
+        assert_eq!(fs::read(&record).unwrap(), b"{}");
+        assert!(runner.path.join(EPHEMERAL_LOCK).is_file());
+
+        let path = runner.path.clone();
+        drop(runner);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn attaching_after_exclusive_cleanup_cannot_recreate_state() {
+        let root = tempfile::tempdir().unwrap();
+        let mut eph = EphemeralDir::create_in(&root.path().join("ephemeral")).unwrap();
+        let path = eph.path.clone();
+        eph.disarm_cleanup();
+        drop(eph);
+
+        let lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false).unwrap();
+        lock.try_lock().unwrap();
+        remove_ephemeral_contents(&path);
+        drop(lock);
+        assert!(EphemeralDir::attach(&path).is_err());
+        assert!(finish_ephemeral_removal(&path));
     }
 
     #[cfg(target_os = "linux")]
