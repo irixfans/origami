@@ -5486,12 +5486,14 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
             }),
             ..Default::default()
         })
-        .unwrap()
-        .wait(Some(WAIT))
+        .map(|operation| operation.wait(Some(WAIT)))
     };
 
     let library = root.path().join("library");
-    assert_eq!(create(&library, "private"), OperationState::Succeeded);
+    assert_eq!(
+        create(&library, "private").unwrap(),
+        OperationState::Succeeded
+    );
     let machine = library.join("private");
     let drives = machine.join("drives");
     let base = drives.join("ready.chd");
@@ -5502,6 +5504,8 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
         serde_json::to_value(&expected).unwrap(),
         serde_json::to_value(BaseIdentity::read(&base).unwrap()).unwrap()
     );
+    let duplicate = create(&library, "private").unwrap_err();
+    assert!(duplicate.message.contains("already exists"));
     assert!(expected.matches(&base).unwrap());
     assert_eq!(std::fs::read(&source).unwrap(), image);
 
@@ -5519,7 +5523,10 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
         .is_none());
     assert!(expected.reread().is_err());
 
-    assert_eq!(create(&library, "linked"), OperationState::Succeeded);
+    assert_eq!(
+        create(&library, "linked").unwrap(),
+        OperationState::Succeeded
+    );
     let linked_machine = library.join("linked");
     let linked_base = linked_machine.join("drives/ready.chd");
     assert!(BaseIdentity::read_managed(&linked_machine, &linked_base)
@@ -5537,7 +5544,10 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     let shared = root.path().join("shared-library");
     std::fs::create_dir(&shared).unwrap();
     std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
-    assert_eq!(create(&shared, "shared"), OperationState::Succeeded);
+    assert_eq!(
+        create(&shared, "shared").unwrap(),
+        OperationState::Succeeded
+    );
     assert_eq!(
         std::fs::metadata(&shared).unwrap().permissions().mode() & 0o777,
         0o775
@@ -5556,7 +5566,7 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
         .exists());
 
     std::fs::write(&source, &damaged).unwrap();
-    let failed = create(&library, "damaged");
+    let failed = create(&library, "damaged").unwrap();
     assert!(
         matches!(failed, OperationState::Failed(ref error)
         if error.kind == ErrorKind::Invalid && error.message.contains("downloaded disk is damaged")),
