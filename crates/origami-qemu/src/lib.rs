@@ -48,9 +48,15 @@ pub fn machines(runtime: &Runtime) -> Result<Description> {
         if let Some(release) = describe::load_android_archive(data, runtime.release_digest())? {
             release.check_executable(&qemu)?;
             release.check_helpers(runtime)?;
+            let ia64 = runtime.qemu_for_arch("ia64");
+            let verified =
+                ia64 != qemu && ia64.is_file() && release.check_executable(&ia64).is_ok();
+            return describe::load(&qemu, |program| {
+                program == qemu || (verified && program == ia64)
+            });
         }
     }
-    describe::load(&qemu)
+    describe::load(&qemu, |_| true)
 }
 
 /// `path` as QEMU reads it in an option value, where a comma is doubled.

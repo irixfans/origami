@@ -2391,7 +2391,10 @@ pub fn launch(
         && matches!(display, Display::Shm { .. } | Display::ShmV4 { .. });
     let (protocol, android_ahb) =
         if let Some(release) = android_release.as_ref().filter(|_| want_android_ahb) {
-            (released_android_display(&qemu, release.qualified())?, false)
+            (
+                released_android_display(&qemu, release.qualified_executable(&qemu))?,
+                false,
+            )
         } else if want_android_ahb {
             probe_display(&qemu, true).unwrap_or((ShmProtocol::V4, false))
         } else {
@@ -3736,6 +3739,10 @@ mod tests {
         let android_lib = root.path().join("libqemu-system-mips64.so");
         let rt = Runtime::with_executables(&android_lib, "/i", "/m", "/d", None);
         assert_eq!(rt.qemu_for_arch("aarch64"), android_lib);
+        assert_eq!(
+            rt.qemu_for_arch("ia64"),
+            root.path().join("libqemu-system-ia64.so")
+        );
 
         let machines = test_machines();
         let mut offer = preset(&machines, "origin200-1").unwrap().clone();

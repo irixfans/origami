@@ -101,7 +101,7 @@ type Qmp = qapi::Qmp<qapi::Stream<BufReader<ChildStdout>, ChildStdin>>;
 
 /// Everything the QEMU programs beside `qemu` can build. Each program
 /// describes the machines of one CPU architecture.
-pub fn load(qemu: &Path) -> Result<Description> {
+pub(crate) fn load(qemu: &Path, can_use: impl Fn(&Path) -> bool) -> Result<Description> {
     let limit = cfg!(target_os = "android").then_some(crate::runtime::PROBE_TIMEOUT);
     let cannot = |error: String| {
         format!(
@@ -111,9 +111,10 @@ pub fn load(qemu: &Path) -> Result<Description> {
     };
     let reply = ask(qemu, limit).map_err(cannot)?;
     let mut machines = read(&reply).map_err(|error| cannot(error.to_string()))?;
+    let available = |arch: &str| has_program(qemu, arch) && can_use(&program_for(qemu, arch));
     if crate::describe_v3::is_v3(&reply) {
         // This version lists every program's machines, installed or not.
-        let absent = |target: &str| !has_program(qemu, target);
+        let absent = |target: &str| !available(target);
         for machine in machines.machines.iter().filter(|m| absent(&m.target)) {
             let program = qemu_binary_name(&machine.target);
             if !machines.absent_programs.contains(&program) {
@@ -126,7 +127,7 @@ pub fn load(qemu: &Path) -> Result<Description> {
     }
     for arch in ["ia64", "mips64el", "x86_64"] {
         let other = program_for(qemu, arch);
-        if !has_program(qemu, arch) {
+        if !available(arch) {
             machines.absent_programs.push(qemu_binary_name(arch));
             continue;
         }
@@ -150,14 +151,25 @@ pub fn load(qemu: &Path) -> Result<Description> {
     Ok(machines)
 }
 
-/// `qemu-system-ARCH` beside `qemu`, or `qemu` itself where it is not named
-/// so, as in an Android package.
+/// The sibling executable from the same desktop or Android runtime family.
 pub fn program_for(qemu: &Path, arch: &str) -> PathBuf {
     let name = qemu.file_name().and_then(|n| n.to_str());
-    if name.is_some_and(|name| name.starts_with("qemu-system-")) {
-        qemu.with_file_name(qemu_binary_name(arch))
-    } else {
-        qemu.into()
+    match name {
+        Some(name) if name.starts_with("qemu-system-") => {
+            qemu.with_file_name(qemu_binary_name(arch))
+        }
+        Some("libqemu-system-mips64.so" | "libqemu-system-ia64.so") => {
+            android_binary_name(arch).map_or_else(|| qemu.into(), |name| qemu.with_file_name(name))
+        }
+        _ => qemu.into(),
+    }
+}
+
+fn android_binary_name(arch: &str) -> Option<&'static str> {
+    match arch {
+        "mips64" => Some("libqemu-system-mips64.so"),
+        "ia64" => Some("libqemu-system-ia64.so"),
+        _ => None,
     }
 }
 
@@ -165,7 +177,10 @@ pub fn program_for(qemu: &Path, arch: &str) -> PathBuf {
 fn has_program(qemu: &Path, arch: &str) -> bool {
     let program = program_for(qemu, arch);
     let named = |name: &str| program.file_name().is_some_and(|file| file == name);
-    program.is_file() && (named(&qemu_binary_name(arch)) || arch == DEFAULT_ARCH)
+    program.is_file()
+        && (named(&qemu_binary_name(arch))
+            || android_binary_name(arch).is_some_and(named)
+            || arch == DEFAULT_ARCH)
 }
 
 fn ask(qemu: &Path, limit: Option<Duration>) -> std::result::Result<Value, String> {
@@ -242,6 +257,7 @@ pub fn check(qemu: &Path, machine: &Machine, build: &Build) -> Vec<Problem> {
 }
 
 const ANDROID_QEMU_PROGRAM: &str = "lib/arm64-v8a/libqemu-system-mips64.so";
+const ANDROID_IA64_PROGRAM: &str = "lib/arm64-v8a/libqemu-system-ia64.so";
 const ANDROID_QEMU_IMG: &str = "lib/arm64-v8a/libqemu-img.so";
 const ANDROID_QEMU_INIT: &str = "lib/arm64-v8a/libqemu-sgi-machine-init.so";
 const ANDROID_QEMU_RECEIPT: &str = "assets/qemu/android-build-receipt.json";
@@ -276,7 +292,20 @@ impl AndroidQemuArchive {
     }
 
     pub(crate) fn check_executable(&self, path: &Path) -> Result<()> {
-        self.check_file(ANDROID_QEMU_PROGRAM, path)
+        let member = match path.file_name().and_then(|name| name.to_str()) {
+            Some("libqemu-system-mips64.so") => ANDROID_QEMU_PROGRAM,
+            Some("libqemu-system-ia64.so") => ANDROID_IA64_PROGRAM,
+            _ => return Err("The Android QEMU executable is not a packaged program.".into()),
+        };
+        self.check_file(member, path)
+    }
+
+    pub(crate) fn qualified_executable(&self, path: &Path) -> bool {
+        // The release capability probe runs the MIPS executable.
+        self.qualified()
+            && path
+                .file_name()
+                .is_some_and(|name| name == "libqemu-system-mips64.so")
     }
 
     pub(crate) fn check_helpers(&self, runtime: &crate::Runtime) -> Result<()> {
@@ -285,7 +314,7 @@ impl AndroidQemuArchive {
     }
 
     pub(crate) fn check_chd(&self, qemu: &Path, qemu_img: &Path) -> Result<()> {
-        if !self.qualified() {
+        if !self.qualified_executable(qemu) {
             probe_chd_format(qemu_img)?;
             let supported = ask_machineless(qemu, Some(crate::runtime::PROBE_TIMEOUT), |qmp| {
                 qmp.execute(&QueryQmpSchema {})
@@ -747,13 +776,16 @@ mod tests {
             .is_none());
         assert!(read_android_archive(&lock, data, None).is_err());
 
-        let executable = data.join("qemu");
+        let executable = data.join("libqemu-system-mips64.so");
+        let ia64 = data.join("libqemu-system-ia64.so");
         std::fs::write(&executable, b"qemu").unwrap();
+        std::fs::write(&ia64, b"ia64 qemu").unwrap();
         let mut manifest = serde_json::json!({
             "archive_sha256": "b".repeat(64),
             "capabilities": { "direct_chd": true, "display_protocol": 4, "android_ahb": true },
             "files": {
                 ANDROID_QEMU_PROGRAM: origami_machine::sha256_hex(b"qemu"),
+                ANDROID_IA64_PROGRAM: origami_machine::sha256_hex(b"ia64 qemu"),
                 ANDROID_QEMU_IMG: origami_machine::sha256_hex(b"image tool"),
                 ANDROID_QEMU_INIT: origami_machine::sha256_hex(b"machine init"),
                 ANDROID_QEMU_RECEIPT: origami_machine::sha256_hex(b"build receipt"),
@@ -781,6 +813,11 @@ mod tests {
             .unwrap();
         assert!(archive.qualified());
         archive.check_executable(&executable).unwrap();
+        archive.check_executable(&ia64).unwrap();
+        assert!(archive.qualified_executable(&executable));
+        assert!(!archive.qualified_executable(&ia64));
+        std::fs::write(&ia64, b"qemu").unwrap();
+        assert!(archive.check_executable(&ia64).is_err());
 
         manifest["capabilities"] = Value::Null;
         let diagnostic_digest = write_record(&manifest);
@@ -890,15 +927,32 @@ mod tests {
         let list = crate::test_list_v3().to_string();
         crate::test_support::answering(&runtime.join("qemu-system-mips64"), &list);
         crate::test_support::script(&runtime.join("qemu-system-ia64"), "touch \"$0.asked\"");
-        let machines = load(&runtime.join("qemu-system-mips64")).unwrap();
+        let machines = load(&runtime.join("qemu-system-mips64"), |_| true).unwrap();
         assert!(!runtime.join("qemu-system-ia64.asked").exists());
         assert_eq!(machines.machine("altix350").unwrap().target, "ia64");
         // It lists the Altix whether or not the program that runs it is there.
         std::fs::remove_file(runtime.join("qemu-system-ia64")).unwrap();
-        let machines = load(&runtime.join("qemu-system-mips64")).unwrap();
+        let machines = load(&runtime.join("qemu-system-mips64"), |_| true).unwrap();
         assert!(machines.machine("altix350").is_none() && machines.machine("fuel").is_some());
         let absent = &machines.absent_programs;
         assert!(absent.contains(&"qemu-system-ia64".into()), "{absent:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn android_catalogue_uses_only_approved_ia64_siblings() {
+        let root = tempfile::tempdir().unwrap();
+        let mips = root.path().join("libqemu-system-mips64.so");
+        let ia64 = root.path().join("libqemu-system-ia64.so");
+        crate::test_support::answering(&mips, &crate::test_list_v3().to_string());
+        let absent = load(&mips, |_| true).unwrap();
+        assert!(absent.machine("altix350").is_none());
+        crate::test_support::script(&ia64, "exit 1");
+        let refused = load(&mips, |path| path == mips).unwrap();
+        assert!(refused.machine("altix350").is_none());
+        let available = load(&mips, |path| path == mips || path == ia64).unwrap();
+        assert_eq!(available.machine("altix350").unwrap().target, "ia64");
+        assert!(available.machine("fuel").is_some());
     }
 
     #[cfg(unix)]
@@ -927,13 +981,25 @@ mod tests {
             &program("x86_64"),
             r#"{"version": 3, "offerings": [], "topologies": []}"#,
         );
-        let machines = load(&program("mips64")).unwrap();
+        let machines = load(&program("mips64"), |_| true).unwrap();
         let found: Vec<_> = machines.builds.iter().map(|b| b.id.to_string()).collect();
         assert_eq!(found, ["octane.1", "prism.1"]);
         assert!(machines.absent_programs.is_empty());
 
+        let android_mips = root.path().join("libqemu-system-mips64.so");
+        let android_ia64 = root.path().join("libqemu-system-ia64.so");
+        answering(&android_mips, &reply("octane"));
+        answering(&android_ia64, &reply("prism"));
+        let refused = load(&android_mips, |path| path == android_mips).unwrap();
+        assert!(refused.machine("prism").is_none());
+        let approved = load(&android_mips, |path| {
+            path == android_mips || path == android_ia64
+        })
+        .unwrap();
+        assert!(approved.machine("prism").is_some());
+
         std::fs::remove_file(program("mips64el")).unwrap();
-        let machines = load(&program("mips64")).unwrap();
+        let machines = load(&program("mips64"), |_| true).unwrap();
         let magnum = origami_machine::Machine {
             product: "magnum".into(),
             ..Default::default()
