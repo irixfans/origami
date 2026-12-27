@@ -417,7 +417,8 @@ fails the run as `STALLED`, and a run past `DEADLINE_SECONDS` fails as `DEADLINE
 The `instrumented` job of `app-android.yml` does this on
 a phone emulator on Forgejo's `podman-kvm` runner, the only one with
 `/dev/kvm`. On a pull request it sets `TOGETHER_ONLY=1`, which runs all classes
-in one process and then alone only the tests that skipped; `main` runs both parts. The tests that boot a guest (`privateQemu`, `privateIris`,
+in one process and then alone only the tests that skipped; `main` runs both parts. It boots the emulator with `NO_FILE_PICKER=1`, since
+Android's file picker can start the app while a test is starting. The tests that boot a guest (`privateQemu`, `privateIris`,
 `realRuntime`, `privateGuestDisplay`, `overlayProbe`, `realDns`,
 `nativeDns`) need QEMU, Iris and a disk, and stay skipped there. The debug
 build packages `x86_64` libraries. None of this is a

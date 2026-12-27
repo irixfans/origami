@@ -49,4 +49,9 @@ until timeout -k 5 20 "$adb" -s "$serial" shell settings put global hide_error_d
   [ "$(date +%s)" -lt "$deadline" ] || { echo "$name did not boot in time" >&2; exit 1; }
   sleep 3
 done
+# Clearing the app's data makes the file picker start the app for its provider; if `am instrument` stops the
+# app just then, Android can drop both starts and the test waits forever. No test that CI runs opens the picker.
+if [ -n "${NO_FILE_PICKER:-}" ]; then
+  adbt 60 -s "$serial" shell pm disable-user --user 0 com.google.android.documentsui > /dev/null
+fi
 echo "$serial"

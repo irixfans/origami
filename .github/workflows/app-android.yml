@@ -217,6 +217,7 @@ jobs:
         id: boot
         timeout-minutes: 20
         env:
+          NO_FILE_PICKER: '1'
           ADB_STALL_DIR: ${{ runner.temp }}/instrumented
           DEADLINE_SECONDS: 1080
         run: |
