@@ -617,8 +617,10 @@ fn prepare_ephemeral_with(
         if !writable(drive) {
             continue;
         }
-        let base = dunce::canonicalize(origami_machine::resolve(base_dir, &drive.image))?;
-        let format = origami_machine::disk_format(&base);
+        let image = origami_machine::resolve(base_dir, &drive.image);
+        // Canonicalizing can lose the suffix of the configured image path.
+        let format = origami_machine::disk_format(&image);
+        let base = dunce::canonicalize(image)?;
         let key = format!("{}:{}", drive.bus, drive.target);
         let folder = root.join(origami_machine::sha256_hex(key.as_bytes()));
         std::fs::DirBuilder::new().mode(0o700).create(&folder)?;
@@ -1283,7 +1285,8 @@ mod tests {
         let base_dir = tempfile::tempdir().unwrap();
         let eph_dir = tempfile::tempdir().unwrap();
         std::fs::write(base_dir.path().join("a.img"), b"QFI\xfb").unwrap();
-        std::fs::write(base_dir.path().join("b.raw"), b"r").unwrap();
+        std::os::unix::fs::symlink("a.img", base_dir.path().join("a.qcow2")).unwrap();
+        std::fs::write(base_dir.path().join("b.raw"), b"QFI\xfb").unwrap();
         std::fs::write(base_dir.path().join("c.iso"), b"iso").unwrap();
         let catalog = crate::test_machines();
         let build = &origami_machine::preset(&catalog, "origin200-1").unwrap();
@@ -1301,7 +1304,7 @@ mod tests {
                 kind: "disk".into(),
                 bus: 0,
                 target: 1,
-                image: "a.img".into(),
+                image: "a.qcow2".into(),
                 read_only: false,
                 overlay: false,
                 vendor: None,
@@ -1347,9 +1350,19 @@ mod tests {
         assert_eq!(staged.drive[2].image, "c.iso");
         assert!(!base_dir.path().join("state").exists());
         let calls = tool.0.lock().unwrap();
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0].1, "qcow2");
-        assert_eq!(calls[1].1, "raw");
+        assert_eq!(
+            calls.as_slice(),
+            [
+                (
+                    dunce::canonicalize(base_dir.path().join("a.img")).unwrap(),
+                    "qcow2".to_owned(),
+                ),
+                (
+                    dunce::canonicalize(base_dir.path().join("b.raw")).unwrap(),
+                    "raw".to_owned(),
+                ),
+            ]
+        );
     }
 
     #[test]

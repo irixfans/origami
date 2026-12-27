@@ -29,6 +29,10 @@ them on exit. On Linux they are kept in `ephemeral/` under
 under the runtime directory above. `ORIGAMI_EPHEMERAL_DIR` names another
 directory.
 
+For a renamed qcow2 backing file, record a `.qcow2` symbolic link as the
+drive's image in `host.toml`. The link's suffix declares the backing format
+for the disposable overlay.
+
 Commands resolve their target machine strictly from:
 
 1. `-m DIR_OR_ID` (a machine directory, running session id, or unique basename)
