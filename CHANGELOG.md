@@ -1,175 +1,159 @@
 # Changelog
 
-## 0.9.0 - 2026-12-DD
+## Unreleased
 
-A machine is defined by its hardware, and runs on whichever engine can build it.
-This release comes with QEMU sgi-origami 11.1.90-20.
+## 0.9.0 - 2026-12-26
 
-New:
-- **Move a machine between QEMU and iris.** `origami run --engine` and
-  `config set --engine` run a machine on the other engine with its disks and
-  NVRAM. `origami info` says why an engine cannot run it. In the app the
-  choice is in the machine's settings, under General.
-- **Run a machine on an iris of your own.** `origami run --engine iris --iris BIN` uses
-  the program BIN in place of the built-in iris, and offers what BIN says it can build.
-  One that cannot say, such as iris's main branch, runs with a warning. One too old to
-  take a list of devices is refused. So is a machine with something that iris would leave
-  out: an option board, a partition, a tape drive, a network mode it lacks, or port
-  forwards beside shared folders. An iris that takes no list of modules also refuses node
-  boards that differ, and cabling other than its own.
-- **Create a machine by its product.** `origami create DIR --product origin200`
-  takes the processors, memory and graphics you name, where a preset fixed
-  them. A wrong choice lists the right ones.
-- **Build an Origin or Onyx from its modules.** `origami create --product origin3400
-  --module 001c10=c-brick:4 ...` takes the bricks, node boards and cables, and
-  `origami config modules` changes those of a stopped machine. The desktop apps change
-  them under Modules in the settings of a machine you have made.
-- `origami info` says whether SGI sold the machine as it is.
-- `origami drive fold` puts what a guest wrote to an `--overlay` disk in a new
-  image that both engines read, so that machine can change engine too. In the app,
-  Copy the disks and move… does both, and Copy the disks… brings what an iris of
-  your own wrote to the engine the machine is on.
-- **An O2 moves between QEMU and iris too**, with its flash, NVRAM and clock. The
-  processor they both build is `r12000-400mhz-2mb`, and a new O2 has an R10000.
-  `origami config set --processor` now changes an O2's processor.
-- O2: guest time follows your computer's clock. It ran two to four times
-  fast. It can still fall behind while your computer is too busy to keep up.
-  A machine made with an earlier version keeps its old clock setting, so set
-  the date once as root and it stays right.
-- `origami net set --mac` changes the station address of a stopped machine, and a start
-  that fails because the NVRAM holds another address names the command.
-- `machine.toml` can record a tablet, a dongle or a tape deck on a serial line. Neither
-  engine runs them yet, so such a machine opens but does not start.
-- Each partition of a partitioned Origin has a console of its own.
-- `input move --relative` moves the mouse by an amount, and `input button`
-  presses and releases a button as separate steps. Both work from the
-  `origami_input` MCP tool.
-- `serial wait` takes several patterns and reports which appeared first. It
-  exits 3 on a timeout and 4 when the machine ends, saying how, where both
-  used to exit 1.
-- `origami stop --halt` halts IRIX, waits for the machine to power off and
-  exits 0. Plain `stop` does not halt the guest and can lose recent writes.
-  On an `--ephemeral` machine a clean halt is reported as one.
-- Debugging: `origami debug gdb` works on a running machine started without
-  `--gdb`, so a hang can be debugged without a restart.
-- `debug status`, `pause`, `resume`, `regs`, `mem` and `hang` work on machines
-  that run on the built-in iris. `debug tlb` works on a separate iris.
-- `run --icount off` runs a machine without instruction counting. On an O2 it
-  also turns on `timer-cpu-time`, which could not be used before.
-  `info --command` takes `--icount` too.
-- `--icount N` is refused when the machine does not list that shift.
+Change what a machine is made of: its modules, its processors, and the engine
+that runs it.
+
+Add a second module to an Origin or an Onyx, or change the processors on its
+node boards, and IRIX sees the new hardware at the next start. On Linux, macOS
+and Windows this is under Modules in the machine's settings. Android doesn't
+offer it.
+
+Move a machine between QEMU and the built-in iris, with its disks and settings.
+The choice is under General in the machine's settings, in all four apps.
+Origami says why when an engine can't run a machine.
+
+Breaking:
+- Machine files: a machine is now two files, `machine.toml` for what it is and
+  `host.toml` for where its disks are and how it runs. An older Origami can't
+  open a machine once it has been split. Migration: none for most machines,
+  which are split at the first change.
+- Machine upgrade: some machines made with 0.8.2 don't start until they are
+  upgraded. Migration: click Upgrade on the machine in the app, or run
+  `origami config upgrade`. To be able to go back to 0.8.2, copy the machine
+  before you upgrade it: on a computer, choose Show in Finder, Show in Explorer
+  or Show in Files and copy its folder while it is powered off; on Android, use
+  Export in 0.8.2 before updating (or before changing a machine that doesn't
+  show Needs upgrade).
+- Origin 200: the upgrade can't be undone. Migration: copy the machine before
+  upgrading if you may want to go back to 0.8.2.
+- O2: the clock now keeps real time instead of running two to four times fast.
+  Migration: set the date once, as root, on an O2 made with an earlier version.
+
+Features:
+- Engine switching: `origami run --engine` and `config set --engine` run a
+  machine on QEMU or iris with its disks and NVRAM; `origami info` says why an
+  engine cannot run it.
+- External iris: `origami run --engine iris --iris BIN` uses BIN in place of
+  the built-in iris and offers what BIN reports it can build. One that cannot
+  say runs with a warning; one too old to take a list of devices is refused, as
+  is a machine with a feature iris would leave out.
+- Product creation: `origami create DIR --product origin200` accepts chosen
+  processors, memory and graphics rather than fixed presets, and lists valid
+  choices on an invalid one.
+- Modules: `origami create --product origin3400 --module 001c10=c-brick:4 ...`
+  and `origami config modules` configure bricks, node boards and cables on a
+  stopped Origin or Onyx; `origami info` reports whether SGI sold the machine
+  as configured.
+- Disk overlays: `origami drive fold` writes guest changes from an `--overlay`
+  disk into a new image readable by both engines. In the app, Copy the disks
+  and move… folds and switches engines, and Copy the disks… brings an external
+  iris's writes to the active engine.
+- O2: moves between QEMU and iris with its flash, NVRAM and clock;
+  `origami config set --processor` changes an O2's processor (both engines
+  build `r12000-400mhz-2mb`; a new O2 uses an R10000).
+- Networking: `origami net set --mac` changes the MAC address of a stopped
+  machine, and a start refused because NVRAM holds another address names the
+  command.
+- Serial devices: `machine.toml` can record a tablet, a dongle or a tape deck
+  on a serial line (neither engine runs them yet, so the machine opens but does
+  not start).
+- Partitioned Origin: each partition has its own console.
+- Input: `input move --relative` moves the mouse by an offset and `input button`
+  presses and releases a button separately; both work through `origami_input`.
+- Serial automation: `serial wait` accepts multiple patterns, reports which
+  matched first, and exits 3 on timeout or 4 when the machine ends (both used
+  to exit 1).
+- Stopping: `origami stop --halt` halts IRIX, waits for power-off and exits 0;
+  an `--ephemeral` machine reports a clean halt as one.
+- Debugging: `origami debug gdb` attaches to a running machine started without
+  `--gdb`; `debug status`, `pause`, `resume`, `regs`, `mem` and `hang` work on
+  the built-in iris, and `debug tlb` works on a separate iris.
+- Instruction counting: `run --icount off` (and `info --command --icount`) runs
+  without icount and enables `timer-cpu-time` on O2; `--icount N` is refused
+  when the machine does not list that shift.
 
 Changed:
-- A new O2 starts with QEMU's own board inputs. Origami used to set
-  `password-clear-input` to 1, where QEMU has 0. Existing machines keep theirs.
-- A machine is now two files. `machine.toml` says what it is, and the new
-  `host.toml` holds its disk paths, network, engine and engine options. Older
-  machines still open, and are split at the first change or by
-  `origami config upgrade`, which keeps the old file. An older Origami cannot
-  read the new files.
-- A machine that is not its product's usual arrangement, such as an Origin 200 with
-  GIGAchannel, lists its modules, and names its serial lines and the files in
-  `state/` by them: `0/ioc3_b`. An upgrade renames both.
-- The node boards of an Origin 3900 with 12 or more Cx-bricks are numbered in brick
-  order. sgi-origami 11.1.90-19 and older count brick 10 before brick 2. An upgrade
-  renames the flash files and `l1_nodeN` lines so that each brick keeps its own.
-- `[qemu] extra-args` moves to `[engines.qemu] extra-args` in `host.toml`, and
-  each engine's options in `[engine.private]` move to `[engines.ID]` there.
+- Runtime: this release uses QEMU sgi-origami 11.1.90-20.
+- Indy: `hinv` now reports `"IndyCam not connected"` instead of an attached
+  camera when none is configured.
+- O2: a new O2 starts with QEMU's own board inputs (`password-clear-input` 0
+  instead of 1); existing machines keep theirs.
+- Module layout: a non-standard arrangement such as an Origin 200 with
+  GIGAchannel lists its modules and names its serial lines and `state/` files
+  by them (`0/ioc3_b`); an upgrade renames both.
+- Origin 3900: node boards with 12 or more Cx-bricks are numbered in brick
+  order (QEMU 11.1.90-19 and older counted brick 10 before brick 2); an upgrade
+  renames the flash files and `l1_nodeN` lines so each brick keeps its own.
+- Config: `[qemu] extra-args` moves to `[engines.qemu] extra-args` in
+  `host.toml`, and `[engine.private]` options move to `[engines.ID]`.
 
-Fixed:
-- `--ephemeral` runs are safe in a home folder that several computers share. Any
-  `origami` command on one computer could delete the files of a run on another.
-- `origami input move` and `click X Y` say so when the machine's pointer cannot be
-  put at a position. They reported the move as sent.
-- An Origami killed while it asked QEMU what it can build left that QEMU running.
-- A start is refused when the machine was changed while it was starting. It went on with
-  the old settings.
-- `origami console` always says when another client holds the console. It could
-  miss that right after it connected.
-- A disk or CD goes on the next SCSI bus when the first is full, and a CD changed on
-  another bus stays there.
-- iris refuses a drive with a vendor, product or serial of its own. It ignored them.
-- `origami ps` lists a machine that is too busy to answer.
-- `origami info` says `stopping` for a machine that has ended and is not free yet. It
-  said `running: foreground or starting`.
-- A new Tezro or Onyx 350 made by its product has graphics, and `create` says
-  when a machine has none.
-- The console of an Altix 3000 starts by itself. Its L1 controller waited for Ctrl-D.
-- An input that a machine takes per board, such as Prism's `l1-type-code`, reaches QEMU.
-- What iris finds wrong with a machine is said of the machine's own part, such as
-  `drive/disk1`, before the machine starts.
-- `origami logs --stream serial` works on machines that run on iris. No serial
-  log was written for them.
-- The built-in iris uses the machine's subnet too, `10.98.0.0/24` unless it names
-  another. It used `192.168.0.0/24` on a machine without shared folders. Such a
-  machine keeps that network, unless its file names one, which it now gets.
-- Installing IRIX on a busy computer no longer fails with "no reply from
-  the runner in time" when the machine takes more than two seconds to
-  answer.
-- `reset`, `pause`, `status`, `console` and other commands on one machine
-  wait 30 seconds for a busy runner instead of 2, and no longer treat a
-  slow one as absent.
-- iris: `stop` and the console no longer give up on a busy runner after 2
-  seconds.
-- Importing an exported machine works when a raw or qcow2 disk inside it has
-  `overlay` on. It was refused, and the message blamed the disk's format.
-- `guest boot --to desktop` logs in on a very busy computer. When the login
-  window took over a second to show a key, it tried again until it timed out.
-- `config upgrade` removes `timer-cpu-time` from a machine when QEMU no longer
-  takes it, and refusals over that setting say to run it.
-- O2: a new machine starts with the right date.
-- O2: `origami run` opens a window, as it does for other machines with
-  graphics. `presets`, `show` and the apps said an O2 has no graphics.
-- O2: Windows NT Setup no longer stops with STOP 0x2E, and PROM settings
-  changed with `setenv` are all saved. Writes to the flash could fail when
-  your computer was busy.
-- O2: Flint 5.5 no longer stops the machine when it first draws.
-- DM8 board: sound no longer loses pieces when your computer is briefly busy.
-  After a stall it can play up to a second late.
-- Tezro: a machine with a DM3 board starts. It hung at "Discovering local IO".
-- Origin 200 and Origin 300: a large paste or upload to the serial console no
-  longer leaves IRIX deaf until a reset.
-- Debugging: gdb and the monitor read kernel addresses while a program is
-  running. They reported unmapped memory.
-- Onyx2: live video preview from a DIVO board shows a picture instead of
-  staying black.
-- Origin 300: IOC3 serial ports A and B can be read, bound to a socket or chosen
-  as the console, and so can port A of an Origin 3000 or Onyx 3000. Only the L1
-  line was offered, so anything IRIX wrote to them was lost.
-  If you connected one yourself with `--engine-arg`, remove it: Origami's
-  connection wins and yours receives nothing.
-- `guest interact` scenarios and the MCP console no longer skip the output
-  right after a match.
-- Commands run at the same moment no longer say a running `--ephemeral`
-  machine is not running.
-- Starting or changing a stopped machine no longer fails with "stop the
-  machine before" because another command was looking at it.
-- iris: `run --ephemeral` discards the guest's writes. It wrote to the
-  machine's own disks and settings, and with `-d` it never returned. On Windows
-  it is now refused.
-- iris: a foreground `run` returns to the shell when the machine stops. It hung.
-- iris: a disk attached with `--overlay` no longer gets files beside its image,
-  except on Windows. The changes go in the machine directory; a machine that
-  already has them beside the image keeps using them there.
-- `guest boot --to desktop` and `input` on a machine started without a
-  shared display say to restart it with `run --display shm`.
-- A `guest boot` timeout says which step it was waiting for and what the
-  console last showed.
-- A `guest exec` timeout with no prompt on the console says so, and that an
-  earlier command may still be running.
-- `guest cp` names the local file it cannot read or write.
-- `run -d` says that a signal cancelled the start. A slow start under a
-  caller's time limit looked as if Origami had given up.
-- `disk info` gives a login screen line for every IRIX disk, saying so
-  when there is none or it cannot tell.
-- Origin 200 with a RAD4 board: `guest boot --to desktop` logs in. It timed
-  out although the login screen was up.
-- `guest boot --to desktop` no longer types a stray "x" before the user name
-  when the login screen is slow to take keys.
-- `guest boot` no longer stalls when a kernel message is printed over the
-  prompt.
-- `guest boot --to desktop` says that windowsystem is off, and how to turn
-  it on, instead of failing to start a display manager.
+Fixes:
+- Local channels: control, console, display and private-network channels now
+  use private per-user Unix sockets on Linux, macOS and Android, and check peer
+  ownership on Windows loopback.
+- Disk storage: importing or running a compressed CHD on a nearly full disk
+  now reports the space problem cleanly instead of failing with a vague error.
+- macOS: quitting the app while a disk is saving no longer hangs on "Saving the
+  disk", and force-quitting preserves completed changes.
+- Large Origin: starting a large Origin with `--icount` no longer hangs before
+  reaching the PROM.
+- Ephemeral runs: `--ephemeral` runs in a shared home folder no longer delete
+  another host's run files.
+- Input: `origami input move` and `click X Y` report when the machine's pointer
+  cannot be positioned instead of reporting the move as sent.
+- QEMU probing: killing Origami while it probes QEMU no longer leaves that QEMU
+  process running.
+- Concurrent edits: starting a machine changed mid-start is refused instead of
+  proceeding with stale settings; starting or editing a stopped machine no
+  longer fails because another command was inspecting it.
+- Console: `origami console` reliably reports when another client holds the
+  console right after connecting.
+- SCSI drives: disks and CDs spill onto the next SCSI bus when the first is
+  full, and a CD changed on another bus stays there; iris refuses drives with
+  custom vendor, product or serial instead of ignoring them.
+- Status: `origami ps` lists a busy machine, and `origami info` reports
+  `stopping` instead of `running: foreground or starting` while a finished
+  machine is releasing its lock.
+- Graphics: new Tezro and Onyx 350 machines created by product include graphics,
+  and `create` reports when a machine has none.
+- Altix 3000: the L1 console starts automatically without waiting for Ctrl-D.
+- Board inputs: per-board inputs such as Prism's `l1-type-code` reach QEMU.
+- Built-in iris: validation errors name the machine's own part (such as
+  `drive/disk1`) before start, `origami logs --stream serial` writes a serial
+  log, and the built-in iris uses the machine's configured subnet (`10.98.0.0/24`
+  default) instead of `192.168.0.0/24`.
+- Busy runners: installs and machine commands (`reset`, `pause`, `status`,
+  `console`, iris `stop`) wait 30 seconds for a busy runner instead of failing
+  after 2 seconds.
+- Import: exporting and re-importing a machine with an `overlay` raw or qcow2
+  disk succeeds instead of blaming the disk format.
+- `config upgrade`: removes `timer-cpu-time` when QEMU no longer accepts it,
+  and refusals over that setting point to `config upgrade`.
+- O2: new machines start with the right date; `origami run` opens a display
+  window; Windows NT Setup no longer stops with STOP 0x2E and PROM `setenv`
+  writes persist under host load; Flint 5.5 no longer stops the machine on
+  first draw.
+- Audio and video: DM8 sound no longer drops chunks under brief host load;
+  Tezro with DM3 no longer hangs at "Discovering local IO"; Onyx2 DIVO live
+  video preview shows a picture instead of staying black.
+- Serial lines: Origin 200 and Origin 300 no longer go deaf after large serial
+  pastes; Origin 300 IOC3 ports A and B and Origin/Onyx 3000 port A are exposed
+  (remove any manual `--engine-arg` connection to those ports).
+- Debugging: gdb and the monitor read kernel addresses while running instead of
+  reporting unmapped memory.
+- iris CLI: `run --ephemeral` discards guest writes and returns with `-d`
+  (refused on Windows); foreground `run` exits when the machine stops;
+  `--overlay` files live inside the machine directory except on Windows.
+- Automation: `guest interact` and the MCP console keep output right after a
+  match; concurrent commands see running `--ephemeral` machines; `guest boot`
+  handles slow login windows, kernel messages over prompts, RAD4 Origin 200
+  logins, missing `windowsystem` and headless displays with clear diagnostics;
+  `guest exec`, `guest cp`, `run -d` and `disk info` report clearer errors and
+  status.
 
 ## 0.8.2 - 2026-12-24
 
