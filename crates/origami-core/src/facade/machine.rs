@@ -960,10 +960,10 @@ impl Machine {
                 };
                 {
                     let mut run = machine.run.lock().unwrap();
-                    if how == StopKind::Clean {
+                    if how == StopKind::Clean || result.is_ok() {
                         run.phase = Phase::Idle;
                     }
-                    if result.is_err() {
+                    if result.is_err() && run.stop_requested == Some(how) {
                         run.stop_requested = None;
                     }
                 }

@@ -123,6 +123,7 @@ ui_strings! {
     Fit => "Fit",
     Folder => "Folder",
     FollowMyMouse => "Follow my mouse",
+    ForceQuit => "Force quit",
     ForceQuitInstead => "Force quit instead",
     FromTheMachineId => "From the machine ID",
     FullScreen => "Full screen",

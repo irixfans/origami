@@ -240,6 +240,7 @@ pub fn file_manager(platform: Platform) -> &'static str {
 pub enum ActionKind {
     OpenConsole,
     PowerOff,
+    ForceQuit,
     Reconnect,
     Resume,
     Upgrade,
@@ -321,7 +322,7 @@ pub fn machine_card(
         ShownState::Saving => card(
             "Saving the disk".into(),
             "Writing this machine's changes to its disk.",
-            vec![],
+            vec![act(ForceQuit, UiString::ForceQuit.text())],
         ),
         ShownState::LeftRunning => card(
             "Running without Origami".into(),
@@ -396,6 +397,11 @@ pub fn status_bar(
     })
 }
 
+/// Shown on the Upgrade card when upgrading renames files under `state/`.
+pub fn one_way_upgrade_warning() -> &'static str {
+    "Older Origami releases cannot open this machine after upgrading."
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,6 +421,7 @@ mod tests {
             state,
             problem: None,
             needs_upgrade: false,
+            upgrade_warning: None,
             system_disk: Some("IRIX 6.5.30".into()),
             start_problem: None,
             network_mode: None,

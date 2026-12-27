@@ -478,6 +478,26 @@ fn a_power_off_the_guest_ignores_fails_in_bounded_time_and_force_quit_ends_it() 
 }
 
 #[test]
+fn force_quit_while_saving_stops_immediately() {
+    let f = fixture_tuned(None, |config| config.stop_patience = Duration::from_secs(5));
+    let (machine, session) = f.started("saving");
+    session.ignore_clean_stop();
+    let _clean = machine.stop(StopKind::Clean).unwrap();
+    assert_eq!(machine.view().state, MachineState::Stopping);
+    let card =
+        super::machine_card(machine.view().shown(false), None, "saving", Platform::Linux).unwrap();
+    assert_eq!(card.actions[0].kind, super::ActionKind::ForceQuit);
+
+    let started = std::time::Instant::now();
+    assert_eq!(
+        machine.stop(StopKind::Force).unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(machine.view().state, MachineState::Exited);
+}
+
+#[test]
 fn a_clean_stop_and_a_forced_stop_end_the_machine_differently() {
     let f = fixture();
     let (clean, _) = f.started("clean");

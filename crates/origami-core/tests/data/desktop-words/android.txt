@@ -1112,7 +1112,12 @@ Saving card: Some(
     Card {
         title: "Saving the disk",
         body: "Writing this machine's changes to its disk.",
-        actions: [],
+        actions: [
+            CardAction {
+                kind: ForceQuit,
+                label: "Force quit",
+            },
+        ],
         details: None,
     },
 )

@@ -38,7 +38,11 @@ impl Machine {
     }
 }
 
-fn snapshot(source: &Path, destination: &Path, control: &OpControl) -> CoreResult<()> {
+pub(in crate::facade) fn snapshot(
+    source: &Path,
+    destination: &Path,
+    control: &OpControl,
+) -> CoreResult<()> {
     let source = dunce::canonicalize(source)?;
     let destination = export_destination(&source, destination)?;
     let state = source.join("state");
@@ -48,8 +52,25 @@ fn snapshot(source: &Path, destination: &Path, control: &OpControl) -> CoreResul
     let _lock = origami_machine::control::try_lock_for_edit(&source)
         .map_err(CoreError::machine)?
         .ok_or_else(|| CoreError::new(ErrorKind::Busy, "Stop the machine before exporting it."))?;
-    let mut file = origami_machine::read_machine(&source).map_err(CoreError::machine)?;
-    origami_machine::peripherals::check_number_files(&source, &file).map_err(CoreError::machine)?;
+    let mut file = if crate::facade::core::Core::is_legacy(&source) {
+        None
+    } else {
+        match origami_machine::read_machine(&source) {
+            Ok(file) => {
+                origami_machine::peripherals::check_number_files(&source, &file)
+                    .map_err(CoreError::machine)?;
+                Some(file)
+            }
+            Err(error) => {
+                let error = CoreError::machine(error);
+                if error.kind == ErrorKind::NeedsUpgrade {
+                    None
+                } else {
+                    return Err(error);
+                }
+            }
+        }
+    };
     static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
     let parent = destination.parent().unwrap();
     let stage = parent.join(format!(
@@ -61,8 +82,10 @@ fn snapshot(source: &Path, destination: &Path, control: &OpControl) -> CoreResul
     control.progress("Copying machine files");
     copy_machine_files(&source, &stage, control)?;
     // A path on this computer says nothing where the machine goes.
-    if !std::mem::take(&mut file.number_file).is_empty() {
-        origami_machine::write_machine(&stage, &file).map_err(CoreError::machine)?;
+    if let Some(ref mut file) = file {
+        if !std::mem::take(&mut file.number_file).is_empty() {
+            origami_machine::write_machine(&stage, file).map_err(CoreError::machine)?;
+        }
     }
     File::open(&stage)?.sync_all()?;
     control.publish(|| publish_stage(&stage, &destination))?;
@@ -1219,6 +1242,72 @@ mod tests {
         assert_eq!(
             fs::read(root.path().join("imported/Older/machine.toml")).unwrap(),
             original
+        );
+    }
+
+    #[test]
+    fn exports_needs_upgrade_origin200_machine_and_preserves_files() {
+        let (root, core, machine) = fixture();
+        let dir = std::path::PathBuf::from(machine.key());
+        let old = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/machines/format4-origin200.toml");
+        let original = fs::read(old).unwrap();
+        drop(machine);
+        drop(core);
+        fs::write(dir.join("machine.toml"), &original).unwrap();
+        fs::write(dir.join("state/m0-flash.raw"), b"flash-bytes").unwrap();
+        fs::write(dir.join("drives/system"), b"disk-bytes").unwrap();
+
+        let core = Core::new(
+            Config::new(dir.parent().unwrap()),
+            vec![Arc::new(FakeEngine::new())],
+            None,
+        )
+        .unwrap();
+        let listed = core.list_machines().unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].needs_upgrade);
+        assert_eq!(listed[0].upgrade_warning, None);
+        assert_eq!(
+            core.open_machine(&listed[0].key).err().unwrap().kind,
+            ErrorKind::NeedsUpgrade
+        );
+
+        let exported = root.path().join("staged/Origin");
+        assert_eq!(
+            core.export_snapshot(&listed[0].key, &exported)
+                .unwrap()
+                .wait(None),
+            OperationState::Succeeded
+        );
+        assert_eq!(fs::read(exported.join("machine.toml")).unwrap(), original);
+        assert_eq!(
+            fs::read(exported.join("state/m0-flash.raw")).unwrap(),
+            b"flash-bytes"
+        );
+        assert_eq!(
+            fs::read(exported.join("drives/system")).unwrap(),
+            b"disk-bytes"
+        );
+
+        // One-way upgrades expose a pre-upgrade warning and still export cleanly.
+        let one_way = "format = 5\n[machine]\nmodel = \"origin200\"\n\
+                       topology = \"origin200-gigachannel\"\nnodes = 1\ncpus_per_node = 1\n\
+                       memory_per_node = \"256MiB\"\n[engine]\nid = \"qemu\"\n";
+        fs::write(dir.join("machine.toml"), one_way).unwrap();
+        let listed = core.list_machines().unwrap();
+        assert!(listed[0].needs_upgrade);
+        assert!(listed[0].upgrade_warning.is_some());
+        let exported_one_way = root.path().join("staged/OriginGiga");
+        assert_eq!(
+            core.export_snapshot(&listed[0].key, &exported_one_way)
+                .unwrap()
+                .wait(None),
+            OperationState::Succeeded
+        );
+        assert_eq!(
+            fs::read_to_string(exported_one_way.join("machine.toml")).unwrap(),
+            one_way
         );
     }
 

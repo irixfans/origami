@@ -264,6 +264,8 @@ pub struct MachineSummary {
     pub problem: Option<String>,
     /// Made by an older Origami: [`Core::upgrade_machine`] first, then it opens.
     pub needs_upgrade: bool,
+    /// Shown before upgrading when older Origami releases cannot open the result.
+    pub upgrade_warning: Option<String>,
     /// What the system disk holds, such as `IRIX 6.5.30`, once read. A first
     /// listing starts the read and a library event follows it.
     pub system_disk: Option<String>,
@@ -621,6 +623,8 @@ impl Core {
                     let system_disk = self.system_disk_label(&path, &file, state);
                     let start_problem = self.listed_start_problem(&key, state);
                     let has_display = file.has_display();
+                    let upgrade_warning = (legacy && origami_machine::migrate::is_one_way(&path))
+                        .then(|| super::one_way_upgrade_warning().to_owned());
                     MachineSummary {
                         runs_irix: vocabulary::get().runs_irix(&file.machine.product),
                         key,
@@ -640,12 +644,17 @@ impl Core {
                         state,
                         problem: None,
                         needs_upgrade: legacy,
+                        upgrade_warning,
                         network_mode: crate::NetworkMode::parse(&file.network.mode),
                         start_problem,
                     }
                 }
                 Err(error) => {
                     let error = CoreError::machine(error);
+                    let needs_upgrade = error.kind == ErrorKind::NeedsUpgrade;
+                    let upgrade_warning = (needs_upgrade
+                        && origami_machine::migrate::is_one_way(&path))
+                    .then(|| super::one_way_upgrade_warning().to_owned());
                     MachineSummary {
                         key,
                         name,
@@ -657,7 +666,8 @@ impl Core {
                         nodes: 0,
                         memory_per_node_mib: 0,
                         state,
-                        needs_upgrade: error.kind == ErrorKind::NeedsUpgrade,
+                        needs_upgrade,
+                        upgrade_warning,
                         system_disk: None,
                         problem: Some(error.message),
                         start_problem: None,
@@ -1259,6 +1269,32 @@ impl Core {
             self.inner.slot.raise(&[EventKind::Library]);
             Ok(removed)
         })
+    }
+
+    /// Copy a stopped machine into a new directory under an app-owned staging
+    /// parent, including machines waiting for an upgrade.
+    pub fn export_snapshot(&self, key: &str, destination: &Path) -> CoreResult<Operation> {
+        match self.open_machine(key) {
+            Ok(machine) => machine.export_snapshot(destination),
+            Err(error) if error.kind == ErrorKind::NeedsUpgrade => {
+                let source = self.resolve(key)?;
+                let key = source.to_string_lossy().into_owned();
+                let destination = destination.to_owned();
+                let slot = self.inner.dispatcher.slot(Some(key));
+                Ok(self
+                    .inner
+                    .operation("Export machine", None, true, slot, move |control| {
+                        super::machine::archive::snapshot(&source, &destination, control)
+                            .map(|()| None)
+                    }))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// A format 4 file reads, but its machine should be upgraded first.
+    pub(in crate::facade) fn is_legacy(dir: &Path) -> bool {
+        is_legacy(dir)
     }
 
     /// The machine at `key`: a key from [`Core::list_machines`], a directory
