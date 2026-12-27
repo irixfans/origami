@@ -1031,6 +1031,7 @@ mod tests {
                 memory_per_node: format!("{}MiB", offer.memory.default),
                 console: None,
                 rtc: None,
+                bios: None,
             },
             identity: None,
             network: Network::default(),
