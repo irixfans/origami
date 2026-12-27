@@ -2410,6 +2410,7 @@ pub fn launch(
     check()?;
     // A machine without its storage is not started, and gains nothing.
     origami_machine::stores::check_state(dir, build)?;
+    origami_machine::stores::check_bios(dir, build, file.firmware.as_ref())?;
     if ephemeral {
         run_record::copy_stores_for_ephemeral(dir, state_dir, &build.stores)?;
     }

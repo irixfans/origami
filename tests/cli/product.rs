@@ -283,6 +283,87 @@ fn bios_rejects_conflicting_or_missing_input() {
     assert!(!dest.exists());
 }
 
+#[test]
+fn origin_rejects_changed_bios_files_before_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join("o2000");
+    let path = dir.to_str().unwrap();
+    let source = root.join("source.bin");
+    std::fs::write(&source, [1, 2, 3]).unwrap();
+    ok(
+        root,
+        &[
+            "create",
+            path,
+            "--product",
+            "origin2000-deskside",
+            "--graphics",
+            "none",
+            "--bios",
+            source.to_str().unwrap(),
+            "--io-prom",
+            source.to_str().unwrap(),
+        ],
+    );
+    ok(root, &["net", "set", "-m", path, "--mode", "none"]);
+    let xdg = root.join("xdg");
+    std::fs::create_dir(&xdg).unwrap();
+    let serve = |ephemeral| {
+        let mut command = support::origami(root);
+        command
+            .env("ORIGAMI_FAKE", "schema-5,exit-early")
+            .env(support::runtime_dir_in(&xdg).0, &xdg)
+            .env("ORIGAMI_EPHEMERAL_DIR", root.join("eph"))
+            .args(["serve", path, "--display", "none"]);
+        if ephemeral {
+            command.arg("--ephemeral");
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    let boot = dir.join("state/bios.raw");
+    std::fs::write(&boot, [4, 5, 6]).unwrap();
+    let changed_boot = serve(false);
+    assert!(
+        changed_boot.contains("bios.raw") && changed_boot.contains("SHA-256"),
+        "{changed_boot}"
+    );
+    std::fs::write(&boot, [1, 2]).unwrap();
+    let truncated = serve(true);
+    assert!(
+        truncated.contains("bios.raw") && truncated.contains("expected 3 bytes"),
+        "{truncated}"
+    );
+    std::fs::write(&boot, [1, 2, 3]).unwrap();
+
+    let io = dir.join("state/bios-io-prom.raw");
+    std::fs::write(&io, [7, 8, 9]).unwrap();
+    let changed_io = serve(true);
+    assert!(
+        changed_io.contains("bios-io-prom.raw") && changed_io.contains("SHA-256"),
+        "{changed_io}"
+    );
+    let invalid = fail(root, &["config", "validate", "-m", path]);
+    assert!(
+        invalid.contains("bios-io-prom.raw") && invalid.contains("SHA-256"),
+        "{invalid}"
+    );
+    std::fs::write(&io, [1, 2, 3]).unwrap();
+
+    let mut file = read_machine(&dir).unwrap();
+    file.firmware.as_mut().unwrap().io_prom = None;
+    origami_machine::write_machine(&dir, &file).unwrap();
+    let missing = serve(true);
+    assert!(
+        missing.contains("bios-io-prom.raw") && missing.contains("missing firmware provenance"),
+        "{missing}"
+    );
+    assert!(!dir.join("logs/fake-qemu.log").exists());
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it, and nobody can download one. The list of products leaves it out.
 #[test]

@@ -104,6 +104,9 @@ pub fn validate(engine: &dyn Engine, dir: &Path) -> Result<Report> {
 
 /// Refuse a PROM kept in the machine that is not the one it was made with.
 fn check_prom(dir: &Path, file: &MachineFile, build: &Build) -> Result<()> {
+    if build.bios().is_some() {
+        return origami_machine::stores::check_bios(dir, build, file.firmware.as_ref());
+    }
     let Some(store) = build.stores.iter().find(|store| store.is_prom()) else {
         return Ok(());
     };

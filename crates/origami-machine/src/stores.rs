@@ -1,8 +1,9 @@
 //! A machine's stores: the files under `state/` that hold its flash and
 //! NVRAM, and what an engine does to create them.
 
-use crate::describe::Store;
+use crate::describe::{Store, BIOS_IO_STORE, BIOS_STORE};
 use crate::files;
+use crate::model::FirmwareRecord;
 use crate::{Build, MachineFile, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -67,6 +68,56 @@ pub fn check_state(dir: &Path, build: &Build) -> Result<()> {
                 "missing machine state {}. Restore it from a backup, or create a new machine \
                  with origami create and attach this machine's disks",
                 path.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Check the retained firmware used by a direct BIOS boot.
+pub fn check_bios(dir: &Path, build: &Build, firmware: Option<&FirmwareRecord>) -> Result<()> {
+    if build.bios().is_none() {
+        return Ok(());
+    }
+    for item in &build.stores {
+        let image = match item.name.as_str() {
+            BIOS_STORE => firmware.and_then(|record| record.boot_prom.as_ref()),
+            BIOS_IO_STORE => firmware.and_then(|record| record.io_prom.as_ref()),
+            _ => continue,
+        };
+        let path = state_path(dir, item);
+        let image =
+            image.ok_or_else(|| format!("missing firmware provenance for {}", path.display()))?;
+        if !build
+            .firmware
+            .iter()
+            .any(|input| input.name == item.initial && input.kind == image.kind)
+        {
+            return Err(format!(
+                "wrong firmware kind recorded for {}: {}",
+                path.display(),
+                image.kind
+            )
+            .into());
+        }
+        let info = fs::metadata(&path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        if !info.is_file() || info.len() != item.size {
+            return Err(format!(
+                "{} must be a regular file, expected {} bytes, found {}",
+                path.display(),
+                item.size,
+                info.len()
+            )
+            .into());
+        }
+        let found = crate::sha256_file(&path)?;
+        if found != image.sha256 {
+            return Err(format!(
+                "{} has SHA-256 {found}, expected {}",
+                path.display(),
+                image.sha256
             )
             .into());
         }
