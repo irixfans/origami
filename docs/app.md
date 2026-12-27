@@ -416,10 +416,10 @@ and what `origami -m` takes. Clone… makes a second machine from a stopped one,
 with its own disks and Ethernet address. It can be cancelled while it copies,
 and it leaves out port forwards, TCP port bindings, sockets outside the machine
 folder, the shared-folder address and any host ID or serial number override; the
-app lists what was left out. Software licensed to the original's host ID, such as
-Flame, will not run in the clone. Both are in the row's right-click menu, on Linux and
+app lists what was left out. Software licensed to the original's host ID will
+not run in the clone. Both are in the row's right-click menu, on Linux and
 macOS also in the Machine menu, and on Android in the machine's More menu too.
-This is [`origami rename` and `origami clone`](usage.md).
+This is [`origami rename` and `origami clone`](usage.md#rename-or-clone-a-machine).
 
 ## Remove a machine
 

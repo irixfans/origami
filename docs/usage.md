@@ -364,8 +364,19 @@ Menu instead.
 `origami config validate -m my-octane` checks the configuration without
 starting it. `origami config show -m my-octane` prints it.
 `origami info --command -m my-octane` prints the QEMU command a run would use.
-`origami rename DIR NAME` renames a stopped machine. `origami clone SRC DST`
-makes a standalone copy.
+
+## Rename or clone a machine
+
+```sh
+origami rename my-octane studio
+origami clone studio studio-copy
+```
+
+Both need a stopped machine. `rename` changes the name of the machine's folder
+and leaves it where it is. `clone` makes a standalone copy with its own disks,
+machine ID and Ethernet address. It leaves out what two machines cannot share,
+such as port forwards, and lists what it left out. `--keep-mac` keeps the
+original's machine ID and Ethernet address.
 
 ## The O2
 
