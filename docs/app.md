@@ -589,12 +589,53 @@ A phone that gets hot pauses its machines and offers Resume. If Android stops
 the app, the library says the machine was interrupted.
 
 Network in Settings is Shared (NAT), where the guest reaches the internet through
-the device, Private, or Off. Bridged is not offered on Android. Settings list a machine's port forwards and can remove them, but Android cannot add one. Shares attach a
-folder that shows in Files and gives the IRIX commands to mount it. The CPU
+the device, Private, or Off. Bridged is not offered on Android. Settings list a
+machine's port forwards and let you add or remove them. Shares attach a
+folder that shows in Files and gives the commands to mount it. The CPU
 load strip, Diagnostics and About work as on the desktop, and the Copy versions
 button in About copies the versions for a bug report. About's Licences lists
 what the app bundles, including the console font, which only the Android app
 ships.
+
+## Troubleshooting
+
+### A Fuel ignores the keyboard and mouse at login
+
+This affects a Fuel made with the ready-made IRIX 6.5.30 disk
+`ip35-uber-48e7ad79`. The login screen appears, but typing and clicking do
+nothing. The disk remembers the keyboard and mouse of the computer IRIX was
+installed on, so IRIX ignores yours. You can correct that once by typing three
+commands. Your own files are not touched.
+
+The commands go in the machine's console, a text window where IRIX takes typed
+commands. It works even though the login screen does not.
+
+1. Start the machine and wait for the login screen.
+2. Choose **Show console** in the toolbar, or press Ctrl+Shift+O
+   (Option+Command+C on a Mac).
+3. Click in the console and press Enter. You see a line ending in
+   `console login:`.
+4. Type `root` and press Enter. No password is needed unless you have set one.
+5. When you see `TERM = (vt100)`, press Enter. IRIX is ready when the last line
+   looks like `my-fuel 1#`, with your machine's name.
+6. Type or paste these lines one at a time, and press Enter after each. Type
+   the first line only once, because it keeps a copy of the original file.
+
+   ```
+   cp -p /etc/ioconfig.conf /etc/ioconfig.conf.saved
+   egrep -v '/(keyboard|mouse)$' /etc/ioconfig.conf.saved > /etc/ioconfig.conf
+   init 0
+   ```
+
+   The first two print nothing when they work. If either prints a message, stop
+   there and do not type the next line. The last one shuts IRIX down.
+7. Wait about a minute for IRIX to shut down, then choose **Show screen**. You
+   see a menu of pictures that begins with Start System.
+8. Choose **Power off**, and confirm it. The app warns that this is like
+   pulling the power cord. That is safe here, because IRIX has already shut
+   down.
+9. Choose **Start**. The login screen comes back after a minute or two, and
+   typing and clicking work.
 
 ## The same from the command line
 
