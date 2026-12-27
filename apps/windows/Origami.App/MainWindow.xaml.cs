@@ -754,10 +754,10 @@ public sealed partial class MainWindow : Window
     public bool CardShowsForTest => CardHost.Visibility == Visibility.Visible && CardHost.Children.Count > 0;
     string _cardSig = "";
 
-    void FillCard(string key, string name, CardInfo? card, bool busy)
+    void FillCard(string key, string name, CardInfo? card, bool busy, string? upgradeWarning = null)
     {
         var failed = _upgradeFailed.GetValueOrDefault(key);
-        var sig = key + "|" + busy + "|" + failed?.Message + "|" + (card is null ? "" : card.Title + card.Body + card.Details + string.Join(",", card.Actions.Select(a => a.Kind + a.Label)));
+        var sig = key + "|" + busy + "|" + upgradeWarning + "|" + failed?.Message + "|" + (card is null ? "" : card.Title + card.Body + card.Details + string.Join(",", card.Actions.Select(a => a.Kind + a.Label)));
         if (sig == _cardSig && CardHost.Children.Count > 0) return; // a refresh must not rebuild a card the person has open
         _cardSig = sig;
         CardHost.Children.Clear();
@@ -768,6 +768,12 @@ public sealed partial class MainWindow : Window
             CardHost.Children.Add(new TextBlock { Text = card.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center });
         if (card.Body.Length > 0)
             CardHost.Children.Add(new TextBlock { Text = card.Body, Style = caption, Foreground = Ui.Secondary, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, HorizontalAlignment = HorizontalAlignment.Center });
+        if (upgradeWarning is { Length: > 0 })
+        {
+            var warn = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Warning, Message = upgradeWarning, MaxWidth = 440 };
+            AutomationProperties.SetAutomationId(warn, "upgrade.warning");
+            CardHost.Children.Add(warn);
+        }
         if (failed is not null)
         {
             var bar = new InfoBar { IsOpen = true, IsClosable = false, Severity = InfoBarSeverity.Error, Message = failed.Message, MaxWidth = 440 };
@@ -801,7 +807,7 @@ public sealed partial class MainWindow : Window
             for (var i = 0; i < card.Actions.Count; i++)
             {
                 var a = card.Actions[i];
-                var b = new Button { Content = a.Label, Tag = a.Kind, IsEnabled = !busy };
+                var b = new Button { Content = a.Label, Tag = a.Kind, IsEnabled = !busy || a.Kind == CardActionKind.ForceQuit };
                 if (i == 0) b.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
                 AutomationProperties.SetAutomationId(b, "card." + a.Kind);
                 b.Click += (_, _) => OnCardAction(key, a.Kind);
@@ -819,6 +825,7 @@ public sealed partial class MainWindow : Window
         {
             case CardActionKind.OpenConsole: Choose(key, StageSurface.Console); break;
             case CardActionKind.PowerOff: Invoke("machine.stop"); break;
+            case CardActionKind.ForceQuit: Invoke("machine.force-quit"); break;
             case CardActionKind.Reconnect: case CardActionKind.TryAgain: Invoke("machine.start"); break;
             case CardActionKind.Resume: Invoke("machine.resume"); break;
             case CardActionKind.Upgrade: RunUpgrade(); break;
@@ -1952,7 +1959,7 @@ public sealed partial class MainWindow : Window
         // A machine that ended on its own has no card; what the core knows goes behind Show details.
         if (card is null && shown == ShownState.Exited && (st.LastError is { Length: > 0 } || st.Reason.Length > 0))
             card = new CardInfo("", "", Array.Empty<CardAction>(), st.LastError is { Length: > 0 } e ? e : st.Reason);
-        FillCard(key, info.Name, card, _upgrading.Contains(key) || shown == ShownState.Saving);
+        FillCard(key, info.Name, card, _upgrading.Contains(key) || shown == ShownState.Saving, shown == ShownState.NeedsUpgrade ? info.UpgradeWarning : null);
         HeroStart.Visibility = shown is ShownState.Stopped or ShownState.Exited ? Visibility.Visible : Visibility.Collapsed;
         HeroStart.IsEnabled = CommandOn("machine.start", st.State, key);
         Cards.Visibility = shown is ShownState.Stopped or ShownState.Exited or ShownState.LeftRunning ? Visibility.Visible : Visibility.Collapsed;
@@ -2037,7 +2044,7 @@ public sealed partial class MainWindow : Window
         HeroImage.Visibility = Visibility.Collapsed;
         HeroStart.Visibility = Cards.Visibility = Visibility.Collapsed;
         _cardSig = "";
-        FillCard(key, info.Name, _core.Card(key, info.Name, state), state == ShownState.Saving);
+        FillCard(key, info.Name, _core.Card(key, info.Name, state), state == ShownState.Saving, state == ShownState.NeedsUpgrade ? info.UpgradeWarning : null);
     }
 
     /// <summary>Self-test hooks for the pictures: the theme, the More menu and a row's menu.</summary>

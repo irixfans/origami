@@ -11,7 +11,7 @@ public enum Tone { None, Success, Caution, Critical }
 /// <summary>Everything a library row shows: the state word, the second line and the tooltip.</summary>
 public sealed record RowInfo(ShownState State, string Word, Tone Tone, string Line, Tone LineTone, string Description);
 
-public enum CardActionKind { OpenConsole, PowerOff, Reconnect, Resume, Upgrade, ShowInFolder, TryAgain, OpenSettings, ChooseFirmware, ChooseDisk }
+public enum CardActionKind { OpenConsole, PowerOff, ForceQuit, Reconnect, Resume, Upgrade, ShowInFolder, TryAgain, OpenSettings, ChooseFirmware, ChooseDisk }
 
 public sealed record CardAction(CardActionKind Kind, string Label);
 

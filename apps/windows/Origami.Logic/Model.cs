@@ -21,7 +21,9 @@ public sealed record MachineSummary(
     /// <summary>Whether the machine runs IRIX: Install IRIX is only for those.</summary>
     bool RunsIrix = true,
     /// <summary>The tiles under the name, as the core words them.</summary>
-    IReadOnlyList<SummaryCard>? Cards = null);
+    IReadOnlyList<SummaryCard>? Cards = null,
+    /// <summary>Shown before upgrading when older Origami releases cannot open the result.</summary>
+    string? UpgradeWarning = null);
 
 public sealed record SummaryCard(string Title, string Value);
 

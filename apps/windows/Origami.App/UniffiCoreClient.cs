@@ -422,7 +422,7 @@ public sealed class UniffiCoreClient : ICoreClient
             var display = m.HasDisplay || (has && v!.Heads.Length > 0);
             return new MachineSummary(m.Key, m.Name, m.Product, m.ProductLabel, m.Topology, (int)m.Nodes, (int)m.MemoryPerNodeMib,
                 m.NeedsUpgrade ? MachineState.NeedsUpgrade : Settle(m.Key, state), m.Problem, display, m.NeedsUpgrade, m.SystemDisk, m.RunsIrix,
-                m.Cards.Select(c => new SummaryCard(c.Title, c.Value)).ToList());
+                m.Cards.Select(c => new SummaryCard(c.Title, c.Value)).ToList(), m.UpgradeWarning);
         }).ToList();
     }
 
