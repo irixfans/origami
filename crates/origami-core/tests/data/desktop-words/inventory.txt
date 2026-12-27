@@ -912,6 +912,7 @@
 "This CD slot has an existing private copy. Remove it before importing another."
 "This machine cannot shut down from the host."
 "Wait for the machine to finish what it is doing."
+"Waiting at the EFI shell. Check that the selected disk can boot this machine."
 "checking the machine before it starts"
 "discarding a CD import"
 "exit status {code}"

@@ -68,6 +68,7 @@ final class MachineModel: ObservableObject, Identifiable {
     @Published private(set) var diskFull: String?
     @Published var installing = false { didSet { if oldValue != installing { console().report() } } }
     @Published private(set) var stage: OrigamiStage?
+    @Published private(set) var runningConsoleNote: String?
     @Published var consolePanel: Bool { didSet { AppModel.defaults.set(consolePanel, forKey: "consolePanel:\(record.key)") } }
     /// The panel shows only for a machine with a screen; for one without, the console is the whole stage.
     var panelShown: Bool { consolePanel && stage?.hasScreen == true }
@@ -194,6 +195,8 @@ final class MachineModel: ObservableObject, Identifiable {
 
     func apply(_ view: OrigamiMachineView, stage readStage: OrigamiStage? = nil) {
         coreView = view
+        let note = view.state == .running && ["altix330", "altix350"].contains(view.product) ? view.note : nil
+        if runningConsoleNote != note { runningConsoleNote = note }
         if muted != view.hostAudioMuted { muted = view.hostAudioMuted }
         session?.setHeads(from: view)
         if monitors != view.monitors { monitors = view.monitors }

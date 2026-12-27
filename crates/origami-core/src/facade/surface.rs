@@ -70,6 +70,9 @@ pub(crate) struct Stage {
     in_use: ConsoleUse,
     screen_ready: bool,
     boot_screen: Option<(u64, bool)>,
+    efi_shell: bool,
+    altix_console_end: u64,
+    altix_reset_end: u64,
 }
 
 impl Stage {
@@ -79,6 +82,10 @@ impl Stage {
 
     pub(crate) fn watching(&self) -> bool {
         self.undecided
+    }
+
+    pub(crate) fn efi_shell_for(&self, start: (u64, u32)) -> bool {
+        self.start == Some(start) && self.efi_shell
     }
 
     pub(crate) fn no_picture_for(&self, start: (u64, u32)) -> bool {
@@ -120,14 +127,25 @@ impl Stage {
     }
 
     pub(crate) fn step(&mut self, facts: &Facts, timing: StageTiming, now: Instant) -> bool {
-        let before = (self.surface(), self.screen_ready, self.no_picture);
+        let before = (
+            self.surface(),
+            self.screen_ready,
+            self.no_picture,
+            self.efi_shell,
+        );
         if !facts.up {
             *self = Stage {
                 in_use: self.in_use,
                 boot_screen: self.boot_screen,
                 ..Stage::default()
             };
-            return before != (self.surface(), self.screen_ready, self.no_picture);
+            return before
+                != (
+                    self.surface(),
+                    self.screen_ready,
+                    self.no_picture,
+                    self.efi_shell,
+                );
         }
         if self.start != Some(facts.start) {
             let reset = self
@@ -148,8 +166,15 @@ impl Stage {
                 undecided: facts.has_screen && !facts.boot_screen,
                 in_use: self.in_use,
                 boot_screen: self.boot_screen,
+                altix_reset_end: if reset { self.altix_console_end } else { 0 },
                 ..Stage::default()
             };
+        }
+        if let Some((end, efi_shell)) = facts.altix_console {
+            self.altix_console_end = end;
+            self.efi_shell = efi_shell && end > self.altix_reset_end;
+        } else {
+            self.efi_shell = false;
         }
         if self.undecided {
             if facts.lit {
@@ -179,7 +204,13 @@ impl Stage {
         if self.screen_ready && !facts.lit {
             self.screen_ready = false;
         }
-        before != (self.surface(), self.screen_ready, self.no_picture)
+        before
+            != (
+                self.surface(),
+                self.screen_ready,
+                self.no_picture,
+                self.efi_shell,
+            )
     }
 }
 
@@ -193,22 +224,28 @@ pub(crate) struct Facts {
     pub lit: bool,
     pub picture_active: bool,
     pub waiting: bool,
+    pub altix_console: Option<(u64, bool)>,
 }
 
 fn is_efi_fs_prompt(trimmed: &str) -> bool {
     let lower = trimmed.to_ascii_lowercase();
-    let Some(digits) = lower
+    let Some((digits, path)) = lower
         .strip_prefix("fs")
-        .and_then(|rest| rest.strip_suffix(":\\>"))
+        .and_then(|rest| rest.split_once(":\\"))
     else {
         return false;
     };
-    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && path.ends_with('>')
 }
 
-/// Console text that shows the guest is waiting for a person: the firmware's
-/// menu and command monitor prompts, and the autoboot line that Esc stops.
-pub(crate) fn waiting(tail: &[u8]) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConsolePrompt {
+    None,
+    Firmware,
+    EfiShell,
+}
+
+fn console_prompt(tail: &[u8]) -> ConsolePrompt {
     let mut text = Vec::with_capacity(tail.len());
     let mut escape = false;
     for &b in tail {
@@ -224,19 +261,31 @@ pub(crate) fn waiting(tail: &[u8]) -> bool {
     let last = text.trim_end_matches('\n');
     let line = last.rsplit('\n').next().unwrap_or("");
     let trimmed = line.trim();
-    line.ends_with("Option? ")
+    if trimmed == "Shell>" || is_efi_fs_prompt(trimmed) {
+        return ConsolePrompt::EfiShell;
+    }
+    let waiting = line.ends_with("Option? ")
         || line.ends_with(">> ")
         || trimmed == ">>"
         || trimmed.ends_with("Starting up the system...")
         || trimmed.ends_with("Enter Choice:")
         || trimmed.ends_with("Enter choice:")
         || trimmed.ends_with("Shell>")
-        || is_efi_fs_prompt(trimmed)
         || trimmed.ends_with("ELILO boot:")
         || trimmed == "L1>"
         || trimmed.ends_with("L1>")
         || line == "L1 "
-        || trimmed == "L1"
+        || trimmed == "L1";
+    if waiting {
+        ConsolePrompt::Firmware
+    } else {
+        ConsolePrompt::None
+    }
+}
+
+#[cfg(test)]
+fn waiting(tail: &[u8]) -> bool {
+    console_prompt(tail) != ConsolePrompt::None
 }
 
 /// Menu and button words: Title Case on macOS by Apple's convention, sentence case elsewhere.
@@ -319,6 +368,7 @@ impl MachineInner {
                 lit: false,
                 picture_active: false,
                 waiting: false,
+                altix_console: None,
             };
         }
         let resets =
@@ -327,7 +377,13 @@ impl MachineInner {
             .as_ref()
             .map_or_else(Vec::new, |frames| frames.heads());
         let picture_active = heads.iter().any(|head| head.active);
-        let has_screen = self.model.lock().unwrap().has_display() || !heads.is_empty();
+        let (altix, has_screen) = {
+            let model = self.model.lock().unwrap();
+            (
+                matches!(model.product.as_str(), "altix330" | "altix350"),
+                model.has_display() || !heads.is_empty(),
+            )
+        };
         let boot_screen = has_screen && {
             let stage = self.stage.lock().unwrap();
             match stage.boot_screen {
@@ -354,10 +410,15 @@ impl MachineInner {
                     .enumerate()
                     .any(|(i, h)| frames.lit(i).unwrap_or(h.active))
             });
-        let waiting = lit && {
+        let console = (lit || altix).then(|| {
             let (_, _, total) = self.console.status();
-            waiting(&self.console.read(total.saturating_sub(256), 256).bytes)
-        };
+            let prompt = console_prompt(&self.console.read(total.saturating_sub(256), 256).bytes);
+            (total, prompt)
+        });
+        let waiting = lit && console.is_some_and(|(_, prompt)| prompt != ConsolePrompt::None);
+        let altix_console = console
+            .filter(|_| altix)
+            .map(|(end, prompt)| (end, prompt == ConsolePrompt::EfiShell));
         Facts {
             up,
             running,
@@ -368,6 +429,7 @@ impl MachineInner {
             lit,
             picture_active,
             waiting,
+            altix_console,
         }
     }
 
@@ -525,6 +587,7 @@ mod tests {
             lit,
             picture_active: lit,
             waiting: false,
+            altix_console: None,
         }
     }
 
@@ -545,6 +608,7 @@ mod tests {
             lit: picture_active,
             picture_active,
             waiting: false,
+            altix_console: None,
         }
     }
 

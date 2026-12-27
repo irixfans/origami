@@ -118,6 +118,86 @@ impl Fixture {
 }
 
 #[test]
+fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
+    use origami_engine::Engine;
+    for product in ["altix330", "altix350"] {
+        let root = tempfile::tempdir().unwrap();
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            machines.machines.truncate(1);
+            machines.machines[0].name = product.into();
+            machines.builds.truncate(1);
+            let build = &mut machines.builds[0];
+            build.product = product.into();
+            build.id = format!("{product}.1").parse().unwrap();
+            build.target = "ia64".into();
+            build.graphics = None;
+            build.stores.clear();
+        }));
+        let description = engine.describe().unwrap();
+        let build = &description.builds[0];
+        assert!(build
+            .consoles
+            .iter()
+            .all(|line| line.start_input.is_empty()));
+        let mut model = origami_machine::model::Machine::from_build(
+            build,
+            None,
+            None,
+            vec![],
+            Default::default(),
+        );
+        model.engine.id = "qemu".into();
+        let dir = root.path().join(product);
+        std::fs::create_dir(&dir).unwrap();
+        origami_machine::write_machine(&dir, &model.to_file()).unwrap();
+
+        let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
+        let machine = core.start_machine(product).unwrap();
+        let session = engine.session_in(&dir).unwrap();
+        let see = |line: &str, waiting: bool| {
+            session.say(line);
+            let deadline = std::time::Instant::now() + WAIT;
+            loop {
+                machine.inner.stage_step();
+                let view = machine.view();
+                let complete = machine
+                    .console_read(0, 4096)
+                    .bytes
+                    .ends_with(line.as_bytes());
+                let shown = view
+                    .note()
+                    .is_some_and(|note| note.starts_with("Waiting at the EFI shell."));
+                assert_eq!(view.state, super::MachineState::Running);
+                if complete && shown == waiting {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{line:?}: {:?}",
+                    view.note()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            assert!(session.typed().is_empty());
+        };
+
+        see("\r\nEFI Shell version 2.31\r\n", false);
+        see("ELILO boot: ", false);
+        see("\r\nShell> ", true);
+        session.reset_guest();
+        machine.inner.stage_step();
+        assert!(machine.view().note().is_none());
+        see("\r\nfs12:\\EFI\\BOOT> ", true);
+        see("\r\nLoading Linux kernel...\r\n", false);
+        assert_eq!(
+            machine.stop(StopKind::Clean).unwrap().wait(Some(WAIT)),
+            OperationState::Succeeded,
+        );
+        assert!(session.typed().is_empty());
+    }
+}
+
+#[test]
 fn machine_diagnostics_without_frame_counts_keeps_machine_facts() {
     let f = fixture();
     let key = f.create("indy", "fake.1");

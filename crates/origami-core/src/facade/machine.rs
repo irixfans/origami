@@ -179,6 +179,8 @@ const STARTING: &str = "The machine is starting.";
 const STOPPING: &str = "The machine is stopping.";
 const NOT_RUNNING: &str = "The machine is not running.";
 const RUNNING: &str = "The machine is running.";
+const WAITING_AT_EFI: &str =
+    "Waiting at the EFI shell. Check that the selected disk can boot this machine.";
 const WAIT_FOR_THE_MACHINE: &str = "Wait for the machine to finish what it is doing.";
 const PAUSED: &str = "The machine is paused.";
 const SHUT_DOWN: &str = "The machine has shut down.";
@@ -2300,6 +2302,9 @@ impl MachineInner {
             }
             _ => (None, None),
         };
+        let resets = session.as_ref().map_or(0, |session| session.resets())
+            + self.asked_resets.load(Ordering::Acquire);
+        let (connected, down_reason, total) = self.console.status();
         let (state, reason) = match (phase, &facts) {
             (Phase::Starting, _) => (MachineState::Starting, STARTING.to_string()),
             (Phase::Stopping, _) => (MachineState::Stopping, STOPPING.to_string()),
@@ -2314,6 +2319,12 @@ impl MachineInner {
                         "The machine is running, with no picture: {}.",
                         why.trim_end_matches('.')
                     ),
+                    None if connected
+                        && start_error.is_none()
+                        && self.stage.lock().unwrap().efi_shell_for((serial, resets)) =>
+                    {
+                        WAITING_AT_EFI.into()
+                    }
                     None => RUNNING.to_string(),
                 };
                 (MachineState::Running, reason)
@@ -2350,14 +2361,11 @@ impl MachineInner {
         let heads = frames
             .as_ref()
             .map_or_else(Vec::new, |frames| head_views(&**frames));
-        let resets = session.as_ref().map_or(0, |session| session.resets())
-            + self.asked_resets.load(Ordering::Acquire);
         let blank =
             state == MachineState::Running && has_display && !heads.iter().any(|h| h.active);
         let no_picture = blank
             && (self.shared.timing.no_picture_after.is_none()
                 || self.stage.lock().unwrap().no_picture_for((serial, resets)));
-        let (connected, down_reason, total) = self.console.status();
         let can_shut_down = self.can_shut_down.load(Ordering::Acquire);
         let shut_down_slow =
             run_shut_down_slow && matches!(facts, Some(RunState::Running)) && phase == Phase::Idle;

@@ -1895,12 +1895,14 @@ public sealed partial class MainWindow : Window
     {
         var key = SelectedKey;
         var bar = key is null || _prefsOpen ? null : _core.StatusBar(key, Display.Mode != PointerMode.Capture, Display.Captured);
-        PictureSize.Text = bar?.Picture ?? "";
+        PictureSize.Text = _runningConsoleNote ?? bar?.Picture ?? "";
         PointerStatus.Text = bar?.Pointer ?? "";
         // Its row is there from the moment the picture shows, so the pane the window is sized from
         // does not lose 24 pixels when the core's first line arrives.
         // The library window keeps the row whatever it shows, so switching machines never resizes the picture.
-        StatusBar.Visibility = IsLibrary || bar is { Picture: not null } or { Pointer: not null } || Display.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        StatusBar.Visibility = IsLibrary || _runningConsoleNote is not null ||
+            bar is { Picture: not null } or { Pointer: not null } || Display.Visibility == Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public bool StatusBarShownForTest => StatusBar.Visibility == Visibility.Visible;
@@ -1908,12 +1910,14 @@ public sealed partial class MainWindow : Window
 
     bool _previewStart;
     Tone? _headerTone;
+    string? _runningConsoleNote;
 
     void Refresh()
     {
         if (_closed) return;
         if (Toast.Visibility == Visibility.Visible && Environment.TickCount64 >= _toastUntil) HideToast();
         if (_previewStart) return; // the self-test is showing the starting pane by hand
+        _runningConsoleNote = null;
         if (IsLibrary) { SyncLibrary(); RefreshRows(); RefreshGuide(); NoteStops(); SyncMonitors(); }
         foreach (var m in _core.Machines())
             if (m.State is MachineState.Stopped or MachineState.Exited) _sized.Remove(m.Key);
@@ -2010,6 +2014,9 @@ public sealed partial class MainWindow : Window
                 case var _ when stage is { Surface: StageSurface.Console } && !panelOn: // the core says console: no card or cube over it
                     Detach();
                     consoleStage = key;
+                    if (st.State == MachineState.Running && (info.Product is "altix330" or "altix350") &&
+                        !string.IsNullOrEmpty(st.Note))
+                        _runningConsoleNote = st.Note;
                     break;
                 case var _ when shown == ShownState.NoPicture: // running, nothing drawn yet: the card offers the console
                     Detach();

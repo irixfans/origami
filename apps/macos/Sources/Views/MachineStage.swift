@@ -135,8 +135,14 @@ struct ConsoleStage: View {
     @ObservedObject var model: MachineModel
     var takesKeyboard = true
     var body: some View {
-        ConsoleHost(console: model.console(), takesKeyboard: takesKeyboard)
-            .accessibilityLabel("\(model.name) console")
+        VStack(spacing: 0) {
+            if let note = model.runningConsoleNote, !note.isEmpty {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+            }
+            ConsoleHost(console: model.console(), takesKeyboard: takesKeyboard)
+                .accessibilityLabel("\(model.name) console")
+        }
     }
 }
 

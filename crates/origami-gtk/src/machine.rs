@@ -197,6 +197,7 @@ pub struct MachineUi {
     cube: RefCell<Option<crate::cube::Cube>>,
     pub stage: gtk::Paned,
     console_slot: gtk::Box,
+    console_note: gtk::Label,
     panel_slot: gtk::Box,
     /// Over the picture: the No picture card, or Resume over a dimmed picture.
     pub veil: gtk::Box,
@@ -672,7 +673,20 @@ impl MachineUi {
         let console_stage = crate::console::stage(&term, &machine, &entry.name);
         console_stage.area.set_content_height(80);
         let panel_slot = gtk::Box::builder().visible(false).build();
-        let console_slot = gtk::Box::builder().hexpand(true).vexpand(true).build();
+        let console_slot = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .hexpand(true)
+            .vexpand(true)
+            .build();
+        let console_note = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .margin_start(12)
+            .margin_end(12)
+            .margin_top(6)
+            .margin_bottom(6)
+            .visible(false)
+            .build();
         let stage = gtk::Paned::builder()
             .orientation(gtk::Orientation::Vertical)
             .start_child(&with_panel)
@@ -683,6 +697,7 @@ impl MachineUi {
             .vexpand(true)
             .build();
         root.add_named(&stage, Some("screen"));
+        console_slot.append(&console_note);
         console_slot.append(&console_stage.area);
         root.add_named(&console_slot, Some("console"));
         root.set_transition_duration(150);
@@ -734,6 +749,7 @@ impl MachineUi {
             cube: RefCell::new(None),
             stage,
             console_slot,
+            console_note,
             panel_slot,
             veil,
             cpu,
@@ -1033,7 +1049,15 @@ impl MachineUi {
         if prev.is_some_and(|p| p != view.surface) && up && self.root.is_mapped() {
             self.follow_surface(view.surface);
         }
-        let note = self.machine.view().note().unwrap_or_default().to_string();
+        let machine = self.machine.view();
+        let note = machine.note().unwrap_or_default().to_string();
+        self.console_note.set_label(&note);
+        self.console_note.set_visible(
+            state == State::Running
+                && page == "console"
+                && matches!(machine.product.as_str(), "altix330" | "altix350")
+                && !note.is_empty(),
+        );
         match state {
             State::Running => self.status.set_visible(false),
             State::Starting => {

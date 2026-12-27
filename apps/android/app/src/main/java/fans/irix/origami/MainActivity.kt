@@ -2668,6 +2668,12 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                     serialKey?.let { ShowStopFailure(it) }
+                    selectedMachineView?.takeIf {
+                        it.key == serialKey && it.state == OrigamiMachineState.RUNNING &&
+                            (it.product == "altix330" || it.product == "altix350")
+                    }?.note?.takeIf { it.isNotEmpty() }?.let { note ->
+                        Text(note, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                     serialKey?.let { TrackedSerialConsole(it, console, serialOwner) }
                 }
             }
