@@ -523,11 +523,14 @@ public static class MachineSettingsDialog
 
         void SharesPage(MachineSettings s, bool ok, Action<MachineChange> apply)
         {
+            var policy = s.SharesPolicy;
+            var canAdd = policy?.CanAdd ?? true;
+            var noteText = policy?.Note ?? Ui.T(OrigamiUiString.RunTheseAsRootIn);
             var empty = OrigamiFfiMethods.OrigamiEmptyState(OrigamiEmptyKind.NoSharedFolders);
             if (s.Shares.Count == 0 && sharing is null)
             {
-                body.Children.Add(new TextBlock { Text = empty.Title, Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 24, 0, 0) });
-                body.Children.Add(new TextBlock { Text = empty.Sentence, Foreground = Ui.Secondary, HorizontalAlignment = HorizontalAlignment.Center });
+                body.Children.Add(new TextBlock { Text = canAdd ? empty.Title : Ui.T(OrigamiUiString.SharedFolders), Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"], HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 24, 0, 0) });
+                body.Children.Add(new TextBlock { Text = canAdd ? empty.Sentence : noteText, Foreground = Ui.Secondary, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap });
             }
             foreach (var sh in s.Shares)
             {
@@ -545,14 +548,14 @@ public static class MachineSettingsDialog
                     body.Children.Add(Card(new StackPanel { Spacing = 6, Children = { code, Button(Ui.T(OrigamiUiString.Copy), "settings.mount.copy." + sh.Name, true, () => { CopyText(mount); return Task.CompletedTask; }) } }));
                 }
             }
-            var pick = new Button { Content = empty.Button, IsEnabled = ok };
+            var pick = new Button { Content = empty.Button, IsEnabled = ok && canAdd };
             AutomationProperties.SetAutomationId(pick, "settings.share");
             pick.Click += async (_, _) =>
             {
                 if (await PathPicker.PickFolderAsync() is { } folder) { sharing = (folder, core.SuggestShareName(folder)); await Rebuild(); }
             };
             body.Children.Add(pick);
-            body.Children.Add(Text(Ui.T(OrigamiUiString.RunTheseAsRootIn)));
+            if (s.Shares.Count > 0 || canAdd) body.Children.Add(Text(noteText));
             if (sharing is { } draft)
             {
                 // The name is asked inline: a ContentDialog cannot open another.

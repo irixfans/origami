@@ -869,6 +869,10 @@ public sealed partial class MainWindow : Window
     readonly Dictionary<string, string?> _shortcuts = new();
     MenuFlyoutItem _pauseItem = null!;
     MenuFlyoutItem _muteItem = null!;
+    MenuFlyoutItem _powerOffItem = null!;
+    MenuFlyoutItem _resetItem = null!;
+    MenuFlyoutItem _forceItem = null!;
+    bool _shutDownMode;
 
     /// <summary>The label of the Pause entry in the Power off flyout, which reads Resume while the machine is paused.</summary>
     public string PauseLabelForTest => _pauseItem.Text;
@@ -883,21 +887,24 @@ public sealed partial class MainWindow : Window
         void Tip(DependencyObject o, string id) => ToolTipService.SetToolTip(o, Ui.Tooltip(id));
 
         StartButton.Label = Title("machine.start"); StartButton.Click += (_, _) => Invoke(_cancelMode ? "machine.cancel-start" : "machine.start"); Tip(StartButton, "machine.start");
-        PowerLabel.Text = Title("machine.stop"); PowerSplit.Click += (_, _) => Invoke("machine.stop"); Tip(PowerSplit, "machine.stop");
+        PowerLabel.Text = Title("machine.stop"); PowerSplit.Click += (_, _) => Invoke(_shutDownMode ? "machine.shut-down" : "machine.stop"); Tip(PowerSplit, "machine.stop");
         _pauseItem = new MenuFlyoutItem { Text = Title("machine.pause") };
         AutomationProperties.SetAutomationId(_pauseItem, "cmd.pause");
         _pauseItem.Click += (_, _) => Invoke("machine.pause");
         _muteItem = new MenuFlyoutItem { Text = Title("machine.mute") };
         AutomationProperties.SetAutomationId(_muteItem, "cmd.mute");
         _muteItem.Click += (_, _) => Invoke("machine.mute");
-        var reset = new MenuFlyoutItem { Text = Title("machine.reset") };
-        AutomationProperties.SetAutomationId(reset, "cmd.reset");
-        reset.Click += (_, _) => Invoke("machine.reset");
-        var force = new MenuFlyoutItem { Text = Title("machine.force-quit") };
-        AutomationProperties.SetAutomationId(force, "cmd.forcequit");
-        force.Click += (_, _) => Invoke("machine.force-quit");
-        Tip(_pauseItem, "machine.pause"); Tip(_muteItem, "machine.mute"); Tip(reset, "machine.reset"); Tip(force, "machine.force-quit");
-        PowerMenu.Items.Add(_pauseItem); PowerMenu.Items.Add(_muteItem); PowerMenu.Items.Add(reset); PowerMenu.Items.Add(force);
+        _powerOffItem = new MenuFlyoutItem { Text = Title("machine.stop"), Visibility = Visibility.Collapsed };
+        AutomationProperties.SetAutomationId(_powerOffItem, "cmd.poweroff.menu");
+        _powerOffItem.Click += (_, _) => Invoke("machine.stop");
+        _resetItem = new MenuFlyoutItem { Text = Title("machine.reset") };
+        AutomationProperties.SetAutomationId(_resetItem, "cmd.reset");
+        _resetItem.Click += (_, _) => Invoke("machine.reset");
+        _forceItem = new MenuFlyoutItem { Text = Title("machine.force-quit") };
+        AutomationProperties.SetAutomationId(_forceItem, "cmd.forcequit");
+        _forceItem.Click += (_, _) => Invoke("machine.force-quit");
+        Tip(_pauseItem, "machine.pause"); Tip(_muteItem, "machine.mute"); Tip(_powerOffItem, "machine.stop"); Tip(_resetItem, "machine.reset"); Tip(_forceItem, "machine.force-quit");
+        PowerMenu.Items.Add(_pauseItem); PowerMenu.Items.Add(_muteItem); PowerMenu.Items.Add(_powerOffItem); PowerMenu.Items.Add(_resetItem); PowerMenu.Items.Add(_forceItem);
 
         ConsoleButton.Label = Ui.T(OrigamiUiString.Console); ConsoleButton.Click += (_, _) => { Invoke("view.console"); Refresh(); }; Tip(ConsoleButton, "view.console");
         ConsolePanelButton.Label = Title("view.console-panel"); ConsolePanelButton.Click += (_, _) => Invoke("view.console-panel"); Tip(ConsolePanelButton, "view.console-panel");
@@ -974,6 +981,7 @@ public sealed partial class MainWindow : Window
         {
             case "machine.start" when key != null: _ = StartAsync(key); break;
             case "machine.cancel-start" when key != null: _starts.GetValueOrDefault(key)?.Cancel(); break;
+            case "machine.shut-down" when key != null: _ = ShutDownAsync(key, false); break;
             case "machine.stop" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.PowerOff(NameOf(key)), confirmed, () => _core.PowerOffAsync(key)); break;
             case "machine.force-quit" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.ForceQuit(NameOf(key)), confirmed, () => _core.ForceQuitAsync(key)); break;
             case "machine.reset" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.Reset(NameOf(key)), confirmed, () => _core.ControlAsync(key, MachineControl.Reset)); break;
@@ -1065,7 +1073,10 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The core's gate, Start only when the core finds no problem with it, and Install IRIX only on a machine that runs IRIX.</summary>
     bool CommandOn(string id, MachineState? state, string? key) =>
-        _core.CommandEnabled(id, state) && (id != "machine.start" || key is null || _core.StartProblem(key) is null) && (id != "machine.install-irix" || _core.Machines().FirstOrDefault(m => m.Key == key)?.RunsIrix == true);
+        _core.CommandEnabled(id, state)
+        && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
+        && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
+        && (id != "machine.install-irix" || _core.Machines().FirstOrDefault(m => m.Key == key)?.RunsIrix == true);
 
     /// <summary>Mutes the machine, or unmutes it if the core says it is muted.</summary>
     async Task MuteAsync(string key)
@@ -1105,6 +1116,17 @@ public sealed partial class MainWindow : Window
         await RunAsync(act);
     }
 
+    async Task ShutDownAsync(string key, bool keepWaiting)
+    {
+        bool slow;
+        try { slow = await _core.ShutDownAsync(key, keepWaiting); }
+        catch (Exception e) { Say(e.Message, severity: InfoBarSeverity.Error); return; }
+        if (!slow) return;
+        var answer = await AskAsync(new OrigamiAlertKind.ShutDownSlow(NameOf(key)));
+        if (answer?.Role == ButtonRole.Destructive) await RunAsync(() => _core.PowerOffAsync(key));
+        else if (answer?.Role == ButtonRole.Safe) await ShutDownAsync(key, true);
+    }
+
     // ---- dialogs: one at a time, above the screen -----------------------------------------------
 
     bool _dialogOpen; // one ContentDialog at a time
@@ -1137,10 +1159,11 @@ public sealed partial class MainWindow : Window
         var layout = DialogLayout.Of(buttons);
         var dlg = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = alert.Title, CloseButtonText = layout.Close,
+            XamlRoot = Root.XamlRoot, Title = alert.Title,
             Content = new TextBlock { Text = alert.Body, TextWrapping = TextWrapping.Wrap },
             DefaultButton = layout.Default switch { DialogLayout.PrimarySlot => ContentDialogButton.Primary, DialogLayout.SecondarySlot => ContentDialogButton.Secondary, _ => ContentDialogButton.Close },
         };
+        if (!string.IsNullOrEmpty(layout.Close)) dlg.CloseButtonText = layout.Close;
         if (layout.Primary is { } p) dlg.PrimaryButtonText = p;
         if (layout.Secondary is { } s) dlg.SecondaryButtonText = s;
         if (Ui.Destructive is { } bad)
@@ -2017,6 +2040,12 @@ public sealed partial class MainWindow : Window
         bool On(string id) => !unusable && CommandOn(id, state, key);
         string Title(string id) => _commands.First(c => c.Id == id).Title;
         var canStop = On("machine.stop");
+        _shutDownMode = On("machine.shut-down");
+        var powerId = _shutDownMode ? "machine.shut-down" : "machine.stop";
+        PowerLabel.Text = Title(powerId);
+        Tip(PowerSplit, powerId);
+        _powerOffItem.Visibility = _shutDownMode ? Visibility.Visible : Visibility.Collapsed;
+        _powerOffItem.IsEnabled = canStop;
         // While it starts the button cancels the start, in the core's words.
         _cancelMode = state == MachineState.Starting;
         var startId = _cancelMode ? "machine.cancel-start" : "machine.start";
@@ -2030,8 +2059,8 @@ public sealed partial class MainWindow : Window
         _pauseItem.IsEnabled = On(paused ? "machine.resume" : "machine.pause");
         _muteItem.Text = Ui.T(_core.Status(key).HostAudioMuted ? OrigamiUiString.Unmute : OrigamiUiString.Mute);
         _muteItem.IsEnabled = On("machine.mute");
-        foreach (var item in PowerMenu.Items.OfType<MenuFlyoutItem>().Skip(2))
-            item.IsEnabled = On(AutomationProperties.GetAutomationId(item) == "cmd.reset" ? "machine.reset" : "machine.force-quit");
+        _resetItem.IsEnabled = On("machine.reset");
+        _forceItem.IsEnabled = On("machine.force-quit");
         var stage = state is MachineState.Running or MachineState.Paused ? _core.Stage(key) : null;
         var panel = stage is { HasScreen: true } && _settings.PanelFor(key);
         ConsoleButton.IsEnabled = On("view.console") && stage is { HasScreen: true } && !panel;

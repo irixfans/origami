@@ -490,7 +490,7 @@ public static class Selftest
         var placeDrives = placeMade ? (await core.SettingsAsync(DiskKey("Disk place"))).Drives : new List<Drive>();
         Check("disks: an image used in place stays where it is",
             placeDrives.Count == 1 && placeDrives[0].Image.EndsWith("disk-irix-6.5.30.img") && !File.Exists(Path.Combine(core.LibraryRoot, "Disk place", "drives", "disk-irix-6.5.30.img")), string.Join(",", placeDrives.Select(d => d.Image)));
-        Check("disks: an image used in place warns that IRIX writes into it", placeNote.Contains("IRIX will write into this file"), placeNote);
+        Check("disks: an image used in place warns that the machine writes into it", placeNote.Contains("The machine will write into this file"), placeNote);
         // A ready-made disk, when the catalogue has one, is the first choice and carries the Recommended tag; Preferences can list the downloads.
         var withReady = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true);
         Check("disks: the ready-made choice comes first with the core's tag and the downloads can be listed",

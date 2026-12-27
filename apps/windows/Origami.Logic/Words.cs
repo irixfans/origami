@@ -45,8 +45,13 @@ public sealed record DialogLayout(string? Primary, string? Secondary, string Clo
     public static DialogLayout Of(IReadOnlyList<AlertButton> buttons)
     {
         var acts = buttons.Where(b => b.Role != ButtonRole.Cancel).ToList();
-        var cancel = buttons.FirstOrDefault(b => b.Role == ButtonRole.Cancel)?.Label ?? acts.Last().Label;
-        if (buttons.All(b => b.Role != ButtonRole.Cancel)) acts.RemoveAt(acts.Count - 1);
+        var cancel = buttons.FirstOrDefault(b => b.Role == ButtonRole.Cancel)?.Label ?? "";
+        // Never move a destructive action into Close so Escape cannot trigger it.
+        if (cancel == "" && acts.Count > 0 && acts[^1].Role != ButtonRole.Destructive)
+        {
+            cancel = acts[^1].Label;
+            acts.RemoveAt(acts.Count - 1);
+        }
         var safe = acts.FindIndex(b => b.Role == ButtonRole.Safe);
         var bad = acts.FindIndex(b => b.Role == ButtonRole.Destructive);
         return new DialogLayout(acts.ElementAtOrDefault(0)?.Label, acts.ElementAtOrDefault(1)?.Label, cancel,
@@ -58,7 +63,7 @@ public sealed record DialogLayout(string? Primary, string? Secondary, string Clo
 
     /// <summary>The core's button a slot stands for.</summary>
     public AlertButton? Chosen(IReadOnlyList<AlertButton> buttons, int slot) =>
-        Label(slot) is { } l ? buttons.First(b => b.Label == l) : null;
+        Label(slot) is { Length: > 0 } l ? buttons.First(b => b.Label == l) : null;
 }
 
 /// <summary>Cuts the middle out of a name that is too wide, as macOS and GNOME do; WinUI can only trim the end.</summary>

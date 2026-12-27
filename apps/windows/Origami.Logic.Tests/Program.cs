@@ -146,6 +146,11 @@ Test("alerts: the safe answer is the default and a destructive one never is", ()
     Eq("Power off", off.Primary); Eq(null, off.Secondary); Eq("Cancel", off.Close);
     Eq(DialogLayout.CloseSlot, off.Default, "cancel is the default"); Eq(DialogLayout.PrimarySlot, off.Destructive);
     Eq("Power off", off.Chosen(new[] { new AlertButton("Cancel", ButtonRole.Cancel), new AlertButton("Power off", ButtonRole.Destructive) }, DialogLayout.PrimarySlot)!.Label);
+    var slowButtons = new[] { new AlertButton("Keep waiting", ButtonRole.Safe), new AlertButton("Power off", ButtonRole.Destructive) };
+    var slow = DialogLayout.Of(slowButtons);
+    Eq("Keep waiting", slow.Primary); Eq("Power off", slow.Secondary); Eq("", slow.Close);
+    Eq(DialogLayout.PrimarySlot, slow.Default); Eq(DialogLayout.SecondarySlot, slow.Destructive);
+    Eq(null, slow.Chosen(slowButtons, DialogLayout.CloseSlot), "escape never picks power off");
 });
 
 Test("middle trim: a long name keeps its head and its tail", () =>

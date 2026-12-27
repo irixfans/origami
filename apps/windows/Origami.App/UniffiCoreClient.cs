@@ -271,7 +271,9 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public Task<MachineSettings> SettingsAsync(string key) => Task.Run(() =>
     {
-        var s = M(key).Settings();
+        var m = M(key);
+        var s = m.Settings();
+        var p = m.SharesPolicy();
         return new MachineSettings((int)s.Nodes, s.Processor, s.ProcessorPart,
             (int)s.CpusPerNode, s.CpusPerNodeAllowed.Select(x => (int)x).ToList(),
             (int)s.MemoryPerNodeMib, s.MemoryAllowedMib.Select(x => (int)x).ToList(),
@@ -281,8 +283,9 @@ public sealed class UniffiCoreClient : ICoreClient
             s.Forwards.Select(f => new Forward(f.Name, f.Protocol, f.HostPort, f.GuestPort)).ToList(),
             s.Shares.Select(x => new Share(x.Name, x.HostDir, x.MountLines.ToList(), x.MountProblem, x.NeedsAddress)).ToList(),
             s.ConsolePort, s.ConsolePorts.Select(c => new ConsoleLine(c.Name, c.Label, c.IsDefault)).ToList(),
-            Place(s.DiskTarget), Place(s.CdTarget), s.HostGpu, EngineName(M(key).View().Engine),
-            s.MemoryChoices.Select(c => new MemoryChoice((int)c.Mib, c.Allowed, c.Problem, c.Warning)).ToList());
+            Place(s.DiskTarget), Place(s.CdTarget), s.HostGpu, EngineName(m.View().Engine),
+            s.MemoryChoices.Select(c => new MemoryChoice((int)c.Mib, c.Allowed, c.Problem, c.Warning)).ToList(),
+            new SharesPolicy(p.CanAdd, p.Note));
     });
 
     static string ModeName(OrigamiNetworkMode m) => m switch
@@ -436,7 +439,7 @@ public sealed class UniffiCoreClient : ICoreClient
             return new MachineStatus(listed is null ? MachineState.Stopped : Settle(key, listed.State), "No information about this machine yet.", null);
         }
         return new MachineStatus(Settle(key, v.State), v.Reason, v.LastError, v.Note,
-            v.Problem == OrigamiRunProblem.DiskWriteNoSpace ? v.LastError : null, v.HostAudioMuted);
+            v.Problem == OrigamiRunProblem.DiskWriteNoSpace ? v.LastError : null, v.HostAudioMuted, v.CanShutDown, v.ShutDownSlow);
     }
 
     /// <summary>Runs a core operation to its end. With <paramref name="ignoreEnded"/>, a machine that is already not running is not an error.</summary>
@@ -649,6 +652,27 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public Task StartAsync(string key, CancellationToken ct = default, EngineChoice? on = null) => Run(() => M(key).StartOn(on?.Id, on?.StandIns.Select(p => p.Id).ToArray() ?? Array.Empty<string>()), ct);
     public Task PowerOffAsync(string key, CancellationToken ct = default) => Run(() => M(key).Stop(OrigamiStopKind.Clean), ct, ignoreEnded: true);
+    public Task<bool> ShutDownAsync(string key, bool keepWaiting = false, CancellationToken ct = default) => Task.Run(() =>
+    {
+        OrigamiOperation op;
+        try { op = keepWaiting ? M(key).KeepWaitingShutDown() : M(key).ShutDown(); }
+        catch (CoreException.NotRunning) { return false; }
+        catch (CoreException.Busy b) { throw new CoreBusyException(b.message); }
+        var reg = ct.Register(() => op.Cancel());
+        try
+        {
+            switch (op.Wait(null))
+            {
+                case OrigamiOperationState.Failed when M(key).View().ShutDownSlow: return true;
+                case OrigamiOperationState.Failed { Kind: OrigamiErrorKind.NotRunning }: return false;
+                case OrigamiOperationState.Failed { Kind: OrigamiErrorKind.Busy } b: throw new CoreBusyException(b.Message);
+                case OrigamiOperationState.Failed f: throw new InvalidOperationException(f.Message);
+                case OrigamiOperationState.Cancelled: throw new OperationCanceledException();
+                default: return false;
+            }
+        }
+        finally { reg.Dispose(); }
+    }, ct);
     public Task ForceQuitAsync(string key, CancellationToken ct = default)
     {
         lock (_forced) _forced.Add(key);

@@ -136,6 +136,8 @@ public interface ICoreClient : IDisposable
     Task StartAsync(string key, CancellationToken ct = default, EngineChoice? on = null);
     /// <summary>Clean stop. Can take minutes while a disk folds.</summary>
     Task PowerOffAsync(string key, CancellationToken ct = default);
+    /// <summary>Ask the guest to shut down via ACPI. Returns true when patience elapsed without power off.</summary>
+    Task<bool> ShutDownAsync(string key, bool keepWaiting = false, CancellationToken ct = default);
     Task ForceQuitAsync(string key, CancellationToken ct = default);
     Task ControlAsync(string key, MachineControl what, CancellationToken ct = default);
     /// <summary>Silences the machine's output on this computer, or restores it. The guest's sound hardware is untouched.</summary>
