@@ -33,6 +33,7 @@ pub mod protected_media;
 pub mod ready;
 pub mod serial;
 pub mod settings;
+pub mod shared_image;
 pub mod shares;
 pub mod spawn_backend;
 pub mod stores;

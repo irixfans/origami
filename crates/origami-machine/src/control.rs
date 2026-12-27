@@ -221,6 +221,10 @@ pub fn lock_to_start(dir: &Path, state_dir: &Path, file: &crate::MachineFile) ->
         )
         .into());
     }
+    // A disposable run writes to none of the images.
+    if state_dir == dir {
+        crate::shared_image::refuse_conflicts(dir, &file.drive)?;
+    }
     Ok(lock)
 }
 

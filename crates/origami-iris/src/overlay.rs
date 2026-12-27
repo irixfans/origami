@@ -72,11 +72,21 @@ fn current_identity(folder: &Path, base: &Path, writes: &Path) -> Result<(BaseId
         base.display()
     );
     let current = recorded.reread().map_err(|e| {
-        format!(
-            "{} no longer fits {}: {e}",
-            writes.display(),
-            base.display()
-        )
+        let saved = writes.parent().unwrap_or(writes);
+        if e.to_string() == "overlay base contents have changed" {
+            format!(
+                "{} has changed since this machine saved its changes to it, so they do not fit \
+                 it now. They are still in {}.",
+                base.display(),
+                saved.display()
+            )
+        } else {
+            format!(
+                "{} no longer fits {}: {e}",
+                writes.display(),
+                base.display()
+            )
+        }
     })?;
     Ok((current, true))
 }
@@ -171,11 +181,27 @@ fn prepare_one(machine: &Path, key: &str, base: &Path) -> Result<Pending> {
     if !meta.is_dir() || meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
         return Err("Iris overlay root must be private and owned by this user".into());
     }
-    if present(&beside(base, ".diff.chd"))? {
-        return Err("existing CHD diff must be migrated before starting".into());
-    }
     let name = origami_machine::sha256_hex(key.as_bytes());
     let folder = root.join(&name);
+    let diff_beside = beside(base, ".diff.chd");
+    if present(&diff_beside)? {
+        if present(&folder)? {
+            return Err(format!(
+                "{} holds changes made directly to {}, which this machine's overlay does not \
+                 include. What this machine saved is still in {}.",
+                diff_beside.display(),
+                base.display(),
+                folder.display()
+            )
+            .into());
+        }
+        return Err(format!(
+            "{} holds changes made directly to {}, which must be migrated before starting",
+            diff_beside.display(),
+            base.display()
+        )
+        .into());
+    }
     let stage = root.join(format!(".{name}.pending"));
     reject_other_overlays(&root, &folder, &stage, base)?;
     // A start killed before it recorded the base leaves staging with nothing in it.
@@ -585,8 +611,15 @@ fn saved_diff(machine: &Path, drive: &Drive, base: &Path) -> Result<Option<PathB
     if !present(&folder)? {
         return Ok(old);
     }
-    if old.is_some() {
-        return Err("existing CHD diff must be migrated before starting".into());
+    if let Some(diff_beside) = old {
+        return Err(format!(
+            "{} holds changes made directly to {}, which this machine's overlay does not \
+             include. What this machine saved is still in {}.",
+            diff_beside.display(),
+            base.display(),
+            folder.display()
+        )
+        .into());
     }
     let diff = folder.join("diff.chd");
     current_identity(&folder, base, &diff)?;
@@ -1101,5 +1134,36 @@ mod tests {
 
         assert_eq!(std::fs::read(&moved.diff).unwrap(), b"guest writes");
         moved.mark_attached().unwrap();
+    }
+
+    #[test]
+    fn changed_base_and_beside_diff_name_the_image_and_saved_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = overlaid(dir.path(), &["base.chd"]);
+        let own = machine_disks(dir.path(), &file, false).unwrap();
+        let folder = own.diffs[0].1.parent().unwrap().to_path_buf();
+        std::fs::write(&own.diffs[0].1, b"chd writes").unwrap();
+        own.attached().unwrap();
+
+        let base = dir.path().join("base.chd");
+        std::fs::write(dir.path().join("base.chd.diff.chd"), b"direct").unwrap();
+        let err = machine_disks(dir.path(), &file, false)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("holds changes made directly to"), "{err}");
+        assert!(err.contains(&folder.display().to_string()), "{err}");
+
+        std::fs::remove_file(dir.path().join("base.chd.diff.chd")).unwrap();
+        std::fs::write(&base, b"changed!").unwrap();
+        let err = machine_disks(dir.path(), &file, false)
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            err.contains("has changed since this machine saved"),
+            "{err}"
+        );
+        assert!(err.contains(&folder.display().to_string()), "{err}");
     }
 }

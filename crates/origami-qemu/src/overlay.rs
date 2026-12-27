@@ -302,7 +302,19 @@ fn validate(tool: &impl Tool, folder: &Path, base: &Path, base_format: &str) -> 
             "origami: {} may have changed; reading all of it to check, which is slow",
             base.display()
         );
-        identity = identity.reread()?;
+        identity = identity.reread().map_err(|e| {
+            if e.to_string() == "overlay base contents have changed" {
+                format!(
+                    "{} has changed since this machine saved its changes to it, so they do not \
+                     fit it now. They are still in {}.",
+                    base.display(),
+                    folder.display()
+                )
+                .into()
+            } else {
+                e
+            }
+        })?;
     }
     if !tool.valid(&image, &identity.path, base_format)? {
         return Err("overlay backing path does not match its base".into());
@@ -326,16 +338,36 @@ fn present(path: &Path) -> Result<bool> {
     }
 }
 
-/// Whether QEMU's own diff, which holds guest writes, is beside a CHD base.
-fn has_diff(base: &Path) -> Result<bool> {
+fn diff_beside(base: &Path) -> PathBuf {
     let mut diff = base.as_os_str().to_os_string();
     diff.push(".diff.chd");
-    present(Path::new(&diff))
+    PathBuf::from(diff)
 }
 
-fn reject_legacy_diff(base: &Path) -> Result<()> {
-    if has_diff(base)? {
-        return Err("existing CHD diff must be migrated before starting".into());
+/// Whether QEMU's own diff, which holds guest writes, is beside a CHD base.
+fn has_diff(base: &Path) -> Result<bool> {
+    present(&diff_beside(base))
+}
+
+fn reject_legacy_diff(base: &Path, folder: Option<&Path>) -> Result<()> {
+    let diff = diff_beside(base);
+    if present(&diff)? {
+        if let Some(folder) = folder.filter(|f| present(f).unwrap_or(false)) {
+            return Err(format!(
+                "{} holds changes made directly to {}, which this machine's overlay does not \
+                 include. What this machine saved is still in {}.",
+                diff.display(),
+                base.display(),
+                folder.display()
+            )
+            .into());
+        }
+        return Err(format!(
+            "{} holds changes made directly to {}, which must be migrated before starting",
+            diff.display(),
+            base.display()
+        )
+        .into());
     }
     Ok(())
 }
@@ -391,7 +423,7 @@ fn ensure(
     let name = origami_machine::sha256_hex(key.as_bytes());
     let folder = root.join(&name);
     if base_format == "chd" {
-        reject_legacy_diff(base)?;
+        reject_legacy_diff(base, Some(&folder))?;
     }
     let stage = root.join(format!(".{name}.pending"));
     reject_other_overlays(&root, &folder, &stage, base)?;
@@ -509,7 +541,7 @@ pub(crate) fn prepare(
         if !drive.overlay || drive.read_only {
             #[cfg(target_os = "android")]
             if drive.read_only && format == "chd" {
-                reject_legacy_diff(&base)?;
+                reject_legacy_diff(&base, None)?;
             }
             continue;
         }
@@ -631,7 +663,7 @@ fn saved_overlay(
         return Ok(None);
     }
     if base_format == "chd" {
-        reject_legacy_diff(base)?;
+        reject_legacy_diff(base, Some(&folder))?;
     }
     validate(tool, &folder, base, base_format).map(Some)
 }
@@ -1156,6 +1188,39 @@ mod tests {
         let tool = FakeTool(Default::default());
         assert!(ensure(&tool, dir.path(), "disk1", &base, "chd").is_err());
         assert_eq!(std::fs::read(diff).unwrap(), b"old writes");
+    }
+
+    #[test]
+    fn changed_base_and_beside_diff_name_the_image_and_saved_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("disk.raw");
+        std::fs::write(&base, b"before").unwrap();
+        std::fs::create_dir(dir.path().join("state")).unwrap();
+        let tool = FakeTool(Default::default());
+        let image = ensure(&tool, dir.path(), "0:1", &base, "raw").unwrap();
+        let folder = image.parent().unwrap();
+
+        std::fs::write(&base, b"after!").unwrap();
+        let err = validate(&tool, folder, &base, "raw")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("has changed since this machine saved"),
+            "{err}"
+        );
+        assert!(err.contains(&folder.display().to_string()), "{err}");
+
+        let chd = dir.path().join("disk.chd");
+        std::fs::write(&chd, b"chd").unwrap();
+        let chd_overlay = ensure(&tool, dir.path(), "0:2", &chd, "chd").unwrap();
+        let chd_folder = chd_overlay.parent().unwrap();
+        let beside = dir.path().join("disk.chd.diff.chd");
+        std::fs::write(&beside, b"direct writes").unwrap();
+        let err = ensure(&tool, dir.path(), "0:2", &chd, "chd")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("holds changes made directly to"), "{err}");
+        assert!(err.contains(&chd_folder.display().to_string()), "{err}");
     }
 
     #[test]

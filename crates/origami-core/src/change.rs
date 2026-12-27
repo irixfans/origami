@@ -464,6 +464,10 @@ impl Staged<'_> {
                 self.check()?;
                 if request.kind == crate::DriveKind::Disk {
                     check_disk_name_matches_format(&path)?;
+                    origami_machine::shared_image::refuse_attach_conflicts(
+                        self.dir,
+                        &self.file.drive,
+                    )?;
                 }
                 if request.kind == crate::DriveKind::Tape && !origami_media::tap::is_tap(&path)? {
                     return Err(format!(

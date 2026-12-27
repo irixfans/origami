@@ -6058,3 +6058,108 @@ fn new_machine_offers_single_cpu_altix350_only_and_enables_user_network() {
     let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
     assert_eq!(machine.settings().unwrap().network.mode, NetworkMode::User);
 }
+
+#[test]
+fn machines_sharing_one_disk_image_both_start_or_refuse_plainly() {
+    let f = fixture();
+    let image = f.root.path().join("shared.chd");
+    std::fs::write(&image, b"chd").unwrap();
+
+    let (a_key, state) = f.create_with(
+        "overlay-a",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: true,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded);
+    let (b_key, state) = f.create_with(
+        "overlay-b",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: true,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded);
+
+    // Two overlay machines run concurrently on the same shared image.
+    let a = f.core.open_machine(&a_key).unwrap();
+    let b = f.core.open_machine(&b_key).unwrap();
+    assert_eq!(
+        a.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let lock_a = origami_machine::control::lock_for_edit(Path::new(&a_key), "running").unwrap();
+    assert_eq!(
+        b.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+
+    // Creating a direct writer onto the same image is refused while overlays run.
+    let (direct_key, direct_state) = f.create_with(
+        "direct-c",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    let OperationState::Failed(err) = direct_state else {
+        panic!("expected refusal, got {direct_state:?}");
+    };
+    assert!(err.message.contains("has an overlay on"), "{err:?}");
+    assert!(!Path::new(&direct_key).exists());
+
+    drop(lock_a);
+    assert_eq!(
+        a.stop(StopKind::Clean).unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert_eq!(
+        b.stop(StopKind::Clean).unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+
+    // Two direct machines run sequentially, not concurrently.
+    let (d1_key, state) = f.create_with(
+        "direct-1",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded);
+    let (d2_key, state) = f.create_with(
+        "direct-2",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded);
+
+    let d1 = f.core.open_machine(&d1_key).unwrap();
+    let d2 = f.core.open_machine(&d2_key).unwrap();
+    assert_eq!(
+        d1.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let lock_d1 = origami_machine::control::lock_for_edit(Path::new(&d1_key), "running").unwrap();
+    let OperationState::Failed(err) = d2.start().unwrap().wait(Some(WAIT)) else {
+        panic!("expected refusal while direct sibling runs");
+    };
+    assert!(err.message.contains("is running and writes to"), "{err:?}");
+    drop(lock_d1);
+    assert_eq!(
+        d1.stop(StopKind::Clean).unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert_eq!(
+        d2.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+}

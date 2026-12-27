@@ -2241,6 +2241,15 @@
 "{} requires --set {}=VALUE"
 "{} takes {} together{}"
 
+== origami-machine/src/shared_image.rs
+"origami: did not check whether {} shares a disk image: {error}"
+"{other_dir} has an overlay on {img}, and writing to the image would spoil it; use an overlay here too, or detach the disk there first"
+"{other_dir} is running and writes beside {img}; stop that machine first"
+"{other_dir} is running and writes to {img}, which this machine has an overlay on; stop that machine first"
+"{other_dir} is running and writes to {img}; stop that machine first, or use overlays on both machines"
+"{} holds {other_dir}'s direct changes to {img}, which this machine's overlay cannot share; fold {other_dir} or detach the disk there first"
+"{} is attached more than once to this machine ({} and {}); detach one of them first"
+
 == origami-machine/src/shares.rs
 "--share-address applies to tap and vmnet networks"
 "Android private network cannot use an external endpoint"

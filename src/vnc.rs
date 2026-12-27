@@ -71,20 +71,8 @@ fn existing_display_socket(control_dir: &Path) -> Option<PathBuf> {
 /// Whether `candidate` is a viewer to launch. Windows and macOS ignore case, so
 /// "Origami" can name this command itself.
 fn is_viewer(candidate: &Path, own: Option<&Path>) -> bool {
-    candidate.is_file() && !own.is_some_and(|own| same_file(candidate, own))
-}
-
-/// By file identity, which does not depend on how the name was spelled.
-#[cfg(unix)]
-fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let id = |path: &Path| path.metadata().ok().map(|m| (m.dev(), m.ino()));
-    id(a).is_some() && id(a) == id(b)
-}
-
-#[cfg(not(unix))]
-fn same_file(a: &Path, b: &Path) -> bool {
-    matches!((dunce::canonicalize(a), dunce::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+    candidate.is_file()
+        && !own.is_some_and(|own| origami_machine::shared_image::same_file(candidate, own))
 }
 
 fn find_viewer_binary() -> Result<PathBuf> {

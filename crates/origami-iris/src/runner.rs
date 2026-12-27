@@ -125,7 +125,11 @@ pub fn serve_with_options(
     let lock = if machine_file.is_none() || planned {
         lock_to_start(dir, state_dir, &file)?
     } else {
-        lock_for_edit(state_dir, "starting it again")?
+        let lock = lock_for_edit(state_dir, "starting it again")?;
+        if state_dir == dir {
+            origami_machine::shared_image::refuse_conflicts(dir, &file.drive)?;
+        }
+        lock
     };
     origami_qemu::control::refuse_orphan(state_dir)?;
     // A foreground run has no starter to clear what an earlier stop left.
@@ -1220,7 +1224,8 @@ mod tests {
         machine.drive.push(drive);
         origami_machine::write_machine(dir.path(), &machine).unwrap();
         let error = refused(&dir, None, false, sockets);
-        assert!(error.contains("existing CHD diff"), "{error}");
+        assert!(error.contains("base.chd.diff.chd"), "{error}");
+        assert!(error.contains("holds changes made directly to"), "{error}");
     }
 
     #[test]
