@@ -192,6 +192,24 @@ class LibraryDesignTest {
         }
     }
 
+    @Test fun machinePageShowsReadyDiskSignInBesideStartWhenAvailable() {
+        val hint = "At the console, sign in as root. There is no password."
+        val loginHint = mutableStateOf<String?>(hint)
+        var started: String? = null
+        val navigation = LibraryNavigation().apply { select(machine.key) }
+        compose.setContent { MaterialTheme {
+            MachineLibrary(listOf(machine), expanded = false, navigation = navigation,
+                readyLoginHint = loginHint.value, onStart = { started = it })
+        } }
+        compose.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("machine-start-${machine.key}").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(machine.key, started)
+            loginHint.value = null
+        }
+        compose.onNodeWithText(hint).assertDoesNotExist()
+    }
+
     @Test fun rowLongPressUsesTheSelectedMachineForSettings() {
         var settingsKey: String? = null
         compose.setContent { MaterialTheme {

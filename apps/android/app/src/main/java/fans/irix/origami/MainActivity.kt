@@ -453,6 +453,8 @@ class MainActivity : ComponentActivity() {
     private var sessionOwnedKeys by mutableStateOf<Set<String>>(emptySet())
     private var commands: List<OrigamiCommand> by mutableStateOf(emptyList())
     private var selectedMachineView by mutableStateOf<OrigamiMachineView?>(null)
+    private data class ReadyLoginHint(val key: String, val revision: Int, val text: String?)
+    private var selectedReadyLoginHint by mutableStateOf<ReadyLoginHint?>(null)
     private var libraryLoading by mutableStateOf(true)
     private var libraryError by mutableStateOf<OrigamiErrorInfo?>(null)
     private var libraryFailureMessage by mutableStateOf<String?>(null)
@@ -618,6 +620,7 @@ class MainActivity : ComponentActivity() {
             restoreReadyDisk = readyDisks.selectedName ?: restoreReadyDisk
             readyDisks.clear()
             session = null
+            selectedReadyLoginHint = null
             diagnosticsPage?.let { diagnosticsPage = DiagnosticsPage(it.key, null) }
             diagnostics = null
             diagnosticsFailure = origamiAndroidError(OrigamiAndroidError.COULD_NOT_OPEN_THE_MACHINE_SERVICE)
@@ -645,6 +648,8 @@ class MainActivity : ComponentActivity() {
         }
         val selectedKey = navigation.selectedKey
         val selectedScreenGeneration = screenGeneration
+        val cachedLoginHint = selectedReadyLoginHint
+        val libraryRevision = local.libraryRevision()
         local.withCore(
             onFailure = { failure ->
                 finishLibraryRefresh {
@@ -669,7 +674,13 @@ class MainActivity : ComponentActivity() {
                         val tab = if (view.state == OrigamiMachineState.RUNNING || view.state == OrigamiMachineState.PAUSED) {
                             machine.stage(OrigamiPlatform.ANDROID)
                         } else null
-                        view to tab
+                        val loginHint = if (view.state == OrigamiMachineState.NOT_RUNNING ||
+                            view.state == OrigamiMachineState.EXITED) {
+                            cachedLoginHint?.takeIf { it.key == row.key && it.revision == libraryRevision }
+                                ?: ReadyLoginHint(row.key, libraryRevision,
+                                    runCatching { machine.readyLoginHint() }.getOrNull())
+                        } else null
+                        Triple(view, tab, loginHint)
                     }
                 }.getOrNull()
             }
@@ -691,6 +702,7 @@ class MainActivity : ComponentActivity() {
                     libraryFailureMessage = null
                     commands = availableCommands
                     if (navigation.selectedKey == selectedKey && screenGeneration == selectedScreenGeneration) {
+                        selectedReadyLoginHint = details?.third?.takeIf { it.revision == local.libraryRevision() }
                         selectedMachineView = selectedView?.let { view ->
                             if (view.state == OrigamiMachineState.NOT_RUNNING || view.state == OrigamiMachineState.EXITED) {
                                 view.copy(startError = effectiveStartError(local.startFailureFor(view.key), view.startError))
@@ -1684,6 +1696,7 @@ class MainActivity : ComponentActivity() {
 
     private fun changeMachineSelection(key: String, closeCurrent: Boolean = false) {
         if (navigation.selectedKey != key) {
+            selectedReadyLoginHint = null
             pendingNetworkStart = null
             pendingStart = null
             localNetworkStart = null
@@ -3253,7 +3266,8 @@ class MainActivity : ComponentActivity() {
                 val selected = machines.find { it.key == navigation.selectedKey }
                 val local = session
                 LaunchedEffect(selected?.key, local) {
-                    if (selected?.key != selectedMachineView?.key && selected != null) refresh()
+                    if (selected != null && (selected.key != selectedMachineView?.key ||
+                            selected.key != selectedReadyLoginHint?.key)) refresh()
                 }
                 DisposableEffect(selected?.key, selected?.state, local) {
                     if (local != null && selected != null &&
@@ -3331,6 +3345,7 @@ class MainActivity : ComponentActivity() {
                             libraryError = libraryError, libraryFailureMessage = libraryFailureMessage,
                             onLibraryRetry = ::retryLibrary,
                             interruption = interruption.forMachine(selected?.key, selected?.state),
+                            readyLoginHint = selectedReadyLoginHint?.takeIf { it.key == selected?.key }?.text,
                             network = networkSettings.forMachine(selected?.key), onNetwork = ::saveNetwork,
                             networkModes = origamiHostNetworkModes(),
                             onNetworkRetry = ::loadNetwork, navigation = navigation, onNew = ::openSetup,
