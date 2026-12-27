@@ -172,8 +172,10 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         let session = engine.session_in(Path::new(machine.key())).unwrap();
         let no_region = origami_engine::status::NO_DISPLAY_REGION;
         machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
-        assert!(!machine.view().has_display);
-        assert!(machine.view().reason.contains(no_region));
+        let view = machine.view();
+        assert!(!view.has_display);
+        assert_eq!(view.reason, "The machine is running.");
+        assert_eq!(view.note(), None);
         let see = |line: &str, waiting: bool| {
             session.say(line);
             let deadline = std::time::Instant::now() + WAIT;
@@ -210,7 +212,7 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
         session.reset_guest();
         machine.inner.stage_step();
-        assert!(machine.view().reason.contains(no_region));
+        assert_eq!(machine.view().note(), None);
         see("\r\n\x1b[0m", false);
         see("fs12:\\EFI\\BOOT> ", true);
         see("\r\nLoading Linux kernel...\r\n", false);
@@ -220,6 +222,15 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         );
         assert!(session.typed().is_empty());
     }
+
+    let f = fixture();
+    let key = f.create("blank", "fakeblank.1");
+    let machine = f.core.start_machine(&key).unwrap();
+    let no_region = origami_engine::status::NO_DISPLAY_REGION;
+    machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
+    let view = machine.view();
+    assert!(view.has_display);
+    assert!(view.note().is_some_and(|note| note.contains(no_region)));
 }
 
 #[test]

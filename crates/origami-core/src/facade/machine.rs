@@ -2360,6 +2360,9 @@ impl MachineInner {
                     {
                         WAITING_AT_EFI.into()
                     }
+                    Some(origami_engine::status::NO_DISPLAY_REGION) if !has_display => {
+                        RUNNING.to_string()
+                    }
                     Some(why) => format!(
                         "The machine is running, with no picture: {}.",
                         why.trim_end_matches('.')
