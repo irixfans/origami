@@ -109,8 +109,7 @@ public static class Selftest
                 w.Invoke("machine.new");
                 await Until(() => FindOpen<UIC.Button>("new.all") != null, 2000);
             }
-            if (await Until(() => FindOpen<NewMachineDialog.DiskList>("new.picks") is { SelectedIndex: 0 }
-                && FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
+            if (await Until(() => FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
                 && FindOpen<UIC.ContentDialog>(null) is { IsPrimaryButtonEnabled: true }, 30_000))
             {
                 parity["new_machine_fields"] = new[]
@@ -130,7 +129,7 @@ public static class Selftest
                 var modelField = FindOpen<UIC.AutoSuggestBox>("new.search")?.Header as string;
                 parity["new_machine_expert_fields"] = new[] { engineField, modelField };
             }
-            else Add("windows-ready-disk.png", false, "the recommended machine was not ready to create");
+            else Add("windows-ready-disk.png", false, "the selected machine was not ready to create");
             await CloseDialog();
 
             // Settings at Network, with Bridged chosen and its fields open.

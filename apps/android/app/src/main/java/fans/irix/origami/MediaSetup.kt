@@ -269,7 +269,7 @@ internal fun MediaSetup(
     val diskReady = when (selectedDiskChoice) {
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
         OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null
-        OrigamiDiskChoice.NO_DISK -> onDiskChoice != null
+        OrigamiDiskChoice.NO_DISK -> chooser == null && onDiskChoice != null
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
     val offeringProblem = selected?.let { androidSetupProblem(it, readyDiskKeys, hasLocalDisk) }
@@ -376,7 +376,7 @@ internal fun MediaSetup(
                         OutlinedButton(onClick = onCancel) { Text(origamiUiString(OrigamiUiString.CANCEL)) }
                     }
                 } else {
-                    SetupFormLayout(Modifier.weight(1f), split, chooser, selected, ready?.selectedName.takeIf { useReady }) {
+                    SetupFormLayout(Modifier.weight(1f), split, chooser) {
                         if (message != null) {
                             Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                 shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
@@ -463,7 +463,7 @@ internal fun MediaSetup(
                                 (readyCatalogueError != null || chooser.offline)
                             val options = origamiDiskOptions(!ready?.disks.isNullOrEmpty() || readyUnavailable).filter {
                                 it.choice == OrigamiDiskChoice.READY || it.choice == OrigamiDiskChoice.IMAGE ||
-                                    (it.choice == OrigamiDiskChoice.NO_DISK && onDiskChoice != null)
+                                    (it.choice == OrigamiDiskChoice.NO_DISK && chooser == null && onDiskChoice != null)
                             }
                             Card(Modifier.fillMaxWidth().selectableGroup(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -479,8 +479,6 @@ internal fun MediaSetup(
                                             Column {
                                                 Text(if (enabled) option.caption else diskOfflineReason
                                                     ?: origamiUiString(OrigamiUiString.CHECK_AGAIN))
-                                                if (option.recommended && enabled) Text(origamiUiString(OrigamiUiString.RECOMMENDED),
-                                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                             }
                                         },
                                     )
@@ -618,18 +616,18 @@ internal fun MediaSetup(
 
 @Composable
 private fun SetupFormLayout(
-    modifier: Modifier, split: Boolean, chooser: AndroidChooser?, selected: OrigamiOffering?, diskName: String?,
+    modifier: Modifier, split: Boolean, chooser: AndroidChooser?,
     fields: @Composable ColumnScope.() -> Unit,
 ) {
     Row(modifier) {
         if (split && chooser != null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                SetupSuggestions(chooser, selected, diskName)
+                SetupCatalogueButton(chooser)
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!split && chooser != null) SetupSuggestions(chooser, selected, diskName)
+            if (!split && chooser != null) SetupCatalogueButton(chooser)
             fields()
         }
     }

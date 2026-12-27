@@ -5,8 +5,6 @@ public sealed record Offering(string Id, string Engine, string Product, string T
 
 public sealed record ReadyRefresh<T>(IReadOnlyList<T> Entries, bool Fetched);
 
-public sealed record MachinePick(string Offering, string Engine, string Title, string Detail, ReadyDisk Disk);
-
 /// <summary>What the New Machine sheet shows, matching the Linux app.</summary>
 public static class NewMachine
 {
@@ -21,9 +19,6 @@ public static class NewMachine
         return models.Where(o => words.All(word =>
             $"{o.Label} {o.Product} {o.Family} {o.SearchTerms}".Contains(word, StringComparison.OrdinalIgnoreCase)));
     }
-
-    public static bool Matches(MachinePick pick, Offering offering) =>
-        pick.Offering == offering.Id && pick.Engine == offering.Engine && !offering.NeedsProm && pick.Disk.Name.Length > 0;
 
     /// <summary>The engines that offer <paramref name="id"/>, in catalogue order.</summary>
     public static IReadOnlyList<string> EnginesFor(IReadOnlyList<Offering> offerings, string id) =>

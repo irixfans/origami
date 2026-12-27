@@ -246,17 +246,12 @@ Test("settings: editable only when stopped, add rules, share name", () =>
     Eq(false, MachineSettingsRules.CanAddForward("x", 1, 65536), "port too big");
 });
 
-Test("new machine: search combines terms and a pick matches its exact configuration", () =>
+Test("new machine: search combines terms from the catalogue", () =>
 {
     var indy = new Offering("indy", "iris", "Indy", "", 1, 1, Label: "Indy", Family: "Indy and Indigo2", SearchTerms: "R4400 IP22 XL");
     var octane = new Offering("octane2", "qemu", "Octane2", "", 1, 1, Label: "Octane2", Family: "O2 and Octane", SearchTerms: "R12000 IP30 VPro");
-    var pick = new MachinePick("indy", "iris", "See an SGI desktop", "", new ReadyDisk("indy-6522", "6.5.22", 10, false, ""));
     Eq(indy, NewMachine.Search(new[] { indy, octane }, "r4400  IP22").Single());
     Eq(0, NewMachine.Search(new[] { indy, octane }, "indy vpro").Count());
-    Eq(true, NewMachine.Matches(pick, indy));
-    Eq(false, NewMachine.Matches(pick, indy with { Engine = "qemu" }));
-    Eq(false, NewMachine.Matches(pick, indy with { NeedsProm = true }));
-    Eq(false, NewMachine.Matches(pick with { Disk = pick.Disk with { Name = "" } }, indy));
 });
 
 Test("new machine: one model per id, engines that offer it", () =>

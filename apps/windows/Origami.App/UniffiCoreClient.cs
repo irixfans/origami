@@ -174,13 +174,6 @@ public sealed class UniffiCoreClient : ICoreClient
     public IReadOnlyList<Offering> Catalogue() => _core.Catalogue()
         .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms)).ToList();
 
-    public Task<ReadyRefresh<MachinePick>> NewMachinePicksAsync() => Task.Run(() =>
-    {
-        var refresh = _core.ChooserPicks();
-        return new ReadyRefresh<MachinePick>(refresh.Entries.Select(p =>
-            new MachinePick(p.Offering, p.Engine, p.Title, p.Detail, ToReadyDisk(p.Disk))).ToList(), refresh.Fetched);
-    });
-
     public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 
     public Task<string> CreateMachineAsync(string name, string offeringId, string? engine = null, CancellationToken ct = default, SystemDisk? disk = null, IProgress<CopyProgress>? progress = null, IdentityRequest? identity = null, string? bootProm = null) => Task.Run(() =>

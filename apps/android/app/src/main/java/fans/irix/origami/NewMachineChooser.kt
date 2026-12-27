@@ -2,7 +2,6 @@ package fans.irix.origami
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -11,13 +10,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,7 +39,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import uniffi.origami_ffi.OrigamiNewMachinePick
 import uniffi.origami_ffi.OrigamiOffering
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiEngineName
@@ -52,13 +47,11 @@ import uniffi.origami_ffi.origamiUiString
 internal fun OrigamiOffering.setupKey(): String = "$engine:$id"
 
 internal data class AndroidChooser(
-    val picks: List<OrigamiNewMachinePick>,
     val browsing: Boolean,
     val query: String,
     val onSearch: (String) -> Unit,
     val onBrowse: (String) -> Unit,
     val onBack: () -> Unit,
-    val onPick: (OrigamiNewMachinePick) -> Unit,
     val onChoose: (OrigamiOffering) -> Unit,
     val offline: Boolean,
     val firmwareOffline: Boolean,
@@ -85,37 +78,9 @@ internal fun androidBrowseRows(
 }
 
 @Composable
-internal fun SetupSuggestions(
-    chooser: AndroidChooser, selected: OrigamiOffering?, diskName: String?,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.selectableGroup()) {
-        Text(origamiUiString(OrigamiUiString.CHOOSE_A_MACHINE),
-            Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-        chooser.picks.forEachIndexed { index, pick ->
-            val chosen = selected?.let { it.id == pick.offering && it.engine == pick.engine } == true &&
-                diskName == pick.disk.name
-            Card(Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = { chooser.onPick(pick) })) {
-                OrigamiListItem(
-                    leadingContent = {
-                        Row {
-                            RadioButton(chosen, onClick = null)
-                            MachineArtwork(pick.product, null, hero = false, modifier = Modifier.width(56.dp).height(44.dp))
-                        }
-                    },
-                    headlineContent = { Text(pick.title) },
-                    supportingContent = {
-                        Column {
-                            if (index == 0) Text(origamiUiString(OrigamiUiString.RECOMMENDED),
-                                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(pick.detail)
-                        }
-                    },
-                )
-            }
-        }
-        TextButton(onClick = { chooser.onBrowse("") }, modifier = Modifier.testTag("all-machines")) {
-            Text(origamiUiString(OrigamiUiString.ALL_MACHINES))
-        }
+internal fun SetupCatalogueButton(chooser: AndroidChooser) {
+    TextButton(onClick = { chooser.onBrowse("") }, modifier = Modifier.testTag("all-machines")) {
+        Text(origamiUiString(OrigamiUiString.ALL_MACHINES))
     }
 }
 
@@ -125,7 +90,6 @@ internal fun BrowseSetupMachines(
     hasLocalDisk: Boolean, modifier: Modifier = Modifier,
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
-    var showRest by rememberSaveable { mutableStateOf(false) }
     val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys) { offering ->
         androidSetupProblem(offering, readyKeys, hasLocalDisk)
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
@@ -176,10 +140,8 @@ internal fun BrowseSetupMachines(
         }
         if (limited.isNotEmpty()) {
             item { BrowseHeading(origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER)) }
-            items(if (showRest || chooser.query.isNotBlank()) limited else limited.take(3),
-                key = { it.offering.product }) { row -> BrowseModel(row, readyKeys, chooser.onChoose) }
-            if (!showRest && chooser.query.isBlank() && limited.size > 3) item {
-                TextButton(onClick = { showRest = true }) { Text(origamiUiString(OrigamiUiString.SHOW_THE_REST)) }
+            items(limited, key = { it.offering.product }) { row ->
+                BrowseModel(row, readyKeys, chooser.onChoose)
             }
         }
     }

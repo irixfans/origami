@@ -24,7 +24,6 @@ class SetupBackStateTest {
                 state("selectedOffering").value = null
                 state("identityDraft").value = AndroidIdentityDraft()
                 state("setupMemoryMib").value = null
-                state("noSystemDisk").value = false
                 state("useReadyDisk").value = false
                 state("externalForSetup").value = false
                 field("restoreOfferingKey").set(activity, null)

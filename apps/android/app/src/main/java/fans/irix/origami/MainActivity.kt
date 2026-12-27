@@ -162,7 +162,6 @@ import uniffi.origami_ffi.origamiSettingsLabel
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiReadyDisk
-import uniffi.origami_ffi.OrigamiNewMachinePick
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiSharesPolicy
@@ -314,16 +313,13 @@ class MainActivity : ComponentActivity() {
     private var readyCatalogueLoading by mutableStateOf(false)
     private var readyCatalogueError by mutableStateOf<String?>(null)
     private var readyCatalogueGeneration = 0L
-    private var setupPicks by mutableStateOf(emptyList<OrigamiNewMachinePick>())
     private var setupBrowse by mutableStateOf(false)
     private var setupSearch by mutableStateOf("")
     private var setupFromBrowse = false
-    private var setupAutoPick = false
     private var setupNameEdited = false
     private var setupOnline by mutableStateOf(true)
     private var offlineFirmwareKeys = emptySet<String>()
     private var useReadyDisk by mutableStateOf(false)
-    private var noSystemDisk by mutableStateOf(false)
     private var setupMemoryMib by mutableStateOf<UInt?>(null)
     private var diskChoiceTouched = false
     private var restoreReadyDisk: String? = null
@@ -1012,38 +1008,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun chooseSetupPick(pick: OrigamiNewMachinePick) {
-        applySetupPick(pick, automatic = false)
-    }
-
-    private fun applySetupPick(pick: OrigamiNewMachinePick, automatic: Boolean) {
-        val offering = offerings.firstOrNull { it.id == pick.offering && it.engine == pick.engine } ?: return
-        setupFromBrowse = false
-        selectSetupOffering(offering)
-        setupAutoPick = automatic
-        readyDisks.select(pick.disk.name)
-        useReadyDisk = readyDisks.selected != null
-        noSystemDisk = false
-        pendingMetered = null
-    }
-
-    private fun backToSetupPicks() {
+    private fun closeSetupCatalogue() {
         setupBrowse = false
-        if (selectedOffering == null && !externalForSetup && diskUri == null)
-            setupPicks.firstOrNull()?.let { applySetupPick(it, automatic = true) }
     }
 
     private fun chooseBrowseOffering(offering: OrigamiOffering) {
         setupBrowse = false
         setupFromBrowse = true
-        setupAutoPick = false
         selectSetupOffering(offering)
     }
 
     private fun selectSetupOffering(offering: OrigamiOffering) {
         if (selectedOffering?.let { it.id == offering.id && it.engine == offering.engine } == true) return
         selectedOffering = offering
-        setupAutoPick = false
         restoreOfferingKey = null
         restoreReadyDisk = null
         setupMemoryMib = offering.memoryDefaultMib
@@ -1056,7 +1033,6 @@ class MainActivity : ComponentActivity() {
         promUri = null
         firmwareProblem = null
         useReadyDisk = false
-        noSystemDisk = false
         diskChoiceTouched = externalForSetup || diskUri != null
         loadReadyDisks(offering)
         suggestSetupName(offering)
@@ -1069,7 +1045,6 @@ class MainActivity : ComponentActivity() {
         readyCatalogue = null
         readyCatalogueLoading = false
         readyCatalogueError = null
-        setupPicks = emptyList()
         offlineFirmwareKeys = emptySet()
     }
 
@@ -1098,18 +1073,14 @@ class MainActivity : ComponentActivity() {
                         }
                         offlineFirmwareKeys = media.offerings.filter { it.firmwareOffline }
                             .map { it.engine + ":" + it.offering }.toSet()
-                        setupPicks = media.picks
                         val current = selectedOffering
                         if (current != null) {
                             loadReadyDisks(current, restoreReadyDisk ?: readyDisks.selectedName)
-                        } else if (!setupBrowse && restoreOfferingKey == null && !externalForSetup && diskUri == null) {
-                            media.picks.firstOrNull()?.let { applySetupPick(it, automatic = true) }
                         }
                         restoreReadyDisk = null
                     }, onFailure = { failure ->
                         readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
                         if (readyCatalogue == null || !online) {
-                            setupPicks = emptyList()
                             readyDisks.clear()
                             useReadyDisk = false
                         }
@@ -1194,13 +1165,13 @@ class MainActivity : ComponentActivity() {
     private fun createMachine() {
         val offering = selectedOffering ?: return
         if (session == null || importing || setupLoading || setupCatalogueError != null || newName.isBlank() || nameValidationPending || nameProblem != null ||
-            firmwareProblem != null || (!useReadyDisk && !noSystemDisk && diskProblem != null) ||
+            firmwareProblem != null || (!useReadyDisk && diskProblem != null) ||
             identityPreview == null || identityPreview?.problem != null ||
             !selectedMemoryAllowed(offering)) return
         val key = offering.engine + ":" + offering.id
         val staged = externalSelection?.takeIf { externalForSetup }
         if (readyCatalogue?.containsKey(key) == false &&
-            !hasSetupDiskImage(diskUri, staged?.id, diskProblem, !useReadyDisk && !noSystemDisk)) return
+            !hasSetupDiskImage(diskUri, staged?.id, diskProblem, !useReadyDisk)) return
         creationFailed = false
         if (staged != null) {
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
@@ -1219,13 +1190,6 @@ class MainActivity : ComponentActivity() {
                 setupProgress = null
                 setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
             } else if (error == null) error = origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER)
-        } else if (noSystemDisk) {
-            val prom = if (offering.needsLocalProm()) promUri ?: return else null
-            if (machineImport.start(newName, offering.id, offering.engine, prom, null, identityRequest(), setupMemoryMib)) {
-                importing = true
-                setupProgress = null
-                setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
-            } else error = origamiAndroidError(OrigamiAndroidError.COULD_NOT_TRANSFER_THE_MACHINE)
         } else if (useReadyDisk) {
             val disk = readyDisks.selected ?: return
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
@@ -1394,13 +1358,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun hasSetupDraft(): Boolean = setupNameEdited || promUri != null || diskUri != null ||
-        identityDraft != AndroidIdentityDraft() || diskChoiceTouched || noSystemDisk || externalForSetup ||
-        (!setupAutoPick && (newName.isNotBlank() || selectedOffering != null || restoreOfferingKey != null ||
-            restoreReadyDisk != null || setupMemoryMib != null || useReadyDisk))
+        identityDraft != AndroidIdentityDraft() || diskChoiceTouched || externalForSetup ||
+        newName.isNotBlank() || selectedOffering != null || restoreOfferingKey != null ||
+        restoreReadyDisk != null || setupMemoryMib != null || useReadyDisk
 
     private fun dismissSetup() {
         if (setupBrowse && !importing) {
-            backToSetupPicks()
+            closeSetupCatalogue()
         } else if (importing) {
             setup = false
         } else if (hasSetupDraft()) {
@@ -1418,10 +1382,8 @@ class MainActivity : ComponentActivity() {
         setupBrowse = false
         setupSearch = ""
         setupFromBrowse = false
-        setupAutoPick = false
         setupNameEdited = false
         useReadyDisk = false
-        noSystemDisk = false
         diskChoiceTouched = false
         restoreReadyDisk = null
         pendingMetered = null
@@ -2254,15 +2216,10 @@ class MainActivity : ComponentActivity() {
                 chooseDisk.launch(arrayOf("*/*"))
             },
             externalDiskName = externalSelection?.takeIf { externalForSetup }?.displayName,
-            diskChoice = when {
-                noSystemDisk -> OrigamiDiskChoice.NO_DISK
-                useReadyDisk -> OrigamiDiskChoice.READY
-                else -> OrigamiDiskChoice.IMAGE
-            },
+            diskChoice = if (useReadyDisk) OrigamiDiskChoice.READY else OrigamiDiskChoice.IMAGE,
             onDiskChoice = { choice ->
                 if (choice != OrigamiDiskChoice.IMAGE && externalForSetup) discardExternalSelection()
                 diskProblem = null
-                noSystemDisk = choice == OrigamiDiskChoice.NO_DISK
                 useReadyDisk = choice == OrigamiDiskChoice.READY
                 diskChoiceTouched = true
                 pendingMetered = null
@@ -2277,13 +2234,11 @@ class MainActivity : ComponentActivity() {
             readyCatalogueLoading = readyCatalogueLoading,
             readyCatalogueError = readyCatalogueError,
             chooser = AndroidChooser(
-                picks = setupPicks,
                 browsing = setupBrowse,
                 query = setupSearch,
                 onSearch = { setupSearch = it },
                 onBrowse = { query -> setupSearch = query; setupBrowse = true },
-                onBack = ::backToSetupPicks,
-                onPick = ::chooseSetupPick,
+                onBack = ::closeSetupCatalogue,
                 onChoose = ::chooseBrowseOffering,
                 offline = !setupOnline,
                 firmwareOffline = selectedOffering?.let {
@@ -2299,7 +2254,7 @@ class MainActivity : ComponentActivity() {
             onPreviewIdentity = ::previewIdentity,
             onCreateWithIdentity = { draft -> if (draft == identityDraft) createMachine() },
             memoryPerNodeMib = setupMemoryMib,
-            onMemoryPerNode = { setupMemoryMib = it; setupAutoPick = false; pendingMetered = null },
+            onMemoryPerNode = { setupMemoryMib = it; pendingMetered = null },
             onCreateWithOptions = { draft, memory ->
                 if (draft == identityDraft && memory == (setupMemoryMib ?: selectedOffering?.memoryDefaultMib)) createMachine()
             })
@@ -2943,7 +2898,6 @@ class MainActivity : ComponentActivity() {
                         openSetup()
                         externalForSetup = true
                         useReadyDisk = false
-                        noSystemDisk = false
                         diskChoiceTouched = true
                         diskUri = null
                     }) { Text(origamiUiString(OrigamiUiString.NEW_MACHINE_FROM_THIS_DISK)) }
@@ -3496,12 +3450,10 @@ class MainActivity : ComponentActivity() {
         setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
         setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
         setupFromBrowse = savedInstanceState?.getBoolean("setup-from-browse") ?: false
-        setupAutoPick = savedInstanceState?.getBoolean("setup-auto-pick") ?: false
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
         restoreOfferingKey = savedInstanceState?.getString("setup-offering")
         restoreReadyDisk = savedInstanceState?.getString("setup-ready-disk")
         useReadyDisk = savedInstanceState?.getBoolean("setup-use-ready") == true
-        noSystemDisk = savedInstanceState?.getBoolean("setup-no-system-disk") == true
         externalCreationInFlight = savedInstanceState?.getBoolean("external-create-active") == true &&
             (machineImport.activeExternalMachine() ||
                 (importStatus is MachineImportStatus.Finished && importStatus.kind == MachineTransferKind.CREATE))
@@ -3783,12 +3735,10 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("setup-browse", setupBrowse)
         outState.putString("setup-search", setupSearch)
         outState.putBoolean("setup-from-browse", setupFromBrowse)
-        outState.putBoolean("setup-auto-pick", setupAutoPick)
         outState.putBoolean("setup-name-edited", setupNameEdited)
         outState.putString("setup-offering", selectedOffering?.let { it.engine + ":" + it.id } ?: restoreOfferingKey)
         outState.putString("setup-ready-disk", readyDisks.selectedName ?: restoreReadyDisk)
         outState.putBoolean("setup-use-ready", useReadyDisk)
-        outState.putBoolean("setup-no-system-disk", noSystemDisk)
         outState.putBoolean("setup-disk-touched", diskChoiceTouched)
         outState.putString("archive-name", archiveName)
         outState.putBoolean("archive-name-dialog", archiveNameDialog)

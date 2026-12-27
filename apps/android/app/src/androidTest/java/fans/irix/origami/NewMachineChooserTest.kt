@@ -1,6 +1,7 @@
 package fans.irix.origami
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -11,9 +12,7 @@ import org.junit.Test
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import uniffi.origami_ffi.OrigamiNewMachinePick
 import uniffi.origami_ffi.OrigamiOffering
-import uniffi.origami_ffi.OrigamiReadyDisk
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiUiString
 
@@ -39,7 +38,7 @@ class NewMachineChooserTest {
         var query by mutableStateOf("IP24")
         compose.setContent {
             BrowseSetupMachines(
-                AndroidChooser(emptyList(), true, query, { query = it }, {}, {}, {},
+                AndroidChooser(true, query, { query = it }, {}, {},
                     { chosen = it }, offline = false, firmwareOffline = false),
                 listOf(indy), setOf(indy.setupKey()), hasLocalDisk = false,
             )
@@ -49,18 +48,13 @@ class NewMachineChooserTest {
         compose.runOnIdle { assertEquals(indy, chosen) }
     }
 
-    @Test fun theSharedRecommendationShowsItsNamedRelease() {
-        val disk = OrigamiReadyDisk("irix/6.5.22/indy-uber-f83b5c1e.chd", "6.5.22", 835000000uL, false, "IRIX 6.5.22, 835 MB")
-        val pick = OrigamiNewMachinePick(indy.id, indy.engine, indy.product,
-            "Indy: See an SGI desktop", "IRIX 6.5.22, 835 MB download, 128 MB memory", disk)
+    @Test fun catalogueButtonOpensAnUnfilteredSearch() {
+        var query: String? = null
         compose.setContent {
-            SetupSuggestions(
-                AndroidChooser(listOf(pick), false, "", {}, {}, {}, {}, {}, offline = false, firmwareOffline = true),
-                indy, disk.name,
-            )
+            SetupCatalogueButton(AndroidChooser(false, "", {}, { query = it }, {}, {},
+                offline = false, firmwareOffline = true))
         }
-        compose.onNodeWithText(pick.title).assertIsDisplayed()
-        compose.onNodeWithText(pick.detail).assertIsDisplayed()
-        compose.onNodeWithText(origamiUiString(OrigamiUiString.RECOMMENDED)).assertIsDisplayed()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.ALL_MACHINES)).performClick()
+        compose.runOnIdle { assertEquals("", query) }
     }
 }

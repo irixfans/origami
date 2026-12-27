@@ -123,12 +123,13 @@ class MediaSetupDialogTest {
         compose.runOnIdle { assertEquals(draft, created) }
     }
 
-    @Test fun noDiskUsesTheCoreOptionOnlyWhenItsAtomicCreateCallbackIsAvailable() {
+    @Test fun onlyTheStandaloneFormOffersNoDisk() {
         val offering = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
             true, true, 1u, 1u, 128u, listOf(128u))
         val noDisk = origamiDiskOptions(false).first { it.choice == OrigamiDiskChoice.NO_DISK }
         val selectedChoice = mutableStateOf(OrigamiDiskChoice.IMAGE)
         val atomicCreate = mutableStateOf<((OrigamiDiskChoice) -> Unit)?>({ selectedChoice.value = it })
+        val liveChooser = mutableStateOf(false)
         var created = 0
         compose.setContent {
             MediaSetup(
@@ -137,6 +138,8 @@ class MediaSetupDialogTest {
                 onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {},
                 diskChoice = selectedChoice.value,
                 onDiskChoice = atomicCreate.value,
+                chooser = AndroidChooser(false, "", {}, {}, {}, {}, offline = false, firmwareOffline = true)
+                    .takeIf { liveChooser.value },
                 onCreateWithIdentity = { created++ },
             )
         }
@@ -150,6 +153,12 @@ class MediaSetupDialogTest {
             atomicCreate.value = null
         }
         compose.onNodeWithText(noDisk.title).assertDoesNotExist()
+        compose.runOnIdle {
+            atomicCreate.value = { selectedChoice.value = it }
+            liveChooser.value = true
+        }
+        compose.onNodeWithText(noDisk.title).assertDoesNotExist()
+        compose.onNodeWithTag("setup-create").assertIsEnabled()
     }
 
     @Test fun coreNameProblemIsInlineAndCreateRetryKeepsFormValues() {

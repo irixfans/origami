@@ -16,7 +16,6 @@ public static class NewMachineDialog
     public sealed class DiskList : StackPanel
     {
         readonly List<RadioButton> _items = new();
-        public string Group { get; init; } = "newdisk";
         int _at = -1;
         public event Action? SelectionChanged;
         public IReadOnlyList<string> Titles => _items.Select(r => (string)((TextBlock)((StackPanel)((StackPanel)r.Content).Children[0]).Children[0]).Text).ToList();
@@ -38,7 +37,7 @@ public static class NewMachineDialog
             foreach (var (content, id) in choices)
             {
                 var i = _items.Count;
-                var rb = new RadioButton { Content = content, GroupName = Group, Margin = new Thickness(0, 0, 0, 4) };
+                var rb = new RadioButton { Content = content, GroupName = "newdisk", Margin = new Thickness(0, 0, 0, 4) };
                 AutomationProperties.SetAutomationId(rb, id);
                 rb.Checked += (_, _) => SelectedIndex = i;
                 _items.Add(rb); Children.Add(rb);
@@ -72,8 +71,6 @@ public static class NewMachineDialog
         var engine = new ComboBox { Header = Labels.NewMachine.Engine, HorizontalAlignment = HorizontalAlignment.Stretch };
         IReadOnlyList<string> engines = Array.Empty<string>();
         var switching = false;
-        IReadOnlyList<MachinePick> picks = Array.Empty<MachinePick>();
-        var recommendations = new DiskList { Group = "newpick", Spacing = 2 };
         var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
         var selectedModel = Caption("new.model");
         var all = new Button { Content = Ui.T(OrigamiUiString.AllMachines), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -82,13 +79,11 @@ public static class NewMachineDialog
         var results = new StackPanel { Spacing = 4 };
         var catalogue = new StackPanel { Spacing = 8, Children = { back, Heading(Ui.T(OrigamiUiString.AllMachines)), search, results }, Visibility = Visibility.Collapsed };
         var retry = new Button { Content = Ui.T(OrigamiUiString.RetryMachineCatalogue), Visibility = Visibility.Collapsed };
-        var status = Caption("new.catalogue.status");
         AutomationProperties.SetAutomationId(choose, "new.choose");
         AutomationProperties.SetAutomationId(all, "new.all");
         AutomationProperties.SetAutomationId(search, "new.search");
         AutomationProperties.SetAutomationId(back, "new.back");
         AutomationProperties.SetAutomationId(retry, "new.retry");
-        AutomationProperties.SetAutomationId(recommendations, "new.picks");
         // Only for a model whose PROM nobody can download.
         string? prom = null;
         var promFile = new TextBox { Header = Ui.T(OrigamiUiString.BootProm), IsReadOnly = true, Width = 290 };
@@ -127,8 +122,6 @@ public static class NewMachineDialog
             disk.Fill(options.Select(o =>
             {
                 var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = o.Title } } };
-                if (o.Recommended && ready.Count > 0)
-                    title.Children.Add(new TextBlock { Text = Ui.T(OrigamiUiString.Recommended), Foreground = Ui.Res("AccentTextFillColorPrimaryBrush"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"], VerticalAlignment = VerticalAlignment.Center });
                 return ((UIElement)new StackPanel { Children = { title, Caption("", o.Caption) } }, "new.disk." + o.Choice);
             }));
             disk.SelectedIndex = options.FindIndex(o => o.Choice == choice);
@@ -151,6 +144,7 @@ public static class NewMachineDialog
             var bootProm = prom;
             loadingDisks = true;
             diskFault = false;
+            SyncRetry();
             Show(diskStatus, Ui.T(OrigamiUiString.LookingForReadyMadeDisks));
             FillDisks(Chosen());
             IReadOnlyList<ReadyDisk> found;
@@ -170,6 +164,12 @@ public static class NewMachineDialog
             readyLoaded = !failed;
             SetReady(found, preferred);
             FillDisks(previous ?? (selectDefault && SelectedDisk() is not null ? OrigamiDiskChoice.Ready : null));
+            if (Chosen() != OrigamiDiskChoice.Ready)
+            {
+                switching = true;
+                diskDetails.IsExpanded = true;
+                switching = false;
+            }
             Show(diskStatus, failed ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks)
                 : found.Count == 0 && models[modelIndex].RunsIrix ? Ui.T(OrigamiUiString.NoReadyMadeDiskForThisMachine) : null);
             SyncRetry();
@@ -218,7 +218,7 @@ public static class NewMachineDialog
         var choices = new StackPanel
         {
             Spacing = 10,
-            Children = { choose, recommendations, selectedModel, all, status, promRow, diskHeading,
+            Children = { choose, selectedModel, all, promRow, diskHeading,
                 diskSummary, diskDetails, diskSpace, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
         };
         var form = new ContentControl { Content = choices, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -240,10 +240,7 @@ public static class NewMachineDialog
         var identityPending = false;
         var namePending = false;
         var busy = false;
-        var catalogueFault = false;
-        var loadingPicks = false;
-        var manualSelection = false;
-        void SyncRetry() => retry.Visibility = (catalogueFault || diskFault) ? Visibility.Visible : Visibility.Collapsed;
+        void SyncRetry() => retry.Visibility = diskFault ? Visibility.Visible : Visibility.Collapsed;
         void Sync() => dlg.IsPrimaryButtonEnabled = !busy && !identityPending && !namePending && choices.Visibility == Visibility.Visible
             && engine.SelectedIndex >= 0 && NewMachine.CanCreate(name.Text, modelIndex, NeedsProm(), prom) && identityProblem is null
             && Chosen() is { } choice && (choice != OrigamiDiskChoice.Image || picture.Choice.Ready)
@@ -306,7 +303,6 @@ public static class NewMachineDialog
         engine.SelectionChanged += (_, _) =>
         {
             if (switching || engine.SelectedIndex < 0) return;
-            recommendations.SelectedIndex = -1;
             Show(selectedModel, NewMachine.Label(models[modelIndex]));
             var choice = Chosen();
             var wasReady = choice == OrigamiDiskChoice.Ready;
@@ -351,7 +347,7 @@ public static class NewMachineDialog
             catch (Exception ex) { if (turn == nameTurn) Show(nameError, core.ProblemOf(ex).Message); }
             finally { if (turn == nameTurn) { namePending = false; Sync(); } }
         }
-        void SelectModel(int index, MachinePick? pick = null, bool dropped = false)
+        void SelectModel(int index, bool dropped = false)
         {
             var useImage = dropped || (image is not null && Chosen() == OrigamiDiskChoice.Image);
             switching = true;
@@ -359,17 +355,16 @@ public static class NewMachineDialog
             var offering = models[index];
             engines = NewMachine.EnginesFor(offerings, offering.Id);
             engine.ItemsSource = engines.Select(core.EngineName).ToList();
-            engine.SelectedIndex = pick is null ? 0 : engines.ToList().IndexOf(pick.Engine);
+            engine.SelectedIndex = 0;
             engine.Visibility = engines.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            Show(selectedModel, pick is null ? NewMachine.Label(offering) : null);
-            Show(status, null);
+            Show(selectedModel, NewMachine.Label(offering));
             Show(diskStatus, null);
             ++asked;
             readyLoaded = loadingDisks = diskFault = false;
-            SetReady(pick is null ? Array.Empty<ReadyDisk>() : new[] { pick.Disk }, pick?.Disk.Name);
+            SetReady(Array.Empty<ReadyDisk>(), null);
             diskDetails.Visibility = Visibility.Visible;
-            diskDetails.IsExpanded = pick is null || useImage;
-            FillDisks(useImage ? OrigamiDiskChoice.Image : pick is null ? null : OrigamiDiskChoice.Ready);
+            diskDetails.IsExpanded = useImage;
+            FillDisks(useImage ? OrigamiDiskChoice.Image : null);
             switching = false;
             AskProm();
             SyncReady();
@@ -387,11 +382,7 @@ public static class NewMachineDialog
         }
         void PickModel(Offering offering)
         {
-            manualSelection = true;
-            recommendations.SelectedIndex = -1;
-            var preferred = picks.FirstOrDefault(p => p.Offering == offering.Id);
-            SelectModel(models.ToList().IndexOf(offering), preferred);
-            Show(selectedModel, NewMachine.Label(offering));
+            SelectModel(models.ToList().IndexOf(offering));
             ShowCatalogue(false);
             all.Focus(FocusState.Programmatic);
         }
@@ -432,56 +423,9 @@ public static class NewMachineDialog
         };
         dlg.Opened += (_, _) => { if (image is null) all.Focus(FocusState.Programmatic); };
         ShowMatches();
-        recommendations.SelectionChanged += () =>
-        {
-            if (recommendations.SelectedIndex < 0) return;
-            var pick = picks[recommendations.SelectedIndex];
-            manualSelection = true;
-            SelectModel(models.ToList().FindIndex(o => o.Id == pick.Offering), pick);
-        };
-        async void LoadPicks()
-        {
-            if (loadingPicks) return;
-            loadingPicks = true;
-            catalogueFault = false;
-            SyncRetry();
-            Show(status, Ui.T(OrigamiUiString.LookingForReadyMadeDisks));
-            try
-            {
-                var refresh = await core.NewMachinePicksAsync();
-                catalogueFault = !refresh.Fetched;
-                picks = refresh.Entries.Where(p => offerings.Any(o => NewMachine.Matches(p, o))).ToList();
-                recommendations.Fill(picks.Select((p, i) =>
-                {
-                    var header = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = p.Title, TextWrapping = TextWrapping.Wrap } } };
-                    if (i == 0) header.Children.Add(Caption("", Ui.T(OrigamiUiString.Recommended)));
-                    header.Children.Add(Caption("", p.Detail));
-                    return ((UIElement)header, "new.pick." + p.Offering);
-                }));
-                if (!manualSelection && picks.Count > 0) recommendations.SelectedIndex = 0;
-                Show(status, catalogueFault ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks)
-                    : modelIndex < 0 && picks.Count == 0 ? Ui.T(OrigamiUiString.ChooseFromAllMachines) : null);
-            }
-            catch (Exception)
-            {
-                catalogueFault = true;
-                Show(status, modelIndex < 0 ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks) : null);
-            }
-            finally { loadingPicks = false; SyncRetry(); }
-        }
-        retry.Click += (_, _) =>
-        {
-            if (modelIndex >= 0) SyncReady();
-            if (image is null) LoadPicks();
-        };
-        diskDetails.Visibility = Visibility.Collapsed;
-        if (image is not null)
-        {
-            manualSelection = true;
-            SelectModel(core.DefaultOffering(models), dropped: true);
-            await picture.SetAsync(image);
-        }
-        else LoadPicks();
+        retry.Click += (_, _) => SyncReady();
+        SelectModel(core.DefaultOffering(models), dropped: image is not null);
+        if (image is not null) await picture.SetAsync(image);
 
         string? created = null;
         var openInstall = false;
