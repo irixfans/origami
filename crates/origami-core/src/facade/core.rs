@@ -2272,6 +2272,37 @@ mod altix_tests {
         }
         assert!(!cache.exists());
     }
+
+    #[test]
+    fn managed_altix_refuses_a_manual_prom_before_fetch() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("library");
+        let cache = temp.path().join("cache");
+        let mut config = Config::new(&library);
+        config.cache_dir = Some(cache.clone());
+        let core = Core::new(config, vec![engine()], None).unwrap();
+        let local_prom = temp.path().join("synthetic.bin");
+        std::fs::write(&local_prom, [0x5a; 16]).unwrap();
+
+        let operation = core
+            .create_machine(CreateRequest {
+                name: "altix".into(),
+                offering: "altix350.1".into(),
+                engine: Some("qemu".into()),
+                boot_prom: Some(local_prom),
+                ..Default::default()
+            })
+            .unwrap();
+        let super::super::OperationState::Failed(error) =
+            operation.wait(Some(std::time::Duration::from_secs(5)))
+        else {
+            panic!("creation accepted an override for managed firmware");
+        };
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert!(error.to_string().contains("managed firmware"));
+        assert!(!library.join("altix").exists());
+        assert!(!cache.exists());
+    }
 }
 
 #[cfg(test)]
