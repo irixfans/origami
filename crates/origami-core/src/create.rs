@@ -213,7 +213,12 @@ fn plan(machines: &Description, spec: &MachineSpec, preset_offer: &Build) -> Res
     // A pipe may sit on a node board the preset does not have, as the second
     // pipe of an Onyx2 rack does. That machine gets the nodes the pipes need,
     // with the CPUs per node the preset has.
-    let most = |build: &Build| build.graphics.as_ref().map_or(0, |g| g.max_pipes);
+    let most = |build: &Build| {
+        build
+            .graphics
+            .as_ref()
+            .map_or(0, |g| g.max_pipes.min(g.slots.len() as u32))
+    };
     let mut for_pipes = None;
     if let Some(pipes) = spec.graphics.pipes.filter(|pipes| *pipes > most(&offer)) {
         let standard = |b: &&Build| b.product == offer.product && !b.listed;
@@ -443,4 +448,36 @@ fn prefer_serial_console(dir: &std::path::Path, build: &Build) -> Result<nvram::
         write_machine(dir, &file)?;
     }
     Ok(console)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_adds_nodes_when_max_pipes_exceeds_single_node_slots() {
+        let raw = include_str!("../../../tests/fixtures/describe-mips64.json");
+        let mut machines = Description::read("qemu", serde_json::from_str(raw).unwrap()).unwrap();
+        // Match real QEMU, where a 1-node onyx2-rack reports product max_pipes=2
+        // while only exposing node 0's single graphics slot.
+        for build in &mut machines.builds {
+            if build.product == "onyx2-rack" && build.nodes == 1 {
+                if let Some(graphics) = &mut build.graphics {
+                    graphics.max_pipes = 2;
+                    assert_eq!(graphics.slots.len(), 1);
+                }
+            }
+        }
+        let offer = preset(&machines, "onyx2-rack-infinite-reality").unwrap();
+        let mut spec = MachineSpec::new(
+            std::path::PathBuf::from("rack"),
+            "onyx2-rack-infinite-reality",
+        );
+        spec.graphics.pipes = Some(2);
+
+        let planned = plan(&machines, &spec, &offer).unwrap();
+        assert!(planned.nodes_added);
+        assert_eq!(planned.offer.nodes, 2);
+        assert_eq!(planned.pipes.len(), 2);
+    }
 }
