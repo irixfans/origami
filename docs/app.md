@@ -671,6 +671,12 @@ From now on the login screen appears whenever IRIX starts. If the machine stops
 at the System Maintenance Menu when you start it, type `1` and press Enter in
 the console, as in step 2.
 
+### A new machine stops at the System Maintenance Menu
+
+A new Onyx2 rack, Origin 2000 deskside or Origin 2000 rack can stop at the
+System Maintenance Menu (`Option?`) in the console instead of starting IRIX on
+its own. Click in the console, type `1` and press Enter to start IRIX.
+
 ## The same from the command line
 
 The same machines work from the CLI, on the same directories:

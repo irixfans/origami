@@ -33,11 +33,6 @@ full path wherever this guide says `origami`. To try a newer version, extract
 it into a separate directory and keep machine directories, firmware and disk
 images outside the package.
 
-The command-line archives are built without iris, the second emulator. They
-list its presets (`indy`, `indigo2`, `octane2-iris`) and `create` makes them,
-but `run` refuses them. To run those machines, use the `origami` command in an
-app package, or pass `run --iris BIN` with an iris program of your own.
-
 `origami --help` lists every command. `origami COMMAND --help` shows a
 command's options and an example. Every command accepts `--json` for
 structured output and `-m DIR_OR_ID` to pick a machine. Commands that act on

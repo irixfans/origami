@@ -29,6 +29,8 @@ Features:
   `--qemu`, and `guest boot` and `debug status` work with Itanium machines.
 
 Changed:
+- Command-line downloads: the `origami-cli-*` archives now include iris, so
+  they can run Indy, Indigo2 and octane2-iris.
 - Downloads: the downloads include the Itanium emulator, adding about 13 to
   19 MB to each archive (more for the universal macOS app) and about 40 MB
   installed on Android.
@@ -38,6 +40,8 @@ Changed:
 Fixes:
 - Upgrade: the one-way upgrade warning now appears before you upgrade, and
   Android Export works on a machine that needs an upgrade.
+- Export: exporting a QEMU machine that has been started or force-stopped no
+  longer fails on `logs/serial.log` or leftover sockets.
 - Shared disks: two machines sharing one disk image with `--overlay` can both
   run; starts that would damage another machine's saved changes are refused.
 - CHD disks: copying a compressed disk into a machine brings its `.diff.chd`
