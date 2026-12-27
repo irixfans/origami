@@ -456,6 +456,7 @@
 "This Altix uses its managed firmware."
 "This copy of Origami has no install server."
 "This engine does not support that disk format."
+"This machine uses developer options. Open it with the Origami command line."
 "Use a name without < > : \" | ? * that does not end in a space or a dot."
 "Use a name without slashes."
 "Use the lowercase .qcow2 filename extension."
@@ -1676,6 +1677,10 @@
 "CPU"
 "cannot open machine directory '{}': {error}. Use the directory you created with origami create"
 "console: {}"
+"developer Iris raster outside the shipped catalogue: wgpu"
+"developer QEMU catalogue: {}"
+"developer QEMU device outside the shipped catalogue: {}"
+"developer configuration saved for another engine"
 "emu-id: {emu_id}"
 "forward {}: {} 127.0.0.1:{} -> guest:{}{}"
 "graphics: built into the machine"
@@ -1683,6 +1688,7 @@
 "modules: {}"
 "network: {}"
 "network: {} ({}{})"
+"options from this catalogue may be outside the shipped catalogue"
 "processor: {}"
 "processor: {} ({id})"
 "qemu extra-args (unsupported): {}"
@@ -1738,6 +1744,9 @@
 "note: {}; the guest sees this at its next boot"
 "warning: {}"
 "{}; the guest sees this at its next boot"
+
+== origami-core/src/spec.rs
+"Option::is_none"
 
 == origami-core/src/status.rs
 "running: foreground or starting"
@@ -2176,6 +2185,11 @@
 "BTreeMap::is_empty"
 "MiB"
 "Option::is_none"
+"Vec::is_empty"
+"device property {field:?} must be KEY=VALUE"
+"duplicate device property {key:?}"
+"invalid QEMU device model {:?}"
+"invalid QEMU device property {key:?}"
 "memory_per_node must use MiB"
 "unsupported machine format {}"
 
