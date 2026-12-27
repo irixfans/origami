@@ -885,7 +885,11 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let part = folder.join(format!("{}.part", file_name(&item)));
 
-        for (bytes, remaining) in [(b"a".as_slice(), 2), (b"oversized".as_slice(), 3)] {
+        for (bytes, remaining) in [
+            (b"a".as_slice(), 2),
+            (b"abc".as_slice(), 0),
+            (b"oversized".as_slice(), 3),
+        ] {
             std::fs::write(&part, bytes).unwrap();
             assert_eq!(cache.bytes_left(&item), remaining);
             let result = cache.download_with_preflight(
@@ -900,6 +904,34 @@ mod tests {
             );
             assert!(matches!(result, Err(DownloadError::Cancelled)));
         }
+    }
+
+    #[test]
+    fn a_complete_cache_hit_skips_download_space_preflight() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = Cache::new(root.path());
+        let bytes = b"abc";
+        let item = disk(&crate::sha256_hex(bytes));
+        let folder = cache.dir_of(&item);
+        std::fs::create_dir_all(&folder).unwrap();
+        let saved = folder.join(file_name(&item));
+        let part = folder.join(format!("{}.part", file_name(&item)));
+        std::fs::write(&saved, bytes).unwrap();
+        std::fs::write(&part, b"abandoned partial").unwrap();
+
+        let found = cache
+            .download_with_preflight(
+                &item,
+                |_, _| panic!("a cached disk must not run download preflight"),
+                &mut |_| panic!("a cached disk must not download"),
+            )
+            .unwrap();
+        assert_eq!(found, saved);
+        let found = cache
+            .download(&item, &mut |_| panic!("a cached disk must not download"))
+            .unwrap();
+        assert_eq!(found, saved);
+        assert!(part.is_file());
     }
 
     #[test]

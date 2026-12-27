@@ -413,12 +413,18 @@ class MediaSetupDialogTest {
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
         compose.onNodeWithTag("setup-disk-login-hint").assertDoesNotExist()
         val message = "At the console, sign in as operator. A password is required."
-        val verified = OrigamiReadyDisk("one", "6.5", 123uL, true, "IRIX 6.5, downloaded", loginHint = message)
-        val unknown = verified.copy(name = "two", loginHint = null)
+        val localSpace = "Needs 123 bytes free in the machine library."
+        val downloadSpace = "Needs 246 bytes free for the download and the machine’s copy."
+        val verified = OrigamiReadyDisk("one", "6.5", 123uL, true, "IRIX 6.5, downloaded",
+            loginHint = message, spaceRequired = localSpace)
+        val unknown = verified.copy(name = "two", cached = false, label = "IRIX 6.5",
+            loginHint = null, spaceRequired = downloadSpace)
         compose.runOnIdle { ready.complete(request, listOf(verified, unknown)) }
         compose.onNodeWithText("IRIX 6.5, downloaded").assertExists()
         compose.onNodeWithText(message).assertExists()
+        compose.onNodeWithText(localSpace).assertExists()
         compose.runOnIdle { ready.select(unknown.name) }
+        compose.onNodeWithText(downloadSpace).assertExists()
         compose.onNodeWithTag("setup-disk-login-hint").assertDoesNotExist()
         compose.runOnIdle { ready.select(verified.name) }
         // The Indy's firmware is built in, so a loaded selection is all the form needs.
@@ -428,6 +434,7 @@ class MediaSetupDialogTest {
         compose.onNodeWithText(image.title).performClick()
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
         compose.onNodeWithTag("setup-disk-login-hint").assertDoesNotExist()
+        compose.onNodeWithTag("setup-disk-space").assertDoesNotExist()
     }
 
     @Test fun qemuReadyDiskDoesNotRequireProm() {

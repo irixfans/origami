@@ -226,6 +226,8 @@ fn required_size(bytes: u64) -> String {
         format!("{}.{} GB", tenths / 10, tenths % 10)
     } else if bytes >= 1_000_000 {
         format!("{} MB", bytes.div_ceil(1_000_000))
+    } else if bytes == 1 {
+        "1 byte".into()
     } else {
         format!("{bytes} bytes")
     }
@@ -720,7 +722,9 @@ mod tests {
         let cache = ready::Cache::new(root.path());
         let library = root.path().join("library");
         let mut item = disk("ip30", &["octane2"]);
-        item.size = 10;
+        let payload = b"whole disk";
+        item.size = payload.len() as u64;
+        item.sha256 = origami_machine::sha256_hex(payload);
         let folder = cache.dir_of(&item);
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("x.chd");
@@ -733,7 +737,7 @@ mod tests {
         std::fs::write(&part, b"oversized partial").unwrap();
         assert_eq!(ready_disk(&item, &cache, &library).space_required, need(10));
 
-        std::fs::write(file, b"whole disk").unwrap();
+        std::fs::write(file, payload).unwrap();
         let cached = ready_disk(&item, &cache, &library);
         assert!(cached.cached);
         assert_eq!(
@@ -763,6 +767,20 @@ mod tests {
             separate.label(),
             "Needs 6 bytes free in the download cache and 10 bytes free in the machine library."
         );
+    }
+
+    #[test]
+    fn ready_space_error_includes_the_same_combined_requirement_as_the_label() {
+        let root = tempfile::tempdir().unwrap();
+        let space = ReadySpace::new(u64::MAX - 4, 5, root.path(), root.path());
+        if cfg!(unix) {
+            assert_eq!(space.cache_minimum(), u64::MAX);
+            let Err(DownloadError::Failed(message)) = space.check(root.path(), root.path()) else {
+                panic!("an unfillable requirement must fail preflight");
+            };
+            assert!(message.contains(&required_size(space.cache_minimum())));
+        }
+        assert_eq!(required_size(1_000_001), "2 MB");
     }
 
     #[test]
