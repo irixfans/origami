@@ -5452,7 +5452,10 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     use origami_machine::protected_media::BaseIdentity;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
-    let root = tempfile::tempdir().unwrap();
+    let root = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let image = include_bytes!("../../tests/fixtures/private-disk.chd");
     let sha = origami_machine::sha256_hex(image);
     let cache = root.path().join("cache");
@@ -5490,6 +5493,7 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     };
 
     let library = root.path().join("library");
+    assert!(super::disks::allows_private_ready_media(&library));
     assert_eq!(
         create(&library, "private").unwrap(),
         OperationState::Succeeded
