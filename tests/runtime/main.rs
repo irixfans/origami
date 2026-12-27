@@ -126,6 +126,8 @@ fn synthetic_image(path: &Path, kind: &str) -> Vec<u8> {
     let size = match kind {
         // An IP35 image must decode to exactly the PROM size QEMU loads.
         "ip35-prom" => 1_476_264,
+        // QEMU takes an Itanium machine's firmware at this size only.
+        "snprom" => 6 * 1024 * 1024,
         _ => 64 * 1024,
     };
     let mut image = vec![0x10, 0x00, 0xff, 0xff, 0, 0, 0, 0];

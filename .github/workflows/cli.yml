@@ -71,6 +71,11 @@ jobs:
         run: cargo test --locked --features iris --test iris --test iris_ports
       - name: Test the iris engine crate
         run: cargo test --locked -p origami-iris --features runner
+      # The Mac and GitHub run these only after a merge.
+      - name: Start every preset on the pinned QEMU
+        run: |
+          apt-get install -y --no-install-recommends libpulse0 libasound2t64
+          cargo xtask test --only runtime
       - name: Test build helpers
         run: |
           apt-get install -y --no-install-recommends python3-pil jq
