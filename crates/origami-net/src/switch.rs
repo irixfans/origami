@@ -1459,6 +1459,10 @@ mod tcp_tests {
 
         let mut w1 = TcpStream::connect(switch.guest_addr()).unwrap();
         let mut w2 = TcpStream::connect(switch.guest_addr()).unwrap();
+        // Set before the switch can close them: macOS refuses options on a closed connection.
+        for peer in [&holder, &w1, &w2] {
+            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        }
         thread::sleep(Duration::from_millis(50));
 
         let f1 = numbered_frame(31);
@@ -1498,7 +1502,6 @@ mod tcp_tests {
 
         // Both the unproven holder and the losing waiter must be closed.
         for (name, peer) in [("holder", &mut holder), ("loser", loser)] {
-            peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut buf = [0u8; 1];
             let closed = peer.read(&mut buf);
             assert!(
