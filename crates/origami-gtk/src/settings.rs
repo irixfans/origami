@@ -2466,7 +2466,7 @@ fn new_machine_dialog(
         Rc::new(move || {
             let at = radios
                 .iter()
-                .find(|(_, row, _)| row.is_visible() && row.is_sensitive())
+                .find(|(_, row, _)| row.get_visible() && row.is_sensitive())
                 .map(|(_, _, r)| r.clone());
             auto.set(true);
             if let Some(r) = at {
@@ -2540,7 +2540,7 @@ fn new_machine_dialog(
             if !touched.get()
                 || radios
                     .iter()
-                    .any(|(c, row, _)| *c == choice.get() && !row.is_visible())
+                    .any(|(c, row, _)| *c == choice.get() && !row.get_visible())
             {
                 set_default();
             }
@@ -2613,7 +2613,7 @@ fn new_machine_dialog(
                 }
                 let gone = radios
                     .iter()
-                    .any(|(c, row, _)| *c == choice.get() && !row.is_visible());
+                    .any(|(c, row, _)| *c == choice.get() && !row.get_visible());
                 if gone || !touched.get() {
                     set_default();
                 }

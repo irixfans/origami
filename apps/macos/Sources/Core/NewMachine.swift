@@ -172,7 +172,11 @@ final class NewMachineModel: ObservableObject {
     }
 
     private func useDefaultDisk() {
-        guard !diskTouched, let first = options.first else { return }
+        let choices = options
+        guard let first = choices.first else { return }
+        let currentIsOffered = choices.contains { DiskChoice($0.choice) == disk }
+        guard !diskTouched || !currentIsOffered else { return }
+        diskTouched = false
         settingDefault = true; disk = DiskChoice(first.choice); settingDefault = false
     }
 
@@ -219,7 +223,14 @@ final class NewMachineModel: ObservableObject {
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var canCreate: Bool {
-        !trimmedName.isEmpty && !creating && offerings.indices.contains(selected) && (!needsProm || bootProm != nil) && (disk != .image || image.ready) && (disk != .ready || !readyLoading && readyDisks.indices.contains(readyPick)) && identityProblem == nil
+        !trimmedName.isEmpty
+            && !creating
+            && offerings.indices.contains(selected)
+            && options.contains { DiskChoice($0.choice) == disk }
+            && (!needsProm || bootProm != nil)
+            && (disk != .image || image.ready)
+            && (disk != .ready || !readyLoading && readyDisks.indices.contains(readyPick))
+            && identityProblem == nil
     }
 
     /// Why the ID or address cannot be used, in the core's words.
