@@ -223,6 +223,34 @@ impl ImportDigest {
     }
 
     pub fn finish(self, machine: &Path, base: &Path, file: &std::fs::File) -> Result<()> {
+        let (drives, receipt) = self.receipt(machine, base, file)?;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(drives.join(RECEIPT))?;
+        output.write_all(&serde_json::to_vec(&receipt)?)?;
+        output.sync_all()?;
+        std::fs::File::open(&drives)?.sync_all()?;
+        Ok(())
+    }
+
+    /// Publish a desktop receipt only after the staging file and directory sync.
+    pub fn finish_staged(self, machine: &Path, base: &Path, file: &std::fs::File) -> Result<()> {
+        let (drives, receipt) = self.receipt(machine, base, file)?;
+        publish_staged_receipt(
+            &drives,
+            &serde_json::to_vec(&receipt)?,
+            std::fs::File::sync_all,
+        )
+    }
+
+    fn receipt(
+        self,
+        machine: &Path,
+        base: &Path,
+        file: &std::fs::File,
+    ) -> Result<(PathBuf, ManagedReceipt)> {
         let drives = machine.join("drives");
         let name = base
             .strip_prefix(&drives)?
@@ -246,17 +274,27 @@ impl ImportDigest {
                 .collect(),
             stat,
         };
-        let path = drives.join(RECEIPT);
-        let mut output = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        output.write_all(&serde_json::to_vec(&receipt)?)?;
-        output.sync_all()?;
-        std::fs::File::open(&drives)?.sync_all()?;
-        Ok(())
+        Ok((drives, receipt))
     }
+}
+
+fn publish_staged_receipt(
+    drives: &Path,
+    bytes: &[u8],
+    sync: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+) -> Result<()> {
+    let mut staged = tempfile::Builder::new()
+        .prefix(".origami-base-receipt-")
+        .permissions(std::fs::Permissions::from_mode(0o600))
+        .tempfile_in(drives)?;
+    staged.write_all(bytes)?;
+    sync(staged.as_file())?;
+    std::fs::File::open(drives)?.sync_all()?;
+    // A lost optional entry after a crash simply means Start hashes the base again.
+    staged
+        .persist_noclobber(drives.join(RECEIPT))
+        .map_err(|error| error.error)?;
+    Ok(())
 }
 
 impl Default for ImportDigest {
@@ -381,6 +419,76 @@ pub fn check_unique(paths: &[PathBuf]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn staged_receipt_is_synced_before_publish_and_never_replaces_an_existing_receipt() {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let machine = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let drives = machine.path().join("drives");
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&drives)
+            .unwrap();
+        let base = drives.join("disk.chd");
+        let final_path = drives.join(RECEIPT);
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&base)
+            .unwrap();
+        let bytes = b"synthetic disk";
+        file.write_all(bytes).unwrap();
+        file.sync_all().unwrap();
+
+        let failed = publish_staged_receipt(&drives, b"temporary", |_| {
+            Err(std::io::Error::other("injected sync failure"))
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "injected sync failure");
+        assert!(!final_path.exists());
+        assert_eq!(std::fs::read_dir(&drives).unwrap().count(), 1);
+        assert!(BaseIdentity::read_managed(machine.path(), &base)
+            .unwrap()
+            .is_none());
+
+        let finish = || {
+            let mut digest = ImportDigest::new();
+            digest.update(bytes);
+            digest.finish_staged(machine.path(), &base, &file)
+        };
+        std::fs::write(&final_path, b"existing receipt").unwrap();
+        std::fs::set_permissions(&final_path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(finish().is_err());
+        assert_eq!(std::fs::read(&final_path).unwrap(), b"existing receipt");
+        assert_eq!(
+            std::fs::metadata(&final_path).unwrap().mode() & 0o777,
+            0o640
+        );
+        assert_eq!(std::fs::read_dir(&drives).unwrap().count(), 2);
+        assert!(BaseIdentity::read_managed(machine.path(), &base)
+            .unwrap()
+            .is_none());
+        assert!(BaseIdentity::read(&base).unwrap().matches(&base).unwrap());
+
+        std::fs::remove_file(&final_path).unwrap();
+        finish().unwrap();
+        assert_eq!(std::fs::read_dir(&drives).unwrap().count(), 2);
+        assert_eq!(
+            BaseIdentity::read_managed(machine.path(), &base)
+                .unwrap()
+                .unwrap()
+                .sha256,
+            BaseIdentity::read(&base).unwrap().sha256,
+        );
+        std::fs::write(&base, b"changed disk").unwrap();
+        assert!(BaseIdentity::read_managed(machine.path(), &base)
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn managed_receipt_tracks_written_bytes_and_rejects_changes() {

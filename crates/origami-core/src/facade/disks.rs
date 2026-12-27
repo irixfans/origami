@@ -619,7 +619,7 @@ fn copy_into_inner(
                 Receipt::None => {}
                 Receipt::Required => digest.finish(dir, &dest, &to).map_err(CoreError::machine)?,
                 Receipt::Optional => {
-                    let _ = digest.finish(dir, &dest, &to);
+                    let _ = digest.finish_staged(dir, &dest, &to);
                 }
             }
         }
