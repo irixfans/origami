@@ -42,7 +42,7 @@ const APPS: &[App] = &[
         file: "apps/macos/Sources/Views/Windows.swift",
         spell: camel,
         names: &[],
-        exempt: &[("memory_choices", "the Android memory admission check")],
+        exempt: &[],
     },
     App {
         name: "Windows",
@@ -57,7 +57,7 @@ const APPS: &[App] = &[
             ("console_ports", "ConsoleLines"),
             ("host_gpu", "HostGpu is {"),
         ],
-        exempt: &[("memory_choices", "the Android memory admission check")],
+        exempt: &[],
     },
     App {
         name: "Android",
@@ -84,7 +84,6 @@ const APPS: &[App] = &[
             ("memory_per_node_mib", "read from the machine file"),
             ("pipes", "read from the machine file"),
             ("forwards", "read from the machine file"),
-            ("memory_choices", "the Android memory admission check"),
         ],
     },
 ];

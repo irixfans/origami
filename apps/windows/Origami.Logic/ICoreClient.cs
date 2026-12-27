@@ -113,6 +113,8 @@ public interface ICoreClient : IDisposable
 
     /// <summary>Why the core would refuse to start the machine now, in its words; null when it would not.</summary>
     string? StartProblem(string key);
+    /// <summary>Low-memory confirmation needed before starting on desktop, if any.</summary>
+    Task<MemoryAlert?> StartMemoryAlertAsync(string key);
     /// <summary>Starts the machine; with <paramref name="on"/>, on that engine, with its own part for each one it lacks, for this run.</summary>
     Task StartAsync(string key, CancellationToken ct = default, EngineChoice? on = null);
     /// <summary>Clean stop. Can take minutes while a disk folds.</summary>

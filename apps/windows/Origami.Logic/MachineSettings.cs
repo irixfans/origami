@@ -1,5 +1,7 @@
 namespace Origami.Logic;
 
+public sealed record MemoryChoice(int MiB, bool Allowed, string? Problem, string? Warning = null);
+public sealed record MemoryAlert(string Name, string Needed, string Available);
 public sealed record Forward(string Name, string Protocol, int HostPort, int GuestPort);
 /// <summary>A shared folder; <c>MountLines</c> are what to run as root in IRIX, empty when <c>MountProblem</c> says why not.</summary>
 public sealed record Share(string Name, string HostDir, IReadOnlyList<string>? MountLines = null, string? MountProblem = null, bool NeedsAddress = false);
@@ -42,7 +44,8 @@ public sealed record MachineSettings(
     /// <summary>Whether the machine draws on the host GPU; null where no board it has can.</summary>
     bool? HostGpu = null,
     /// <summary>The engine the machine is on, as a person knows it.</summary>
-    string Engine = "");
+    string Engine = "",
+    IReadOnlyList<MemoryChoice>? MemoryChoices = null);
 
 /// <summary>What one engine makes of a stopped machine, as the core words it. <c>StandIns</c> are the parts a person has to accept its own in place of,
 /// and <c>Drives</c> the ones to copy so that it sees their changes, with <c>CopyLabel</c> on the button.</summary>

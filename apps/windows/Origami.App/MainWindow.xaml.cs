@@ -1068,6 +1068,9 @@ public sealed partial class MainWindow : Window
     /// <summary>A start that failed leaves the core's reason on the machine's card; it needs no second telling.</summary>
     internal async Task StartAsync(string key, EngineChoice? on = null)
     {
+        if (await _core.StartMemoryAlertAsync(key) is { } mem
+            && (await AskAsync(new OrigamiAlertKind.LowMemory(mem.Name, mem.Needed, mem.Available)))?.Role != ButtonRole.Destructive)
+            return;
         var cts = _starts[key] = new CancellationTokenSource();
         try { await _core.StartAsync(key, cts.Token, on); }
         catch (Exception e) { App.Log("start ended: " + e.Message); }

@@ -134,6 +134,8 @@ public static class MachineSettingsDialog
                         i => Apply(new MachineChange.SetCpus(s.CpusAllowed[i])))));
                     body.Children.Add(Row(Ui.T(OrigamiUiString.MemoryPerNode), null, Combo("settings.memory", s.MemoryAllowed.Select(m => m + " MiB").ToList(), s.MemoryAllowed.ToList().IndexOf(s.MemoryMiB), ok,
                         i => Apply(new MachineChange.SetMemory(s.MemoryAllowed[i])))));
+                    if ((s.MemoryChoices?.FirstOrDefault(c => c.MiB == s.MemoryMiB) is { } choice ? choice.Warning ?? choice.Problem : null) is { } memNote)
+                        body.Children.Add(Caution(memNote));
                     break;
                 case "modules":
                     await Modules(ok, () => mine == built);
@@ -632,6 +634,8 @@ public static class MachineSettingsDialog
     static TextBlock Text(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap };
 
     static TextBlock Problem(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, Foreground = Ui.ToneBrush(Tone.Critical) };
+
+    static TextBlock Caution(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, Foreground = Ui.ToneBrush(Tone.Caution) };
 
     static TextBlock Caption(string t) => new() { Text = t, TextWrapping = TextWrapping.Wrap, Foreground = Ui.Secondary, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
 

@@ -281,7 +281,8 @@ public sealed class UniffiCoreClient : ICoreClient
             s.Forwards.Select(f => new Forward(f.Name, f.Protocol, f.HostPort, f.GuestPort)).ToList(),
             s.Shares.Select(x => new Share(x.Name, x.HostDir, x.MountLines.ToList(), x.MountProblem, x.NeedsAddress)).ToList(),
             s.ConsolePort, s.ConsolePorts.Select(c => new ConsoleLine(c.Name, c.Label, c.IsDefault)).ToList(),
-            Place(s.DiskTarget), Place(s.CdTarget), s.HostGpu, EngineName(M(key).View().Engine));
+            Place(s.DiskTarget), Place(s.CdTarget), s.HostGpu, EngineName(M(key).View().Engine),
+            s.MemoryChoices.Select(c => new MemoryChoice((int)c.Mib, c.Allowed, c.Problem, c.Warning)).ToList());
     });
 
     static string ModeName(OrigamiNetworkMode m) => m switch
@@ -603,6 +604,12 @@ public sealed class UniffiCoreClient : ICoreClient
     {
         try { return M(key).StartProblem()?.Message; } catch (CoreException) { return null; } // a machine that will not open fails its start with the core's own error
     }
+
+    public Task<MemoryAlert?> StartMemoryAlertAsync(string key) => Task.Run(() =>
+    {
+        try { return _core.StartMemoryAlert(key) is OrigamiAlertKind.LowMemory m ? new MemoryAlert(m.Name, m.Needed, m.Available) : null; }
+        catch (CoreException) { return null; }
+    });
 
     public Task StartAsync(string key, CancellationToken ct = default, EngineChoice? on = null) => Run(() => M(key).StartOn(on?.Id, on?.StandIns.Select(p => p.Id).ToArray() ?? Array.Empty<string>()), ct);
     public Task PowerOffAsync(string key, CancellationToken ct = default) => Run(() => M(key).Stop(OrigamiStopKind.Clean), ct, ignoreEnded: true);
