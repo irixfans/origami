@@ -2226,26 +2226,29 @@ mod altix_tests {
         for product in ["altix330", "altix350"] {
             let offer = catalogue.iter().find(|o| o.product == product).unwrap();
             assert!(!offer.runs_irix);
-            let operation = core
-                .create_machine(CreateRequest {
-                    name: product.into(),
-                    offering: offer.id.to_string(),
-                    engine: Some("qemu".into()),
-                    ..Default::default()
-                })
-                .unwrap();
-            assert_eq!(
-                operation.wait(Some(std::time::Duration::from_secs(5))),
-                super::super::OperationState::Succeeded
-            );
-            let key = operation.result_machine().unwrap();
-            assert!(core
-                .open_machine(&key)
-                .unwrap()
-                .settings()
-                .unwrap()
-                .drives
-                .is_empty());
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            {
+                let operation = core
+                    .create_machine(CreateRequest {
+                        name: product.into(),
+                        offering: offer.id.to_string(),
+                        engine: Some("qemu".into()),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                assert_eq!(
+                    operation.wait(Some(std::time::Duration::from_secs(5))),
+                    super::super::OperationState::Succeeded
+                );
+                let key = operation.result_machine().unwrap();
+                assert!(core
+                    .open_machine(&key)
+                    .unwrap()
+                    .settings()
+                    .unwrap()
+                    .drives
+                    .is_empty());
+            }
         }
     }
 

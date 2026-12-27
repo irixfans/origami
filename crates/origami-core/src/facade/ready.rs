@@ -685,6 +685,58 @@ mod tests {
     }
 
     #[test]
+    fn altix_ready_disks_keep_linux_sign_in_and_exact_model_matching() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = ready::Cache::new(root.path());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        let entry = |product: &str| {
+            let name = format!("fixtures/{product}.chd");
+            serde_json::json!({
+                "name": name,
+                "url": format!("{base}{name}"),
+                "sha256": "0".repeat(64),
+                "size": 512,
+                "os": "Linux",
+                "version": "fixture",
+                "board": "sn",
+                "machines": [product],
+                "login": {
+                    "user": "root",
+                    "password": "none",
+                    "screen": "console",
+                    "verified": "synthetic catalogue fixture"
+                }
+            })
+        };
+        let index = root.path().join("disks/index.json");
+        std::fs::create_dir(index.parent().unwrap()).unwrap();
+        std::fs::write(
+            &index,
+            serde_json::json!({
+                "format": 1,
+                "disks": [entry("altix330"), entry("altix350")]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let disks = cache.cached_index().unwrap();
+        assert_eq!(disks.len(), 2);
+        for (disk, product, other) in [
+            (&disks[0], "altix330", "altix350"),
+            (&disks[1], "altix350", "altix330"),
+        ] {
+            assert!(fits(disk, (product, "madison-1600-3m")));
+            assert!(!fits(disk, (other, "madison-1600-3m")));
+            let view = ready_disk(disk, &cache, root.path());
+            assert!(view.label.starts_with("Linux fixture, "));
+            assert_eq!(
+                view.login_hint.as_deref(),
+                Some("At the console, sign in as root. There is no password.")
+            );
+        }
+    }
+
+    #[test]
     fn engines_sharing_an_offering_id_can_take_different_ready_disks() {
         use origami_engine::fake::FakeEngine;
         use std::sync::Arc;
