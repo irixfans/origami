@@ -18,8 +18,8 @@ use origami_core::facade::{
     classify_drop, details_with_versions, drop_caption, empty_state, in_own_window,
     library_line_for, machine_card, monitors, row_in_own_window, show_in_label, showing,
     state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole, CoreError,
-    DropKind, EmptyKind, ErrorKind, Monitor, Platform, RunProblem, ShownState, StopKind, Surface,
-    ToastKind, Tone, UiString, WindowId, WorkspaceRow,
+    DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform, RunProblem, ShownState,
+    StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
 };
 use origami_core::Change;
 use origami_engine::Control;
@@ -1305,6 +1305,35 @@ pub fn tell_if_disk_full(app: &Rc<App>, m: &Rc<MachineUi>) {
     }
 }
 
+/// Ask whether to keep waiting or pull the cord when ACPI shutdown has stalled.
+pub fn tell_if_shut_down_slow(app: &Rc<App>, m: &Rc<MachineUi>) {
+    let view = m.machine.view();
+    if !view.shut_down_slow {
+        m.shut_down_slow_told.set(false);
+        return;
+    }
+    if m.shut_down_slow_told.replace(true) {
+        return;
+    }
+    let parent = app
+        .workspace
+        .window_of(m.machine.key())
+        .and_then(|id| window_for(app, id))
+        .or_else(|| library(app));
+    let Some(win) = parent else { return };
+    let kind = AlertKind::ShutDownSlow {
+        name: m.name.clone(),
+    };
+    let (app, m) = (app.clone(), m.clone());
+    glib::spawn_future_local(async move {
+        if alerts::ask(&win.win, &kind).await == ButtonRole::Destructive {
+            app::stop(&app, &m, StopKind::Clean);
+        } else {
+            app::keep_waiting_shut_down(&app, &m);
+        }
+    });
+}
+
 /// A machine nobody is looking at ended by itself: say so once, with a way to it.
 pub fn tell_if_stopped(app: &Rc<App>, m: &Rc<MachineUi>) {
     if m.state.get() != State::Crashed {
@@ -1457,6 +1486,7 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
                 app::stop(app, &m, StopKind::Clean);
             }
         }
+        ("machine.shut-down", Some(m)) => app::shut_down(app, &m),
         ("machine.cancel-start", Some(m)) => app::stop(app, &m, StopKind::Force),
         ("machine.force-quit", Some(m)) => {
             let (a, mm) = (app.clone(), m.clone());
@@ -1840,6 +1870,9 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             }
             // The core still reads a machine left running as stopped.
             "machine.stop" => st == Some(State::LeftRunning) || when.holds(core_state),
+            "machine.shut-down" => {
+                when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_shut_down)
+            }
             "machine.force-quit" => up,
             "machine.mute" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| !v.host_audio_muted)
@@ -1941,6 +1974,25 @@ fn sync_console(app: &Rc<App>, w: &Rc<Win>, m: Option<&Rc<MachineUi>>) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PowerButtonKind {
+    CancelStart,
+    ForceQuit,
+    ShutDown,
+    PowerOff,
+    Start,
+}
+
+fn power_button_kind(state: State, can_shut_down: bool, core_running: bool) -> PowerButtonKind {
+    match state {
+        State::Starting => PowerButtonKind::CancelStart,
+        State::Stopping => PowerButtonKind::ForceQuit,
+        _ if state.is_up() && can_shut_down && core_running => PowerButtonKind::ShutDown,
+        _ if state.is_up() => PowerButtonKind::PowerOff,
+        _ => PowerButtonKind::Start,
+    }
+}
+
 /// Bring every visible thing in line with the machines' states.
 pub fn refresh(app: &Rc<App>) {
     app::sync_workspace(app);
@@ -1971,23 +2023,33 @@ pub fn refresh(app: &Rc<App>) {
                 w.title.set_title(&m.name);
                 w.title.set_subtitle(label.word);
                 let up = m.state.get().is_up();
-                let (label, tip, action) = match m.state.get() {
-                    State::Starting => (
+                let view = m.machine.view();
+                let (label, tip, action) = match power_button_kind(
+                    m.state.get(),
+                    view.can_shut_down,
+                    view.state == MachineState::Running,
+                ) {
+                    PowerButtonKind::CancelStart => (
                         UiString::CancelStart.text(),
                         "Stop the machine before it has started",
                         "win.machine.cancel-start",
                     ),
-                    State::Stopping => (
+                    PowerButtonKind::ForceQuit => (
                         "Force quit",
                         "End the machine at once",
                         "win.machine.force-quit",
                     ),
-                    _ if up => (
+                    PowerButtonKind::ShutDown => (
+                        UiString::ShutDown.text(),
+                        command_tip(app, "machine.shut-down"),
+                        "win.machine.shut-down",
+                    ),
+                    PowerButtonKind::PowerOff => (
                         UiString::PowerOff.text(),
                         command_tip(app, "machine.stop"),
                         "win.machine.stop",
                     ),
-                    _ => (
+                    PowerButtonKind::Start => (
                         UiString::Start.text(),
                         command_tip(app, "machine.start"),
                         "win.machine.start",
@@ -2687,6 +2749,50 @@ mod tests {
         assert_eq!(whole_secs(4600.0), 5);
         // A timeout of 0 would mean never, so a short time still shows for a second.
         assert_eq!(whole_secs(400.0), 1);
+    }
+
+    #[test]
+    fn power_button_prefers_shut_down_only_when_running_and_supported() {
+        use super::{power_button_kind, PowerButtonKind, State};
+        assert_eq!(
+            power_button_kind(State::Running, true, true),
+            PowerButtonKind::ShutDown
+        );
+        assert_eq!(
+            power_button_kind(State::Running, false, true),
+            PowerButtonKind::PowerOff
+        );
+        // While paused, Shut down does not apply, so fall back to Power off.
+        assert_eq!(
+            power_button_kind(State::Paused, true, false),
+            PowerButtonKind::PowerOff
+        );
+        assert_eq!(
+            power_button_kind(State::Stopped, true, false),
+            PowerButtonKind::Start
+        );
+    }
+
+    #[test]
+    fn shut_down_slow_alert_offers_keep_waiting_and_power_off() {
+        use origami_core::facade::{alert, AlertKind, ButtonRole, Platform};
+        let shown = alert(
+            &AlertKind::ShutDownSlow {
+                name: "altix".into(),
+            },
+            Platform::Linux,
+        );
+        assert_eq!(
+            shown
+                .buttons
+                .iter()
+                .map(|b| (b.label.as_str(), b.role))
+                .collect::<Vec<_>>(),
+            [
+                ("Keep waiting", ButtonRole::Safe),
+                ("Power off", ButtonRole::Destructive),
+            ]
+        );
     }
 
     #[test]

@@ -205,6 +205,8 @@ pub struct MachineUi {
     pub crash_told: Cell<bool>,
     /// The full disk the app has already said so about, until the machine runs again.
     pub disk_full_told: Cell<bool>,
+    /// The slow shutdown prompt already shown while `shut_down_slow` stays true.
+    pub shut_down_slow_told: Cell<bool>,
     /// The state the hero card was last built for.
     pub hero_state: Cell<Option<ShownState>>,
 
@@ -737,6 +739,7 @@ impl MachineUi {
             cpu,
             crash_told: Cell::new(false),
             disk_full_told: Cell::new(false),
+            shut_down_slow_told: Cell::new(false),
             hero_state: Cell::new(None),
             busy: Cell::new(false),
             console: RefCell::new(None),
@@ -1061,8 +1064,11 @@ impl MachineUi {
         let Some(o) = op.as_ref() else { return };
         match o.state() {
             OperationState::Failed(e) => {
-                self.start_failed.set(!self.stop_requested.get());
-                *self.error.borrow_mut() = Some(e);
+                // Slow shutdown surfaces its own alert instead of a hero error.
+                if !self.machine.view().shut_down_slow {
+                    self.start_failed.set(!self.stop_requested.get());
+                    *self.error.borrow_mut() = Some(e);
+                }
                 *op = None;
             }
             OperationState::Running => {}

@@ -60,6 +60,7 @@ struct Loaded {
     cd_target: Option<origami_core::ScsiAddress>,
     network: NetworkSetting,
     shares: Vec<origami_core::facade::ShareSetting>,
+    shares_policy: origami_core::facade::SharesPolicy,
     /// Each drive's title and caption, as the core words them.
     rows: Vec<origami_core::facade::DriveRow>,
     /// None where they cannot be changed.
@@ -83,6 +84,7 @@ fn load(machine: &origami_core::facade::Machine, dir: &std::path::Path) -> Resul
         cd_target: settings.cd_target,
         network: settings.network,
         shares: settings.shares,
+        shares_policy: settings.shares_policy,
         rows: machine.drive_rows().map_err(|e| e.to_string())?,
         modules: machine.module_pane().map_err(|e| e.to_string()),
         boot: machine.boot_console().ok(),
@@ -846,7 +848,17 @@ fn build_machine_dialog(
                 .title(UiString::SharedFolders.text())
                 .icon_name("folder-symbolic")
                 .build();
-            shares_group(app, parent, m, &dialog, &folders, &net, &l.shares, running);
+            shares_group(
+                app,
+                parent,
+                m,
+                &dialog,
+                &folders,
+                &net,
+                &l.shares,
+                &l.shares_policy,
+                running,
+            );
             dialog.add(&folders);
             let startup = adw::PreferencesPage::builder()
                 .title(UiString::StartupFirmware.text())
@@ -1084,7 +1096,20 @@ fn on_commit(row: &adw::EntryRow, f: impl Fn(&adw::EntryRow) + 'static) {
     row.connect_apply(move |r| f(r));
 }
 
-/// The shared folders, each with the commands that mount it in IRIX, and the button that adds one.
+fn shares_empty_text(policy: &origami_core::facade::SharesPolicy) -> (String, String, bool) {
+    let e = empty_state(EmptyKind::NoSharedFolders);
+    if policy.can_add {
+        (e.title.into(), e.sentence.into(), true)
+    } else {
+        (
+            UiString::SharedFolders.text().into(),
+            policy.note.clone(),
+            false,
+        )
+    }
+}
+
+/// The shared folders, each with the commands that mount it in the guest, and the button that adds one.
 #[allow(clippy::too_many_arguments)]
 fn shares_group(
     app: &Rc<App>,
@@ -1094,12 +1119,14 @@ fn shares_group(
     page: &adw::PreferencesPage,
     network: &adw::PreferencesPage,
     shares: &[origami_core::facade::ShareSetting],
+    policy: &origami_core::facade::SharesPolicy,
     running: bool,
 ) {
-    let g = adw::PreferencesGroup::builder()
-        .title(UiString::SharedFolders.text())
-        .description(UiString::RunTheseAsRootIn.text())
-        .build();
+    let mut builder = adw::PreferencesGroup::builder().title(UiString::SharedFolders.text());
+    if !shares.is_empty() || policy.can_add {
+        builder = builder.description(&policy.note);
+    }
+    let g = builder.build();
     for sh in shares {
         let r = value_row(&sh.name, &sh.host_dir);
         let b = gtk::Button::builder()
@@ -1153,21 +1180,22 @@ fn shares_group(
         let (app, parent, m, dlg) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
         move || share_folder(&app, &parent, &m, &dlg)
     };
+    let can_add = !running && policy.can_add;
     if shares.is_empty() {
-        // Nothing shared yet: the core's empty state, with its button.
+        let (title, sentence, _) = shares_empty_text(policy);
         let e = empty_state(EmptyKind::NoSharedFolders);
         let button = gtk::Button::builder()
             .label(e.button.unwrap_or_default())
             .halign(gtk::Align::Center)
-            .sensitive(!running)
+            .sensitive(can_add)
             .css_classes(["suggested-action", "pill"])
             .build();
         button.set_widget_name("share.add-folder");
         button.connect_clicked(move |_| go());
         g.add(
             &adw::StatusPage::builder()
-                .title(e.title)
-                .description(e.sentence)
+                .title(title)
+                .description(sentence)
                 .child(&button)
                 .css_classes(["compact"])
                 .build(),
@@ -1175,8 +1203,8 @@ fn shares_group(
     } else {
         let add = adw::ActionRow::builder()
             .title(UiString::ShareAFolder.text())
-            .activatable(!running)
-            .sensitive(!running)
+            .activatable(can_add)
+            .sensitive(can_add)
             .build();
         add.set_widget_name("share.add-folder");
         add.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
@@ -1681,7 +1709,7 @@ fn share_folder(
     });
 }
 
-/// Ask what IRIX will call a folder, checking the name as it is typed.
+/// Ask what the guest will call a folder, checking the name as it is typed.
 fn name_share(
     app: &Rc<App>,
     parent: &adw::ApplicationWindow,
@@ -2701,5 +2729,17 @@ mod engine_tests {
         assert_eq!(ids(Some("iris")), ["indy"]);
         assert_eq!(ids(Some("qemu")), ["octane2"]);
         assert_eq!(ids(None), ["octane2", "indy"]);
+    }
+
+    #[test]
+    fn windows_shares_policy_disables_adding_and_surfaces_core_note() {
+        let policy = origami_core::facade::SharesPolicy {
+            can_add: false,
+            note: "Windows can't use Origami's shared folders yet. To bring files in, attach a CD image.".into(),
+        };
+        let (title, sentence, can_add) = shares_empty_text(&policy);
+        assert_eq!(title, UiString::SharedFolders.text());
+        assert_eq!(sentence, policy.note);
+        assert!(!can_add);
     }
 }

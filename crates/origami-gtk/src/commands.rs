@@ -92,11 +92,11 @@ fn extra(id: &str, title: &str, accels: &[&str], group: Group) -> Command {
 
 /// The commands, the core's first.
 pub fn table(core: &Core) -> Vec<Command> {
-    // Follow my mouse is `machine.pointer-follow` here; Shut down waits for GTK alert wiring.
+    // Follow my mouse is `machine.pointer-follow` here, one of two pointer modes the window sets.
     let mut out: Vec<Command> = core
         .commands()
         .into_iter()
-        .filter(|c| !matches!(c.id.as_str(), "machine.follow-mouse" | "machine.shut-down"))
+        .filter(|c| c.id != "machine.follow-mouse")
         .map(from_core)
         .collect();
     // The core's Capture mouse has no Linux shortcut; this app has had one.

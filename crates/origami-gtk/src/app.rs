@@ -541,17 +541,34 @@ fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: 
     window::refresh(app);
 }
 
-pub fn stop(app: &Rc<App>, m: &Rc<MachineUi>, how: StopKind) {
-    match m.machine.stop(how) {
+fn run_stop_op(
+    app: &Rc<App>,
+    m: &Rc<MachineUi>,
+    res: Result<origami_core::facade::Operation, CoreError>,
+) {
+    match res {
         Ok(op) => {
             m.left_running.set(false);
             m.stop_requested.set(true);
+            *m.error.borrow_mut() = None;
             *m.op.borrow_mut() = Some(op);
         }
         Err(e) => *m.error.borrow_mut() = Some(e),
     }
     m.apply_state();
     window::refresh(app);
+}
+
+pub fn stop(app: &Rc<App>, m: &Rc<MachineUi>, how: StopKind) {
+    run_stop_op(app, m, m.machine.stop(how));
+}
+
+pub fn shut_down(app: &Rc<App>, m: &Rc<MachineUi>) {
+    run_stop_op(app, m, m.machine.shut_down());
+}
+
+pub fn keep_waiting_shut_down(app: &Rc<App>, m: &Rc<MachineUi>) {
+    run_stop_op(app, m, m.machine.keep_waiting_shut_down());
 }
 
 /// A control call (QMP) on a worker, so a slow guest cannot freeze the window.
@@ -642,6 +659,7 @@ fn handle(app: &Rc<App>, msg: Msg) {
                     window::refresh(app);
                     window::tell_if_stopped(app, &m);
                     window::tell_if_disk_full(app, &m);
+                    window::tell_if_shut_down_slow(app, &m);
                 }
             }
         },
