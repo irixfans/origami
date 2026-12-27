@@ -1339,7 +1339,9 @@ def modules():
         act("module.done")
         added = a.wait("the brick", lambda: 'at = "001i11"' in read() and row("001i11"), 60, 0.5)
         check("a brick is added in Settings", added, read())
-        check("and the Modules page stays open", "001i11" in json.dumps(a.req("audit settings.dialog").get("labels", [])), a.req("audit settings.dialog").get("labels"))
+        # The rebuilt dialog has its rows a moment before they are on screen.
+        labels = lambda: a.req("audit settings.dialog").get("labels", [])
+        check("and the Modules page stays open", a.wait("the page", lambda: "001i11" in json.dumps(labels()), 10, 0.2), labels())
         time.sleep(1)
         shot("modules")
         act("module.row.001i11")
