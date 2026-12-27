@@ -176,6 +176,9 @@ pub struct OrigamiMachineSummary {
     /// The machine's network mode, none where its file cannot be read.
     #[uniffi(default = None)]
     pub network_mode: Option<OrigamiNetworkMode>,
+    /// Shown before upgrading when older Origami releases cannot open the result.
+    #[uniffi(default = None)]
+    pub upgrade_warning: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -360,6 +363,13 @@ impl OrigamiCore {
                 .import_snapshot(std::path::Path::new(&source), &name)?,
         )))
     }
+
+    pub fn export_snapshot(&self, key: String, destination: String) -> Res<Arc<OrigamiOperation>> {
+        Ok(Arc::new(OrigamiOperation(self.core.export_snapshot(
+            &key,
+            std::path::Path::new(&destination),
+        )?)))
+    }
 }
 
 #[uniffi::export]
@@ -455,6 +465,7 @@ impl OrigamiCore {
                 system_disk: m.system_disk,
                 start_problem: m.start_problem.map(Into::into),
                 network_mode: m.network_mode.map(Into::into),
+                upgrade_warning: m.upgrade_warning,
             })
             .collect())
     }

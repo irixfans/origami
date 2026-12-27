@@ -80,6 +80,7 @@ mirror!(
     Fit,
     Folder,
     FollowMyMouse,
+    ForceQuit,
     ForceQuitInstead,
     FromTheMachineId,
     FullScreen,

@@ -35,6 +35,16 @@ fn snapshot_round_trip_through_control_plane() {
         .export_snapshot(snapshot.to_str().unwrap().into())
         .unwrap();
     assert_eq!(export.wait(None), OrigamiOperationState::Succeeded);
+    let legacy_snapshot = staging.join("legacy");
+    assert_eq!(
+        core.export_snapshot(
+            create.result_machine().unwrap(),
+            legacy_snapshot.to_str().unwrap().into()
+        )
+        .unwrap()
+        .wait(None),
+        OrigamiOperationState::Succeeded
+    );
     let destination = root.path().join("destination");
     let core = OrigamiCore::new(destination.to_str().unwrap().into(), None).unwrap();
     let import = core
