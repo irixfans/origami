@@ -44,6 +44,7 @@ pub struct Machine {
     pub console: Option<String>,
     /// Guest RTC mode (`host`, `vm`, or ISO-8601 timestamp).
     pub rtc: Option<String>,
+    pub bios: Option<crate::describe::Bios>,
     pub identity: Option<Identity>,
     /// Neutral setting names to values.
     pub settings: BTreeMap<String, String>,
@@ -99,14 +100,19 @@ impl FirmwareRecord {
         if !build.stores.iter().any(crate::describe::Store::is_prom) {
             return known;
         }
-        let image = build.firmware.iter().find(|f| f.name == "boot-prom");
-        Some(Self {
-            boot_prom: Some(FirmwareImage {
-                kind: image?.kind.clone(),
-                sha256: crate::sha256_file(boot_prom).ok()?,
-            }),
-            ..known.unwrap_or_default()
-        })
+        let image = |name: &str, path: &std::path::Path| {
+            let input = build.firmware.iter().find(|f| f.name == name)?;
+            Some(FirmwareImage {
+                kind: input.kind.clone(),
+                sha256: crate::sha256_file(path).ok()?,
+            })
+        };
+        let mut record = known.unwrap_or_default();
+        record.boot_prom = Some(image("boot-prom", boot_prom)?);
+        if build.bios().is_some_and(|bios| bios.io_prom_size.is_some()) {
+            record.io_prom = Some(image("io-prom", io_prom?)?);
+        }
+        Some(record)
     }
 
     fn from_manifest(
@@ -286,6 +292,7 @@ impl Machine {
             number_files: file.number_file.clone(),
             console: file.machine.console.clone(),
             rtc: file.machine.rtc.clone(),
+            bios: file.machine.bios,
             identity: file.identity.clone(),
             settings: file.machine.inputs.clone(),
             firmware: file.firmware.clone(),
@@ -324,6 +331,7 @@ impl Machine {
             number_files: vec![],
             console: None,
             rtc: None,
+            bios: build.bios(),
             identity,
             settings,
             firmware: None,
@@ -346,6 +354,7 @@ impl Machine {
                 memory_per_node: format!("{}MiB", self.memory.per_node_mib),
                 console: self.console.clone(),
                 rtc: self.rtc.clone(),
+                bios: self.bios,
             },
             identity: self.identity.clone(),
             network: self.network.clone(),

@@ -2,7 +2,7 @@
 
 use crate::describe::launch_data;
 use crate::runtime::Runtime;
-use origami_machine::describe::Store;
+use origami_machine::describe::{Store, BIOS_IO_STORE, BIOS_STORE};
 use origami_machine::error::{Kind, Kinded};
 use origami_machine::stores::StorePreparer;
 use origami_machine::{assets, Build, Result};
@@ -163,6 +163,31 @@ fn flash_image_boot_prom(build: &Build, boot_prom: &Path) -> Result<Option<tempf
     Ok(Some(file.into_temp_path()))
 }
 
+fn create_bios_stores(
+    build: &Build,
+    boot_prom: &Path,
+    io_prom: Option<&Path>,
+    state: &Path,
+) -> Result<()> {
+    fs::create_dir(state)?;
+    for item in &build.stores {
+        let to = state.join(item.file());
+        let from = match item.name.as_str() {
+            BIOS_STORE => boot_prom,
+            BIOS_IO_STORE => io_prom.ok_or("missing BIOS mode I/O PROM")?,
+            _ if item.initial == "zero" => {
+                fs::File::create(to)?.set_len(item.size)?;
+                continue;
+            }
+            _ => return Err(format!("--bios cannot initialize the {} store", item.name).into()),
+        };
+        if fs::copy(from, to).map_err(|error| cannot_read(from, &error))? != item.size {
+            return Err(format!("{} changed size before it was copied", from.display()).into());
+        }
+    }
+    Ok(())
+}
+
 /// QEMU's machine-init tool at `path`.
 pub struct InitTool<'a>(pub &'a Path);
 
@@ -191,6 +216,9 @@ impl StorePreparer for InitTool<'_> {
         io_prom: Option<&Path>,
         state: &Path,
     ) -> Result<()> {
+        if build.bios().is_some() {
+            return create_bios_stores(build, boot_prom, io_prom, state);
+        }
         let kept = kept_prom(build);
         let image = match kept {
             Some(store) => read_kept_prom(build, store, boot_prom)?,

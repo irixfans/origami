@@ -363,6 +363,7 @@ pub struct Machine {
     /// Guest RTC mode (`host`, `vm`, or ISO-8601 timestamp).
     pub rtc: Option<String>,
     pub inputs: std::collections::BTreeMap<String, String>,
+    pub bios: Option<describe::Bios>,
 }
 
 impl Machine {
@@ -1052,7 +1053,20 @@ fn create_configured_inner(
         if let Some(network) = network {
             machine.network = network;
         }
-        machine.firmware = model::FirmwareRecord::of(build, init.boot_prom, init.io_prom);
+        let kept = |name| {
+            build
+                .stores
+                .iter()
+                .find(|item| item.name == name)
+                .map(|item| stores::state_path(dir, item))
+        };
+        let bios = kept(describe::BIOS_STORE);
+        let bios_io = kept(describe::BIOS_IO_STORE);
+        machine.firmware = model::FirmwareRecord::of(
+            build,
+            bios.as_deref().unwrap_or(init.boot_prom),
+            bios_io.as_deref().or(init.io_prom),
+        );
         machine.engine.id = init.stores.engine_id();
         write_machine(dir, &machine.to_file())
     })();

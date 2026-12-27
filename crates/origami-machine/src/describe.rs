@@ -3,9 +3,21 @@
 
 use crate::modules::{board_name, Cable, Module};
 use crate::{graphics, settings, vocabulary, Machine, MachineFile, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+
+pub const BIOS_STORE: &str = "bios";
+pub const BIOS_IO_STORE: &str = "bios-io-prom";
+
+/// A boot PROM loaded directly by the engine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct Bios {
+    pub size: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub io_prom_size: Option<u64>,
+}
 
 /// Everything one engine can build.
 #[derive(Clone, Debug, Default)]
@@ -968,7 +980,54 @@ impl Description {
 
     /// Resolve the machine `machine` describes.
     pub fn build(&self, machine: &Machine) -> Result<Build> {
-        self.resolve(machine).map_err(join)
+        let build = self.resolve(machine).map_err(join)?;
+        match machine.bios {
+            Some(bios) => self.with_bios(build, bios),
+            None => Ok(build),
+        }
+    }
+
+    /// Resolve storage for an Origin that loads the caller's BIOS directly.
+    pub fn with_bios(&self, mut build: Build, bios: Bios) -> Result<Build> {
+        let ip27 = matches!(
+            build.product.as_str(),
+            "origin2000-deskside" | "origin2000-rack"
+        );
+        if self.engine != crate::model::QEMU_ENGINE || !(ip27 || build.product == "origin300") {
+            return Err(format!(
+                "--bios is not supported for {} on {}",
+                build.product, self.engine
+            )
+            .into());
+        }
+        if bios.io_prom_size.is_some()
+            && !build.firmware.iter().any(|image| image.name == "io-prom")
+        {
+            return Err(format!("{} does not take an I/O PROM", build.product).into());
+        }
+        // Without a backing file, QEMU seeds the IP27 timekeeper and ELSC itself.
+        build.stores.retain(|store| match store.initial.as_str() {
+            "boot-prom" | "io-prom" | "ip27-nvram" | "controller-nvram" => false,
+            "zero" if ip27 && store.property().ends_with("-clock") => false,
+            _ => true,
+        });
+        let mut boot = Store::new(BIOS_STORE, bios.size, "boot-prom");
+        boot.read_only = true;
+        boot.bind = Some(serde_json::json!({"kind": "bios"}));
+        build.stores.push(boot);
+        if let Some(size) = bios.io_prom_size {
+            let mut io = Store::new(BIOS_IO_STORE, size, "io-prom");
+            io.read_only = true;
+            build.stores.push(io);
+        }
+        if let Some(io) = build
+            .firmware
+            .iter_mut()
+            .find(|image| image.name == "io-prom")
+        {
+            io.required = bios.io_prom_size.is_some();
+        }
+        Ok(build)
     }
 
     fn resolve(&self, machine: &Machine) -> std::result::Result<Build, Vec<Problem>> {
@@ -1340,6 +1399,19 @@ impl std::error::Error for Problems {}
 pub(crate) const SGI_OUI: &str = "08:00:69";
 
 impl Build {
+    pub fn bios(&self) -> Option<Bios> {
+        let size = |name| {
+            self.stores
+                .iter()
+                .find(|item| item.name == name)
+                .map(|item| item.size)
+        };
+        Some(Bios {
+            size: size(BIOS_STORE)?,
+            io_prom_size: size(BIOS_IO_STORE),
+        })
+    }
+
     /// The same machine where machine.toml lists its modules.
     fn listing_modules(mut self) -> Self {
         self.listed = true;

@@ -104,6 +104,8 @@ struct Definition {
     firmware: Option<FirmwareRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     firstboot: Option<FirstBoot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bios: Option<crate::describe::Bios>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -367,6 +369,7 @@ fn split(file: &MachineFile) -> (Definition, Host) {
         memory_per_node: machine.memory_per_node.clone(),
         console: machine.console.clone(),
         rtc: machine.rtc.clone(),
+        bios: machine.bios,
         identity: file.identity.clone(),
         settings,
         module: machine.modules.clone(),
@@ -476,6 +479,7 @@ fn join(definition: Definition, mut host: Host) -> Result<MachineFile> {
             memory_per_node: definition.memory_per_node,
             console: definition.console,
             rtc: definition.rtc,
+            bios: definition.bios,
         },
         identity: definition.identity,
         network: host.network,

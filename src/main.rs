@@ -1008,6 +1008,9 @@ fn command(
             if let Some(product) = args.product()? {
                 let able: Vec<&dyn Engine> = match args.engine {
                     Some(choice) => vec![engines.by_choice(choice)],
+                    None if spec.firmware.bios.is_some() => {
+                        vec![engines.by_choice(cli::EngineChoice::Qemu)]
+                    }
                     None => engines.all(),
                 };
                 let report = origami_core::create_product(&able, &spec, &product)?;
@@ -1027,6 +1030,7 @@ fn command(
                     })?;
                     chosen
                 }
+                None if spec.firmware.bios.is_some() => engines.by_choice(cli::EngineChoice::Qemu),
                 None => engines.for_preset(&spec.preset),
             };
             if engine.info().id == origami_iris::ENGINE && !iris_available() {

@@ -1228,6 +1228,9 @@ fn launch_arguments(
     // same name, unless it says otherwise.
     let mut storage = Vec::new();
     for item in &build.stores {
+        if item.name == origami_machine::describe::BIOS_IO_STORE {
+            continue;
+        }
         if let Some(bind) = &item.bind {
             storage.extend(bound_store(bind, item, &state_path(state_dir, item))?);
             continue;

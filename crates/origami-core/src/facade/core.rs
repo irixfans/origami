@@ -1080,6 +1080,7 @@ impl Core {
                 spec.identity.emu_id = emu_id;
                 spec.identity.mac = request.mac.clone();
                 spec.firmware = crate::FirmwareRequest {
+                    bios: None,
                     boot_prom: request.boot_prom.clone(),
                     io_prom: request.io_prom.clone(),
                 };

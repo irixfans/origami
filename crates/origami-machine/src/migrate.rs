@@ -513,6 +513,7 @@ impl OldMachine {
             console: self.console,
             rtc: self.rtc,
             inputs,
+            bios: None,
         })
     }
 }

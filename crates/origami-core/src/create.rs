@@ -279,13 +279,25 @@ fn create_from_inner(
     if let Some(emu_id) = spec.identity.emu_id {
         origami_machine::emu_id::check_range(emu_id)?;
     }
-    // Check the engine's tools before any download that would consume them.
-    engine.preflight_create()?;
-    let firmware = engine.firmware(
-        &offer,
-        spec.firmware.boot_prom.as_deref(),
-        spec.firmware.io_prom.as_deref(),
-    )?;
+    let boot_prom = spec.firmware.boot_prom.as_deref();
+    let bios = spec.firmware.bios.as_deref();
+    let io_prom = spec.firmware.io_prom.as_deref();
+    let offer = if let Some(bios) = bios {
+        if boot_prom.is_some() {
+            return Err("--bios and --prom cannot be used together".into());
+        }
+        machines.with_bios(
+            offer,
+            origami_machine::describe::Bios {
+                size: bios_image_size(bios)?,
+                io_prom_size: io_prom.map(bios_image_size).transpose()?,
+            },
+        )?
+    } else {
+        engine.preflight_create()?;
+        offer
+    };
+    let firmware = engine.firmware(&offer, bios.or(boot_prom), io_prom)?;
     // Held until machine.toml is written, so a second create rescans the
     // siblings only after this emu-id is on disk.
     let emu_ids = origami_machine::emu_id::lock(&spec.dir)?;
@@ -391,6 +403,15 @@ fn create_from_inner(
         ));
     }
     Ok(report)
+}
+
+fn bios_image_size(path: &std::path::Path) -> Result<u64> {
+    let info = fs::metadata(path)
+        .map_err(|error| format!("cannot read BIOS image {}: {error}", path.display()))?;
+    if !info.is_file() || info.len() == 0 {
+        return Err(format!("{} is not a nonempty BIOS image", path.display()).into());
+    }
+    Ok(info.len())
 }
 
 /// Make the serial line the PROM console of the new machine in `dir`,

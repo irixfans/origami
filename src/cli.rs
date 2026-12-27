@@ -1172,6 +1172,9 @@ pub struct CreateArgs {
     /// A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
     #[arg(long, value_name = "PORT,PORT", value_parser = parse_cable, requires = "module")]
     pub cable: Vec<Cable>,
+    /// Boot a local BIOS directly on an Origin 300 or Origin 2000
+    #[arg(long, value_name = "FILE", conflicts_with = "prom")]
+    pub bios: Option<PathBuf>,
     /// Engine to create the machine for; omit for one that can build it
     #[arg(long, value_enum)]
     pub engine: Option<EngineChoice>,
@@ -1182,6 +1185,9 @@ pub struct CreateArgs {
 impl CreateArgs {
     /// The machine this command line describes.
     pub fn spec(&self) -> Result<MachineSpec, String> {
+        if self.bios.is_some() && self.engine == Some(EngineChoice::Iris) {
+            return Err("--bios requires the QEMU engine".into());
+        }
         let options = &self.options;
         let preset = self.preset.clone().unwrap_or_default();
         let mut spec = MachineSpec::new(&self.dir, preset);
@@ -1194,6 +1200,7 @@ impl CreateArgs {
             emu_id: options.emu_id,
         };
         spec.firmware = FirmwareRequest {
+            bios: self.bios.clone(),
             boot_prom: options.prom.clone(),
             io_prom: options.io_prom.clone(),
         };

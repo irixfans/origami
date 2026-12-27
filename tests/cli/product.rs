@@ -162,6 +162,127 @@ fn an_onyx4_with_a_g2_brick_is_not_listed() {
     assert!(!listed.contains("onyx4-g2"), "{listed}");
 }
 
+#[test]
+fn origin_bios_keeps_the_image_without_creating_node_flash() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let stock_prom = root.join("stock-sized.bin");
+    std::fs::write(&stock_prom, vec![0; 1_476_264]).unwrap();
+    let stock = root.join("flash");
+    ok(
+        root,
+        &create(
+            stock.to_str().unwrap(),
+            stock_prom.to_str().unwrap(),
+            &["--preset", "origin300-2"],
+        ),
+    );
+    assert!(support::init_args(root).contains(stock_prom.to_str().unwrap()));
+    assert!(stock.join("state/node0-flash.raw").exists());
+    assert!(read_machine(&stock).unwrap().machine.bios.is_none());
+
+    std::fs::remove_file(support::init_tool(root)).unwrap();
+    let bios = root.join("custom.bin");
+    let bytes = vec![7; 75_224];
+    std::fs::write(&bios, &bytes).unwrap();
+    let io = root.join("custom-io.bin");
+    std::fs::write(&io, [3, 4, 5]).unwrap();
+
+    for (name, options) in [
+        ("o300", &["--preset", "origin300-2"][..]),
+        (
+            "o2000",
+            &[
+                "--product",
+                "origin2000-deskside",
+                "--graphics",
+                "none",
+                "--io-prom",
+                io.to_str().unwrap(),
+            ][..],
+        ),
+    ] {
+        let dir = root.join(name);
+        let path = dir.to_str().unwrap();
+        let mut args = vec!["create", path, "--bios", bios.to_str().unwrap()];
+        args.extend(options);
+        ok(root, &args);
+        assert_eq!(std::fs::read(dir.join("state/bios.raw")).unwrap(), bytes);
+        let file = read_machine(&dir).unwrap();
+        assert_eq!(
+            file.machine.bios.unwrap().io_prom_size,
+            (name == "o2000").then_some(3)
+        );
+        let firmware = file.firmware.unwrap();
+        assert_eq!(
+            firmware.boot_prom.unwrap().sha256,
+            origami_machine::sha256_hex(&bytes)
+        );
+        let command = ok(
+            root,
+            &["info", "-m", path, "--command", "--display", "none"],
+        );
+        assert!(
+            command.contains("-bios") && command.contains("bios.raw"),
+            "{command}"
+        );
+        assert!(!command.contains("-flash"), "{command}");
+        if name == "o300" {
+            assert_eq!(
+                std::fs::metadata(dir.join("state/nvram0.raw"))
+                    .unwrap()
+                    .len(),
+                32768
+            );
+            assert!(command.contains("nvram0=nvram0"));
+        } else {
+            assert_eq!(
+                std::fs::read(dir.join("state/bios-io-prom.raw")).unwrap(),
+                [3, 4, 5]
+            );
+            assert_eq!(
+                firmware.io_prom.unwrap().sha256,
+                origami_machine::sha256_hex(&[3, 4, 5])
+            );
+            assert!(command.contains("io-prom=") && command.contains("bios-io-prom.raw"));
+            assert!(!command.contains("nvram0=nvram0"));
+        }
+    }
+}
+
+#[test]
+fn bios_rejects_conflicting_or_missing_input() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dest = root.join("machine");
+    let args = [
+        "create",
+        dest.to_str().unwrap(),
+        "--preset",
+        "origin300-2",
+        "--bios",
+        "nonexistent-bios.bin",
+    ];
+    let missing = fail(root, &args);
+    assert!(
+        missing.contains("cannot read BIOS image nonexistent-bios.bin"),
+        "{missing}"
+    );
+    assert!(!dest.exists());
+    let mut conflict = args.to_vec();
+    conflict.extend(["--prom", "nonexistent-stock-prom.bin"]);
+    let conflict = fail(root, &conflict);
+    assert!(conflict.contains("cannot be used with"), "{conflict}");
+    let mut iris = args.to_vec();
+    iris.extend(["--engine", "iris"]);
+    let unsupported = fail(root, &iris);
+    assert!(
+        unsupported.contains("--bios requires the QEMU engine"),
+        "{unsupported}"
+    );
+    assert!(!dest.exists());
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it, and nobody can download one. The list of products leaves it out.
 #[test]

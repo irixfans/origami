@@ -37,6 +37,8 @@ pub struct IdentityRequest {
 /// Local firmware images instead of the verified downloads.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirmwareRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bios: Option<PathBuf>,
     pub boot_prom: Option<PathBuf>,
     pub io_prom: Option<PathBuf>,
 }
