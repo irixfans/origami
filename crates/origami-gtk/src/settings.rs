@@ -2195,7 +2195,13 @@ fn new_machine_dialog(
     let choice = Rc::new(std::cell::Cell::new(DiskChoice::Install));
     let mut radios: Vec<(DiskChoice, adw::ActionRow, gtk::CheckButton)> = Vec::new();
     let mut first: Option<gtk::CheckButton> = None;
-    for o in origami_core::facade::disk_options(true) {
+    let mut options = origami_core::facade::disk_options(true);
+    let empty = origami_core::facade::disk_options_for(false, false)
+        .into_iter()
+        .find(|option| option.choice == DiskChoice::Empty)
+        .expect("the non-IRIX disk options include Empty");
+    options.insert(2, empty);
+    for o in options {
         let id = match o.choice {
             DiskChoice::Ready => "ready",
             DiskChoice::Install => "install",
@@ -2230,7 +2236,9 @@ fn new_machine_dialog(
     };
     let ready_row = row_of(DiskChoice::Ready);
     let install_row = row_of(DiskChoice::Install);
+    let empty_row = row_of(DiskChoice::Empty);
     ready_row.set_visible(false);
+    empty_row.set_visible(false);
     let size = adw::SpinRow::with_range(1.0, 2048.0, 1.0);
     size.set_title(UiString::DiskSize.text());
     size.add_suffix(
@@ -2386,6 +2394,7 @@ fn new_machine_dialog(
             let title = match chosen {
                 DiskChoice::Ready => "Ready-made IRIX disk",
                 DiskChoice::Install => "Install IRIX from discs",
+                DiskChoice::Empty => "Empty disk",
                 DiskChoice::Image => "Use a disk image I already have",
                 DiskChoice::NoDisk => "No disk",
             };
@@ -2422,7 +2431,7 @@ fn new_machine_dialog(
         Rc::new(move || {
             let c = choice.get();
             release.set_visible(c == DiskChoice::Ready && ready_chosen.get());
-            size.set_visible(c == DiskChoice::Install);
+            size.set_visible(matches!(c, DiskChoice::Install | DiskChoice::Empty));
             choose.set_visible(c == DiskChoice::Image);
             form.group.set_visible(c == DiskChoice::Image);
             disk_summary();
@@ -2480,10 +2489,21 @@ fn new_machine_dialog(
             ready_disks.clone(),
             asked.clone(),
         );
-        let (release, ready_row, install_row, radios, choice, touched, ready_chosen, ready) = (
+        let (
+            release,
+            ready_row,
+            install_row,
+            empty_row,
+            radios,
+            choice,
+            touched,
+            ready_chosen,
+            ready,
+        ) = (
             release.clone(),
             ready_row.clone(),
             install_row.clone(),
+            empty_row.clone(),
             radios.clone(),
             choice.clone(),
             touched.clone(),
@@ -2502,6 +2522,16 @@ fn new_machine_dialog(
                 return;
             };
             install_row.set_visible(offering.runs_irix);
+            empty_row.set_visible(
+                !offering.runs_irix
+                    && !matches!(offering.product.as_str(), "altix330" | "altix350"),
+            );
+            if radios
+                .iter()
+                .any(|(c, row, _)| *c == choice.get() && !row.is_visible())
+            {
+                set_default();
+            }
             asked.set(asked.get() + 1);
             let (turn, core) = (asked.get(), app.core.clone());
             let prom = prom.borrow().clone();
