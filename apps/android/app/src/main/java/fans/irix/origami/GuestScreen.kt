@@ -619,7 +619,7 @@ internal fun GuestScreen(
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { SavingCard() }
+        ) { SavingCard(onForceQuit = onForceQuit) }
       }
     }
 }
@@ -746,27 +746,40 @@ internal fun GuestThermalNotice(message: String, onPause: (() -> Unit)?) {
         tone = BannerTone.CAUTION, actionLabel = onPause?.let { origamiUiString(OrigamiUiString.PAUSE) }, onAction = onPause)
 }
 
-/** Shutdown progress: calm and unmissable, read once by TalkBack, with nothing to press. */
+/** Shutdown progress: calm and unmissable, read once by TalkBack, offering Force quit when live. */
 @Composable
-private fun SavingCard() {
+private fun SavingCard(onForceQuit: (() -> Unit)? = null) {
     val card = remember { origamiMachineCard(OrigamiShownState.SAVING, null, "", OrigamiPlatform.ANDROID) }
         ?: return
+    val forceQuit = remember(card) { card.actions.firstOrNull { it.kind == OrigamiActionKind.FORCE_QUIT } }
     Surface(
-        Modifier.padding(24.dp).widthIn(min = 280.dp, max = 360.dp).testTag("guest-saving-card")
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Modifier.padding(24.dp).widthIn(min = 280.dp, max = 360.dp).testTag("guest-saving-card"),
         shape = MaterialTheme.shapes.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = 6.dp,
     ) {
         Column(Modifier.padding(horizontal = 24.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(Modifier.size(56.dp).testTag("guest-saving-progress"), strokeWidth = 5.dp,
-                strokeCap = StrokeCap.Round)
-            Spacer(Modifier.height(24.dp))
-            Text(card.title, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(8.dp))
-            Text(card.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Column(
+                Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(Modifier.size(56.dp).testTag("guest-saving-progress"), strokeWidth = 5.dp,
+                    strokeCap = StrokeCap.Round)
+                Spacer(Modifier.height(24.dp))
+                Text(card.title, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.semantics { heading() })
+                Spacer(Modifier.height(8.dp))
+                Text(card.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            if (onForceQuit != null && forceQuit != null) {
+                Spacer(Modifier.height(20.dp))
+                OutlinedButton(
+                    onClick = onForceQuit,
+                    modifier = Modifier.testTag("guest-saving-force-quit"),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text(forceQuit.label) }
+            }
         }
     }
 }

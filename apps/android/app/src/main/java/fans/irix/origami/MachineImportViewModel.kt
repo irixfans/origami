@@ -747,9 +747,7 @@ internal class MachineImportViewModel private constructor(private val app: Appli
                                     insertCd(machine, stagedCd, input.drive)
                                 }
                                 is MachineImportSource.Archive -> core.importSnapshot(stage.absolutePath, name)
-                                is MachineImportSource.Export -> core.openMachine(input.key).use {
-                                    it.exportSnapshot(stage.absolutePath)
-                                }
+                                is MachineImportSource.Export -> core.exportSnapshot(input.key, stage.absolutePath)
                                 else -> {
                                     val createRequest = request ?: throw IOException(origamiAndroidError(OrigamiAndroidError.COULD_NOT_CREATE_THE_MACHINE))
                                     creationDisk?.let { disk -> createInput(CreateFailureField.DISK) {

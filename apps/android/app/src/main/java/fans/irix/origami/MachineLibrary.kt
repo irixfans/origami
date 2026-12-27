@@ -231,6 +231,7 @@ internal fun MachineLibrary(
     onAction: (String, String) -> Unit = { _, _ -> },
     stopFailure: StopFailure? = null,
     onForceQuit: (String, StopFailure) -> Unit = { _, _ -> },
+    onLiveForceQuit: ((String) -> Unit)? = null,
     machineView: OrigamiMachineView? = null,
     onFailureFix: (String, OrigamiActionKind) -> Unit = { key, _ -> onSettings(key) },
     supportedFailureFixes: Set<OrigamiActionKind> = setOf(OrigamiActionKind.OPEN_SETTINGS),
@@ -302,6 +303,7 @@ internal fun MachineLibrary(
                             onAction = onAction,
                             stopFailure = stopFailure,
                             onForceQuit = onForceQuit,
+                            onLiveForceQuit = onLiveForceQuit,
                             machineView = machineView?.takeIf { it.key == selected.key },
                             onFailureFix = onFailureFix,
                             supportedFailureFixes = supportedFailureFixes,
@@ -601,6 +603,7 @@ private fun MachineDetail(
     pendingStartKeys: Set<String>,
     removableMedia: @Composable (OrigamiMachineSummary) -> Unit, onAction: (String, String) -> Unit,
     stopFailure: StopFailure?, onForceQuit: (String, StopFailure) -> Unit,
+    onLiveForceQuit: ((String) -> Unit)?,
     machineView: OrigamiMachineView?, onFailureFix: (String, OrigamiActionKind) -> Unit,
     supportedFailureFixes: Set<OrigamiActionKind>,
     onUpgradeMachine: ((String) -> Unit)?, onReconnectMachine: ((String) -> Unit)?,
@@ -694,7 +697,8 @@ private fun MachineDetail(
                 StopFailureNotice(machine.name, failure) { onForceQuit(machine.key, failure) }
             }
             stateCard?.let { card ->
-                MachineCardNotice(machine.key, card, onAction, onFailureFix,
+                val upgradeWarning = machine.upgradeWarning.takeIf { shown == OrigamiShownState.NEEDS_UPGRADE }
+                MachineCardNotice(machine.key, card, upgradeWarning, onAction, onFailureFix,
                     onStart, onSerial, onUpgradeMachine, onReconnectMachine)
             }
             when (machine.state) {
@@ -765,6 +769,31 @@ private fun MachineDetail(
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                     Text(origamiUiString(OrigamiUiString.STARTING_UP_THE_SYSTEM))
+                }
+                OrigamiMachineState.STOPPING -> {
+                    val card = remember { origamiMachineCard(OrigamiShownState.SAVING, null, "", OrigamiPlatform.ANDROID) }
+                    val forceQuit = remember(card) { card?.actions?.firstOrNull { it.kind == OrigamiActionKind.FORCE_QUIT } }
+                    Card(Modifier.fillMaxWidth().testTag("machine-saving-card"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(card?.title ?: row.line.text, style = MaterialTheme.typography.titleMedium)
+                                    card?.body?.takeIf { it.isNotBlank() }?.let {
+                                        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            if (onLiveForceQuit != null && forceQuit != null) {
+                                OutlinedButton(
+                                    onClick = { onLiveForceQuit(machine.key) },
+                                    modifier = Modifier.testTag("machine-saving-force-quit"),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                ) { Text(forceQuit.label) }
+                            }
+                        }
+                    }
                 }
                 else -> Text(row.line.text)
             }
@@ -862,6 +891,7 @@ internal fun NoticeCard(
     body: List<String>,
     modifier: Modifier = Modifier,
     critical: Boolean = true,
+    warning: String? = null,
     details: String? = null,
     detailsKey: Any? = null,
     onCopyDetails: ((String) -> Unit)? = null,
@@ -876,6 +906,9 @@ internal fun NoticeCard(
             if (!title.isNullOrBlank()) Text(title, style = MaterialTheme.typography.titleMedium)
             body.filter { it.isNotBlank() }.forEach {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+            if (!warning.isNullOrBlank()) {
+                OrigamiBanner(warning, R.drawable.ic_warning, Modifier.testTag("machine-upgrade-warning"), tone = BannerTone.CAUTION)
             }
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 actions()
@@ -919,6 +952,7 @@ private fun InterruptionNoticeCard(
 private fun MachineCardNotice(
     key: String,
     card: OrigamiCard,
+    upgradeWarning: String?,
     onAction: (String, String) -> Unit,
     onFailureFix: (String, OrigamiActionKind) -> Unit,
     onStart: (String) -> Unit,
@@ -928,7 +962,7 @@ private fun MachineCardNotice(
 ) {
     val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
     NoticeCard(card.title, listOf(card.body), Modifier.testTag("machine-state-card"), critical = false,
-        details = card.details, detailsKey = key to card,
+        warning = upgradeWarning, details = card.details, detailsKey = key to card,
         onCopyDetails = { clipboard.setPrimaryClip(ClipData.newPlainText(card.title, it)) }) {
         card.actions.forEachIndexed { index, action ->
             val invoke: () -> Unit = {
@@ -937,6 +971,7 @@ private fun MachineCardNotice(
                     OrigamiActionKind.UPGRADE -> onUpgradeMachine?.invoke(key)
                     OrigamiActionKind.TRY_AGAIN -> onStart(key)
                     OrigamiActionKind.POWER_OFF -> onAction(key, SessionService.ACTION_STOP)
+                    OrigamiActionKind.FORCE_QUIT -> Unit
                     OrigamiActionKind.RESUME -> onAction(key, SessionService.ACTION_RESUME)
                     OrigamiActionKind.OPEN_CONSOLE -> onSerial(key)
                     OrigamiActionKind.OPEN_SETTINGS,

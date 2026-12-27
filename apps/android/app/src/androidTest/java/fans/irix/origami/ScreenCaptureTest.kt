@@ -425,6 +425,25 @@ class ScreenCaptureTest {
             .assertIsDisplayed()
     }
 
+    @Test fun savingShowsForceQuitActionWhenAvailable() {
+        var forced = 0
+        val card = checkNotNull(origamiMachineCard(
+            OrigamiShownState.SAVING, null, machine.name, OrigamiPlatform.ANDROID,
+        ))
+        compose.setContent {
+            OrigamiTheme {
+                GuestScreen(
+                    input = fakeGuestInput, pointerMode = AndroidTouchMode.DIRECT,
+                    onPointerModeChange = {}, guestWidth = 640, guestHeight = 480,
+                    fullScreen = false, onFullScreenChange = {}, onBack = {}, onConsole = {},
+                    onPower = {}, onForceQuit = { forced++ }, onKeyboard = {}, saving = true,
+                ) { modifier -> Box(modifier.background(Color.White)) }
+            }
+        }
+        compose.onNodeWithText(card.actions.first().label).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(forced == 1) }
+    }
+
     @Test fun pausedGuestDimsThePictureAndCanResume() {
         var paused by mutableStateOf(true)
         val resume = checkNotNull(origamiMachineCard(

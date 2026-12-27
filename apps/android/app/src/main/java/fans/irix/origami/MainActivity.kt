@@ -1793,7 +1793,8 @@ class MainActivity : ComponentActivity() {
 
     private fun requestLiveForceQuit(key: String) {
         val local = session ?: return
-        val active = screen?.takeIf { it.key == key } ?: return
+        val active = screen
+        if (active != null && active.key != key) return
         if (navigation.selectedKey != key || liveForcePendingKey != null || liveForceConfirmation != null) return
         liveForcePendingKey = key
         local.liveForceQuitConfirmation(key) { confirmation ->
@@ -3121,6 +3122,7 @@ class MainActivity : ComponentActivity() {
                                 selected?.state == OrigamiMachineState.EXITED) selectedMachineView else null,
                             stopFailure = selected?.key?.let(stopFailures::get),
                             onForceQuit = { key, failure -> forceConfirmation = key to failure },
+                            onLiveForceQuit = if (selected?.state?.let { commandEnabled("machine.force-quit", it) } == true) ::requestLiveForceQuit else null,
                         )
                     }
                     if (expanded && openDiagnostics != null) {

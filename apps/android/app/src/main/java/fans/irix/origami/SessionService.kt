@@ -202,6 +202,7 @@ internal class LiveForceQuitConfirmation
 
 internal class SessionStopState {
     private var pending = false
+    private var forcing = false
     private var liveConfirmation: LiveForceQuitConfirmation? = null
     @Volatile var failure: StopFailure? = null
         private set
@@ -210,26 +211,35 @@ internal class SessionStopState {
         if (pending) return false
         failure = null
         liveConfirmation = null
+        forcing = false
         pending = true
         return true
     }
 
     fun beginForce(confirmation: StopFailure?): Boolean =
-        confirmation != null && confirmation === failure && beginClean()
+        confirmation != null && confirmation === failure && beginClean().also { if (it) forcing = true }
 
     fun offerLiveForceQuit(): LiveForceQuitConfirmation? =
-        if (pending) null else LiveForceQuitConfirmation().also { liveConfirmation = it }
+        if (forcing) null else LiveForceQuitConfirmation().also { liveConfirmation = it }
 
-    fun beginLiveForce(confirmation: LiveForceQuitConfirmation): Boolean =
-        confirmation === liveConfirmation && beginClean()
+    fun beginLiveForce(confirmation: LiveForceQuitConfirmation): Boolean {
+        if (confirmation !== liveConfirmation || forcing) return false
+        failure = null
+        liveConfirmation = null
+        pending = true
+        forcing = true
+        return true
+    }
 
     fun failed(message: String) {
         pending = false
+        forcing = false
         failure = StopFailure(message)
     }
 
     fun clear() {
         pending = false
+        forcing = false
         failure = null
         liveConfirmation = null
     }
@@ -295,6 +305,10 @@ internal class OperationWatch(
     private val done: (Result<OrigamiOperationState>) -> Unit,
 ) {
     private var finished = false
+    @Volatile var cancelled = false
+        private set
+
+    fun cancel() { cancelled = true }
 
     /** Read the state on the watch's executor: after each Operation event, and once after registering, in case it ended first. */
     fun poke() = on.execute(::check)
@@ -686,7 +700,7 @@ class SessionService : Service() {
     }
 
     private fun checkLiveForForceQuit(record: SessionRecord, onResult: (Boolean) -> Unit) {
-        fun available(): Boolean = current(record) && record.ready && !record.saving
+        fun available(): Boolean = current(record) && record.ready
         if (!available()) {
             main.post { onResult(false) }
             return
@@ -697,7 +711,9 @@ class SessionService : Service() {
         }) { core ->
             val live = available() && core.openMachine(record.key).use { machine ->
                 val state = machine.view().state
-                state == OrigamiMachineState.RUNNING || state == OrigamiMachineState.PAUSED
+                state == OrigamiMachineState.RUNNING ||
+                    state == OrigamiMachineState.PAUSED ||
+                    state == OrigamiMachineState.STOPPING
             }
             main.post { onResult(live && available()) }
         }
@@ -848,11 +864,15 @@ class SessionService : Service() {
         done: (Result<OrigamiOperationState>) -> Unit,
     ) {
         val on = if (stop) stopper else worker
-        val watch = OperationWatch({ task -> on.execute { if (current(record)) task.run() } }, operation::state) { result ->
-            if (stop) { record.stopOperation = null; record.stopWatch = null }
-            else { record.operation = null; record.watch = null }
+        lateinit var watch: OperationWatch
+        watch = OperationWatch({ task -> on.execute { if (current(record)) task.run() } }, operation::state) { result ->
+            if (stop) {
+                if (record.stopWatch === watch) { record.stopOperation = null; record.stopWatch = null }
+            } else if (record.watch === watch) {
+                record.operation = null; record.watch = null
+            }
             runCatching(operation::close).onFailure(::logActionFailure)
-            done(result)
+            if (!watch.cancelled) done(result)
         }
         if (stop) { record.stopOperation = operation; record.stopWatch = watch }
         else { record.operation = operation; record.watch = watch }
@@ -860,6 +880,12 @@ class SessionService : Service() {
     }
 
     private fun requestStop(record: SessionRecord, how: OrigamiStopKind) {
+        if (how == OrigamiStopKind.FORCE) {
+            // A clean stop waiting on a slow disk save must not overwrite a force quit.
+            record.stopWatch?.cancel()
+            record.stopWatch = null
+            record.stopOperation = null
+        }
         record.saving = true
         refreshNotifications()
         Log.i("Origami", "power off ($how) requested")
