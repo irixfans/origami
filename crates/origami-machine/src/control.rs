@@ -657,7 +657,7 @@ impl EphemeralDir {
         let canonical = dunce::canonicalize(path)?;
         let mut lock = open_ephemeral_lock(&canonical.join(EPHEMERAL_LOCK), false)?;
         lock.lock_shared()?;
-        verify_ephemeral_lock(&canonical, &lock)?;
+        verify_ephemeral_lock(&canonical, &lock.metadata()?)?;
         // A reaper closes the lock before unlinking it on NFS.
         if !canonical.join("state").is_dir() || !canonical.join("logs").is_dir() {
             return Err("ephemeral session directory is incomplete".into());
@@ -736,7 +736,7 @@ fn remove_ephemeral_contents(dir: &Path) {
 }
 
 /// Delete cleanup metadata after closing the lock fd to avoid NFS silly-renames.
-fn finish_ephemeral_removal(dir: &Path) -> bool {
+fn finish_ephemeral_removal(dir: &Path, held: &fs::Metadata) -> bool {
     let Ok(mut entries) = fs::read_dir(dir) else {
         return false;
     };
@@ -745,32 +745,15 @@ fn finish_ephemeral_removal(dir: &Path) -> bool {
     }
     drop(entries);
 
-    let owner = dir.join(EPHEMERAL_OWNER);
-    let claim = match fs::read(&owner) {
-        Ok(claim) => {
-            if fs::remove_file(&owner).is_err() {
-                return false;
-            }
-            Some(claim)
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(_) => return false,
-    };
-    let lock = dir.join(EPHEMERAL_LOCK);
-    match fs::remove_file(&lock) {
+    if verify_ephemeral_lock(dir, held).is_err()
+        || fs::remove_file(dir.join(EPHEMERAL_LOCK)).is_err()
+    {
+        return false;
+    }
+    match fs::remove_file(dir.join(EPHEMERAL_OWNER)) {
         Ok(()) => (),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(_) => {
-            if fs::symlink_metadata(&lock).is_ok_and(|meta| meta.is_file()) {
-                if let Some(claim) = claim {
-                    let _ = open_ephemeral_lock(&owner, true).and_then(|mut file| {
-                        file.write_all(&claim)?;
-                        file.sync_all()
-                    });
-                }
-            }
-            return false;
-        }
+        Err(_) => return false,
     }
     fs::remove_dir(dir).is_ok()
 }
@@ -828,7 +811,7 @@ fn open_ephemeral_lock(path: &Path, create_new: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 
-fn verify_ephemeral_lock(dir: &Path, lock: &fs::File) -> io::Result<()> {
+fn verify_ephemeral_lock(dir: &Path, held: &fs::Metadata) -> io::Result<()> {
     let path = fs::symlink_metadata(dir.join(EPHEMERAL_LOCK))?;
     if !path.is_file() {
         return Err(io::Error::other("ephemeral lock must be a regular file"));
@@ -836,18 +819,23 @@ fn verify_ephemeral_lock(dir: &Path, lock: &fs::File) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let held = lock.metadata()?;
         if (path.dev(), path.ino()) != (held.dev(), held.ino()) {
             return Err(io::Error::other("ephemeral lock changed"));
         }
     }
     #[cfg(not(unix))]
-    let _ = lock;
+    let _ = held;
     Ok(())
 }
 
 fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>) -> bool {
-    if file.try_lock().is_err() || verify_ephemeral_lock(dir, &file).is_err() {
+    if file.try_lock().is_err() {
+        return false;
+    }
+    let Ok(held) = file.metadata() else {
+        return false;
+    };
+    if verify_ephemeral_lock(dir, &held).is_err() {
         return false;
     }
     if let Some(host) = local_host {
@@ -869,7 +857,7 @@ fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>
     remove_ephemeral_contents(dir);
     let _ = file.unlock();
     drop(file);
-    finish_ephemeral_removal(dir)
+    finish_ephemeral_removal(dir, &held)
 }
 
 /// Reap orphaned ephemeral directories under `ephemeral_root()`.
@@ -1422,9 +1410,10 @@ mod tests {
         let lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false).unwrap();
         lock.try_lock().unwrap();
         remove_ephemeral_contents(&path);
+        let held = lock.metadata().unwrap();
         drop(lock);
         assert!(EphemeralDir::attach(&path).is_err());
-        assert!(finish_ephemeral_removal(&path));
+        assert!(finish_ephemeral_removal(&path, &held));
     }
 
     #[test]
@@ -1473,8 +1462,9 @@ mod tests {
         lock.try_lock().unwrap();
         remove_ephemeral_contents(&path);
         fs::write(path.join(".nfs-residual"), b"").unwrap();
+        let held = lock.metadata().unwrap();
         drop(lock);
-        assert!(!finish_ephemeral_removal(&path));
+        assert!(!finish_ephemeral_removal(&path, &held));
         assert_eq!(
             fs::read_to_string(path.join(EPHEMERAL_OWNER)).unwrap(),
             "runner\n"
@@ -1483,6 +1473,38 @@ mod tests {
         assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "launcher"), 0);
         assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 1);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn failed_lease_unlink_leaves_the_wrapper_claim_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let lock = root.path().join(EPHEMERAL_LOCK);
+        fs::create_dir(&lock).unwrap();
+        let held = fs::metadata(&lock).unwrap();
+        let owner = root.path().join(EPHEMERAL_OWNER);
+        fs::write(&owner, b"runner\n").unwrap();
+
+        assert!(!finish_ephemeral_removal(root.path(), &held));
+        assert_eq!(fs::read(&owner).unwrap(), b"runner\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_leaves_a_replacement_lease_and_claim_intact() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("run");
+        fs::create_dir(&dir).unwrap();
+        let lock = dir.join(EPHEMERAL_LOCK);
+        let owner = dir.join(EPHEMERAL_OWNER);
+        fs::write(&lock, EPHEMERAL_DELEGATION).unwrap();
+        fs::write(&owner, b"runner\n").unwrap();
+        let held = fs::metadata(&lock).unwrap();
+        fs::rename(&lock, root.path().join("previous-lock")).unwrap();
+        fs::write(&lock, b"replacement").unwrap();
+
+        assert!(!finish_ephemeral_removal(&dir, &held));
+        assert_eq!(fs::read(&lock).unwrap(), b"replacement");
+        assert_eq!(fs::read(&owner).unwrap(), b"runner\n");
     }
 
     #[test]
