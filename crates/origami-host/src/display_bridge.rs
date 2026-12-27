@@ -206,6 +206,10 @@ impl ScreenSource for DisplayBridge {
         self.attached.viewer().takes_positions(head)
     }
 
+    fn supports_pointer_at(&self, head: u32) -> bool {
+        self.attached.viewer().refuses_position(head).is_none()
+    }
+
     fn send_input(&self, events: &[InputEvent]) -> Result<(), String> {
         for event in events {
             let InputEvent::PointerAt { head, .. } = event else {

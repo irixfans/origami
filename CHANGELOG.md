@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Fixes:
+- `origami input click`, `move` and `drag` put the pointer where you say on a
+  machine whose pointer Origami steers, such as a Tezro at the IRIX login screen.
+
 ## 0.13.3 - 2027-01-02
 
 **Before you update on Windows or Android, shut down your machines and power
