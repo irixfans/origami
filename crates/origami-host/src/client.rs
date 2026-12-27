@@ -165,16 +165,37 @@ fn probe_entry(id: &str, path: &Path) -> Option<SessionInfo> {
             if e.kind() == io::ErrorKind::ConnectionRefused
                 || e.raw_os_error() == Some(libc::ECONNREFUSED) =>
         {
-            // Only unlink the exact dead socket inode we probed.
-            let same_socket = before.is_some_and(|b| {
+            // Re-probe after a short pause and match ctime too so reused inodes are never unlinked.
+            let same_inode = |b: &std::fs::Metadata| {
                 b.file_type().is_socket()
                     && std::fs::symlink_metadata(path).is_ok_and(|cur| {
-                        cur.file_type().is_socket() && cur.dev() == b.dev() && cur.ino() == b.ino()
+                        cur.file_type().is_socket()
+                            && cur.dev() == b.dev()
+                            && cur.ino() == b.ino()
+                            && cur.ctime() == b.ctime()
+                            && cur.ctime_nsec() == b.ctime_nsec()
                     })
-            });
-            if same_socket {
-                let _ = std::fs::remove_file(path);
-                let _ = std::fs::remove_file(&link);
+            };
+            if before.as_ref().is_some_and(same_inode) {
+                thread::sleep(Duration::from_millis(50));
+                match Client::connect_unix(path, PROBE_TIMEOUT)
+                    .and_then(|mut client| client.call_data(&Request::Status {}))
+                {
+                    Ok(status) => return Some(SessionInfo::from_status(id, status)),
+                    Err(ClientError::Timeout) => {
+                        let dir = std::fs::read_link(&link).unwrap_or_default();
+                        return Some(SessionInfo::unanswered(id, &dir));
+                    }
+                    Err(ClientError::Io(e))
+                        if (e.kind() == io::ErrorKind::ConnectionRefused
+                            || e.raw_os_error() == Some(libc::ECONNREFUSED))
+                            && before.as_ref().is_some_and(same_inode) =>
+                    {
+                        let _ = std::fs::remove_file(path);
+                        let _ = std::fs::remove_file(&link);
+                    }
+                    Err(_) => (),
+                }
             }
             None
         }

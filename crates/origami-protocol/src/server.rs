@@ -550,19 +550,8 @@ impl Server {
                 Err(e) => return Err(e),
             }
         };
-        if std::fs::symlink_metadata(path).is_ok() {
-            let _ = std::fs::remove_file(&temp);
-            return Err(io::Error::new(
-                io::ErrorKind::AddrInUse,
-                "control socket already exists",
-            ));
-        }
-        if let Err(e) = std::fs::rename(&temp, path) {
-            let _ = std::fs::remove_file(&temp);
-            return Err(e);
-        }
-        let finish = (|| -> io::Result<_> {
-            let socket = std::fs::symlink_metadata(path)?;
+        let setup = (|| -> io::Result<_> {
+            let socket = std::fs::symlink_metadata(&temp)?;
             let (wake, wake_rx) = std::os::unix::net::UnixStream::pair()?;
             let shared = new_shared(handler);
             let sh = shared.clone();
@@ -607,17 +596,40 @@ impl Server {
                             .spawn(move || serve(Stream::Unix(stream), sh));
                     }
                 })?;
-            Ok(Server {
-                addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-                shared,
-                accept: Some(accept),
-                unix_path: Some((path.to_path_buf(), socket.dev(), socket.ino(), wake)),
-            })
+            Ok((socket, wake, shared, accept))
         })();
-        if finish.is_err() {
-            let _ = std::fs::remove_file(path);
+        let (socket, wake, shared, accept) = match setup {
+            Ok(parts) => parts,
+            Err(e) => {
+                let _ = std::fs::remove_file(&temp);
+                return Err(e);
+            }
+        };
+        let stop_accept = |shared: Arc<Shared>,
+                           mut wake: std::os::unix::net::UnixStream,
+                           accept: thread::JoinHandle<()>| {
+            shared.stop.store(true, Ordering::Release);
+            let _ = wake.write_all(&[1]);
+            let _ = accept.join();
+            let _ = std::fs::remove_file(&temp);
+        };
+        if std::fs::symlink_metadata(path).is_ok() {
+            stop_accept(shared, wake, accept);
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "control socket already exists",
+            ));
         }
-        finish
+        if let Err(e) = std::fs::rename(&temp, path) {
+            stop_accept(shared, wake, accept);
+            return Err(e);
+        }
+        Ok(Server {
+            addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+            shared,
+            accept: Some(accept),
+            unix_path: Some((path.to_path_buf(), socket.dev(), socket.ino(), wake)),
+        })
     }
 
     pub fn local_addr(&self) -> SocketAddr {

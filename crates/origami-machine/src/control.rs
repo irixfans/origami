@@ -409,9 +409,13 @@ pub fn remove_if_stale_socket(path: &Path) -> io::Result<bool> {
             path.display()
         ))),
         Ok(md) if socket_is_stale(path)? => {
-            // Only remove the exact inode probed; a racing bind may have replaced it.
-            let same = fs::symlink_metadata(path)
-                .is_ok_and(|cur| cur.dev() == md.dev() && cur.ino() == md.ino());
+            // Only remove the exact inode probed; a racing bind may have replaced or reused it.
+            let same = fs::symlink_metadata(path).is_ok_and(|cur| {
+                cur.dev() == md.dev()
+                    && cur.ino() == md.ino()
+                    && cur.ctime() == md.ctime()
+                    && cur.ctime_nsec() == md.ctime_nsec()
+            });
             if !same {
                 return Ok(false);
             }
