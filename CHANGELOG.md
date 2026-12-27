@@ -5,83 +5,60 @@
 Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
 rename or clone a machine from the apps.
 
-The Altix 330 and 350 are a new kind of machine for Origami: Itanium computers
-that run Linux instead of IRIX. Each has one processor, and Origami downloads
-their firmware for you. A ready-made Debian 7 disk starts to a login prompt on
-the console. Sign in as `root`; there is no password.
-
 Features:
-- Altix 330 and 350: new machines that run Linux, in all four apps. Choose the
-  ready-made Linux disk, your own image, or No disk, which starts at the EFI
-  shell. The 330 has no network. Both have Power off only, so shut Linux down
-  from its console first. On Android they need a device with enough free
-  memory, and Origami says if yours has too little.
+- Altix 330 and 350: new Itanium machines that run Linux, in all four apps.
+  Origami downloads their firmware; choose the ready-made Debian 7 disk (sign
+  in as `root`, no password), your own image, or (on desktop) No disk to start
+  at the EFI shell. The 330 has no network, and on Android the 350 also runs
+  offline. Both have Power off only, so shut Linux down from the console first.
 - New Machine: a searchable list of all machines, with engine and model under
-  Advanced. A ready-made disk shows the space it needs and how to sign in.
-- Offline: when the list of disks can't be fetched, New Machine offers Try
-  again.
-- Android: create more kinds of machine, from a ready-made disk or your own
+  Advanced. Ready-made disks show the space they need and how to sign in.
+- Android: create more kinds of machine from a ready-made disk or your own
   image, choose the engine, and add port forwards.
-- First start: on Linux and macOS, a new QEMU machine made from a ready-made
-  disk starts sooner, because the disk is checked once, as it is copied.
 - Linux app: Eject CD works from the menu.
 - Screens: a machine with several screens, such as an Onyx2 with two graphics
   pipes, shows them all. Choose one from the Monitors menu to open it in its own
   window. Android shows one at a time, with a button to switch.
 - Rename and clone: rename or clone a machine in all four apps, or with
-  `origami rename`. A clone gets its own disks, machine ID and Ethernet
-  address, and leaves out what two machines cannot share, such as port
-  forwards.
-- Memory: Linux, macOS and Windows now warn when the computer has too little
-  free memory for a machine, and ask before starting it.
+  `origami rename`. A clone gets its own disks, machine ID and Ethernet address.
+- Memory: Linux, macOS and Windows now warn when free memory is low and ask
+  before starting a machine.
 - Saving: Force quit can end a disk save that does not finish.
 - Shared folders: Linux machines get Linux mount commands instead of IRIX ones.
 - Developer tools: `origami presets`, `create` and `drive attach` accept
   `--qemu`, and `guest boot` and `debug status` work with Itanium machines.
 
 Changed:
-- Downloads: the apps include the Itanium emulator, which adds about 13 to
-  19 MB to each download (more for the universal macOS app). On Android it also
-  takes about 40 MB more once installed.
+- Downloads: the downloads include the Itanium emulator, adding about 13 to
+  19 MB to each archive (more for the universal macOS app) and about 40 MB
+  installed on Android.
 - Memory: a new Origin 3000 or Onyx 3000 starts with 512 MiB per node, and a
   new Origin 3900 with 1 GiB. Existing machines keep theirs.
-- Disks: Linux and Windows disks are named for what is on them, and messages
-  that apply to any machine no longer say IRIX.
 
 Fixes:
-- Upgrade: the warning that an upgrade can't be undone now appears before you
-  upgrade.
-- Android: Export works on a machine that needs an upgrade.
-- Shared disks: two machines using one disk image with `--overlay` can both
-  run. Where sharing would damage the other machine's saved changes, the start
-  is refused and says which file is involved.
+- Upgrade: the one-way upgrade warning now appears before you upgrade, and
+  Android Export works on a machine that needs an upgrade.
+- Shared disks: two machines sharing one disk image with `--overlay` can both
+  run; starts that would damage another machine's saved changes are refused.
 - CHD disks: copying a compressed disk into a machine brings its `.diff.chd`
-  saved changes. Android asks you to fold them in first.
+  saved changes (Android asks you to fold them in first).
 - Disk formats: `origami drive attach` and the apps refuse a qcow2 or CHD disk
-  whose name does not match its format. The guest saw the image file itself as
-  its disk.
-- iris disks: a run that wrote nothing to a raw disk no longer stops the machine
-  starting on QEMU or folding its disks.
+  whose file name hides its format.
+- iris disks: a run that wrote nothing to a raw disk no longer blocks QEMU
+  starts or disk folding.
 - Onyx4 with G2: New Machine and the list `create` prints leave out the Onyx4
-  with a G2 brick: IRIX 6.5.30 stops with a kernel fault as it starts. One you
-  have opens as before, and `create --product onyx4-g2` still makes one.
+  with a G2 brick, because IRIX 6.5.30 stops with a kernel fault as it starts.
+  Existing machines open as before, and `create --product onyx4-g2` still makes
+  one.
 - Moved folders: a machine whose folder was moved starts again.
-- Starting: listing machines while one was starting could make the start fail.
-- Removing: removing a machine while it is being changed is refused.
-- Stopping: `origami stop --force` and Force Quit no longer end an unrelated
-  program when a shared Linux home folder shows a machine running on another
-  computer.
-- Linux: a separate iris now ends when the Origami process running it dies, so
-  a second start can't write to the same disk.
-- Windows: when the guest changes resolution, the picture fills its window and
-  clicks land where you point. Machines with VPro V12 graphics do this as IRIX
-  starts its desktop.
-- Guest commands: killing `guest boot` or `guest exec` releases the console,
-  and a long boot says what it is waiting for.
-- Guest copy: `guest cp --via cdrom` waits for IRIX to mount the CD; copying
-  too soon could hang the machine or copy wrong data. `guest cp` also waits
-  longer for large files, says how to add a missing CD drive, and refuses a
-  file too large for the serial console.
+- Stopping: `origami stop --force` and Force Quit no longer kill unrelated
+  programs across a shared Linux home folder; on Linux, a separate iris exits
+  when its Origami runner dies.
+- Windows: when the guest changes resolution (such as VPro V12 starting the
+  IRIX desktop), the picture fills its window and clicks land where you point.
+- Guest CLI: killing `guest boot` or `guest exec` releases the console, and
+  `guest cp --via cdrom` waits for IRIX to mount the CD, scales its timeout for
+  large files, and refuses files too large for the serial console.
 
 ## 0.9.0 - 2026-12-26
 
