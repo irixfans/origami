@@ -81,7 +81,7 @@ public static class NewMachineDialog
         var retry = new Button { Content = Ui.T(OrigamiUiString.RetryMachineCatalogue), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(choose, "new.choose");
         AutomationProperties.SetAutomationId(all, "new.all");
-        AutomationProperties.SetHelpText(all, Ui.T(OrigamiUiString.BrowseMachineCatalogue));
+        AutomationProperties.SetHelpText(all, Ui.T(OrigamiUiString.SearchMachineCatalogue));
         AutomationProperties.SetAutomationId(catalogueHeading, "new.catalogue.heading");
         AutomationProperties.SetAutomationId(search, "new.search");
         AutomationProperties.SetAutomationId(back, "new.back");

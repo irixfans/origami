@@ -1027,13 +1027,10 @@
 "the download was cancelled"
 "the sign-in screen"
 "{bytes} bytes"
-"{media}, {} memory"
 "{os} {version}{with}"
 "{what} {} and the download folder has {} free"
 "{} ({file})"
 "{} MB"
-"{}, downloaded"
-"{}, {} download"
 "{}.{} GB"
 
 == origami-core/src/facade/rename.rs
@@ -1212,8 +1209,8 @@
 "Change CD"
 "Change ROM…"
 "Change disk…"
-"Change system disk"
 "Change module"
+"Change system disk"
 "Check again"
 "Check now"
 "Check thoroughly (also reads the downloaded discs)"
