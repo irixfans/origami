@@ -26,6 +26,11 @@ pub const ANDROID_CONFIGURATIONS: &[AndroidConfiguration] = &[
         configuration: "octane2.1",
         product: "octane2",
     },
+    AndroidConfiguration {
+        engine: "qemu",
+        configuration: "altix350.1",
+        product: "altix350",
+    },
 ];
 
 impl Starter {

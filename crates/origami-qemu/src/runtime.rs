@@ -5608,6 +5608,31 @@ mod tests {
     }
 
     #[test]
+    fn altix350_with_bcm570x_enables_user_networking_by_default() {
+        let machines = test_machines();
+        let mut build = preset(&machines, "onyx350").unwrap();
+        build.product = "altix350".into();
+        let file = machine(&build);
+        assert_eq!(file.network.mode, "user");
+        let args = arguments(
+            &machines,
+            Path::new("/machine"),
+            &file,
+            &build,
+            Display::None,
+        )
+        .unwrap();
+        assert_eq!(
+            args.windows(2).find(|pair| pair[0] == "-net").unwrap()[1],
+            "nic,model=bcm570x,netdev=net0"
+        );
+        assert!(
+            args.windows(2).find(|pair| pair[0] == "-netdev").unwrap()[1]
+                .starts_with("user,id=net0")
+        );
+    }
+
+    #[test]
     fn identity_mac_is_a_machine_property() {
         let machines = test_machines();
         let offer = &preset(&machines, "origin2000-8").unwrap();

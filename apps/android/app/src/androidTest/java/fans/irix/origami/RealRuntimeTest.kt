@@ -33,7 +33,7 @@ class RealRuntimeTest {
             data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
             try {
                 assertEquals(setOf("qemu", "iris"), core.engines().map { it.id }.toSet())
-                assertSupportedOfferings(core)
+                assertSupportedOfferings(core, context)
             } finally {
                 core.shutdown()
             }
@@ -55,7 +55,7 @@ class RealRuntimeTest {
         openAndroidCore(File(context.filesDir, "machines").absolutePath,
             context.applicationInfo.nativeLibraryDir, data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
             try {
-                assertSupportedOfferings(core)
+                assertSupportedOfferings(core, context)
             } finally {
                 core.shutdown()
             }
@@ -95,9 +95,13 @@ class RealRuntimeTest {
         return data to digest
     }
 
-    private fun assertSupportedOfferings(core: OrigamiCore) {
+    private fun assertSupportedOfferings(core: OrigamiCore, context: Context) {
         val offerings = core.catalogue().map { it.engine to it.product }.toSet()
-        assertEquals(setOf("iris" to "indy", "qemu" to "octane2"), offerings)
+        val expected = mutableSetOf("iris" to "indy", "qemu" to "octane2")
+        if (File(context.applicationInfo.nativeLibraryDir, "libqemu-system-ia64.so").isFile) {
+            expected.add("qemu" to "altix350")
+        }
+        assertEquals(expected, offerings)
     }
 
     private fun ByteArray.sha256(): String =

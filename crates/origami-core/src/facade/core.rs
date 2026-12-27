@@ -526,7 +526,10 @@ impl Core {
         for index in 0..self.inner.engines.len() {
             let id = self.inner.engines[index].info().id;
             let machines = self.inner.describe(index)?;
-            let listed = |o: &&origami_machine::Build| !vocabulary::get().unlisted(&o.product);
+            // New Machine offers Altix 350 with 1 CPU only while CLI keeps all multi-node sizes.
+            let listed = |o: &&origami_machine::Build| {
+                !vocabulary::get().unlisted(&o.product) && (o.product != "altix350" || o.cpus == 1)
+            };
             for o in machines.builds.iter().filter(listed) {
                 // An engine with no graphics records says so in its own data.
                 let declared = o.engine.get(&id).and_then(|data| data["display"].as_bool());

@@ -5999,3 +5999,48 @@ fn copying_a_chd_with_a_diff_does_not_silently_leave_changes_behind() {
         OperationState::Failed(ref err) if err.message.contains(".diff.chd")
     ));
 }
+
+#[test]
+fn new_machine_offers_single_cpu_altix350_only_and_enables_user_network() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        let one = machines
+            .builds
+            .iter()
+            .find(|b| b.product == "fake")
+            .unwrap()
+            .clone();
+        machines.builds.clear();
+        for cpus in [1u32, 2] {
+            let mut b = one.clone();
+            b.product = "altix350".into();
+            b.id = format!("altix350.{cpus}").parse().unwrap();
+            b.nodes = 1;
+            b.cpus = cpus;
+            b.cpus_per_node = vec![cpus];
+            machines.builds.push(b);
+        }
+    }));
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let offered: Vec<_> = core
+        .catalogue()
+        .unwrap()
+        .into_iter()
+        .map(|o| o.id)
+        .collect();
+    assert_eq!(offered, ["altix350.1"]);
+
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    assert_eq!(machine.settings().unwrap().network.mode, NetworkMode::User);
+}

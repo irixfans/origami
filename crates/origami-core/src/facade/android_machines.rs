@@ -409,4 +409,34 @@ mod tests {
             None
         );
     }
+
+    #[test]
+    fn altix350_android_allowlist_and_4696mib_phone_threshold() {
+        assert!(is_supported("qemu", "altix350.1"));
+        assert!(!is_supported("qemu", "altix350.2"));
+        assert!(is_supported_machine("qemu", "altix350"));
+
+        let four_gb = AndroidHostMemory {
+            total_bytes: 4 * GIB,
+            available_bytes: 3 * GIB,
+            low_memory: false,
+        };
+        assert!(
+            validate_create("qemu", "altix350.1", Some(four_gb), "Altix 350", 1, 2048).is_err()
+        );
+
+        let just_short = AndroidHostMemory {
+            total_bytes: 4695 * MIB,
+            available_bytes: 4695 * MIB,
+            low_memory: false,
+        };
+        assert!(!admit_memory(just_short, 1, 2048).allowed);
+
+        let six_gb = AndroidHostMemory {
+            total_bytes: 6 * GIB,
+            available_bytes: 2400 * MIB,
+            low_memory: false,
+        };
+        assert!(validate_create("qemu", "altix350.1", Some(six_gb), "Altix 350", 1, 2048).is_ok());
+    }
 }

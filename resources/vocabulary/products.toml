@@ -166,7 +166,6 @@ acpi-power-button = true
 [[product]]
 id = "altix350"
 name = "Altix 350"
-unlisted = true
 irix = false
 acpi-power-button = true
 
