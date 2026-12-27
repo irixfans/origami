@@ -1,11 +1,7 @@
 # origami-gtk
 
 The Linux app: GTK 4 and libadwaita in Rust. It links the engine and display
-protocol directly (no FFI) and follows `origami-app/ux/design`.
-
-Until the shared core lands, the engine and the display protocol are compiled
-in from `origami-core`; two files still come from the Slint testbed by `#[path]` (see `src/main.rs`).
-When the core facade publishes, those two modules become a dependency.
+protocol directly (no FFI) and follows the [design system](../../design/README.md).
 
 ## The picture
 
@@ -14,8 +10,6 @@ When the core facade publishes, those two modules become a dependency.
 | QEMU dma-buf direct | waits for display protocol v4 |
 | Vulkan import, GPU copy of the changed lines into dma-buf images, `GdkDmabufTexture` in a `GtkGraphicsOffload` | built; the GPU copy is waited for on a worker thread, never the UI thread |
 | Shared memory, changed lines copied, `GdkMemoryTexture` | built; used with `--no-import` and when the Vulkan device cannot export (lavapipe) |
-
-The GL route of the spike is gone.
 
 ## Running
 

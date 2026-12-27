@@ -1,6 +1,6 @@
 # origami-ffi
 
-What the native apps (Swift, C#, GTK) bind to. Two planes over `origami-core`'s
+What the native apps (Swift, C#, Kotlin) bind to. Two planes over `origami-core`'s
 facade (`crates/origami-core/src/facade/`):
 
 - **Control plane, UniFFI.** Machines, operations, events, console, input,
@@ -20,6 +20,7 @@ facade (`crates/origami-core/src/facade/`):
 |---|---|
 | `fake` | `FakeEngine` is the only engine; adds `fake_*` helpers to drive it. Bindings tests and app development use this. |
 | `qemu` (default) | `QemuEngine` (found by `Runtime::locate`, beside the executable). Ignored when `fake` is on. |
+| `iris` | iris machines too, hosted by an `origami` built with its `iris` feature. |
 | `render` (default) | `origami_view_*` draw through `origami-render` (wgpu, Vulkan on Linux and Windows, Metal on macOS). |
 
 `cargo build -p origami-ffi --features fake` gives `liborigami_ffi.{so,dylib}` /

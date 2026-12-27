@@ -27,8 +27,3 @@ for QEMU it starts the first machine and says whether the display is wired.
   command table, and the Origami identity (Indigo, chassis colours, granite,
   bezel, chrome cube).
 - `Sources/Selftest`: the headless self-test.
-
-Not done: New Machine, Console, CD change and settings editing wait for the
-core; the identity artwork (granite, cube) is placeholder until its design lands.
-Verified headless on an M2 Mac (see the pull request); a visible window, menus
-and real input are not.
