@@ -187,7 +187,8 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         session.reset_guest();
         machine.inner.stage_step();
         assert!(machine.view().note().is_none());
-        see("\r\nfs12:\\EFI\\BOOT> ", true);
+        see("\r\n\x1b[0m", false);
+        see("fs12:\\EFI\\BOOT> ", true);
         see("\r\nLoading Linux kernel...\r\n", false);
         assert_eq!(
             machine.stop(StopKind::Clean).unwrap().wait(Some(WAIT)),

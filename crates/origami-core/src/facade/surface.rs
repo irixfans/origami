@@ -170,9 +170,15 @@ impl Stage {
                 ..Stage::default()
             };
         }
-        if let Some((end, efi_shell)) = facts.altix_console {
-            self.altix_console_end = end;
-            self.efi_shell = efi_shell && end > self.altix_reset_end;
+        if let Some(console) = &facts.altix_console {
+            self.altix_console_end = console.next;
+            let first = console.next.saturating_sub(console.bytes.len() as u64);
+            let offset = self
+                .altix_reset_end
+                .saturating_sub(first)
+                .min(console.bytes.len() as u64);
+            self.efi_shell =
+                console_prompt(&console.bytes[offset as usize..]) == ConsolePrompt::EfiShell;
         } else {
             self.efi_shell = false;
         }
@@ -224,7 +230,7 @@ pub(crate) struct Facts {
     pub lit: bool,
     pub picture_active: bool,
     pub waiting: bool,
-    pub altix_console: Option<(u64, bool)>,
+    pub altix_console: Option<super::machine::ConsoleChunk>,
 }
 
 fn is_efi_fs_prompt(trimmed: &str) -> bool {
@@ -412,13 +418,13 @@ impl MachineInner {
             });
         let console = (lit || altix).then(|| {
             let (_, _, total) = self.console.status();
-            let prompt = console_prompt(&self.console.read(total.saturating_sub(256), 256).bytes);
-            (total, prompt)
+            self.console.read(total.saturating_sub(256), 256)
         });
-        let waiting = lit && console.is_some_and(|(_, prompt)| prompt != ConsolePrompt::None);
-        let altix_console = console
-            .filter(|_| altix)
-            .map(|(end, prompt)| (end, prompt == ConsolePrompt::EfiShell));
+        let waiting = lit
+            && console
+                .as_ref()
+                .is_some_and(|chunk| console_prompt(&chunk.bytes) != ConsolePrompt::None);
+        let altix_console = console.filter(|_| altix);
         Facts {
             up,
             running,
