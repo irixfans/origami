@@ -1178,6 +1178,12 @@ pub struct CreateArgs {
     /// Engine to create the machine for; omit for one that can build it
     #[arg(long, value_enum)]
     pub engine: Option<EngineChoice>,
+    /// Attach a developer QEMU device. Compatibility is not promised.
+    #[arg(long, requires = "qemu", value_name = "MODEL[,KEY=VALUE]...")]
+    pub qemu_device: Vec<origami_machine::model::DeveloperDevice>,
+    /// Use a developer Iris raster backend. Compatibility is not promised.
+    #[arg(long, requires = "engine", conflicts_with = "qemu", value_parser = ["wgpu"])]
+    pub iris_raster: Option<String>,
     #[command(flatten)]
     pub options: CreateOptions,
 }

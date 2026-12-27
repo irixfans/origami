@@ -561,7 +561,25 @@ fn describe(switches: &Switches) -> Result<(), String> {
                 let asked = command_arguments(&line);
                 let found = configuration(&configurations, &asked);
                 let whole = !asked["memory-per-node-mib"].is_null();
-                let answer = match switches.text("refuse").filter(|_| whole) {
+                if let Some(path) = switches.text("check-log").filter(|_| whole) {
+                    fs::write(path, asked.to_string()).map_err(|error| error.to_string())?;
+                }
+                let matches_pipe = |pipe: &Value, wanted: &str| {
+                    let field = |key| pipe[key].as_str().unwrap_or_default();
+                    format!("{}/{}/{}", field("slot"), field("family"), field("product")) == wanted
+                };
+                let pipe_refusal = switches
+                    .text("refuse-pipe")
+                    .filter(|wanted| {
+                        asked["graphics"].as_array().is_some_and(|pipes| {
+                            pipes.iter().any(|pipe| matches_pipe(pipe, wanted))
+                        })
+                    })
+                    .map(|wanted| format!("developer QEMU rejected graphics pipe {wanted}"));
+                let refusal = pipe_refusal
+                    .as_deref()
+                    .or_else(|| switches.text("refuse").filter(|_| whole));
+                let answer = match refusal {
                     Some(text) => json!({"problems": [problem(text)]}),
                     None if found.is_none() => json!({"problems": [problem("not in the fixture")]}),
                     None => json!({"problems": [], "configuration": found}),

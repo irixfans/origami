@@ -173,6 +173,75 @@ impl StoreSet {
 pub struct DeveloperOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qemu_catalogue: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qemu_devices: Vec<DeveloperDevice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iris_raster: Option<DeveloperIrisRaster>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeveloperDevice {
+    model: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    properties: BTreeMap<String, String>,
+}
+
+impl std::str::FromStr for DeveloperDevice {
+    type Err = String;
+
+    fn from_str(input: &str) -> std::result::Result<Self, Self::Err> {
+        let mut fields = input.split(',');
+        let model = fields.next().unwrap_or_default().to_owned();
+        let mut properties = BTreeMap::new();
+        for field in fields {
+            let (key, value) = field
+                .split_once('=')
+                .ok_or_else(|| format!("device property {field:?} must be KEY=VALUE"))?;
+            if properties
+                .insert(key.to_owned(), value.to_owned())
+                .is_some()
+            {
+                return Err(format!("duplicate device property {key:?}"));
+            }
+        }
+        let device = Self { model, properties };
+        device.argument()?;
+        Ok(device)
+    }
+}
+
+impl DeveloperDevice {
+    /// One -device operand, also checked when it came from a saved machine.
+    pub fn argument(&self) -> std::result::Result<String, String> {
+        let name = |text: &str| {
+            text.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        };
+        if !name(&self.model) {
+            return Err(format!("invalid QEMU device model {:?}", self.model));
+        }
+        let mut argument = self.model.clone();
+        for (key, value) in &self.properties {
+            if !name(key)
+                || key == "driver"
+                || value.contains(',')
+                || value.chars().any(char::is_control)
+            {
+                return Err(format!("invalid QEMU device property {key:?}"));
+            }
+            argument.push_str(&format!(",{key}={value}"));
+        }
+        Ok(argument)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeveloperIrisRaster {
+    Wgpu,
 }
 
 /// Which engine runs the machine, and the settings only that engine reads.
@@ -197,6 +266,14 @@ impl EngineChoice {
             .map(toml::Value::try_into)
             .transpose()
             .map_err(Into::into)
+    }
+
+    pub fn has_developer_options(&self) -> bool {
+        self.private.contains_key("developer")
+            || self
+                .others
+                .values()
+                .any(|settings| settings.contains_key("developer"))
     }
 
     pub fn qemu(extra_args: &[String]) -> Self {

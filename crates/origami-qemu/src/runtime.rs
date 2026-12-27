@@ -3000,6 +3000,9 @@ fn check_private_launch(
     once: &[String],
     allow_user_network: bool,
 ) -> Result<()> {
+    if file.engine.has_developer_options() {
+        return Err("private runner does not allow developer options".into());
+    }
     if !once.is_empty() || !file.engine.extra_args().is_empty() {
         return Err("private runner does not allow extra QEMU options".into());
     }

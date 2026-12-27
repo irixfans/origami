@@ -59,12 +59,16 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
     );
     assert!(!machine.exists());
 
+    let checked = root.join("checked.json");
     let mut command = support::origami(root);
     let output = command
         .env("ORIGAMI_FAKE", "schema-5")
         .env(
             "ORIGAMI_TEST_REFUSAL",
-            ",refuse=developer QEMU rejected this machine",
+            format!(
+                ",refuse-pipe=widget-10/kona/ir3,check-log={}",
+                checked.display()
+            ),
         )
         .args(args)
         .arg("--qemu")
@@ -73,8 +77,17 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
         .unwrap();
     assert!(!output.status.success(), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("developer QEMU rejected this machine"),
+        String::from_utf8_lossy(&output.stderr)
+            .contains("developer QEMU rejected graphics pipe widget-10/kona/ir3"),
         "{output:?}"
+    );
+    let request: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(checked).unwrap()).unwrap();
+    assert_eq!(request["machine"], "onyx350");
+    assert!(request["memory-per-node-mib"].is_u64());
+    assert_eq!(
+        request["graphics"],
+        serde_json::json!([{"slot": "widget-10", "family": "kona", "product": "ir3"}])
     );
     assert!(!machine.exists());
 
@@ -101,6 +114,67 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
         summary.contains("outside the shipped catalogue")
             && summary.contains("developer QEMU catalogue"),
         "{summary}"
+    );
+    let plain = support::origami(root)
+        .env("ORIGAMI_FAKE", "schema-5")
+        .args(["info", "-m", machine.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!plain.status.success(), "{plain:?}");
+    assert!(
+        String::from_utf8_lossy(&plain.stdout).contains("developer QEMU catalogue"),
+        "{plain:?}"
+    );
+}
+
+#[test]
+fn developer_qemu_devices_are_kept_and_rendered_as_device_arguments() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let runtime = support::fake_runtime(root);
+    let machine = root.join("developer");
+    let path = machine.to_str().unwrap();
+    let prom = support::synthetic_prom(root);
+    let qemu = runtime.to_str().unwrap();
+    ok(
+        root,
+        &[
+            "create",
+            path,
+            "--preset",
+            "octane-impact",
+            "--prom",
+            prom.to_str().unwrap(),
+            "--qemu",
+            qemu,
+            "--qemu-device",
+            "sgi-octane-pci-cage,slot=widget-13",
+            "--qemu-device",
+            "sgi-sonic-usp,bus=widget-13.0,addr=1",
+        ],
+    );
+    let args = support::origami(root)
+        .env("ORIGAMI_FAKE", "schema-5")
+        .args(["info", "-m", path, "--command", "--json", "--qemu", qemu])
+        .output()
+        .unwrap();
+    assert!(args.status.success(), "{args:?}");
+    let json: serde_json::Value = serde_json::from_slice(&args.stdout).unwrap();
+    let argv = json["args"].as_array().unwrap();
+    for name in [
+        "sgi-octane-pci-cage,slot=widget-13",
+        "sgi-sonic-usp,addr=1,bus=widget-13.0",
+    ] {
+        assert!(
+            argv.windows(2)
+                .any(|pair| pair[0] == "-device" && pair[1] == name),
+            "{json}"
+        );
+    }
+    let plain = ok(root, &["info", "-m", path]);
+    assert!(
+        plain.contains("developer QEMU device outside the shipped catalogue"),
+        "{plain}"
     );
 }
 

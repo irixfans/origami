@@ -37,5 +37,12 @@ pub fn arguments(machines: &Description, build: &Build, file: &MachineFile) -> R
             }
         }
     }
+    if let Some(developer) = file.engine.developer()? {
+        for device in developer.qemu_devices {
+            boards
+                .devices
+                .extend(["-device".into(), device.argument()?]);
+        }
+    }
     Ok(boards)
 }

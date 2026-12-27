@@ -1011,8 +1011,19 @@ fn command(
                 }
                 spec.developer = Some(origami_machine::model::DeveloperOptions {
                     qemu_catalogue: Some(dunce::canonicalize(qemu)?),
+                    qemu_devices: args.qemu_device.clone(),
+                    iris_raster: None,
                 });
                 Some(EngineChoice::Qemu)
+            } else if args.iris_raster.is_some() {
+                if args.engine != Some(EngineChoice::Iris) {
+                    return Err("--iris-raster requires --engine iris".into());
+                }
+                spec.developer = Some(origami_machine::model::DeveloperOptions {
+                    iris_raster: Some(origami_machine::model::DeveloperIrisRaster::Wgpu),
+                    ..Default::default()
+                });
+                args.engine
             } else {
                 args.engine
             };

@@ -131,6 +131,28 @@ origami create my-big --product origin3800 --nodes 32 --processors 4
 origami create my-fuel --product fuel --graphics v10
 ```
 
+### Developer QEMU and Iris options
+
+Use `origami create --qemu DIR` to query a developer QEMU build. Its advertised
+catalogue supplies the allowed option values. QEMU also checks the requested
+topology and parts when its machine-check command is available. Use the same
+build with `origami info --qemu DIR` and `origami run --qemu DIR` when its choices
+are outside the shipped catalogue.
+
+```sh
+origami create my-tvo --qemu ~/qemu/build --product onyx350 \
+  --graphics ir3 --graphics-slot widget-10 --graphics-setting display=dg5-2-tvo
+origami create my-octane --qemu ~/qemu/build --preset octane-impact \
+  --qemu-device sgi-octane-pci-cage,slot=widget-13 \
+  --qemu-device sgi-sonic-usp,bus=widget-13.0,addr=1
+```
+
+Each `--qemu-device MODEL[,KEY=VALUE]...` adds one QEMU device in the order given.
+QEMU checks these extra devices at startup. `--engine iris --iris-raster wgpu`
+requests the WGPU raster backend from Iris. Origami records the developer
+choices in `host.toml` and shows them in `origami info`. Open these machines
+from the command line. Developer options carry no compatibility promise.
+
 `--processors` gives the processors on each node board, or on every one of
 `--nodes` boards, which have the usual number without it. To choose the enclosures and cables too, see
 [Modules](#modules). What you leave out is the usual one for the product. A choice that does not exist is

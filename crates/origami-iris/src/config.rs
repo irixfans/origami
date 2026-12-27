@@ -334,10 +334,20 @@ pub(crate) fn render(
         true => &file.pipe[..],
         false => &[],
     };
+    let mut raster = file
+        .engine
+        .developer()?
+        .and_then(|options| options.iris_raster)
+        .map(|backend| match backend {
+            origami_machine::model::DeveloperIrisRaster::Wgpu => "wgpu",
+        });
     if let (Some(graphics), Some(entry)) = (&build.graphics, model.graphics(pipes)) {
         devices.push((format!("graphics/{}", graphics.slots[0].name), entry));
-        // The raster runs on the CPU threads: no host GPU needed.
-        config.insert("graphics".into(), table([("raster", "cpu".into())]).into());
+        // The raster runs on the CPU threads by default.
+        raster.get_or_insert("cpu");
+    }
+    if let Some(raster) = raster {
+        config.insert("graphics".into(), table([("raster", raster.into())]).into());
     }
     for (drive, image) in run.drives {
         let kind = if drive.kind == "cdrom" {
@@ -505,6 +515,21 @@ mod tests {
             assert_eq!(now, then);
         }
         assert_eq!(all.len(), expected.len());
+    }
+
+    #[test]
+    fn developer_iris_raster_is_rendered() {
+        let (build, mut file) = built("onyx2-deskside");
+        let options = origami_machine::model::DeveloperOptions {
+            iris_raster: Some(origami_machine::model::DeveloperIrisRaster::Wgpu),
+            ..Default::default()
+        };
+        file.engine
+            .private
+            .insert("developer".into(), toml::Value::try_from(options).unwrap());
+        let config: toml::Table =
+            toml::from_str(&text(&build, &file, &Host::default()).unwrap()).unwrap();
+        assert_eq!(config["graphics"]["raster"].as_str(), Some("wgpu"));
     }
 
     #[test]

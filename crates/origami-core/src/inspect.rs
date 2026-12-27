@@ -146,10 +146,21 @@ pub fn show(engine: &dyn Engine, dir: &Path) -> std::result::Result<Report, Inco
     collect(|report| {
         let file = read_machine(dir)?;
         if let Some(options) = file.engine.developer()? {
-            report.detail("developer configuration: may use options outside the shipped catalogue");
             if let Some(dir) = options.qemu_catalogue {
                 report.detail(format!("developer QEMU catalogue: {}", dir.display()));
+                report.detail("options from this catalogue may be outside the shipped catalogue");
             }
+            for device in options.qemu_devices {
+                report.detail(format!(
+                    "developer QEMU device outside the shipped catalogue: {}",
+                    device.argument()?
+                ));
+            }
+            if options.iris_raster.is_some() {
+                report.detail("developer Iris raster outside the shipped catalogue: wgpu");
+            }
+        } else if file.engine.has_developer_options() {
+            report.detail("developer configuration saved for another engine");
         }
         let machines = check(engine, dir, &file)?;
         let offer = &machines.build(&file.machine)?;

@@ -230,6 +230,7 @@ fn gui_refuses_a_developer_catalogue_before_opening_the_machine() {
     let mut file = origami_machine::read_machine(dir).unwrap();
     let developer = origami_machine::model::DeveloperOptions {
         qemu_catalogue: Some(dir.join("developer-qemu")),
+        ..Default::default()
     };
     file.engine.private.insert(
         "developer".into(),
