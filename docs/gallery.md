@@ -1,7 +1,7 @@
 # Gallery
 
-Every preset, booted from IRIX 6.5.30: the PROM menu and the 4Dwm desktop
-running `hinv` for the graphics machines, and `hinv -v` for the servers.
+Presets booted from IRIX 6.5.30: the PROM menu and the 4Dwm desktop running
+`hinv` for graphics machines, and `hinv -v` for Origin 3000 servers.
 
 ## Octane2 with VPro V12 (`octane2-vpro`)
 
