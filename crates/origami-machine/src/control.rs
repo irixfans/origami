@@ -709,13 +709,17 @@ fn remove_tree_best_effort(path: &Path) {
     }
 }
 
-/// Remove all entries in `dir` except `EPHEMERAL_LOCK` while holding the lock.
+fn is_ephemeral_metadata(name: &std::ffi::OsStr) -> bool {
+    name == EPHEMERAL_LOCK || name == EPHEMERAL_OWNER
+}
+
+/// Remove scratch contents while keeping the metadata needed to retry.
 fn remove_ephemeral_contents(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        if entry.file_name() == EPHEMERAL_LOCK {
+        if is_ephemeral_metadata(&entry.file_name()) {
             continue;
         }
         let path = entry.path();
@@ -731,17 +735,42 @@ fn remove_ephemeral_contents(dir: &Path) {
     }
 }
 
-/// Delete `ephemeral.lock` and the empty dir after closing the lock fd so NFS never silly-renames it.
+/// Delete cleanup metadata after closing the lock fd to avoid NFS silly-renames.
 fn finish_ephemeral_removal(dir: &Path) -> bool {
-    if let Ok(entries) = fs::read_dir(dir) {
-        if entries.flatten().any(|e| e.file_name() != EPHEMERAL_LOCK) {
-            return false;
-        }
+    let Ok(mut entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    if entries.any(|entry| !entry.is_ok_and(|e| is_ephemeral_metadata(&e.file_name()))) {
+        return false;
     }
-    match fs::remove_file(dir.join(EPHEMERAL_LOCK)) {
+    drop(entries);
+
+    let owner = dir.join(EPHEMERAL_OWNER);
+    let claim = match fs::read(&owner) {
+        Ok(claim) => {
+            if fs::remove_file(&owner).is_err() {
+                return false;
+            }
+            Some(claim)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return false,
+    };
+    let lock = dir.join(EPHEMERAL_LOCK);
+    match fs::remove_file(&lock) {
         Ok(()) => (),
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(_) => return false,
+        Err(_) => {
+            if fs::symlink_metadata(&lock).is_ok_and(|meta| meta.is_file()) {
+                if let Some(claim) = claim {
+                    let _ = open_ephemeral_lock(&owner, true).and_then(|mut file| {
+                        file.write_all(&claim)?;
+                        file.sync_all()
+                    });
+                }
+            }
+            return false;
+        }
     }
     fs::remove_dir(dir).is_ok()
 }
@@ -1425,6 +1454,34 @@ mod tests {
             0
         );
         assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, &runner_host), 1);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn residual_scratch_keeps_the_wrapper_claim_for_the_next_sweep() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut starter = EphemeralDir::create_marked_in(&eph_root, EPHEMERAL_DELEGATION).unwrap();
+        let path = starter.path.clone();
+        starter.disarm_cleanup();
+        drop(starter);
+        let mut runner = EphemeralDir::attach_on_host(&path, "runner").unwrap();
+        runner.disarm_cleanup();
+        drop(runner);
+
+        let lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false).unwrap();
+        lock.try_lock().unwrap();
+        remove_ephemeral_contents(&path);
+        fs::write(path.join(".nfs-residual"), b"").unwrap();
+        drop(lock);
+        assert!(!finish_ephemeral_removal(&path));
+        assert_eq!(
+            fs::read_to_string(path.join(EPHEMERAL_OWNER)).unwrap(),
+            "runner\n"
+        );
+
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "launcher"), 0);
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 1);
         assert!(!path.exists());
     }
 
