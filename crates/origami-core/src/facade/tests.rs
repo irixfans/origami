@@ -5452,10 +5452,7 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     use origami_machine::protected_media::BaseIdentity;
     use std::os::unix::fs::{symlink, PermissionsExt};
 
-    let root = tempfile::Builder::new()
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .unwrap();
+    let root = tempfile::tempdir().unwrap();
     let image = include_bytes!("../../tests/fixtures/private-disk.chd");
     let sha = origami_machine::sha256_hex(image);
     let cache = root.path().join("cache");
@@ -5493,10 +5490,17 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     };
 
     let library = root.path().join("library");
+    assert!(!super::disks::allows_private_ready_media(&library));
+    std::fs::create_dir(&library).unwrap();
+    std::fs::set_permissions(&library, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(super::disks::allows_private_ready_media(&library));
     assert_eq!(
         create(&library, "private").unwrap(),
         OperationState::Succeeded
+    );
+    assert_eq!(
+        std::fs::metadata(&library).unwrap().permissions().mode() & 0o777,
+        0o755
     );
     let machine = library.join("private");
     let drives = machine.join("drives");
@@ -5548,35 +5552,51 @@ fn desktop_ready_chd_reuses_only_a_verified_private_copy() {
     let shared = root.path().join("shared-library");
     std::fs::create_dir(&shared).unwrap();
     std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let alias_library = root.path().join("library-link");
+    symlink(&library, &alias_library).unwrap();
+    for (path, mode) in [(&shared, 0o775), (&alias_library, 0o755)] {
+        assert!(!super::disks::allows_private_ready_media(path));
+        assert_eq!(create(path, "fallback").unwrap(), OperationState::Succeeded);
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            mode
+        );
+        let machine = path.join("fallback");
+        let base = machine.join("drives/ready.chd");
+        assert!(BaseIdentity::read_managed(&machine, &base)
+            .unwrap()
+            .is_none());
+        assert!(BaseIdentity::read(&base).unwrap().matches(&base).unwrap());
+        assert!(!machine.join("drives/.origami-base-receipt.json").exists());
+    }
+
+    let read_only = root.path().join("read-only-library");
+    std::fs::create_dir(&read_only).unwrap();
+    std::fs::set_permissions(&read_only, std::fs::Permissions::from_mode(0o555)).unwrap();
+    assert!(!super::disks::allows_private_ready_media(&read_only));
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        assert!(matches!(
+            create(&read_only, "unwritable").unwrap(),
+            OperationState::Failed(_)
+        ));
+        assert!(!read_only.join("unwritable").exists());
+    }
     assert_eq!(
-        create(&shared, "shared").unwrap(),
-        OperationState::Succeeded
+        std::fs::metadata(&read_only).unwrap().permissions().mode() & 0o777,
+        0o555
     );
-    assert_eq!(
-        std::fs::metadata(&shared).unwrap().permissions().mode() & 0o777,
-        0o775
-    );
-    let shared_machine = shared.join("shared");
-    let shared_base = shared_machine.join("drives/ready.chd");
-    assert!(BaseIdentity::read_managed(&shared_machine, &shared_base)
-        .unwrap()
-        .is_none());
-    assert!(BaseIdentity::read(&shared_base)
-        .unwrap()
-        .matches(&shared_base)
-        .unwrap());
-    assert!(!shared_machine
-        .join("drives/.origami-base-receipt.json")
-        .exists());
 
     std::fs::write(&source, &damaged).unwrap();
-    let failed = create(&library, "damaged").unwrap();
-    assert!(
-        matches!(failed, OperationState::Failed(ref error)
-        if error.kind == ErrorKind::Invalid && error.message.contains("downloaded disk is damaged")),
-        "{failed:?}"
-    );
-    assert!(!library.join("damaged").exists());
+    for path in [&library, &shared] {
+        let failed = create(path, "damaged").unwrap();
+        assert!(
+            matches!(failed, OperationState::Failed(ref error)
+            if error.kind == ErrorKind::Invalid && error.message.contains("downloaded disk is damaged")),
+            "{failed:?}"
+        );
+        assert!(!path.join("damaged").exists());
+    }
     assert_eq!(std::fs::read(&source).unwrap(), damaged);
 }
 

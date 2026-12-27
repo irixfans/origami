@@ -454,24 +454,13 @@ pub(crate) fn chd_diff_refusal(path: &Path) -> String {
 pub(crate) fn allows_private_ready_media(library: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
 
-    let Some(anchor) = library.ancestors().find(|path| path.is_dir()) else {
-        return false;
-    };
-    let Ok(meta) = std::fs::symlink_metadata(anchor) else {
+    let Ok(meta) = std::fs::symlink_metadata(library) else {
         return false;
     };
     // SAFETY: geteuid has no preconditions.
     let uid = unsafe { libc::geteuid() };
-    if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o722 != 0o700 {
-        return false;
-    }
-    // An owned private ancestor already keeps this library out of shared access.
-    anchor.canonicalize().is_ok_and(|path| {
-        path.ancestors().any(|ancestor| {
-            std::fs::symlink_metadata(ancestor)
-                .is_ok_and(|meta| meta.is_dir() && meta.uid() == uid && meta.mode() & 0o077 == 0)
-        })
-    })
+    let mode = meta.mode();
+    meta.is_dir() && meta.uid() == uid && mode & 0o700 == 0o700 && mode & 0o022 == 0
 }
 
 #[cfg(unix)]
