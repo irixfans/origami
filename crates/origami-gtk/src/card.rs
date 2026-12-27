@@ -85,6 +85,29 @@ pub fn show(app: &Rc<App>, w: &Rc<Win>, entry: &Entry, error: Option<CoreError>)
             )
             .collect();
     }
+    if state == ShownState::NeedsUpgrade {
+        if let Some(warning) = &entry.upgrade_warning {
+            let row = gtk::Box::builder()
+                .spacing(8)
+                .halign(gtk::Align::Center)
+                .build();
+            row.set_widget_name("card.upgrade-warning");
+            let icon = gtk::Image::builder()
+                .icon_name("dialog-warning-symbolic")
+                .css_classes(["warning"])
+                .build();
+            let text = gtk::Label::builder()
+                .label(warning)
+                .wrap(true)
+                .justify(gtk::Justification::Center)
+                .max_width_chars(48)
+                .css_classes(["warning"])
+                .build();
+            row.append(&icon);
+            row.append(&text);
+            body.append(&row);
+        }
+    }
     let buttons = gtk::Box::builder()
         .spacing(8)
         .halign(gtk::Align::Center)

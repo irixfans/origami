@@ -17,6 +17,8 @@ pub struct Entry {
     pub error: Option<String>,
     /// Made by an older Origami: it opens as the upgrade dialog until upgraded.
     pub needs_upgrade: bool,
+    /// Shown before upgrading when older Origami releases cannot open the result.
+    pub upgrade_warning: Option<String>,
     /// What the system disk holds, such as `IRIX 6.5.30`, once read.
     pub system_disk: Option<String>,
     /// Install IRIX applies only to machines that run IRIX.
@@ -64,6 +66,7 @@ pub fn entries(core: &origami_core::facade::Core) -> Vec<Entry> {
             let mut e = read(Path::new(&m.key));
             e.name = m.name.clone();
             e.needs_upgrade = m.needs_upgrade;
+            e.upgrade_warning = m.upgrade_warning.clone();
             e.system_disk = m.system_disk.clone();
             e.runs_irix = m.runs_irix;
             e.cards = m.cards.clone();
@@ -115,6 +118,7 @@ pub fn read(dir: &Path) -> Entry {
                 art: crate::art::of(&m.product),
                 error: None,
                 needs_upgrade: false,
+                upgrade_warning: None,
                 system_disk: None,
                 runs_irix: names.runs_irix(&m.product),
                 cards: Vec::new(),
@@ -128,6 +132,7 @@ pub fn read(dir: &Path) -> Entry {
             art: None,
             error: Some(e.to_string()),
             needs_upgrade: false,
+            upgrade_warning: None,
             system_disk: None,
             runs_irix: true,
             cards: Vec::new(),

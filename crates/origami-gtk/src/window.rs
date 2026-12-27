@@ -2159,6 +2159,7 @@ fn card_action(kind: ActionKind) -> &'static str {
     match kind {
         ActionKind::OpenConsole => "win.view.console",
         ActionKind::PowerOff => "win.machine.stop",
+        ActionKind::ForceQuit => "win.machine.force-quit",
         ActionKind::Reconnect | ActionKind::TryAgain => "win.machine.start",
         ActionKind::Resume => "win.machine.resume",
         ActionKind::ShowInFolder => "win.card.show-folder",
@@ -2182,7 +2183,10 @@ fn card_buttons(actions: &[origami_core::facade::CardAction]) -> gtk::Box {
         if a.kind == ActionKind::Resume {
             b.set_widget_name("card.resume");
         }
-        if i == 0 {
+        if a.kind == ActionKind::ForceQuit {
+            b.add_css_class("destructive-action");
+            b.add_css_class("pill");
+        } else if i == 0 {
             b.add_css_class("suggested-action");
             b.add_css_class("pill");
         }
@@ -2604,8 +2608,14 @@ fn show_inventory(app: &Rc<App>, about: &glib::WeakRef<adw::AboutDialog>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{start_enabled, whole_secs};
+    use super::{card_action, start_enabled, whole_secs};
+    use origami_core::facade::ActionKind;
     use std::cell::Cell;
+
+    #[test]
+    fn card_action_maps_force_quit_to_win_action() {
+        assert_eq!(card_action(ActionKind::ForceQuit), "win.machine.force-quit");
+    }
 
     #[test]
     fn milliseconds_become_whole_seconds() {
