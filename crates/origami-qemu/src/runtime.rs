@@ -3846,6 +3846,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             });
             let args = arguments(
                 &machines,
@@ -4243,6 +4244,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             });
             let args = arguments(
                 &machines,
@@ -4293,6 +4295,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         };
         let wwn_of = |dir: &Path, id: Option<origami_machine::Identity>, target: u32| {
             let mut file = machine(&build);
@@ -4362,6 +4365,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             });
             let args = arguments(
                 &machines,
@@ -4536,6 +4540,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         };
         file.drive = vec![
             drive("a", "a.qcow2", false),
@@ -4835,6 +4840,7 @@ mod tests {
             product: Some("ST373453FC".into()),
             serial: Some("SW-0001".into()),
             vendor_specific: Some("REV,A".into()),
+            ready_login: None,
         });
         file.port.push(origami_machine::PortBinding {
             name: "plp0".into(),

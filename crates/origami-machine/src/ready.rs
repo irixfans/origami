@@ -3,7 +3,7 @@
 
 use crate::assets::{cache_dir, https_agent, manifest, validate_https_url};
 use crate::Result;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -31,25 +31,36 @@ pub struct Disk {
     pub login: Option<DiskLogin>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct DiskLogin {
     pub user: String,
     pub password: LoginPassword,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<LoginScreen>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoginPassword {
     None,
     Required,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoginScreen {
     Greeter,
     Console,
+}
+
+impl DiskLogin {
+    pub fn valid_account(&self) -> bool {
+        !self.user.is_empty()
+            && self
+                .user
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+    }
 }
 
 fn verified_login<'de, D: serde::Deserializer<'de>>(
@@ -74,15 +85,12 @@ fn verified_login<'de, D: serde::Deserializer<'de>>(
     Ok(serde_json::from_value::<Entry>(value)
         .ok()
         .and_then(|entry| {
-            let account = |c: u8| c.is_ascii_alphanumeric() || b"_.-".contains(&c);
-            (!entry.verified.trim().is_empty()
-                && !entry.user.is_empty()
-                && entry.user.bytes().all(account))
-            .then_some(DiskLogin {
+            let login = DiskLogin {
                 user: entry.user,
                 password: entry.password,
                 screen: entry.screen,
-            })
+            };
+            (!entry.verified.trim().is_empty() && login.valid_account()).then_some(login)
         }))
 }
 

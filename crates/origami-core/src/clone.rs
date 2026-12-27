@@ -1195,6 +1195,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         write_machine(&src, &file).unwrap();
 
@@ -1289,6 +1290,7 @@ mod tests {
             product: Some("ST39103LC".into()),
             serial: Some("LS123".into()),
             vendor_specific: Some("SGI-1".into()),
+            ready_login: None,
         });
         write_machine(&src, &file).unwrap();
 
@@ -1398,6 +1400,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         write_machine(&dir, &file).unwrap();
         dir

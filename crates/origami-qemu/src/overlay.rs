@@ -986,6 +986,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         let run = || {
             prepare(Path::new("/no/qemu-img"), dir.path(), &file, false, &|| {
@@ -1034,6 +1035,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         }];
         // The fake answers `backing` with what it last created from.
         prepare_ephemeral_with(&tool, scratch.path(), dir.path(), &file).unwrap();
@@ -1250,6 +1252,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         assert!(prepare(Path::new("/unused"), dir.path(), &file, true, &|| false).is_err());
     }
@@ -1311,6 +1314,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             },
             origami_machine::Drive {
                 name: "disk2".into(),
@@ -1324,6 +1328,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             },
             origami_machine::Drive {
                 name: "cdrom4".into(),
@@ -1337,6 +1342,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             },
         ];
         let tool = FakeTool(Default::default());

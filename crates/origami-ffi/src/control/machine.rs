@@ -1223,6 +1223,11 @@ impl OrigamiMachine {
         self.0.view().into()
     }
 
+    /// The system disk's published sign-in defaults. Reads the machine's files.
+    pub fn ready_login_hint(&self) -> Option<String> {
+        self.0.ready_login_hint()
+    }
+
     pub fn can_shut_down(&self) -> bool {
         self.0.can_shut_down()
     }

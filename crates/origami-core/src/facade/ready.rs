@@ -97,6 +97,13 @@ fn ready_label(d: &ready::Disk, cached: bool) -> String {
 
 fn login_hint(disk: &ready::Disk) -> Option<String> {
     let login = disk.login.as_ref()?;
+    format_login_hint(login)
+}
+
+fn format_login_hint(login: &ready::DiskLogin) -> Option<String> {
+    if !login.valid_account() {
+        return None;
+    }
     let screen = login.screen.map(|screen| match screen {
         ready::LoginScreen::Greeter => "the sign-in screen",
         ready::LoginScreen::Console => "the console",
@@ -257,13 +264,20 @@ impl ReadySpace {
 /// The cached file for `name`, downloading and checking it first when needed,
 /// with the catalogue checksum and a hold the caller keeps while copying. Both
 /// volumes must have room, and the disk must fit the offering before download.
+pub(crate) struct AcquiredDisk {
+    pub path: PathBuf,
+    _hold: ready::Lock,
+    pub sha256: String,
+    pub login: Option<ready::DiskLogin>,
+}
+
 pub(crate) fn acquire(
     name: &str,
     machine: (&str, &str),
     library: &std::path::Path,
     cache_dir: Option<&std::path::Path>,
     control: &Control,
-) -> CoreResult<(PathBuf, ready::Lock, String)> {
+) -> CoreResult<AcquiredDisk> {
     let cache = ready::Cache::selected(cache_dir).map_err(CoreError::machine)?;
     let disk = cache
         .cached_index()
@@ -310,7 +324,51 @@ pub(crate) fn acquire(
             "The downloaded disk is gone. Try again.",
         )
     })?;
-    Ok((path, held, disk.sha256))
+    Ok(AcquiredDisk {
+        path,
+        _hold: held,
+        sha256: disk.sha256,
+        login: disk.login,
+    })
+}
+
+pub(super) fn saved_login_hint(
+    dir: &Path,
+    #[cfg(unix)] cache_dir: Option<&Path>,
+) -> Option<String> {
+    let file = origami_machine::read_machine(dir).ok()?;
+    let drive = file.system_drive()?;
+    if drive.image.is_empty() {
+        return None;
+    }
+    let image = origami_machine::resolve(dir, &drive.image);
+    let meta = std::fs::metadata(&image).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    if let Some(login) = &drive.ready_login {
+        return format_login_hint(login);
+    }
+    #[cfg(unix)]
+    {
+        let identity =
+            origami_machine::protected_media::BaseIdentity::read_managed(dir, &image).ok()??;
+        let catalog = ready::Cache::selected(cache_dir)
+            .ok()?
+            .cached_index()
+            .ok()?;
+        let mut matches = catalog
+            .iter()
+            .filter(|disk| disk.sha256 == identity.sha256());
+        let first = matches.next()?;
+        let login = first.login.as_ref()?;
+        if first.size == meta.len()
+            && matches.all(|disk| disk.size == first.size && disk.login.as_ref() == Some(login))
+        {
+            return format_login_hint(login);
+        }
+    }
+    None
 }
 
 fn compatible_disks(

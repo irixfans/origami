@@ -47,6 +47,8 @@ pub enum Change {
     },
     RemoveShare(String),
     AttachDrive(DriveRequest),
+    #[serde(skip)]
+    AttachReadyDrive(DriveRequest, origami_machine::ready::DiskLogin),
     DetachDrive(String),
     /// Write a disk with what the guest wrote outside its image to a new image
     /// that every engine reads, and use that.
@@ -87,7 +89,9 @@ impl Change {
                 "changing its network"
             }
             Self::AddShare { .. } | Self::RemoveShare(_) => "changing its shares",
-            Self::AttachDrive(_) | Self::CreateDisk { .. } => "changing drives",
+            Self::AttachDrive(_) | Self::AttachReadyDrive(..) | Self::CreateDisk { .. } => {
+                "changing drives"
+            }
             Self::DetachDrive(_) => "detaching a drive",
             Self::FoldDrive(_) => "folding a drive",
             Self::SetProcessor { .. } => "changing its processor",
@@ -407,7 +411,11 @@ impl Staged<'_> {
                 self.dirty = true;
                 Ok(())
             }
-            Change::AttachDrive(request) => {
+            Change::AttachDrive(request) | Change::AttachReadyDrive(request, _) => {
+                let ready_login = match change {
+                    Change::AttachReadyDrive(_, login) => Some(login.clone()),
+                    _ => None,
+                };
                 let path = dunce::canonicalize(&request.file).map_err(|error| {
                     format!("cannot open image {}: {error}", request.file.display())
                 })?;
@@ -442,6 +450,7 @@ impl Staged<'_> {
                     product: request.product.clone(),
                     serial: request.serial.clone(),
                     vendor_specific: request.vendor_specific.clone(),
+                    ready_login,
                 };
                 // The machine's own drive, which came here without its image.
                 let waiting = self.file.drive.iter_mut().find(|old| {
@@ -978,6 +987,7 @@ impl Staged<'_> {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         self.report.result(format!("created {}", path.display()));
         self.dirty = true;

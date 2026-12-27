@@ -25,6 +25,7 @@ fn drive(bus: u32, target: u32) -> Drive {
         product: None,
         serial: Some("S1".into()),
         vendor_specific: None,
+        ready_login: None,
     }
 }
 

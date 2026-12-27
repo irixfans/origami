@@ -296,6 +296,7 @@ fn repairing_missing_chd_retains_iris_guest_writes_and_rejects_a_different_base(
         product: None,
         serial: None,
         vendor_specific: None,
+        ready_login: None,
     });
     origami_machine::write_machine(dir, &file).unwrap();
     let overlay = dir
@@ -388,6 +389,7 @@ fn repairing_a_disk_with_saved_raw_writes_is_refused_and_changes_nothing() {
         product: None,
         serial: None,
         vendor_specific: None,
+        ready_login: None,
     });
     origami_machine::write_machine(dir, &file).unwrap();
     let before = std::fs::read(dir.join("machine.toml")).unwrap();

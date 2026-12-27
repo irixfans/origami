@@ -509,7 +509,6 @@ pub(crate) fn copy_disk_into(src: &Path, dir: &Path, control: &Control) -> CoreR
         control,
         #[cfg(unix)]
         Receipt::None,
-        #[cfg(unix)]
         None,
     )
 }
@@ -534,20 +533,28 @@ pub(crate) fn copy_private_disk(
     copy_into_inner(src, dir, control, receipt, expected_sha256).map(|copied| copied.path)
 }
 
-#[cfg(unix)]
-pub(crate) fn copy_ready_chd(
+pub(crate) fn copy_ready_disk(
     src: &Path,
     dir: &Path,
     control: &Control,
     expected_sha256: &str,
-    private_media: bool,
+    #[cfg(unix)] private_media: bool,
 ) -> CoreResult<PathBuf> {
+    #[cfg(unix)]
     let receipt = if private_media {
         Receipt::Optional
     } else {
         Receipt::None
     };
-    copy_into_inner(src, dir, control, receipt, Some(expected_sha256)).map(|copied| copied.path)
+    copy_into_inner(
+        src,
+        dir,
+        control,
+        #[cfg(unix)]
+        receipt,
+        Some(expected_sha256),
+    )
+    .map(|copied| copied.path)
 }
 
 fn open_dest(path: &Path, managed: bool) -> CoreResult<std::fs::File> {
@@ -567,7 +574,7 @@ fn copy_into_inner(
     dir: &Path,
     control: &Control,
     #[cfg(unix)] receipt: Receipt,
-    #[cfg(unix)] expected_sha256: Option<&str>,
+    expected_sha256: Option<&str>,
 ) -> CoreResult<CopiedDisk> {
     #[cfg(unix)]
     let managed = !matches!(receipt, Receipt::None);
@@ -579,7 +586,7 @@ fn copy_into_inner(
     } else {
         None
     };
-    if managed && diff_src.is_some() {
+    if (managed || expected_sha256.is_some()) && diff_src.is_some() {
         return Err(CoreError::new(
             ErrorKind::Unsupported,
             chd_diff_refusal(src),
@@ -618,9 +625,8 @@ fn copy_into_inner(
     }
     let from = std::fs::File::open(src)?;
     let mut to = open_dest(&dest, managed)?;
-    #[cfg(unix)]
-    let mut digest = (managed || expected_sha256.is_some())
-        .then(origami_machine::protected_media::ImportDigest::new);
+    let mut digest =
+        (managed || expected_sha256.is_some()).then(origami_machine::ImportDigest::new);
     let mut copied_diff = None;
     let result = copy_file(
         from,
@@ -629,11 +635,9 @@ fn copy_into_inner(
         0,
         total,
         control,
-        #[cfg(unix)]
         digest.as_mut(),
     )
     .and_then(|()| {
-        #[cfg(unix)]
         if let Some(digest) = digest {
             if expected_sha256.is_some_and(|expected| !digest.matches_sha256(expected)) {
                 return Err(CoreError::new(
@@ -641,6 +645,7 @@ fn copy_into_inner(
                     "The downloaded disk is damaged. Remove it in Preferences under Storage, then try again.",
                 ));
             }
+            #[cfg(unix)]
             match receipt {
                 Receipt::None => {}
                 Receipt::Required => digest.finish(dir, &dest, &to).map_err(CoreError::machine)?,
@@ -660,7 +665,6 @@ fn copy_into_inner(
                 src_bytes,
                 total,
                 control,
-                #[cfg(unix)]
                 None,
             )?;
         }
@@ -685,7 +689,7 @@ fn copy_file(
     offset: u64,
     grand_total: u64,
     control: &Control,
-    #[cfg(unix)] mut digest: Option<&mut origami_machine::protected_media::ImportDigest>,
+    mut digest: Option<&mut origami_machine::ImportDigest>,
 ) -> CoreResult<()> {
     let full = |e: &std::io::Error| e.kind() == std::io::ErrorKind::StorageFull;
     let mut buf = vec![0u8; 4 << 20];
@@ -711,7 +715,6 @@ fn copy_file(
                 e.into()
             }
         })?;
-        #[cfg(unix)]
         if let Some(digest) = digest.as_deref_mut() {
             digest.update(&buf[..n]);
         }

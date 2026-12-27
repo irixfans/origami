@@ -133,6 +133,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         }
     }
 

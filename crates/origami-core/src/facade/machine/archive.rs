@@ -491,6 +491,7 @@ mod tests {
             product: Some("ST39103LC".into()),
             serial: Some("LS123".into()),
             vendor_specific: Some("SGI-1".into()),
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
 
@@ -697,6 +698,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         file.drive.push(origami_machine::Drive {
             name: "CD".into(),
@@ -710,6 +712,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
         // iris and QEMU take the later of their two copies of an O2's clock RAM.
@@ -793,6 +796,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
         let folder = source
@@ -868,6 +872,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
         let folder = source
@@ -952,6 +957,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
         let record = "state/disks/disk-1.raw.base";
@@ -1041,6 +1047,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(source, &file).unwrap();
         let exported = root.path().join("staged/Indy");
@@ -1085,6 +1092,7 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                ready_login: None,
             });
         }
         origami_machine::write_machine(source, &file).unwrap();
@@ -1354,6 +1362,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         });
         origami_machine::write_machine(&exported, &machine_file).unwrap();
         let run = second.import_snapshot(&exported, "External").unwrap();

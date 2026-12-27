@@ -1067,6 +1067,7 @@ mod tests {
                         product: None,
                         serial: None,
                         vendor_specific: None,
+                        ready_login: None,
                     });
                 }
                 accepted(build, &file)
@@ -1234,6 +1235,7 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
+            ready_login: None,
         };
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();

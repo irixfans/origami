@@ -121,6 +121,7 @@ fn qemu_overlay_survives_missing_chd_repair() {
         product: None,
         serial: None,
         vendor_specific: None,
+        ready_login: None,
     });
     origami_machine::write_machine(dir, &file).unwrap();
     let folder = dir

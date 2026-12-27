@@ -160,6 +160,36 @@ impl Identity {
     }
 }
 
+/// Hashes bytes successfully written by the import copy.
+pub struct ImportDigest(pub(crate) Sha256);
+
+impl ImportDigest {
+    pub fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn matches_sha256(&self, expected: &str) -> bool {
+        let actual: String = self
+            .0
+            .clone()
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        actual == expected
+    }
+}
+
+impl Default for ImportDigest {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data)
         .iter()
@@ -413,6 +443,9 @@ pub struct Drive {
     pub serial: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_specific: Option<String>,
+    /// Verified catalogue defaults for this backing image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_login: Option<ready::DiskLogin>,
 }
 
 /// `arg` quoted so a shell reads it back as one word.
