@@ -242,4 +242,18 @@ mod tests {
         }
         validate_https_url("https://origami-dist.irix.fans/prom/test.bin").unwrap();
     }
+
+    #[test]
+    fn manifest_lists_snprom_download() {
+        let manifest = manifest().unwrap();
+        let prom = manifest.get("snprom").unwrap();
+        assert_eq!(prom.version, "10.54");
+        assert_eq!(prom.path, "prom/snprom-10.54.bin");
+        assert_eq!(prom.size, 6_291_456);
+        assert_eq!(
+            prom.sha256,
+            "51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617"
+        );
+        validate_https_url(&format!("{}{}", manifest.base_url, prom.path)).unwrap();
+    }
 }

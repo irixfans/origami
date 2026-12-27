@@ -35,3 +35,10 @@ version = "6.156"
 path = "prom/io6prom-6.156.img"
 size = 365328
 sha256 = "024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9"
+
+[[proms]]
+kind = "snprom"
+version = "10.54"
+path = "prom/snprom-10.54.bin"
+size = 6291456
+sha256 = "51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617"

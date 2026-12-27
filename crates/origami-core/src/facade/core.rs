@@ -1843,3 +1843,69 @@ mod default_offering_tests {
         assert_eq!(default_offering([]), None);
     }
 }
+
+#[cfg(test)]
+mod firmware_source_tests {
+    use super::{firmware_source, FirmwareSource};
+    use crate::facade::{HostProfile, Platform};
+    use serde_json::json;
+
+    #[test]
+    fn ia64_snprom_machines_report_downloaded_firmware_on_desktop_and_android() {
+        let processor = json!({
+            "id": "madison-1600-3m", "default": true, "cpu-type": "MADISON",
+            "cpus-per-node": [2], "clock-hz": 1_600_000_000u64, "cache-mib": 3,
+            "memory": {"accepted-mib": [2048], "default-mib": 2048},
+        });
+        let products = [
+            ("altix330", vec![1]),
+            ("altix350", vec![1]),
+            ("prism", vec![2, 2]),
+        ];
+        let machines: Vec<_> = products
+            .iter()
+            .map(|(name, _)| {
+                json!({
+                    "name": name, "target": "ia64", "processors": [&processor],
+                    "sizes": [], "usb-input": false, "hostid-source": "",
+                })
+            })
+            .collect();
+        let configurations: Vec<_> = products
+            .iter()
+            .map(|(name, population)| {
+                json!({
+                    "machine": name, "processor": "madison-1600-3m", "population": population,
+                    "firmware": [{
+                        "name": "boot-prom", "kind": "snprom", "required": true, "size": 6_291_456
+                    }],
+                })
+            })
+            .collect();
+        let reply = json!({"machines": machines, "configurations": configurations});
+        let described = origami_machine::Description::read("qemu", reply).unwrap();
+        let profiles = [
+            HostProfile::desktop(),
+            HostProfile::for_platform(Platform::Macos),
+            HostProfile::for_platform(Platform::Windows),
+            HostProfile::android(),
+        ];
+        assert_eq!(described.builds.len(), products.len());
+        for build in &described.builds {
+            assert!(
+                crate::create::undownloadable(&build.firmware).is_empty(),
+                "{}",
+                build.product
+            );
+            for profile in profiles {
+                assert_eq!(
+                    firmware_source(&profile, "qemu", build),
+                    FirmwareSource::Downloaded,
+                    "{} on {:?}",
+                    build.product,
+                    profile.platform
+                );
+            }
+        }
+    }
+}
