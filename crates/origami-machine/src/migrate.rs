@@ -28,6 +28,29 @@ pub fn format(text: &str) -> Option<i64> {
         .as_integer()
 }
 
+/// Whether upgrading `dir` renames files under `state/` so older Origami
+/// releases cannot open it afterwards.
+pub fn is_one_way(dir: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(dir.join("machine.toml")) else {
+        return false;
+    };
+    let Some(old) = format(&text).filter(|old| (1..i64::from(crate::MACHINE_FORMAT)).contains(old))
+    else {
+        return false;
+    };
+    let Ok(mut table) = toml::from_str::<toml::Table>(&text) else {
+        return false;
+    };
+    if old < i64::from(crate::FORMAT_WITH_QEMU_TABLE) {
+        if let Some(machine) = table.get_mut("machine").and_then(toml::Value::as_table_mut) {
+            machine.remove("graphics");
+        }
+    }
+    old_machine(&table)
+        .ok()
+        .is_some_and(|machine| machine.renames_files())
+}
+
 /// Bring the stopped machine in `dir` to the current format, reading PROMs
 /// from `prom` and `io_prom` or verified downloads where the upgrade needs
 /// them. Returns what changes for the guest, or None for a machine that is
@@ -1137,6 +1160,45 @@ mod tests {
             let file = crate::read_machine(dir).unwrap();
             assert_eq!(file.port[0].name, "l1_node40");
             assert_eq!(file.machine.nodes.len(), nodes);
+        }
+    }
+
+    #[test]
+    fn is_one_way_matches_whether_upgrade_renames_state_files() {
+        for (toml, expected) in [
+            (
+                "format = 5\n[machine]\nmodel = \"origin200\"\ntopology = \"origin200-gigachannel\"\n\
+                 nodes = 1\ncpus_per_node = 1\nmemory_per_node = \"256MiB\"\n[engine]\nid = \"qemu\"\n",
+                true,
+            ),
+            (
+                "format = 5\n[machine]\nmodel = \"origin3900\"\ntopology = \"origin3900-12cx\"\n\
+                 nodes = 48\ncpus_per_node = 4\nmemory_per_node = \"2048MiB\"\n\
+                 [engine]\nid = \"qemu\"\n",
+                true,
+            ),
+            (
+                "format = 4\n[machine]\nmodel = \"origin200\"\ntopology = \"origin200\"\n\
+                 nodes = 1\ncpus_per_node = 1\nmemory_per_node = \"256MiB\"\n\
+                 [identity]\nmac = \"08:00:69:12:34:56\"\nemu-id = 7\n[network]\nmode = \"user\"\n",
+                false,
+            ),
+            (
+                "format = 4\n[machine]\nmodel = \"octane2\"\nnodes = 1\ncpus_per_node = 1\n\
+                 memory_per_node = \"256MiB\"\n[identity]\nmac = \"08:00:69:12:34:56\"\nemu-id = 7\n\
+                 [network]\nmode = \"user\"\n",
+                false,
+            ),
+            (
+                "format = 6\n[machine]\nproduct = \"origin200\"\n\
+                 [[machine.nodes]]\ncpus = 1\n[identity]\nmac = \"08:00:69:12:34:56\"\nemu-id = 7\n\
+                 [network]\nmode = \"user\"\n[engine]\nid = \"qemu\"\n",
+                false,
+            ),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            fs::write(root.path().join("machine.toml"), toml).unwrap();
+            assert_eq!(is_one_way(root.path()), expected, "{toml}");
         }
     }
 }
