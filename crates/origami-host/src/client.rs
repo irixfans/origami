@@ -150,8 +150,9 @@ fn at_once<T: Send, R: Send>(items: Vec<T>, probe: impl Fn(T) -> Option<R> + Syn
 #[cfg(unix)]
 fn probe_entry(id: &str, path: &Path) -> Option<SessionInfo> {
     use origami_protocol::ClientError;
-    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
     let link = origami_machine::control::runtime_link(path);
+    let before = std::fs::symlink_metadata(path).ok();
     let status = Client::connect_unix(path, PROBE_TIMEOUT)
         .and_then(|mut client| client.call_data(&Request::Status {}));
     match status {
@@ -161,13 +162,17 @@ fn probe_entry(id: &str, path: &Path) -> Option<SessionInfo> {
             Some(SessionInfo::unanswered(id, &dir))
         }
         Err(ClientError::Io(e))
-            if matches!(
-                e.kind(),
-                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-            ) || e.raw_os_error() == Some(libc::ECONNREFUSED) =>
+            if e.kind() == io::ErrorKind::ConnectionRefused
+                || e.raw_os_error() == Some(libc::ECONNREFUSED) =>
         {
-            // Only unlink sockets so an unrelated file is never deleted.
-            if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
+            // Only unlink the exact dead socket inode we probed.
+            let same_socket = before.is_some_and(|b| {
+                b.file_type().is_socket()
+                    && std::fs::symlink_metadata(path).is_ok_and(|cur| {
+                        cur.file_type().is_socket() && cur.dev() == b.dev() && cur.ino() == b.ino()
+                    })
+            });
+            if same_socket {
                 let _ = std::fs::remove_file(path);
                 let _ = std::fs::remove_file(&link);
             }
@@ -1436,5 +1441,58 @@ mod slow_runner_tests {
             assert!(running(machine(record).path()).unwrap().is_none());
             assert!(started.elapsed() < Duration::from_secs(1));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn listing_while_binding_never_deletes_a_starting_socket() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        struct FastRunner;
+        impl Handler for FastRunner {
+            fn engine(&self) -> String {
+                "test".into()
+            }
+            fn handle(&self, _: &Conn, _: Request) -> Outcome {
+                Outcome::Reply(Reply::ok())
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let machine_dir = root.path().join("m");
+        std::fs::create_dir_all(machine_dir.join("state")).unwrap();
+        let socket = root.path().join("abcdef012345.sock");
+        let link = origami_machine::control::runtime_link(&socket);
+        std::os::unix::fs::symlink(&machine_dir, &link).unwrap();
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_lister = stop.clone();
+        let list_root = root.path().to_path_buf();
+        let lister = thread::spawn(move || {
+            while !stop_lister.load(Ordering::Relaxed) {
+                let _ = list_sessions_in(&list_root);
+            }
+        });
+
+        for _ in 0..80 {
+            let mut server = Server::bind_unix(&socket, Arc::new(FastRunner)).unwrap();
+            assert!(
+                socket.exists(),
+                "listing removed freshly bound control socket"
+            );
+            let mut client = origami_protocol::Client::connect_unix(&socket, PROBE_TIMEOUT)
+                .expect("freshly renamed socket must accept connections immediately");
+            drop(client.call_data(&Request::Ping {}));
+            server.shutdown();
+        }
+        stop.store(true, Ordering::Relaxed);
+        lister.join().unwrap();
+        let leftovers: Vec<_> = std::fs::read_dir(root.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with('.'))
+            .collect();
+        assert!(leftovers.is_empty(), "leftover temp sockets: {leftovers:?}");
     }
 }

@@ -526,57 +526,98 @@ impl Server {
                 "socket directory must be private and owned by this user",
             ));
         }
-        let listener = std::os::unix::net::UnixListener::bind(path)?;
-        let socket = std::fs::symlink_metadata(path)?;
-        let (wake, wake_rx) = std::os::unix::net::UnixStream::pair()?;
-        let shared = new_shared(handler);
-        let sh = shared.clone();
-        let accept = thread::Builder::new()
-            .name("control-accept".into())
-            .spawn(move || {
-                use std::os::fd::AsRawFd;
-                let mut fds = [
-                    libc::pollfd {
-                        fd: listener.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                    libc::pollfd {
-                        fd: wake_rx.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                ];
-                loop {
-                    // SAFETY: both descriptors and the poll array remain live here.
-                    let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
-                    if sh.stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    if n < 0 {
-                        if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+        if std::fs::symlink_metadata(path).is_ok() {
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "control socket already exists",
+            ));
+        }
+        // Bind and listen on a non-.sock name first so concurrent listers never see ECONNREFUSED.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let (temp, listener) = loop {
+            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+            let candidate = dir.join(format!(".b{:x}-{seq:x}", std::process::id()));
+            let candidate = if candidate.as_os_str().len() <= path.as_os_str().len()
+                || candidate.as_os_str().len() <= 100
+            {
+                candidate
+            } else {
+                dir.join(format!(".{seq:x}"))
+            };
+            match std::os::unix::net::UnixListener::bind(&candidate) {
+                Ok(listener) => break (candidate, listener),
+                Err(e) if e.kind() == io::ErrorKind::AddrInUse => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        if std::fs::symlink_metadata(path).is_ok() {
+            let _ = std::fs::remove_file(&temp);
+            return Err(io::Error::new(
+                io::ErrorKind::AddrInUse,
+                "control socket already exists",
+            ));
+        }
+        if let Err(e) = std::fs::rename(&temp, path) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(e);
+        }
+        let finish = (|| -> io::Result<_> {
+            let socket = std::fs::symlink_metadata(path)?;
+            let (wake, wake_rx) = std::os::unix::net::UnixStream::pair()?;
+            let shared = new_shared(handler);
+            let sh = shared.clone();
+            let accept = thread::Builder::new()
+                .name("control-accept".into())
+                .spawn(move || {
+                    use std::os::fd::AsRawFd;
+                    let mut fds = [
+                        libc::pollfd {
+                            fd: listener.as_raw_fd(),
+                            events: libc::POLLIN,
+                            revents: 0,
+                        },
+                        libc::pollfd {
+                            fd: wake_rx.as_raw_fd(),
+                            events: libc::POLLIN,
+                            revents: 0,
+                        },
+                    ];
+                    loop {
+                        // SAFETY: both descriptors and the poll array remain live here.
+                        let n =
+                            unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, -1) };
+                        if sh.stop.load(Ordering::Acquire) {
+                            break;
+                        }
+                        if n < 0 {
+                            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                                continue;
+                            }
+                            break;
+                        }
+                        if fds[0].revents & libc::POLLIN == 0 {
                             continue;
                         }
-                        break;
+                        let Ok((stream, _)) = listener.accept() else {
+                            continue;
+                        };
+                        let sh = sh.clone();
+                        let _ = thread::Builder::new()
+                            .name("control-conn".into())
+                            .spawn(move || serve(Stream::Unix(stream), sh));
                     }
-                    if fds[0].revents & libc::POLLIN == 0 {
-                        continue;
-                    }
-                    let Ok((stream, _)) = listener.accept() else {
-                        continue;
-                    };
-                    let sh = sh.clone();
-                    let _ = thread::Builder::new()
-                        .name("control-conn".into())
-                        .spawn(move || serve(Stream::Unix(stream), sh));
-                }
-            })?;
-        Ok(Server {
-            addr: SocketAddr::from(([127, 0, 0, 1], 0)),
-            shared,
-            accept: Some(accept),
-            unix_path: Some((path.to_path_buf(), socket.dev(), socket.ino(), wake)),
-        })
+                })?;
+            Ok(Server {
+                addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+                shared,
+                accept: Some(accept),
+                unix_path: Some((path.to_path_buf(), socket.dev(), socket.ino(), wake)),
+            })
+        })();
+        if finish.is_err() {
+            let _ = std::fs::remove_file(path);
+        }
+        finish
     }
 
     pub fn local_addr(&self) -> SocketAddr {

@@ -402,17 +402,25 @@ pub fn clear_listen_path(path: &Path) -> io::Result<()> {
 
 #[cfg(unix)]
 pub fn remove_if_stale_socket(path: &Path) -> io::Result<bool> {
-    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
     match fs::symlink_metadata(path) {
         Ok(md) if !md.file_type().is_socket() => Err(io::Error::other(format!(
             "not a socket: {}",
             path.display()
         ))),
-        Ok(_) if socket_is_stale(path)? => match fs::remove_file(path) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
-            Err(e) => Err(e),
-        },
+        Ok(md) if socket_is_stale(path)? => {
+            // Only remove the exact inode probed; a racing bind may have replaced it.
+            let same = fs::symlink_metadata(path)
+                .is_ok_and(|cur| cur.dev() == md.dev() && cur.ino() == md.ino());
+            if !same {
+                return Ok(false);
+            }
+            match fs::remove_file(path) {
+                Ok(()) => Ok(true),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+                Err(e) => Err(e),
+            }
+        }
         Ok(_) => Ok(false),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),

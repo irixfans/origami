@@ -619,3 +619,36 @@ fn a_timeout_can_be_set_after_the_peer_has_closed() {
     stream.read_to_string(&mut got).unwrap();
     assert_eq!(got, "last");
 }
+
+#[cfg(unix)]
+#[test]
+fn bind_unix_leaves_no_temp_files_and_refuses_existing_socket() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.path().join("control.sock");
+    let h = Arc::new(Echo {
+        seen: Mutex::new(vec![]),
+        closed: Mutex::new(vec![]),
+        last_send: Mutex::new(String::new()),
+    });
+    let mut server = Server::bind_unix(&path, h.clone()).unwrap();
+    let entries: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, ["control.sock"]);
+
+    let err = match Server::bind_unix(&path, h) {
+        Ok(_) => panic!("existing socket must fail with AddrInUse"),
+        Err(err) => err,
+    };
+    assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+    let entries: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, ["control.sock"]);
+    server.shutdown();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
