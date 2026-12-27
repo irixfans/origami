@@ -396,10 +396,10 @@ fn is_efi_fs_prompt(trimmed: &str) -> bool {
     let Some(rest) = lower.strip_prefix("fs") else {
         return false;
     };
-    let Some(digits) = rest.strip_suffix(":\\>") else {
+    let Some((digits, path)) = rest.split_once(":\\") else {
         return false;
     };
-    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && path.ends_with('>')
 }
 
 fn classify_line(raw_line: &str) -> Option<GuestState> {
@@ -749,16 +749,9 @@ pub fn normalize_shell<S: InputSink>(
                         "PS1='ORIGAMI''sh> '; export PS1; echo {}\r",
                         split_marker(&ack)
                     ))?;
-                    let ack_off = session.wait_pattern(
-                        &ack,
-                        Duration::from_secs(5).min(remaining(deadline)?),
-                        h2,
-                    )?;
-                    let _ = session.wait_pattern(
-                        NORMALIZED_PROMPT,
-                        Duration::from_secs(5).min(remaining(deadline)?),
-                        ack_off,
-                    )?;
+                    let ack_off = session.wait_pattern(&ack, remaining(deadline)?, h2)?;
+                    let _ =
+                        session.wait_pattern(NORMALIZED_PROMPT, remaining(deadline)?, ack_off)?;
                 }
                 return probe_shell_info(session, remaining(deadline)?);
             }
@@ -1045,6 +1038,55 @@ pub fn boot_to_with_desktop<S: InputSink>(
     })
 }
 
+#[derive(Default)]
+struct BootStep {
+    sent_menu_choice: bool,
+    sent_boot: bool,
+    sent_elilo: bool,
+    efi_step: u8,
+}
+
+fn step_firmware_boot<S: InputSink>(
+    session: &mut LeaseSession<S>,
+    state: GuestState,
+    boot: &mut BootStep,
+) -> Result<(), GuestError> {
+    match state {
+        GuestState::ArcsMenu if !boot.sent_menu_choice => {
+            session.send_str("1\r")?;
+            boot.sent_menu_choice = true;
+        }
+        GuestState::ArcsMonitor if !boot.sent_boot => {
+            session.send_str("boot\r")?;
+            boot.sent_boot = true;
+        }
+        GuestState::Elilo if !boot.sent_elilo => {
+            session.send_str("\r")?;
+            boot.sent_elilo = true;
+        }
+        GuestState::EfiShell => {
+            // Fresh Itanium NVRAM has no saved OS entry; run the fallback EFI loader.
+            match boot.efi_step {
+                0 => {
+                    session.send_str("fs0:\r")?;
+                    boot.efi_step = 1;
+                }
+                1 => {
+                    session.send_str("cd EFI\\BOOT\r")?;
+                    boot.efi_step = 2;
+                }
+                2 => {
+                    session.send_str("BOOTIA64.EFI\r")?;
+                    boot.efi_step = 3;
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn drive_boot<S: InputSink>(
     session: &mut LeaseSession<S>,
     target: BootTarget,
@@ -1055,8 +1097,7 @@ fn drive_boot<S: InputSink>(
 ) -> Result<Value, GuestError> {
     let deadline = Instant::now() + timeout;
     let mut sent_esc = false;
-    let mut sent_menu_choice = false;
-    let mut sent_boot = false;
+    let mut boot = BootStep::default();
     let mut nudges = 0;
     let (mut head, mut quiet_since) = (session.ring_head(), Instant::now());
 
@@ -1114,25 +1155,7 @@ fn drive_boot<S: InputSink>(
                     }));
                 }
                 let h = session.ring_head();
-                match prompt.state {
-                    GuestState::ArcsMenu if !sent_menu_choice => {
-                        session.send_str("1\r")?;
-                        sent_menu_choice = true;
-                    }
-                    GuestState::ArcsMonitor if !sent_boot => {
-                        session.send_str("boot\r")?;
-                        sent_boot = true;
-                    }
-                    GuestState::Elilo if !sent_boot => {
-                        session.send_str("\r")?;
-                        sent_boot = true;
-                    }
-                    GuestState::EfiShell if !sent_boot => {
-                        session.send_str("exit\r")?;
-                        sent_boot = true;
-                    }
-                    _ => {}
-                }
+                step_firmware_boot(session, prompt.state, &mut boot)?;
                 let _ = session.wait_change(h, POLL_STEP.min(remaining(deadline)?));
             }
             BootTarget::Shell | BootTarget::Desktop => {
@@ -1164,37 +1187,20 @@ fn drive_boot<S: InputSink>(
                     return boot_desktop(session, &shell, opts, driver, left, waiting);
                 }
                 let h = session.ring_head();
-                match prompt.state {
-                    GuestState::ArcsMenu if !sent_menu_choice => {
-                        session.send_str("1\r")?;
-                        sent_menu_choice = true;
-                    }
-                    GuestState::ArcsMonitor if !sent_boot => {
-                        session.send_str("boot\r")?;
-                        sent_boot = true;
-                    }
-                    GuestState::Elilo if !sent_boot => {
-                        session.send_str("\r")?;
-                        sent_boot = true;
-                    }
-                    GuestState::EfiShell if !sent_boot => {
-                        session.send_str("exit\r")?;
-                        sent_boot = true;
-                    }
+                if matches!(prompt.state, GuestState::Unknown) {
                     // A kernel message over the prompt: ask for it again.
-                    GuestState::Unknown => {
-                        if h != head {
-                            (head, quiet_since) = (h, Instant::now());
-                        } else if nudges < NUDGE_LIMIT
-                            && quiet_since.elapsed() >= NUDGE_QUIET
-                            && was_up(&session.read_boot_tail(NUDGE_TAIL_BYTES))
-                        {
-                            session.send_str("\r")?;
-                            nudges += 1;
-                            quiet_since = Instant::now();
-                        }
+                    if h != head {
+                        (head, quiet_since) = (h, Instant::now());
+                    } else if nudges < NUDGE_LIMIT
+                        && quiet_since.elapsed() >= NUDGE_QUIET
+                        && was_up(&session.read_boot_tail(NUDGE_TAIL_BYTES))
+                    {
+                        session.send_str("\r")?;
+                        nudges += 1;
+                        quiet_since = Instant::now();
                     }
-                    _ => {}
+                } else {
+                    step_firmware_boot(session, prompt.state, &mut boot)?;
                 }
                 let _ = session.wait_change(h, POLL_STEP.min(remaining(deadline)?));
             }
@@ -1516,6 +1522,7 @@ mod tests {
             (">> ", GuestState::ArcsMonitor),
             ("Shell> ", GuestState::EfiShell),
             ("fs0:\\> ", GuestState::EfiShell),
+            ("fs0:\\EFI\\BOOT> ", GuestState::EfiShell),
             ("FS12:\\> ", GuestState::EfiShell),
             ("ELILO boot: ", GuestState::Elilo),
             ("POD 001c01-0> ", GuestState::Pod),

@@ -341,7 +341,9 @@ pub fn serve_with_options(
             pcap: None,
             removable: removable.into_iter().map(|(name, _)| name).collect(),
             connect_console: true,
+            arch: "mips64".into(),
             line_input: vec![],
+            resume_after_start_lines: false,
             keep: Box::new((clocks, marker, lock)),
         })
     };

@@ -927,7 +927,10 @@ fn parse_all_pcs(text: &str) -> Vec<Option<u64>> {
     let mut pcs = Vec::new();
     for line in text.lines() {
         let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("pc=") {
+        if let Some(rest) = trimmed
+            .strip_prefix("pc=")
+            .or_else(|| trimmed.strip_prefix("IP:"))
+        {
             let tok = rest.split_whitespace().next().unwrap_or("");
             pcs.push(parse_hex_u64(tok));
         } else if let Some(pos) = trimmed.find("PC=") {
@@ -1051,6 +1054,13 @@ pub fn parse_registers_text(arch: &str, cpu: u32, text: &str) -> Value {
             if let Some((name, val_raw)) = tok.split_once('=') {
                 push_reg_entry(&mut gpr, &mut special, name, val_raw, false);
                 i += 1;
+            } else if let Some(name) = tok.strip_suffix(':') {
+                if i + 1 < tokens.len() && is_reg_ident(name) {
+                    push_reg_entry(&mut gpr, &mut special, name, tokens[i + 1], false);
+                    i += 2;
+                } else {
+                    i += 1;
+                }
             } else if i + 1 < tokens.len() && is_reg_ident(tok) {
                 let val_tok = tokens[i + 1];
                 let has_0x = val_tok.starts_with("0x") || val_tok.starts_with("0X");
@@ -1375,6 +1385,26 @@ CP0 Status  0x000000a0 Cause   0x0000801c EPC    0xc00000001fc4045c
         assert!(special
             .iter()
             .any(|e| e["reg"] == "badvaddr" && e["value"] == "0x0"));
+    }
+
+    #[test]
+    fn register_and_pc_parsers_handle_qemu_ia64_output() {
+        let sample = "\
+IP:  0x00000000e0028000 PSR: 0x0000101008026018
+p0: 1  p1: 0
+";
+        assert_eq!(parse_all_pcs(sample), vec![Some(0xe002_8000)]);
+        let regs = parse_registers_text("ia64", 0, sample);
+        let special = regs["groups"]["special"].as_array().unwrap();
+        assert!(special
+            .iter()
+            .any(|e| e["reg"] == "ip" && e["value"] == "0xe0028000"));
+        assert!(special
+            .iter()
+            .any(|e| e["reg"] == "psr" && e["value"] == "0x101008026018"));
+        assert!(special
+            .iter()
+            .any(|e| e["reg"] == "p0" && e["value"] == "0x1"));
     }
 
     #[test]

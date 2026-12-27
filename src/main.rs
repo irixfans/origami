@@ -624,7 +624,9 @@ fn serve_external_iris(
                 pcap: None,
                 removable: launched.removable,
                 connect_console: true,
+                arch: "mips64".into(),
                 line_input: vec![],
+                resume_after_start_lines: false,
                 keep: Box::new((launched.keep, marker, lock, shares)),
             })
         },

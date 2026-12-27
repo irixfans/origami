@@ -121,8 +121,12 @@ pub struct Hosted {
     /// Connect the console lines at once and log their output, for an engine
     /// that keeps no log itself.
     pub connect_console: bool,
+    /// Target architecture reported to debug tooling (e.g. "mips64", "ia64").
+    pub arch: String,
     /// What to send on each serial line, by its name, at the start and after each reset.
     pub line_input: Vec<(String, Vec<u8>)>,
+    /// Resume a paused QEMU instance after priming `line_input`.
+    pub resume_after_start_lines: bool,
     /// Held until the machine exits: the machine lock, the share switch.
     pub keep: Box<dyn std::any::Any + Send>,
 }
@@ -200,6 +204,17 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
         options.ephemeral = true;
         options.ephemeral_dir = Some(eph.path.clone());
     }
+    let line_input: Vec<(String, Vec<u8>)> = origami_machine::serial::console_choices(a.build)
+        .into_iter()
+        .map(|line| (line.name, line.start_input))
+        .collect();
+    // Pause QEMU until line_input is primed on multi-node systems (e.g. Prism)
+    // so early firmware output is not lost before serial lines connect.
+    let resume_after_start_lines =
+        !options.hold && line_input.iter().any(|(_, bytes)| !bytes.is_empty());
+    if resume_after_start_lines {
+        options.hold = true;
+    }
     #[cfg(unix)]
     let paths = options
         .runner
@@ -256,10 +271,9 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
             pcap: launched.pcap.clone(),
             removable: launched.removable.iter().map(|(n, _)| n.clone()).collect(),
             connect_console: false,
-            line_input: origami_machine::serial::console_choices(a.build)
-                .into_iter()
-                .map(|line| (line.name, line.start_input))
-                .collect(),
+            arch: a.build.target.clone(),
+            line_input: line_input.clone(),
+            resume_after_start_lines,
             keep: Box::new(launched),
         })
     };
@@ -547,7 +561,9 @@ fn host_impl(
     };
     host.set_ports(0, 0, hosted.qmp_port);
     host.set_gdb_port(hosted.gdb_port);
+    let mut resume_backend: Option<Arc<dyn crate::debug::DebugBackend>> = None;
     if let Some(backend) = hosted.debug_backend {
+        resume_backend = Some(backend.clone());
         host.set_debug_backend(Some(backend));
     } else if hosted.engine == "qemu" && (hosted.qmp_port != 0 || hosted.qmp_socket.is_some()) {
         let dbg_record = record::Record {
@@ -558,13 +574,15 @@ fn host_impl(
             name: hosted.name.clone(),
             ..Default::default()
         };
-        let backend = crate::debug::QemuDebugBackend::new(
-            dbg_record,
-            hosted.gdb_port,
-            "mips64",
-            Some(state_dir.to_path_buf()),
-        );
-        host.set_debug_backend(Some(Arc::new(backend)));
+        let backend: Arc<dyn crate::debug::DebugBackend> =
+            Arc::new(crate::debug::QemuDebugBackend::new(
+                dbg_record,
+                hosted.gdb_port,
+                &hosted.arch,
+                Some(state_dir.to_path_buf()),
+            ));
+        resume_backend = Some(backend.clone());
+        host.set_debug_backend(Some(backend));
     }
     host.set_events(server.events());
     #[cfg(windows)]
@@ -609,6 +627,14 @@ fn host_impl(
         .then(|| crate::resets::subscribe(hosted.events_port, hosted.events_socket.as_deref()))
         .flatten();
     start_lines();
+    if hosted.resume_after_start_lines {
+        if let Some(backend) = &resume_backend {
+            if let Err(e) = backend.resume() {
+                let _ = session.stop(Stop::Force);
+                return Err(e.into());
+            }
+        }
+    }
     record::clear_exit(state_dir);
     if let Err(e) = record::write(state_dir, &rec) {
         let _ = session.stop(Stop::Force);
@@ -765,7 +791,9 @@ mod tests {
                     pcap: None,
                     removable: vec![],
                     connect_console: false,
+                    arch: "mips64".into(),
                     line_input: vec![],
+                    resume_after_start_lines: false,
                     keep: Box::new(keep),
                 })
             })
@@ -849,7 +877,9 @@ mod private_tests {
                     pcap: None,
                     removable: vec!["cd".into()],
                     connect_console: false,
+                    arch: "mips64".into(),
                     line_input: vec![("console".into(), vec![4]), ("bound".into(), vec![4])],
+                    resume_after_start_lines: false,
                     keep: Box::new(()),
                 })
             })
@@ -975,7 +1005,9 @@ mod private_tests {
                     pcap: None,
                     removable: Vec::new(),
                     connect_console: false,
+                    arch: "mips64".into(),
                     line_input: vec![("console".into(), vec![])],
+                    resume_after_start_lines: false,
                     keep: Box::new(()),
                 })
             })
@@ -1087,7 +1119,9 @@ mod private_tests {
                     pcap: Some(pcap_src),
                     removable: Vec::new(),
                     connect_console: false,
+                    arch: "mips64".into(),
                     line_input: vec![],
+                    resume_after_start_lines: false,
                     keep: Box::new(()),
                 })
             })
@@ -1165,7 +1199,9 @@ mod private_tests {
                     pcap: None,
                     removable: Vec::new(),
                     connect_console: false,
+                    arch: "mips64".into(),
                     line_input: vec![],
+                    resume_after_start_lines: false,
                     keep: Box::new(()),
                 })
             })
@@ -1189,5 +1225,118 @@ mod private_tests {
         })
         .unwrap();
         t2.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn start_lines_triggers_backend_resume_when_requested() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct ResumeSpy(Arc<AtomicUsize>);
+        impl crate::debug::DebugBackend for ResumeSpy {
+            fn status(&self) -> std::result::Result<serde_json::Value, String> {
+                Ok(serde_json::json!({}))
+            }
+            fn pause(&self) -> std::result::Result<serde_json::Value, String> {
+                Ok(serde_json::json!({}))
+            }
+            fn resume(&self) -> std::result::Result<serde_json::Value, String> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Ok(serde_json::json!({}))
+            }
+            fn regs(&self, _: u32) -> std::result::Result<serde_json::Value, String> {
+                Ok(serde_json::json!({}))
+            }
+            fn mem(
+                &self,
+                _: u32,
+                _: &str,
+                _: u64,
+                _: usize,
+            ) -> std::result::Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            fn translate(
+                &self,
+                _: u32,
+                _: u64,
+            ) -> std::result::Result<serde_json::Value, crate::debug::DebugError> {
+                Ok(serde_json::json!({}))
+            }
+            fn jit(&self) -> std::result::Result<serde_json::Value, String> {
+                Ok(serde_json::json!({}))
+            }
+            fn raw(&self, _: &str, _: bool) -> std::result::Result<serde_json::Value, String> {
+                Ok(serde_json::json!({}))
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::create_dir(root.path().join("state")).unwrap();
+        std::fs::create_dir(root.path().join("logs")).unwrap();
+        let dir = root.path().to_path_buf();
+        let socket = dir.join("resume.sock");
+        let serial = dir.join("resume-ser.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&serial).unwrap();
+        let resumed = Arc::new(AtomicUsize::new(0));
+        let spy = Arc::new(ResumeSpy(resumed.clone()));
+        let runner_dir = dir.clone();
+        let runner_socket = socket.clone();
+        let thread = std::thread::spawn(move || {
+            host_private(&runner_dir, "cli", &runner_socket, |wake| {
+                let fake = origami_engine::fake::FakeEngine::new();
+                let plan = LaunchPlan::new("fake", runner_dir.clone(), serde_json::json!({}));
+                let session = fake.launch(plan, wake)?;
+                Ok(Hosted {
+                    session,
+                    engine: "fake",
+                    engine_console: 0,
+                    engine_socket: Some(serial),
+                    engine_stream: None,
+                    primary_console: None,
+                    extra_consoles: Vec::new(),
+                    port_bindings: Vec::new(),
+                    qmp_port: 0,
+                    qmp_socket: None,
+                    events_port: 0,
+                    events_socket: None,
+                    gdb_port: None,
+                    debug_backend: Some(spy),
+                    name: "resume".into(),
+                    engine_pid: 0,
+                    display_protocol: 0,
+                    display_socket: None,
+                    engine_version: None,
+                    command_line: Vec::new(),
+                    forwards: Vec::new(),
+                    pcap: None,
+                    removable: Vec::new(),
+                    connect_console: false,
+                    arch: "ia64".into(),
+                    line_input: vec![("console".into(), vec![4])],
+                    resume_after_start_lines: true,
+                    keep: Box::new(()),
+                })
+            })
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while record::read(&dir).is_err() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut sent = [0; 1];
+        let (mut peer, _) = listener.accept().unwrap();
+        std::io::Read::read_exact(&mut peer, &mut sent).unwrap();
+        assert_eq!(sent, [4]);
+        assert_eq!(resumed.load(Ordering::SeqCst), 1);
+
+        let mut client = Client::connect_unix(&socket, Duration::from_secs(2)).unwrap();
+        client
+            .call_data(&Request::Stop {
+                clean: false,
+                timeout: None,
+            })
+            .unwrap();
+        thread.join().unwrap().unwrap();
     }
 }
