@@ -101,7 +101,7 @@ struct NewMachineSheet: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Labels.NewMachine.all)
-                        under("Search by name, processor or board.")
+                        under(ui(.browseMachineCatalogue))
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -138,12 +138,12 @@ struct NewMachineSheet: View {
         let groups = model.search(query)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Button { browsing = false } label: { Label("Back", systemImage: "chevron.left") }
+                Button { browsing = false } label: { Label(ui(.back), systemImage: "chevron.left") }
                     .keyboardShortcut(.cancelAction)
                 Text(Labels.NewMachine.all).font(.headline)
             }
             .padding([.top, .horizontal], 16)
-            TextField("Search by name, processor or board", text: $query)
+            TextField(ui(.searchMachineCatalogue), text: $query)
                 .focused($searchFocused)
                 .padding(.horizontal, 16)
                 .onSubmit {
@@ -151,8 +151,8 @@ struct NewMachineSheet: View {
                 }
             if groups.isEmpty {
                 VStack(spacing: 8) {
-                    Text("No machine matches “\(query)”.")
-                    Button("Clear search") { query = "" }
+                    Text(origamiNoMachineMatches(query: query))
+                    Button(ui(.clearSearch)) { query = "" }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -205,7 +205,7 @@ struct NewMachineSheet: View {
                 HStack {
                     under(problem)
                     Spacer()
-                    Button("Try again") { model.retryReady() }
+                    Button(ui(.retryMachineCatalogue)) { model.retryReady() }
                 }
             }
         }

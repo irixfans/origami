@@ -292,6 +292,7 @@ fn shared() -> String {
 
     w.section("formatted words");
     w.item("machine id caption", machine_id_caption(7));
+    w.item("unmatched machine search", no_machine_matches("IP22"));
     w.item("power off", power_off_progress("fuel", false));
     w.item("force quit", power_off_progress("fuel", true));
     w.item("version line", version_line("v0.8.0"));

@@ -170,6 +170,14 @@ ui_strings! {
     NeedsUpgrade => "Needs upgrade",
     Network => "Network",
     AllMachines => "All machines",
+    BackToMachineChoices => "‹ Back",
+    ChangeSystemDisk => "Change disk",
+    RetryMachineCatalogue => "Try again",
+    BrowseMachineCatalogue => "Search by name, processor or board.",
+    LookingForReadyMadeDisks => "Checking for ready-made disks…",
+    ConnectToRefreshReadyMadeDisks => "Connect to the internet to refresh ready-made disks.",
+    NoReadyMadeDiskForThisMachine => "No ready-made disk for this machine. Choose another disk option.",
+    ChooseFromAllMachines => "Choose a model from All machines.",
     ChooseAMachine => "Choose a machine",
     ClearSearch => "Clear search",
     ConnectToDownloadTheDisk => "Connect to the internet to download the disk.",
@@ -576,6 +584,10 @@ pub fn port_forward_summary(protocol: &str, host_port: u16, guest_port: u16) -> 
 /// A title that heads a row of values.
 pub fn title_with_colon(title: &str) -> String {
     format!("{title}:")
+}
+
+pub fn no_machine_matches(query: &str) -> String {
+    format!("No machine matches “{query}”.")
 }
 
 /// A title and what it says, read together.

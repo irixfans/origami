@@ -74,14 +74,14 @@ public static class NewMachineDialog
         var switching = false;
         IReadOnlyList<MachinePick> picks = Array.Empty<MachinePick>();
         var recommendations = new DiskList { Group = "newpick", Spacing = 2 };
-        var choose = Heading("Choose a machine");
+        var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
         var selectedModel = Caption("new.model");
-        var all = new Button { Content = "All machines", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var back = new Button { Content = "‹ Back" };
-        var search = new AutoSuggestBox { Header = Labels.NewMachine.Model, PlaceholderText = "Search by name, processor or board" };
+        var all = new Button { Content = Ui.T(OrigamiUiString.AllMachines), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var back = new Button { Content = Ui.T(OrigamiUiString.BackToMachineChoices) };
+        var search = new AutoSuggestBox { Header = Labels.NewMachine.Model, PlaceholderText = Ui.T(OrigamiUiString.SearchMachineCatalogue) };
         var results = new StackPanel { Spacing = 4 };
-        var catalogue = new StackPanel { Spacing = 8, Children = { back, Heading("All machines"), search, results }, Visibility = Visibility.Collapsed };
-        var retry = new Button { Content = "Try again", Visibility = Visibility.Collapsed };
+        var catalogue = new StackPanel { Spacing = 8, Children = { back, Heading(Ui.T(OrigamiUiString.AllMachines)), search, results }, Visibility = Visibility.Collapsed };
+        var retry = new Button { Content = Ui.T(OrigamiUiString.RetryMachineCatalogue), Visibility = Visibility.Collapsed };
         var status = Caption("new.catalogue.status");
         AutomationProperties.SetAutomationId(choose, "new.choose");
         AutomationProperties.SetAutomationId(all, "new.all");
@@ -103,7 +103,7 @@ public static class NewMachineDialog
 
         var labels = core.Labels();
         var disk = new DiskList { Spacing = 2 };
-        var diskDetails = new Expander { Header = "Change disk", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var diskDetails = new Expander { Header = Ui.T(OrigamiUiString.ChangeSystemDisk), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var diskSummary = Caption("new.disk.summary");
         var diskSpace = Caption("new.disk.space");
         var diskLoginHint = Caption("new.disk.login-hint");
@@ -151,7 +151,7 @@ public static class NewMachineDialog
             var bootProm = prom;
             loadingDisks = true;
             diskFault = false;
-            Show(diskStatus, "Checking for ready-made disks…");
+            Show(diskStatus, Ui.T(OrigamiUiString.LookingForReadyMadeDisks));
             FillDisks(Chosen());
             IReadOnlyList<ReadyDisk> found;
             bool failed = false;
@@ -170,8 +170,8 @@ public static class NewMachineDialog
             readyLoaded = !failed;
             SetReady(found, preferred);
             FillDisks(previous ?? (selectDefault && SelectedDisk() is not null ? OrigamiDiskChoice.Ready : null));
-            Show(diskStatus, failed ? "Connect to the internet to refresh ready-made disks."
-                : found.Count == 0 && models[modelIndex].RunsIrix ? "No ready-made disk for this machine. Choose another disk option." : null);
+            Show(diskStatus, failed ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks)
+                : found.Count == 0 && models[modelIndex].RunsIrix ? Ui.T(OrigamiUiString.NoReadyMadeDiskForThisMachine) : null);
             SyncRetry();
         }
         var size = new NumberBox { Header = Ui.T(OrigamiUiString.DiskSize), Value = labels.DefaultGb, Minimum = 1, Maximum = 2048, Width = 160 };
@@ -281,7 +281,7 @@ public static class NewMachineDialog
             var title = options.FirstOrDefault(o => o.Choice == choice)?.Title;
             var selected = SelectedDisk();
             Show(diskSummary, choice == OrigamiDiskChoice.Ready && selected is not null
-                ? $"{title} — {selected.Label}" + (selected.Cached ? " · Already downloaded" : "") : title);
+                ? OrigamiFfiMethods.OrigamiTitleAndValue(title!, selected.Label) : title);
             var readyDisk = choice == OrigamiDiskChoice.Ready && !loadingDisks ? selected : null;
             Show(diskSpace, readyDisk?.SpaceRequired);
             Show(diskLoginHint, readyDisk?.LoginHint);
@@ -410,8 +410,8 @@ public static class NewMachineDialog
                 }
             }
             if (results.Children.Count > 0) return;
-            results.Children.Add(Caption("", $"No machine matches “{search.Text}”."));
-            var clear = new Button { Content = "Clear search" };
+            results.Children.Add(Caption("", OrigamiFfiMethods.OrigamiNoMachineMatches(search.Text)));
+            var clear = new Button { Content = Ui.T(OrigamiUiString.ClearSearch) };
             clear.Click += (_, _) => { search.Text = ""; search.Focus(FocusState.Programmatic); };
             results.Children.Add(clear);
         }
@@ -444,7 +444,7 @@ public static class NewMachineDialog
             loadingPicks = true;
             catalogueFault = false;
             SyncRetry();
-            Show(status, "Checking for ready-made disks…");
+            Show(status, Ui.T(OrigamiUiString.LookingForReadyMadeDisks));
             try
             {
                 var refresh = await core.NewMachinePicksAsync();
@@ -458,13 +458,13 @@ public static class NewMachineDialog
                     return ((UIElement)header, "new.pick." + p.Offering);
                 }));
                 if (!manualSelection && picks.Count > 0) recommendations.SelectedIndex = 0;
-                Show(status, catalogueFault ? "Connect to the internet to refresh ready-made disks."
-                    : modelIndex < 0 && picks.Count == 0 ? "Choose a model from All machines." : null);
+                Show(status, catalogueFault ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks)
+                    : modelIndex < 0 && picks.Count == 0 ? Ui.T(OrigamiUiString.ChooseFromAllMachines) : null);
             }
             catch (Exception)
             {
                 catalogueFault = true;
-                Show(status, modelIndex < 0 ? "Connect to the internet to refresh ready-made disks." : null);
+                Show(status, modelIndex < 0 ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks) : null);
             }
             finally { loadingPicks = false; SyncRetry(); }
         }

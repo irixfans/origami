@@ -127,6 +127,14 @@ mirror!(
     NeedsUpgrade,
     Network,
     AllMachines,
+    BackToMachineChoices,
+    ChangeSystemDisk,
+    RetryMachineCatalogue,
+    BrowseMachineCatalogue,
+    LookingForReadyMadeDisks,
+    ConnectToRefreshReadyMadeDisks,
+    NoReadyMadeDiskForThisMachine,
+    ChooseFromAllMachines,
     ChooseAMachine,
     ClearSearch,
     ConnectToDownloadTheDisk,
@@ -659,7 +667,11 @@ pub fn origami_title_with_colon(title: String) -> String {
     f::title_with_colon(&title)
 }
 
-#[cfg(target_os = "android")]
+#[uniffi::export]
+pub fn origami_no_machine_matches(query: String) -> String {
+    f::no_machine_matches(&query)
+}
+
 /// A title and what it says, read together.
 #[uniffi::export]
 pub fn origami_title_and_value(title: String, value: String) -> String {

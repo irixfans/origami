@@ -1638,7 +1638,7 @@ fn add_forward(
         .title(UiString::Name.text())
         .build();
     let proto = adw::ComboRow::builder()
-        .title("Protocol")
+        .title(UiString::Protocol.text())
         .model(&gtk::StringList::new(&["tcp", "udp"]))
         .build();
     let host = adw::SpinRow::with_range(1.0, 65535.0, 1.0);
@@ -1898,7 +1898,7 @@ fn machine_search(
 ) {
     offerings.sort_by(|a, b| (&a.family, &a.product_label).cmp(&(&b.family, &b.product_label)));
     let search = gtk::SearchEntry::builder()
-        .placeholder_text("Search by name, processor or board")
+        .placeholder_text(UiString::SearchMachineCatalogue.text())
         .margin_start(12)
         .margin_end(12)
         .margin_top(6)
@@ -2074,13 +2074,13 @@ fn new_machine_dialog(
         .build();
     name.set_widget_name("new.name");
     let picks_group = adw::PreferencesGroup::builder()
-        .title("Choose a machine")
+        .title(UiString::ChooseAMachine.text())
         .visible(false)
         .build();
     page.add(&picks_group);
     let all_machines = adw::ExpanderRow::builder()
-        .title("All machines")
-        .subtitle("Search by name, processor or board.")
+        .title(UiString::AllMachines.text())
+        .subtitle(UiString::BrowseMachineCatalogue.text())
         .build();
     all_machines.set_widget_name("new.all-machines");
     g.add(&all_machines);
@@ -2154,7 +2154,7 @@ fn new_machine_dialog(
         .title(UiString::Disk.text())
         .build();
     disk_group.set_widget_name("new.disk-group");
-    let disk_details = adw::ExpanderRow::builder().title("Change disk").build();
+    let disk_details = adw::ExpanderRow::builder().title(UiString::ChangeSystemDisk.text()).build();
     disk_details.set_widget_name("new.disk-details");
     disk_group.add(&disk_details);
     let disk_space = gtk::Label::builder()
@@ -2172,8 +2172,8 @@ fn new_machine_dialog(
     login_hint.set_widget_name("new.disk-login-hint");
     disk_group.add(&login_hint);
     let retry = adw::ActionRow::builder()
-        .title("Try again")
-        .subtitle("Connect to the internet to refresh ready-made disks.")
+        .title(UiString::RetryMachineCatalogue.text())
+        .subtitle(UiString::ConnectToRefreshReadyMadeDisks.text())
         .activatable(true)
         .visible(false)
         .build();
@@ -2889,7 +2889,7 @@ fn new_machine_dialog(
                     err.set_label(&e.message);
                     err.set_visible(true);
                     if download && !e.message.starts_with("A machine named") {
-                        b.set_label("Try again");
+                        b.set_label(UiString::RetryMachineCatalogue.text());
                     }
                     resume();
                 }

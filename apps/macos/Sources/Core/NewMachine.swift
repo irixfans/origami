@@ -209,7 +209,7 @@ final class NewMachineModel: ObservableObject {
                     switch result {
                     case .success(let refresh):
                         let found = refresh.entries
-                        self.readyProblem = refresh.fetched ? nil : "Connect to the internet to refresh ready-made disks."
+                        self.readyProblem = refresh.fetched ? nil : ui(.connectToRefreshReadyMadeDisks)
                         self.readyDisks = found
                         let preferred = self.preferredDisk
                         self.readyPick = found.firstIndex { $0.name == preferred } ?? 0
@@ -242,7 +242,7 @@ final class NewMachineModel: ObservableObject {
                 MainActor.assumeIsolated {
                     self.loadingPicks = false
                     self.picks = found
-                    self.picksProblem = refresh?.fetched == true ? nil : "Connect to the internet to refresh ready-made disks."
+                    self.picksProblem = refresh?.fetched == true ? nil : ui(.connectToRefreshReadyMadeDisks)
                     if !self.selectedByPerson, self.name.isEmpty, !self.diskTouched, let first = found.first {
                         self.choose(first)
                     }
