@@ -208,7 +208,7 @@ mod tests {
             assert_eq!(preset(&machines, name).unwrap().id, id, "{name}");
         }
         // Every preset names a machine the engine has, except the ones only
-        // iris offers.
+        // iris or an unlisted ia64 QEMU offers.
         let starters = &vocabulary::get().starters;
         let found = presets(&machines);
         let missing: Vec<_> = starters
@@ -216,7 +216,17 @@ mod tests {
             .map(|s| s.id.as_str())
             .filter(|id| !found.iter().any(|(name, _)| name == id))
             .collect();
-        assert_eq!(missing, ["indy", "indigo2", "octane2-iris"]);
+        assert_eq!(
+            missing,
+            [
+                "indy",
+                "indigo2",
+                "octane2-iris",
+                "altix330",
+                "altix350",
+                "prism"
+            ]
+        );
         // A machine finds its configuration by what it stores.
         let mut tezro = Machine {
             product: "tezro".into(),

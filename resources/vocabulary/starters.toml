@@ -170,3 +170,24 @@ processors = [4]
 processor = "r16000-700mhz-4mb"
 graphics = [{ family = "odyssey", board = "v12", slot = "widget-12" }]
 engine = "qemu"
+
+[[starter]]
+id = "altix330"
+product = "altix330"
+processors = [1]
+processor = "madison-1600-3m"
+engine = "qemu"
+
+[[starter]]
+id = "altix350"
+product = "altix350"
+processors = [1]
+processor = "madison-1600-3m"
+engine = "qemu"
+
+[[starter]]
+id = "prism"
+product = "prism"
+processors = [2, 2]
+processor = "madison-1600-3m"
+engine = "qemu"

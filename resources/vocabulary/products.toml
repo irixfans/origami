@@ -153,21 +153,25 @@ default-board = "x2"
 [[product]]
 id = "altix330"
 name = "Altix 330"
+unlisted = true
 irix = false
 
 [[product]]
 id = "altix350"
 name = "Altix 350"
+unlisted = true
 irix = false
 
 [[product]]
 id = "altix3000"
 name = "Altix 3000"
+unlisted = true
 irix = false
 
 [[product]]
 id = "prism"
 name = "Prism"
+unlisted = true
 irix = false
 
 [[product]]

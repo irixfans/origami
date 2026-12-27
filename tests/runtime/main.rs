@@ -282,6 +282,11 @@ fn every_preset_creates_reopens_and_starts_paused() {
         if origami_machine::preset(&iris, &profile.id).is_ok() {
             continue;
         }
+        // Unlisted machines (e.g. ia64 Altix/Prism on a separate QEMU binary)
+        // are omitted when this runtime does not build them.
+        if origami_machine::vocabulary::get().unlisted(&profile.product) {
+            continue;
+        }
         if let Err(error) = origami_machine::preset(&machines, &profile.id) {
             failures.push(format!("{}: {error}", profile.id));
         }
