@@ -205,6 +205,7 @@ public static class NewMachineDialog
         var diskError = Note("new.disk.error", "", Ui.ToneBrush(Tone.Critical));
         AutomationProperties.SetAutomationId(disk, "new.disk");
         AutomationProperties.SetAutomationId(size, "new.size");
+        AutomationProperties.SetAutomationId(sizeRow, "new.size.row");
         AutomationProperties.SetAutomationId(release, "new.release");
         AutomationProperties.SetAutomationId(stop, "new.cancel");
         AutomationProperties.SetAutomationId(engine, "new.engine");

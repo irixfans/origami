@@ -725,12 +725,15 @@ public static class Selftest
             await Capture(w, dir, "new-machine");
             var cutNew = CutShort(w);
             Check("layout: no text in New machine is cut short", cutNew.Count == 0, string.Join(" | ", cutNew));
-            Check("new machine: the disk size stays hidden until someone chooses Install",
-                FindOpen<NumberBox>(w, "new.size") is { Visibility: Visibility.Collapsed });
+            var sizeWasHidden = FindOpen<StackPanel>(w, "new.size.row") is { Visibility: Visibility.Collapsed };
             var titles = diskChoice.Titles.ToList();
             var coreTitles = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(diskChoice.Count == 4).Select(o => o.Title);
             Check("disk: the choices are the core's, in its order", titles.SequenceEqual(coreTitles.Where(titles.Contains)), string.Join(",", titles));
             Check("disk: Install from discs is offered on an IRIX machine", titles.Contains(uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(false).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Install).Title));
+            PickDisk(uniffi.origami_ffi.OrigamiDiskChoice.Install);
+            Check("new machine: the disk size stays hidden until someone chooses Install",
+                sizeWasHidden && FindOpen<StackPanel>(w, "new.size.row") is { Visibility: Visibility.Visible }
+                    && FindOpen<NumberBox>(w, "new.size") is { Visibility: Visibility.Visible });
             PickDisk(uniffi.origami_ffi.OrigamiDiskChoice.NoDisk);
             // A name the core refuses: its sentence stays on the dialog, under the name, where it can be read.
             FindOpen<TextBox>(w, "new.name")!.Text = "a/b";
