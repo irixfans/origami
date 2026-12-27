@@ -192,7 +192,10 @@ struct NewMachineSheet: View {
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.diskTitle)
-                    if model.disk == .ready, let readyDisk = model.readyDisk { under(readyDisk.label) }
+                    if model.disk == .ready, let readyDisk = model.readyDisk {
+                        under(readyDisk.label)
+                        if !readyDisk.spaceRequired.isEmpty { under(readyDisk.spaceRequired) }
+                    }
                 }
             }
             if model.disk == .ready, let hint = model.readyDisk?.loginHint {

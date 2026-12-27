@@ -5,7 +5,7 @@ use super::disks::{free_space, size_label};
 use super::error::{CoreError, CoreResult, ErrorKind};
 use super::operation::Control;
 use origami_machine::ready::{self, DownloadError, Event};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// A disk the server offers for a machine.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +21,8 @@ pub struct ReadyDisk {
     pub label: String,
     /// Sign-in guidance when the publisher verified this exact disk.
     pub login_hint: Option<String>,
+    /// Additional space for the download and the machine's disk copy.
+    pub space_required: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,8 +154,14 @@ fn login_hint(disk: &ready::Disk) -> Option<String> {
     ))
 }
 
-fn ready_disk(disk: &ready::Disk, cache: &ready::Cache) -> ReadyDisk {
+fn ready_disk(disk: &ready::Disk, cache: &ready::Cache, library: &Path) -> ReadyDisk {
     let cached = cache.cached_path(disk).is_some();
+    let space = ReadySpace::new(
+        if cached { 0 } else { cache.bytes_left(disk) },
+        disk.size,
+        &cache.dir_of(disk),
+        library,
+    );
     ReadyDisk {
         name: disk.name.clone(),
         version: disk.version.clone(),
@@ -161,6 +169,7 @@ fn ready_disk(disk: &ready::Disk, cache: &ready::Cache) -> ReadyDisk {
         cached,
         label: ready_label(disk, cached),
         login_hint: login_hint(disk),
+        space_required: space.label(),
     }
 }
 
@@ -192,6 +201,100 @@ fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct ReadySpace {
+    download: u64,
+    copy: u64,
+    shared: bool,
+}
+
+fn existing_directory(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|ancestor| ancestor.is_dir())
+        .unwrap_or_else(|| {
+            if path.is_relative() {
+                Path::new(".")
+            } else {
+                path
+            }
+        })
+}
+
+fn required_size(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        let tenths = bytes.div_ceil(100_000_000);
+        format!("{}.{} GB", tenths / 10, tenths % 10)
+    } else if bytes >= 1_000_000 {
+        format!("{} MB", bytes.div_ceil(1_000_000))
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
+impl ReadySpace {
+    fn new(download: u64, copy: u64, cache: &Path, library: &Path) -> Self {
+        Self {
+            download,
+            copy,
+            shared: same_volume(existing_directory(cache), existing_directory(library)),
+        }
+    }
+
+    fn cache_minimum(&self) -> u64 {
+        if self.shared {
+            self.download.saturating_add(self.copy)
+        } else {
+            self.download
+        }
+    }
+
+    fn label(&self) -> String {
+        if self.download == 0 {
+            format!(
+                "Needs {} free in the machine library.",
+                required_size(self.copy)
+            )
+        } else if self.shared {
+            format!(
+                "Needs {} free for the download and the machine’s copy.",
+                required_size(self.cache_minimum())
+            )
+        } else {
+            format!(
+                "Needs {} free in the download cache and {} free in the machine library.",
+                required_size(self.download),
+                required_size(self.copy)
+            )
+        }
+    }
+
+    fn check(&self, cache: &Path, library: &Path) -> std::result::Result<(), DownloadError> {
+        let cache_free = free_space(cache);
+        let library_free = free_space(library);
+        let needed = self.cache_minimum();
+        if needed > cache_free {
+            let what = if self.shared {
+                "The download and the machine’s copy need"
+            } else {
+                "The download needs"
+            };
+            return Err(DownloadError::Failed(format!(
+                "{what} {} and the download folder has {} free",
+                required_size(needed),
+                size_label(cache_free)
+            )));
+        }
+        if self.copy > library_free {
+            return Err(DownloadError::Failed(format!(
+                "The machine’s copy needs {} and the library folder has {} free",
+                required_size(self.copy),
+                size_label(library_free)
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// The cached file for `name`, downloading and checking it first when needed,
 /// with the catalogue checksum and a hold the caller keeps while copying. Both
 /// volumes must have room, and the disk must fit the offering before download.
@@ -217,48 +320,28 @@ pub(crate) fn acquire(
     }
     let hold = |disk: &ready::Disk| cache.hold(disk).map_err(failure);
     if cache.cached_path(&disk).is_none() {
-        let cache_folder = cache.dir_of(&disk);
-        std::fs::create_dir_all(&cache_folder)?;
-        let mut room = library.to_path_buf();
-        while !room.exists() && room.pop() {}
-        let (cache_free, library_free) = (free_space(&cache_folder), free_space(&room));
-        let (fetch, copy) = (cache.bytes_left(&disk), disk.size);
-        let shared = same_volume(&cache_folder, &room);
-        if fetch > cache_free || (shared && fetch + copy > cache_free) {
-            return Err(CoreError::new(
-                ErrorKind::Io,
-                format!(
-                    "The download needs {} and the download folder has {} free",
-                    size_label(if shared { fetch + copy } else { fetch }),
-                    size_label(cache_free)
-                ),
-            ));
-        }
-        if copy > library_free {
-            return Err(CoreError::new(
-                ErrorKind::Io,
-                format!(
-                    "The machine's copy needs {} and the library folder has {} free",
-                    size_label(copy),
-                    size_label(library_free)
-                ),
-            ));
-        }
+        let library = existing_directory(library);
         cache
-            .download(&disk, &mut |event| {
-                match event {
-                    Event::Downloading { done, total } => {
-                        control.progress(format!(
-                            "Downloading {} of {}",
-                            size_label(done),
-                            size_label(total)
-                        ));
-                        control.fraction(done as f32 / total.max(1) as f32);
+            .download_with_preflight(
+                &disk,
+                |cache, remaining| {
+                    ReadySpace::new(remaining, disk.size, cache, library).check(cache, library)
+                },
+                &mut |event| {
+                    match event {
+                        Event::Downloading { done, total } => {
+                            control.progress(format!(
+                                "Downloading {} of {}",
+                                size_label(done),
+                                size_label(total)
+                            ));
+                            control.fraction(done as f32 / total.max(1) as f32);
+                        }
+                        Event::Checking => control.progress("Checking the download"),
                     }
-                    Event::Checking => control.progress("Checking the download"),
-                }
-                !control.is_cancelled()
-            })
+                    !control.is_cancelled()
+                },
+            )
             .map_err(failure)?;
     }
     let held = hold(&disk)?;
@@ -275,11 +358,12 @@ fn compatible_disks(
     cache: &ready::Cache,
     index: &[ready::Disk],
     build: &origami_machine::Build,
+    library: &Path,
 ) -> Vec<ReadyDisk> {
     index
         .iter()
         .filter(|d| fits(d, (&build.product, &build.processor.id)))
-        .map(|d| ready_disk(d, cache))
+        .map(|d| ready_disk(d, cache, library))
         .collect()
 }
 
@@ -325,7 +409,7 @@ impl Core {
         build: &origami_machine::Build,
         boot_prom: Option<&std::path::Path>,
     ) -> ReadyRefresh<ReadyDisk> {
-        let mut entries = compatible_disks(cache, &refresh.disks, build);
+        let mut entries = compatible_disks(cache, &refresh.disks, build, &self.root());
         if !refresh.fetched {
             entries.retain(|disk| disk.cached);
             if !entries.is_empty()
@@ -363,6 +447,7 @@ impl Core {
         online: bool,
     ) -> CoreResult<Vec<NewMachinePick>> {
         let catalogue = self.catalogue()?;
+        let library = self.root();
         let mut picks = Vec::new();
         let mut verified = std::collections::HashMap::new();
         let platform = self.inner.config.profile.platform;
@@ -383,7 +468,7 @@ impl Core {
             let Some(disk) = pick.disk(disks, (&build.product, &build.processor.id)) else {
                 continue;
             };
-            let selected_disk = ready_disk(disk, cache);
+            let selected_disk = ready_disk(disk, cache, &library);
             if !online
                 && (!selected_disk.cached
                     || !self.firmware_offline(&offering.engine, &build, None, &mut verified))
@@ -444,7 +529,7 @@ impl Core {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         let index = index(&cache).map_err(CoreError::machine)?;
-        Ok(compatible_disks(&cache, &index, &offering))
+        Ok(compatible_disks(&cache, &index, &offering, &self.root()))
     }
 
     fn firmware_offline(
@@ -486,6 +571,11 @@ impl Core {
         index: &[ready::Disk],
         check_firmware: bool,
     ) -> CoreResult<Vec<ReadyOffering>> {
+        let library = self.root();
+        let summaries: Vec<_> = index
+            .iter()
+            .map(|disk| (disk, ready_disk(disk, cache, &library)))
+            .collect();
         let mut matches = Vec::new();
         let mut verified = std::collections::HashMap::new();
         for (number, engine) in self.inner.engines.iter().enumerate() {
@@ -495,7 +585,11 @@ impl Core {
                 if origami_machine::vocabulary::get().unlisted(&build.product) {
                     continue;
                 }
-                let disks = compatible_disks(cache, index, build);
+                let disks: Vec<_> = summaries
+                    .iter()
+                    .filter(|(disk, _)| fits(disk, (&build.product, &build.processor.id)))
+                    .map(|(_, summary)| summary.clone())
+                    .collect();
                 if !disks.is_empty() {
                     matches.push(ReadyOffering {
                         engine: engine.clone(),
@@ -621,11 +715,62 @@ mod tests {
     }
 
     #[test]
+    fn ready_space_tracks_fresh_partial_and_cached_payloads() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = ready::Cache::new(root.path());
+        let library = root.path().join("library");
+        let mut item = disk("ip30", &["octane2"]);
+        item.size = 10;
+        let folder = cache.dir_of(&item);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("x.chd");
+        let part = folder.join("x.chd.part");
+
+        let need = |remaining| ReadySpace::new(remaining, item.size, &folder, &library).label();
+        assert_eq!(ready_disk(&item, &cache, &library).space_required, need(10));
+        std::fs::write(&part, b"four").unwrap();
+        assert_eq!(ready_disk(&item, &cache, &library).space_required, need(6));
+        std::fs::write(&part, b"oversized partial").unwrap();
+        assert_eq!(ready_disk(&item, &cache, &library).space_required, need(10));
+
+        std::fs::write(file, b"whole disk").unwrap();
+        let cached = ready_disk(&item, &cache, &library);
+        assert!(cached.cached);
+        assert_eq!(
+            cached.space_required,
+            "Needs 10 bytes free in the machine library."
+        );
+    }
+
+    #[test]
+    fn ready_space_combines_only_when_the_storage_is_shared() {
+        let shared = ReadySpace {
+            download: 6,
+            copy: 10,
+            shared: true,
+        };
+        assert_eq!(shared.cache_minimum(), 16);
+        assert_eq!(
+            shared.label(),
+            "Needs 16 bytes free for the download and the machine’s copy."
+        );
+        let separate = ReadySpace {
+            shared: false,
+            ..shared
+        };
+        assert_eq!(separate.cache_minimum(), 6);
+        assert_eq!(
+            separate.label(),
+            "Needs 6 bytes free in the download cache and 10 bytes free in the machine library."
+        );
+    }
+
+    #[test]
     fn ready_disks_describe_only_their_verified_sign_in() {
         let root = tempfile::tempdir().unwrap();
         let cache = ready::Cache::new(root.path());
         let mut item = disk("ip30", &["octane2"]);
-        assert_eq!(ready_disk(&item, &cache).login_hint, None);
+        assert_eq!(ready_disk(&item, &cache, root.path()).login_hint, None);
 
         for (screen, at) in [
             (ready::LoginScreen::Greeter, "the sign-in screen"),
@@ -641,7 +786,7 @@ mod tests {
                     password,
                 });
                 assert_eq!(
-                    ready_disk(&item, &cache).login_hint,
+                    ready_disk(&item, &cache, root.path()).login_hint,
                     Some(format!("At {at}, sign in as operator. {status}"))
                 );
             }

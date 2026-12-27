@@ -10,7 +10,7 @@ public sealed record ImageVerdict(string? Note, bool Warning, bool Ready);
 public sealed record DiskLabels(IReadOnlyList<string> Choices, IReadOnlyList<string> Place, IReadOnlyList<string> Keep, string SameKind, string Ready, string Release, uint DefaultGb);
 
 /// <summary>A ready-made disk the server offers for a machine; <c>Label</c> is what to show, such as "IRIX 6.5.22, 835 MB".</summary>
-public sealed record ReadyDisk(string Name, string Version, ulong Bytes, bool Cached, string Label, string? LoginHint = null);
+public sealed record ReadyDisk(string Name, string Version, ulong Bytes, bool Cached, string Label, string? LoginHint = null, string SpaceRequired = "");
 
 /// <summary>One line of the Drives page: the core's title for the drive and the caption under it.</summary>
 public sealed record DriveRow(string Name, string Title, string Caption);

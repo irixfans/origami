@@ -504,6 +504,10 @@ internal fun MediaSetup(
                             }
                         }
                         if (selectedDiskChoice == OrigamiDiskChoice.READY) {
+                            ready?.selected?.spaceRequired?.takeIf { it.isNotEmpty() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("setup-disk-space"))
+                            }
                             ready?.selected?.loginHint?.let {
                                 Text(it, style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.testTag("setup-disk-login-hint"))

@@ -216,13 +216,27 @@ impl Cache {
         lock_in(&self.dir_of(disk), false)
     }
     pub fn bytes_left(&self, disk: &Disk) -> u64 {
-        let part = std::fs::metadata(self.dir_of(disk).join(format!("{}.part", file_name(disk))))
-            .map_or(0, |m| m.len());
-        disk.size.saturating_sub(part)
+        let have = partial_size(&self.dir_of(disk).join(format!("{}.part", file_name(disk))));
+        if have > disk.size {
+            disk.size
+        } else {
+            disk.size - have
+        }
     }
+
     pub fn download(
         &self,
         disk: &Disk,
+        progress: &mut dyn FnMut(Event) -> bool,
+    ) -> std::result::Result<PathBuf, DownloadError> {
+        self.download_with_preflight(disk, |_, _| Ok(()), progress)
+    }
+
+    /// Check the remaining download under the same lock and after any partial-file cleanup.
+    pub fn download_with_preflight(
+        &self,
+        disk: &Disk,
+        preflight: impl FnOnce(&Path, u64) -> std::result::Result<(), DownloadError>,
         progress: &mut dyn FnMut(Event) -> bool,
     ) -> std::result::Result<PathBuf, DownloadError> {
         let dir = self.dir_of(disk);
@@ -231,7 +245,13 @@ impl Cache {
             return Ok(path);
         }
         let part = dir.join(format!("{}.part", file_name(disk)));
-        fetch(disk, &part, progress)?;
+        let mut have = partial_size(&part);
+        if have > disk.size {
+            std::fs::remove_file(&part)?;
+            have = 0;
+        }
+        preflight(&dir, disk.size - have)?;
+        fetch(disk, &part, have, progress)?;
         finish(disk, &part, &dir.join(file_name(disk)), progress)
     }
     pub fn check(
@@ -403,16 +423,16 @@ impl Read for BodyReader {
     }
 }
 
+fn partial_size(part: &Path) -> u64 {
+    std::fs::metadata(part).map_or(0, |m| m.len())
+}
+
 fn fetch(
     disk: &Disk,
     part: &Path,
+    mut have: u64,
     progress: &mut dyn FnMut(Event) -> bool,
 ) -> std::result::Result<(), DownloadError> {
-    let mut have = std::fs::metadata(part).map_or(0, |m| m.len());
-    if have > disk.size {
-        std::fs::remove_file(part)?;
-        have = 0;
-    }
     if have == disk.size {
         return Ok(());
     }
@@ -853,6 +873,32 @@ mod tests {
             machines: vec!["octane".into()],
             games: Vec::new(),
             login: None,
+        }
+    }
+
+    #[test]
+    fn download_preflight_sees_the_remaining_bytes_after_partial_cleanup() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = Cache::new(root.path());
+        let item = disk(&crate::sha256_hex(b"abc"));
+        let folder = cache.dir_of(&item);
+        std::fs::create_dir_all(&folder).unwrap();
+        let part = folder.join(format!("{}.part", file_name(&item)));
+
+        for (bytes, remaining) in [(b"a".as_slice(), 2), (b"oversized".as_slice(), 3)] {
+            std::fs::write(&part, bytes).unwrap();
+            assert_eq!(cache.bytes_left(&item), remaining);
+            let result = cache.download_with_preflight(
+                &item,
+                |dir, needed| {
+                    assert_eq!(dir, folder.as_path());
+                    assert_eq!(needed, remaining);
+                    assert_eq!(part.exists(), bytes.len() as u64 <= item.size);
+                    Err(DownloadError::Cancelled)
+                },
+                &mut |_| panic!("preflight should stop before download"),
+            );
+            assert!(matches!(result, Err(DownloadError::Cancelled)));
         }
     }
 

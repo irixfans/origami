@@ -125,6 +125,7 @@ final class NewMachineModel: ObservableObject {
         if needsProm { height += 44 }
         if catalogueProblem != nil { height += 56 }
         if disk == .ready, readyDisk?.loginHint != nil { height += 44 }
+        if disk == .ready, let readyDisk, !readyDisk.spaceRequired.isEmpty { height += 36 }
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }

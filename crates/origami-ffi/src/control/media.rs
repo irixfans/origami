@@ -16,6 +16,8 @@ pub struct OrigamiReadyDisk {
     pub label: String,
     #[uniffi(default = None)]
     pub login_hint: Option<String>,
+    #[uniffi(default = "")]
+    pub space_required: String,
 }
 
 impl From<f::ReadyDisk> for OrigamiReadyDisk {
@@ -27,6 +29,7 @@ impl From<f::ReadyDisk> for OrigamiReadyDisk {
             cached: disk.cached,
             label: disk.label,
             login_hint: disk.login_hint,
+            space_required: disk.space_required,
         }
     }
 }

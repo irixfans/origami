@@ -105,6 +105,7 @@ public static class NewMachineDialog
         var disk = new DiskList { Spacing = 2 };
         var diskDetails = new Expander { Header = "Change disk", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var diskSummary = Caption("new.disk.summary");
+        var diskSpace = Caption("new.disk.space");
         var diskLoginHint = Caption("new.disk.login-hint");
         var diskStatus = Caption("new.disk.status");
         List<OrigamiDiskOption> options = new();
@@ -217,7 +218,7 @@ public static class NewMachineDialog
         {
             Spacing = 10,
             Children = { choose, recommendations, selectedModel, all, status, promRow, diskHeading,
-                diskSummary, diskDetails, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
+                diskSummary, diskDetails, diskSpace, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
         };
         var form = new ContentControl { Content = choices, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var stack = new StackPanel { Spacing = 10, Width = 420, Children = { form, catalogue, bar, line, stop } };
@@ -281,7 +282,9 @@ public static class NewMachineDialog
             var selected = SelectedDisk();
             Show(diskSummary, choice == OrigamiDiskChoice.Ready && selected is not null
                 ? $"{title} — {selected.Label}" + (selected.Cached ? " · Already downloaded" : "") : title);
-            Show(diskLoginHint, choice == OrigamiDiskChoice.Ready && !loadingDisks ? selected?.LoginHint : null);
+            var readyDisk = choice == OrigamiDiskChoice.Ready && !loadingDisks ? selected : null;
+            Show(diskSpace, readyDisk?.SpaceRequired);
+            Show(diskLoginHint, readyDisk?.LoginHint);
             Show(diskError, null);
             Sync();
         }
