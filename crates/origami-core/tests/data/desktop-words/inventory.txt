@@ -259,7 +259,6 @@
 == origami-core/src/facade/android_machines.rs
 "Needs {} of memory, and {} is free."
 "This computer is low on free memory."
-"{} guest CPUs. Android supports up to {MAX_GUEST_CPUS}."
 
 == origami-core/src/facade/android_reservations.rs
 "reservation id exhausted"

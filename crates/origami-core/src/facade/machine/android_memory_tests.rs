@@ -206,56 +206,34 @@ fn shared_qemu_machine(root: &Path) -> (Core, Core, String) {
 }
 
 #[test]
-fn the_android_cpu_limit_applies_to_create_and_imported_start() {
+fn android_allows_a_three_cpu_configuration_the_engine_accepts() {
     let root = tempfile::tempdir().unwrap();
     let mut engine = QemuTestEngine::new();
     let builds = &mut Arc::make_mut(&mut engine.machines).builds;
-    let mut oversized = builds[0].clone();
-    oversized.cpus = super::super::android_machines::MAX_GUEST_CPUS + 1;
-    oversized.cpus_per_node = vec![oversized.cpus];
-    oversized.id.population = oversized.cpus_per_node.clone();
-    builds.push(oversized.clone());
+    let mut build = builds[0].clone();
+    build.cpus = 3;
+    build.cpus_per_node = vec![3];
+    build.id.population = build.cpus_per_node.clone();
+    builds.push(build.clone());
     let core = Core::new(android_config(root.path()), vec![Arc::new(engine)], None).unwrap();
     core.set_android_memory_info(host_memory());
-    let id = oversized.id.to_string();
-    let reason = format!(
-        "{} guest CPUs. Android supports up to {}.",
-        oversized.cpus,
-        super::super::android_machines::MAX_GUEST_CPUS,
-    );
+
     let catalogue = core.catalogue().unwrap();
-    let option = catalogue.iter().find(|option| option.id == id).unwrap();
-    assert!(option
-        .memory_choices
+    let option = catalogue
         .iter()
-        .all(|c| !c.allowed && c.problem.as_deref() == Some(&reason)));
-    let request = CreateRequest {
-        name: "new".into(),
-        offering: id,
-        ..Default::default()
-    };
-    assert_eq!(core.create_machine(request).err().unwrap().message, reason);
+        .find(|option| option.id == build.id.to_string())
+        .unwrap();
+    assert!(option.memory_choices.iter().any(|c| c.allowed));
 
     let imported = root.path().join("imported");
     std::fs::create_dir(&imported).unwrap();
-    let mut model = MachineModel::from_build(&oversized, None, None, vec![], Default::default());
+    let mut model = MachineModel::from_build(&build, None, None, vec![], Default::default());
     model.network.mode = "none".into();
     origami_machine::write_machine(&imported, &model.to_file()).unwrap();
     let machine = core.open_machine("imported").unwrap();
-    assert_eq!(
-        machine.android_memory_admission().problem.as_deref(),
-        Some(reason.as_str())
-    );
-    let operation = machine.start().unwrap();
-    match operation.wait(Some(WAIT)) {
-        OperationState::Failed(error) => {
-            assert_eq!(error.kind, ErrorKind::Unsupported);
-            assert_eq!(error.message, reason);
-        }
-        other => panic!("the imported configuration passed admission: {other:?}"),
-    }
+    assert!(machine.android_memory_admission().allowed);
     let persisted = origami_machine::read_machine(&imported).unwrap();
-    assert_eq!(persisted.machine.nodes, oversized.cpus_per_node);
+    assert_eq!(persisted.machine.nodes, build.cpus_per_node);
 }
 
 #[test]

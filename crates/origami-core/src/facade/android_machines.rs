@@ -45,18 +45,10 @@ pub fn requires_local_prom(engine: &str) -> bool {
         .contains(&engine)
 }
 
-pub const MAX_GUEST_CPUS: u32 = 2;
-
 pub(super) fn launch_problem(
     engine: &dyn origami_engine::Engine,
     build: &origami_machine::Build,
 ) -> Option<String> {
-    if build.cpus > MAX_GUEST_CPUS {
-        return Some(format!(
-            "{} guest CPUs. Android supports up to {MAX_GUEST_CPUS}.",
-            build.cpus
-        ));
-    }
     engine.private_launch_problem(build)
 }
 
