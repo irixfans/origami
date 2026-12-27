@@ -568,6 +568,7 @@ pub fn ephemeral_root() -> Result<std::path::PathBuf> {
 const EPHEMERAL_LOCK: &str = "ephemeral.lock";
 const EPHEMERAL_OWNER: &str = "ephemeral.owner";
 const EPHEMERAL_DELEGATION: &str = "\norigami wrapper pending\n";
+const MAX_EPHEMERAL_HOST_BYTES: usize = 255;
 
 /// Per-run scratch dir guarded by a shared lock on `ephemeral.lock`;
 /// reaping tests an exclusive `try_lock()` so live runs stay intact.
@@ -663,8 +664,7 @@ impl EphemeralDir {
             return Err("ephemeral session directory is incomplete".into());
         }
         let id = session_id(&canonical)?;
-        let mut marker = String::new();
-        lock.read_to_string(&mut marker)?;
+        let marker = read_ephemeral_marker(&mut lock, MAX_EPHEMERAL_HOST_BYTES)?;
         if marker == EPHEMERAL_DELEGATION {
             // Exclusive file creation arbitrates claims even across NFS hosts.
             let mut owner = open_ephemeral_lock(&canonical.join(EPHEMERAL_OWNER), true)?;
@@ -789,26 +789,42 @@ fn open_ephemeral_lock(path: &Path, create_new: bool) -> io::Result<fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         if create_new {
             opts.mode(0o600);
         }
     }
-    let meta = if create_new {
-        None
-    } else {
-        let md = fs::symlink_metadata(path)?;
-        if !md.is_file() {
-            return Err(io::Error::other("ephemeral lock must be a regular file"));
-        }
-        Some(md)
-    };
-    let file = opts.open(path)?;
-    if !file.metadata()?.is_file() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    if !create_new && !fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::other("ephemeral lock must be a regular file"));
     }
-    let _ = meta;
+    let file = opts.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(io::Error::other("ephemeral lock must be a regular file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 {
+            return Err(io::Error::other("ephemeral lock has multiple links"));
+        }
+    }
     Ok(file)
+}
+
+fn read_ephemeral_marker(file: &mut fs::File, limit: usize) -> io::Result<String> {
+    let mut marker = String::new();
+    file.take((limit + 1) as u64).read_to_string(&mut marker)?;
+    if marker.len() > limit {
+        return Err(io::Error::other("ephemeral lock marker is too long"));
+    }
+    Ok(marker)
 }
 
 fn verify_ephemeral_lock(dir: &Path, held: &fs::Metadata) -> io::Result<()> {
@@ -839,13 +855,14 @@ fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>
         return false;
     }
     if let Some(host) = local_host {
-        let mut marker = String::new();
-        if file.read_to_string(&mut marker).is_err() {
+        let limit = host.len().max(EPHEMERAL_DELEGATION.len());
+        let Ok(marker) = read_ephemeral_marker(&mut file, limit) else {
             return false;
-        }
+        };
         // In a home shared over NFS, a lock held on another computer looks free.
         let local = if marker == EPHEMERAL_DELEGATION {
-            fs::read_to_string(dir.join(EPHEMERAL_OWNER))
+            open_ephemeral_lock(&dir.join(EPHEMERAL_OWNER), false)
+                .and_then(|mut owner| read_ephemeral_marker(&mut owner, host.len() + 1))
                 .is_ok_and(|owner| owner.strip_suffix('\n') == Some(host))
         } else {
             marker == host
@@ -1519,6 +1536,44 @@ mod tests {
 
         assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 0);
         assert!(path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_wrapper_claim_rejects_symlinks_and_hard_links() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut starter = EphemeralDir::create_marked_in(&eph_root, EPHEMERAL_DELEGATION).unwrap();
+        let path = starter.path.clone();
+        starter.disarm_cleanup();
+        drop(starter);
+        let elsewhere = root.path().join("owner");
+        let owner = path.join(EPHEMERAL_OWNER);
+        fs::write(&elsewhere, b"runner\n").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &owner).unwrap();
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 0);
+        assert!(path.join("state").is_dir());
+        fs::remove_file(&owner).unwrap();
+        fs::hard_link(&elsewhere, &owner).unwrap();
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 0);
+        assert!(path.join("state").is_dir());
+    }
+
+    #[test]
+    fn ephemeral_attach_rejects_an_oversize_lease_marker() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut starter = EphemeralDir::create_marked_in(&eph_root, "starter").unwrap();
+        let path = starter.path.clone();
+        starter.disarm_cleanup();
+        drop(starter);
+        fs::write(
+            path.join(EPHEMERAL_LOCK),
+            [b'x'; MAX_EPHEMERAL_HOST_BYTES + 1],
+        )
+        .unwrap();
+        assert!(EphemeralDir::attach_on_host(&path, "runner").is_err());
+        assert!(path.join("state").is_dir());
     }
 
     #[cfg(target_os = "linux")]
