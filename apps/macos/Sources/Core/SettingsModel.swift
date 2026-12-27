@@ -182,7 +182,7 @@ final class SettingsModel: ObservableObject {
         if locked { error = ui(.powerOffToChangeHardwareSettings); return }
         run { m in
             let lines = try m.setNetwork(mode: mode, device: device, shareAddress: share, subnet: subnet)
-            return (try m.settings(), lines)
+            return (try m.settings(), try m.sharesPolicy(), lines)
         }
     }
 
@@ -210,7 +210,7 @@ final class SettingsModel: ObservableObject {
     func setEngine(_ engine: String) {
         guard !working else { return }
         if locked { error = ui(.powerOffToChangeHardwareSettings); return }
-        run { m in try m.setEngine(engine: engine); return (try m.settings(), []) }
+        run { m in try m.setEngine(engine: engine); return (try m.settings(), try m.sharesPolicy(), []) }
     }
 
     /// Copy `drives` with what the guest wrote apart from them, and move to `engine`.
