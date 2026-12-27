@@ -85,7 +85,8 @@ class SpawnServiceTest {
     @Test(timeout = 30_000) fun aKillRequestEndsTheChild() {
         val started = start(true, "/system/bin/sleep", "60")
         assertTrue(alive(started.pid))
-        assertTrue("the pid is the child's", File("/proc/${started.pid}/cmdline").readText().contains("sleep"))
+        // The start is answered before the kernel records the new program's arguments.
+        waitUntil { File("/proc/${started.pid}/cmdline").readText().contains("sleep") }
         // Below API 33 the pid is read from the process's text: it must be a child of this process.
         val parent = File("/proc/${started.pid}/stat").readText().substringAfterLast(") ").split(" ")[1].toInt()
         assertEquals("the service started it", android.os.Process.myPid(), parent)
