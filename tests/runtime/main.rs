@@ -82,15 +82,8 @@ fn run(root: &Path, command: &str, machine: &Path, extra: &[&str]) -> Result<Out
 /// open its storage and answer on QMP. A machine that has not been told to
 /// run reports `prelaunch`; `paused` is what it reports after `stop`.
 fn start_and_stop(root: &Path, machine: &Path) -> Result<(), String> {
-    // Windows charges a started machine its whole RAM against the commit limit, so there
-    // one machine runs at a time, from its start until it is stopped and reaped.
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = cfg!(windows).then(|| ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner()));
-    let start = ["-d", "--display", "none", "--engine-arg=-S"];
-    run(root, "run", machine, &start).map_err(|error| {
-        let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
-        format!("{error}\n{log}")
-    })?;
+    let _turn = one_at_a_time();
+    start_paused(root, machine)?;
     let _guard = support::Running::new(root, machine);
     let record = origami_machine::control::read(machine).map_err(|error| error.to_string())?;
     let mut qmp =
@@ -104,6 +97,26 @@ fn start_and_stop(root: &Path, machine: &Path) -> Result<(), String> {
         return Err(format!("QEMU did not wait for `cont`: {:?}", status.status));
     }
     run(root, "stop", machine, &[])?;
+    wait_stopped(root, machine)
+}
+
+/// Windows charges a started machine its whole RAM against the commit limit, so there
+/// one machine runs at a time, from its start until it is stopped and reaped.
+fn one_at_a_time() -> Option<std::sync::MutexGuard<'static, ()>> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    cfg!(windows).then(|| ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+fn start_paused(root: &Path, machine: &Path) -> Result<(), String> {
+    let start = ["-d", "--display", "none", "--engine-arg=-S"];
+    run(root, "run", machine, &start).map_err(|error| {
+        let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
+        format!("{error}\n{log}")
+    })?;
+    Ok(())
+}
+
+fn wait_stopped(root: &Path, machine: &Path) -> Result<(), String> {
     let stopped = |machine: &Path| {
         run(root, "info", machine, &[]).map(|output| {
             String::from_utf8_lossy(&output.stdout)
@@ -118,6 +131,125 @@ fn start_and_stop(root: &Path, machine: &Path) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err("QEMU did not stop".into())
+}
+
+/// Kills `machine` when dropped, so a failed test leaves no QEMU behind.
+struct KillOnDrop<'a>(&'a Path, &'a Path);
+
+impl Drop for KillOnDrop<'_> {
+    fn drop(&mut self) {
+        let _ = run(self.0, "stop", self.1, &["-f"]);
+    }
+}
+
+/// Run a `qemu-io` command on a drive of the running machine. The monitor
+/// answers with nothing, or with the command's error.
+fn qemu_io(machine: &Path, device: &str, command: &str) -> String {
+    let record = origami_machine::control::read(machine).unwrap();
+    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    qmp.execute(&qmp::human_monitor_command {
+        command_line: format!("qemu-io {device} \"{command}\""),
+        cpu_index: None,
+    })
+    .unwrap()
+}
+
+/// The running machine's one writable disk: its drive, image format and file.
+fn writable_disk(machine: &Path) -> (String, String, String) {
+    let record = origami_machine::control::read(machine).unwrap();
+    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    let mut disks: Vec<_> = qmp
+        .execute(&qmp::query_block {})
+        .unwrap()
+        .into_iter()
+        .filter(|block| block.device.starts_with("drive"))
+        .filter_map(|block| {
+            let medium = block.inserted?;
+            (!medium.ro).then_some((block.device, medium.drv, medium.file))
+        })
+        .collect();
+    assert_eq!(disks.len(), 1, "{disks:?}");
+    disks.remove(0)
+}
+
+/// A force stop kills QEMU, and what it had told the guest was written must
+/// still be on the disk.
+#[test]
+#[ignore = "needs the QEMU runtime: set ORIGAMI_RUNTIME_DIR"]
+fn a_stopped_qemu_keeps_the_writes_it_acknowledged() {
+    const WRITES: [&str; 5] = [
+        "-P 0x11 0 64k",
+        "-P 0x22 1M 64k",
+        "-P 0x33 3M 4k",
+        "-P 0x44 6M 128k",
+        // Over part of an earlier write.
+        "-P 0x55 1M 4k",
+    ];
+    const READS: [&str; 5] = [
+        "-P 0x11 0 64k",
+        "-P 0x55 1M 4k",
+        "-P 0x22 1028k 60k",
+        "-P 0x33 3M 4k",
+        "-P 0x44 6M 128k",
+    ];
+    let _turn = one_at_a_time();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machines = machines();
+    let build = &origami_machine::preset(&machines, "origin200-1").unwrap();
+    // 8 MiB with 4 KiB hunks.
+    let base = root.join("base.chd");
+    let chd = include_bytes!("../../crates/origami-qemu/tests/fixtures/synthetic.chd");
+    fs::write(&base, chd).unwrap();
+    for name in ["chd", "qcow2"] {
+        let machine = create(root, name, "origin200-1", build, &[]).unwrap();
+        if name == "chd" {
+            let image = base.to_str().unwrap();
+            let attach = ["--type", "disk", "--target", "1", "--overlay", image];
+            run(root, "drive attach", &machine, &attach).unwrap();
+        } else {
+            run(root, "drive create", &machine, &["16"]).unwrap();
+        }
+        let check = |device: &str| {
+            for read in READS {
+                let reply = qemu_io(&machine, device, &format!("read {read}"));
+                assert_eq!(reply, "", "{name}: read {read}");
+            }
+        };
+        let _guard = KillOnDrop(root, &machine);
+
+        start_paused(root, &machine).unwrap();
+        let (device, format, file) = writable_disk(&machine);
+        // A ready-made disk gets a qcow2 overlay on Unix, and QEMU's CHD diff elsewhere.
+        let overlaid = name == "chd";
+        let expected = if overlaid && !cfg!(unix) {
+            "chd"
+        } else {
+            "qcow2"
+        };
+        assert_eq!(format, expected, "{name}: {file}");
+        if overlaid && cfg!(unix) {
+            assert!(file.contains("/state/overlays/"), "{file}");
+        }
+        for write in WRITES {
+            let reply = qemu_io(&machine, &device, &format!("write {write}"));
+            assert_eq!(reply, "", "{name}: write {write}");
+        }
+        check(&device);
+        if overlaid && !cfg!(unix) {
+            assert!(root.join("base.chd.diff.chd").is_file(), "no CHD diff");
+        }
+        // A read of the wrong bytes has to show, or the reads prove nothing.
+        let wrong = qemu_io(&machine, &device, "read -P 0xaa 0 64k");
+        assert!(wrong.contains("verification failed"), "{name}: {wrong:?}");
+        run(root, "stop", &machine, &["-f"]).unwrap();
+        wait_stopped(root, &machine).unwrap();
+
+        start_paused(root, &machine).unwrap();
+        check(&device);
+        run(root, "stop", &machine, &["-f"]).unwrap();
+        wait_stopped(root, &machine).unwrap();
+    }
 }
 
 /// A synthetic image of a size the init tool accepts for `kind`: a MIPS

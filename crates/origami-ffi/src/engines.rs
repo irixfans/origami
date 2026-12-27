@@ -185,11 +185,6 @@ fn assemble(
     let mut list: Vec<Arc<dyn Engine>> = vec![qemu.clone()];
     #[cfg(feature = "iris")]
     {
-        // Only QEMU's drives take a cache choice.
-        let options = origami_engine::RunnerOptions {
-            drive_cache: Default::default(),
-            ..options
-        };
         let iris = Arc::new(origami_iris::IrisEngine::with_options(runner, options));
         #[cfg(feature = "render")]
         iris.attach_display(Some(

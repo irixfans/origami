@@ -45,6 +45,12 @@ Changed:
   new Origin 3900 with 1 GiB. Existing machines keep theirs.
 
 Fixes:
+- Force-quitting a QEMU machine, or a QEMU crash, could lose files IRIX had
+  saved, and the machine might not start again. It affected ready-made disks on
+  Linux and macOS, and blank or qcow2 disks on Linux, macOS and Windows. This is
+  fixed, for existing machines too from their next start. A disk that is already
+  damaged can't be repaired. Large writes, such as installing software, can be
+  slower than before.
 - Upgrade: the one-way upgrade warning now appears before you upgrade, and
   Android Export works on a machine that needs an upgrade.
 - Export: exporting a QEMU machine that has been started or force-stopped no

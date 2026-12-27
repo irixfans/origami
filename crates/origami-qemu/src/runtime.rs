@@ -1,6 +1,6 @@
 use crate::describe::launch_data;
 use crate::{control, qemu_path_option, ready};
-use origami_engine::{DriveCache, Lifetime, RunnerOptions};
+use origami_engine::{Lifetime, RunnerOptions};
 use origami_machine::addressing::{dhcp_hostname, Addresses};
 use origami_machine::describe::Store;
 use origami_machine::stores::state_path;
@@ -1146,7 +1146,6 @@ pub fn arguments_with(
         build,
         display,
         shares,
-        DriveCache::default(),
         false,
         false,
         None,
@@ -1165,7 +1164,6 @@ fn launch_arguments(
     build: &Build,
     display: Display,
     shares: Option<&origami_machine::shares::Ports>,
-    drive_cache: DriveCache,
     android_ahb: bool,
     ipv4_only: bool,
     display_path: Option<&Path>,
@@ -1412,7 +1410,6 @@ fn launch_arguments(
             drive,
             file.identity.as_ref(),
             index,
-            drive_cache,
             vendor_specific_prop,
         )?;
     }
@@ -1584,16 +1581,7 @@ fn nic_option(build: &Build, file: &MachineFile, netdev: &str) -> String {
 
 /// qcow2 keeps new cluster mappings in memory until a flush, so a killed QEMU
 /// would otherwise lose writes the guest saw complete.
-const QCOW2_CACHE: &str = "writethrough";
-
-/// The cache option of a drive, from the runner's drive cache choice.
-fn drive_cache(format: &str, read_only: bool, cache: DriveCache) -> String {
-    if cache.qcow2_write_through && format == "qcow2" && !read_only {
-        format!(",cache={QCOW2_CACHE}")
-    } else {
-        String::new()
-    }
-}
+const QCOW2_CACHE: &str = "cache=writethrough";
 
 fn sas_wwn(dir: &Path, identity: Option<&origami_machine::Identity>, drive: &Drive) -> u64 {
     let mut seed = Vec::new();
@@ -1634,7 +1622,6 @@ fn add_drive(
     drive: &Drive,
     identity: Option<&origami_machine::Identity>,
     index: usize,
-    cache: DriveCache,
     vendor_specific_prop: VendorSpecificProp,
 ) -> Result<()> {
     let path = resolve(dir, &drive.image);
@@ -1647,7 +1634,11 @@ fn add_drive(
     } else {
         ""
     };
-    let cache = drive_cache(format, drive.read_only, cache);
+    let cache = if format == "qcow2" && !drive.read_only {
+        format!(",{QCOW2_CACHE}")
+    } else {
+        String::new()
+    };
     let id = format!("drive{index}");
     args.extend([
         "-drive".into(),
@@ -2613,7 +2604,6 @@ pub fn launch(
         build,
         display,
         ports.as_ref(),
-        options.runner.drive_cache,
         android_ahb,
         user_network,
         display_path,
@@ -3474,7 +3464,6 @@ mod tests {
             build,
             Display::None,
             None,
-            DriveCache::default(),
             false,
             true,
             None,
@@ -3516,7 +3505,6 @@ mod tests {
             build,
             Display::None,
             None,
-            DriveCache::default(),
             false,
             true,
             None,
@@ -3547,7 +3535,6 @@ mod tests {
             build,
             Display::None,
             Some(&ports),
-            DriveCache::default(),
             false,
             true,
             None,
@@ -3596,7 +3583,6 @@ mod tests {
             build,
             Display::None,
             None,
-            DriveCache::default(),
             false,
             true,
             None,
@@ -3919,7 +3905,6 @@ mod tests {
                 offer,
                 Display::None,
                 None,
-                DriveCache::default(),
                 false,
                 false,
                 None,
@@ -3968,7 +3953,6 @@ mod tests {
                 &offer,
                 Display::None,
                 None,
-                DriveCache::default(),
                 false,
                 false,
                 None,
@@ -4400,17 +4384,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_writable_qcow2_disk_writes_through_when_asked() {
-        let through = DriveCache {
-            qcow2_write_through: true,
-        };
-        assert_eq!(drive_cache("qcow2", false, through), ",cache=writethrough");
-        assert_eq!(drive_cache("qcow2", true, through), "");
-        assert_eq!(drive_cache("chd", false, through), "");
-        assert_eq!(drive_cache("qcow2", false, DriveCache::default()), "");
-    }
-
-    #[test]
     fn a_runtime_given_a_release_digest_is_checked_before_launch() {
         let dir = tempfile::tempdir().unwrap();
         let digest = "ab".repeat(32);
@@ -4518,9 +4491,6 @@ mod tests {
             },
             sockets: origami_engine::Sockets::PrivateDir("/run/s".into()),
             admission: Some("{}".into()),
-            drive_cache: DriveCache {
-                qcow2_write_through: true,
-            },
             start_muted: true,
             start_mute_is_host_silence: false,
             disk_full_detection: true,
@@ -4541,7 +4511,6 @@ mod tests {
             "--private-sockets",
             "/run/s",
             "--admission",
-            "--qcow2-write-through",
             "--start-muted",
             "--detect-disk-full",
         ] {
@@ -4551,7 +4520,7 @@ mod tests {
     }
 
     #[test]
-    fn the_drive_cache_choice_reaches_the_drive_options() {
+    fn only_a_writable_qcow2_drive_writes_through() {
         let machines = test_machines();
         let offer = &preset(&machines, "origin200-1").unwrap();
         let mut file = machine(offer);
@@ -4573,84 +4542,14 @@ mod tests {
             drive("b", "b.qcow2", true),
             drive("c", "c.chd", false),
         ];
-        let options = |cache| {
-            let args = launch_arguments(
-                &machines,
-                Path::new("/m"),
-                Path::new("/m"),
-                &file,
-                offer,
-                Display::None,
-                None,
-                cache,
-                false,
-                false,
-                None,
-                None,
-                None,
-                VendorSpecificProp::ScsiHd,
-            )
-            .unwrap();
-            args.into_iter()
-                .filter(|a| a.starts_with("if=none,id=drive"))
-                .collect::<Vec<_>>()
-        };
-        let through = options(DriveCache {
-            qcow2_write_through: true,
-        });
-        assert!(through[0].ends_with(",cache=writethrough"), "{through:?}");
-        assert!(!through[1].contains("cache="), "{through:?}");
-        assert!(!through[2].contains("cache="), "{through:?}");
-        assert!(options(DriveCache::default())
+        let args = arguments(&machines, Path::new("/m"), &file, offer, Display::None).unwrap();
+        let drives: Vec<_> = args
             .iter()
-            .all(|o| !o.contains("cache=")));
-    }
-
-    #[test]
-    #[ignore = "requires QEMU's qemu-io and qemu-img"]
-    fn a_killed_qemu_keeps_the_writes_it_acknowledged() {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let tool = |name| std::env::var_os(name).unwrap();
-        let root = tempfile::tempdir().unwrap();
-        let (base, overlay) = (root.path().join("base.raw"), root.path().join("disk.qcow2"));
-        std::fs::File::create(&base)
-            .unwrap()
-            .set_len(64 << 20)
-            .unwrap();
-        let created = Command::new(tool("ORIGAMI_TEST_QEMU_IMG"))
-            .args(["create", "-q", "-f", "qcow2", "-F", "raw", "-b"])
-            .args([&base, &overlay])
-            .status()
-            .unwrap();
-        assert!(created.success());
-        let mut io = Command::new(tool("ORIGAMI_TEST_QEMU_IO"))
-            .args(["-t", QCOW2_CACHE, "-f", "qcow2"])
-            .arg(&overlay)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut input = io.stdin.take().unwrap();
-        input.write_all(b"write -P 0xaa 0 1M\n").unwrap();
-        let mut acked = std::io::BufReader::new(io.stdout.take().unwrap());
-        let mut line = String::new();
-        while !line.contains("wrote") {
-            line.clear();
-            assert_ne!(
-                std::io::BufRead::read_line(&mut acked, &mut line).unwrap(),
-                0
-            );
-        }
-        io.kill().unwrap();
-        io.wait().unwrap();
-        let read = Command::new(tool("ORIGAMI_TEST_QEMU_IO"))
-            .args(["-f", "qcow2", "-c", "read -P 0xaa 0 1M"])
-            .arg(&overlay)
-            .output()
-            .unwrap();
-        let text = String::from_utf8_lossy(&read.stdout);
-        assert!(!text.contains("verification failed"), "{text}");
+            .filter(|a| a.starts_with("if=none,id=drive"))
+            .collect();
+        assert!(drives[0].ends_with(",cache=writethrough"), "{drives:?}");
+        assert!(!drives[1].contains("cache"), "{drives:?}");
+        assert!(!drives[2].contains("cache"), "{drives:?}");
     }
 
     #[test]
@@ -4970,7 +4869,6 @@ mod tests {
             fuel,
             Display::None,
             None,
-            DriveCache::default(),
             false,
             false,
             None,
@@ -5005,7 +4903,6 @@ mod tests {
             fuel,
             Display::None,
             None,
-            DriveCache::default(),
             false,
             false,
             None,
@@ -5116,7 +5013,6 @@ mod tests {
             offer,
             Display::ShmV4 { fd: Some(7) },
             None,
-            DriveCache::default(),
             true,
             false,
             None,
@@ -5143,7 +5039,6 @@ mod tests {
             offer,
             Display::ShmV4 { fd: None },
             None,
-            DriveCache::default(),
             false,
             false,
             Some(private),
@@ -5227,7 +5122,6 @@ mod tests {
                 offer,
                 Display::ShmV4 { fd: Some(7) },
                 None,
-                DriveCache::default(),
                 false,
                 false,
                 None,

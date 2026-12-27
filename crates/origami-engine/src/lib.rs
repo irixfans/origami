@@ -31,7 +31,7 @@ pub use cpu_load::{
 };
 pub use engine::{Engine, EngineInfo, Session, StartMute};
 pub use input::{InputEvent, Key, PointerButton};
-pub use options::{DriveCache, Lifetime, RunnerOptions, Sockets};
+pub use options::{Lifetime, RunnerOptions, Sockets};
 pub use plan::{DisplayRequest, LaunchPlan, Wiring};
 pub use report::{Problem, Report, Severity};
 pub use session::{

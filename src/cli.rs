@@ -1543,9 +1543,6 @@ pub struct ServeArgs {
     /// The memory contract to check the machine against before launching
     #[arg(long, hide = true)]
     pub admission: Option<String>,
-    /// Write a writable qcow2 image through
-    #[arg(long, hide = true)]
-    pub qcow2_write_through: bool,
     /// Start with host audio muted
     #[arg(long, hide = true)]
     pub start_muted: bool,
@@ -1571,7 +1568,7 @@ pub struct ServeArgs {
 impl ServeArgs {
     /// The options the starting process asked this runner to run with.
     pub fn runner_options(&self) -> origami_engine::RunnerOptions {
-        use origami_engine::{DriveCache, Lifetime, RunnerOptions, Sockets};
+        use origami_engine::{Lifetime, RunnerOptions, Sockets};
         RunnerOptions {
             lifetime: if self.tied_to_host {
                 Lifetime::TiedToHost
@@ -1583,9 +1580,6 @@ impl ServeArgs {
                 .clone()
                 .map_or(Sockets::Ports, Sockets::PrivateDir),
             admission: self.admission.clone(),
-            drive_cache: DriveCache {
-                qcow2_write_through: self.qcow2_write_through,
-            },
             start_muted: self.start_muted,
             start_mute_is_host_silence: false,
             disk_full_detection: self.detect_disk_full,
@@ -1847,14 +1841,11 @@ mod tests {
 
     #[test]
     fn a_runner_reads_back_the_options_its_starter_wrote() {
-        use origami_engine::{DriveCache, Lifetime, RunnerOptions, Sockets};
+        use origami_engine::{Lifetime, RunnerOptions, Sockets};
         let sent = RunnerOptions {
             lifetime: Lifetime::TiedToHost,
             sockets: Sockets::PrivateDir("/run/s".into()),
             admission: Some(r#"{"engine":"qemu"}"#.into()),
-            drive_cache: DriveCache {
-                qcow2_write_through: true,
-            },
             start_muted: true,
             start_mute_is_host_silence: false,
             disk_full_detection: true,

@@ -35,14 +35,6 @@ impl Sockets {
     }
 }
 
-/// The cache mode drives get, by image format.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DriveCache {
-    /// Write a writable qcow2 image through, so a killed engine loses no
-    /// write the guest saw complete.
-    pub qcow2_write_through: bool,
-}
-
 /// The runner's start-up options.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerOptions {
@@ -51,7 +43,6 @@ pub struct RunnerOptions {
     /// The memory contract the runner checks against the machine before it
     /// launches, as the host serialised it; none is checked when absent.
     pub admission: Option<String>,
-    pub drive_cache: DriveCache,
     /// Start with host audio muted, until the host unmutes it.
     pub start_muted: bool,
     /// The host app, not the person, asked for the muted start and lifts it
@@ -73,15 +64,12 @@ impl RunnerOptions {
     }
 
     /// What the Android app starts QEMU runners with: tied to the app,
-    /// private sockets, qcow2 write-through. Its memory contract is added per start.
+    /// private sockets. Its memory contract is added per start.
     pub fn android(socket_root: impl Into<PathBuf>) -> Self {
         Self {
             lifetime: Lifetime::TiedToHost,
             sockets: Sockets::PrivateDir(socket_root.into()),
             admission: None,
-            drive_cache: DriveCache {
-                qcow2_write_through: true,
-            },
             start_muted: true,
             start_mute_is_host_silence: true,
             disk_full_detection: true,
@@ -110,9 +98,6 @@ impl RunnerOptions {
         if let Some(contract) = &self.admission {
             args.push("--admission".into());
             args.push(contract.into());
-        }
-        if self.drive_cache.qcow2_write_through {
-            args.push("--qcow2-write-through".into());
         }
         if self.start_muted {
             args.push("--start-muted".into());
@@ -155,11 +140,10 @@ mod tests {
     }
 
     #[test]
-    fn the_android_set_is_tied_private_and_writes_through() {
+    fn the_android_set_is_tied_and_private() {
         let options = RunnerOptions::android("/data/s");
         assert_eq!(options.lifetime, Lifetime::TiedToHost);
         assert_eq!(options.sockets.private_dir(), Some(Path::new("/data/s")));
-        assert!(options.drive_cache.qcow2_write_through);
         assert_eq!(options.admission, None);
         assert!(options.start_muted && options.disk_full_detection);
         assert_eq!(options.start_mute(), crate::StartMute::Host);
@@ -179,9 +163,6 @@ mod tests {
             lifetime: Lifetime::TiedToHost,
             sockets: Sockets::PrivateDir("/run/s".into()),
             admission: Some("{}".into()),
-            drive_cache: DriveCache {
-                qcow2_write_through: true,
-            },
             start_muted: true,
             start_mute_is_host_silence: false,
             disk_full_detection: true,
@@ -199,7 +180,6 @@ mod tests {
                 "/run/s",
                 "--admission",
                 "{}",
-                "--qcow2-write-through",
                 "--start-muted",
                 "--detect-disk-full"
             ]
