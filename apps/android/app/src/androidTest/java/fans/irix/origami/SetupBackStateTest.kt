@@ -4,6 +4,7 @@ import androidx.compose.runtime.MutableState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
+import uniffi.origami_ffi.OrigamiDiskChoice
 
 class SetupBackStateTest {
     @get:Rule val compose = activityComposeRule<MainActivity>()
@@ -16,6 +17,7 @@ class SetupBackStateTest {
             val dismiss = MainActivity::class.java.getDeclaredMethod("dismissSetup").apply { isAccessible = true }
             fun reset() {
                 state("setup").value = true
+                state("setupBrowse").value = false
                 state("discardSetup").value = false
                 state("importing").value = false
                 state("newName").value = ""
@@ -24,11 +26,12 @@ class SetupBackStateTest {
                 state("selectedOffering").value = null
                 state("identityDraft").value = AndroidIdentityDraft()
                 state("setupMemoryMib").value = null
-                state("useReadyDisk").value = false
+                state("setupDiskChoice").value = OrigamiDiskChoice.IMAGE
                 state("externalForSetup").value = false
                 field("restoreOfferingKey").set(activity, null)
                 field("restoreReadyDisk").set(activity, null)
                 field("diskChoiceTouched").set(activity, false)
+                field("setupNameEdited").set(activity, false)
             }
             reset()
             dismiss.invoke(activity)
