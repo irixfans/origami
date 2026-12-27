@@ -161,6 +161,34 @@ class MediaSetupDialogTest {
         compose.onNodeWithTag("setup-create").assertIsEnabled()
     }
 
+    @Test fun altixSetupOffersLinuxAndCanCreateWithoutADisk() {
+        val offering = OrigamiOffering("altix350.1", "Altix 350", "qemu", "altix350", "altix350", "Altix 350",
+            false, false, 1u, 1u, 2048u, listOf(2048u), firmware = OrigamiFirmwareSource.DOWNLOADED)
+        val ready = ReadyDiskSelection()
+        val request = ready.load(offering.setupKey())
+        var choice by mutableStateOf(OrigamiDiskChoice.IMAGE)
+        var created: OrigamiDiskChoice? = null
+        compose.setContent {
+            MediaSetup(
+                listOf(offering), offering, "Altix", null, null, false, null,
+                onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = { created = choice }, onCancel = {},
+                ready = ready, diskChoice = choice, onDiskChoice = { choice = it },
+                chooser = AndroidChooser(false, "", {}, {}, {}, {}, offline = false, firmwareOffline = true),
+            )
+        }
+
+        compose.onNodeWithTag("setup-create").assertIsNotEnabled()
+        compose.runOnIdle { ready.complete(request, listOf(OrigamiReadyDisk("altix", "Debian", 123uL, true, "Linux Debian"))) }
+        val options = offering.setupDiskOptions(true)
+        val readyTitle = options.first { it.choice == OrigamiDiskChoice.READY }.title
+        assertTrue(readyTitle.contains("Linux"))
+        compose.onNodeWithText(readyTitle).performScrollTo().assertIsDisplayed()
+        val noDisk = options.first { it.choice == OrigamiDiskChoice.NO_DISK }
+        compose.onNodeWithText(noDisk.title).performScrollTo().performClick()
+        compose.onNodeWithTag("setup-create").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(OrigamiDiskChoice.NO_DISK, created) }
+    }
+
     @Test fun coreNameProblemIsInlineAndCreateRetryKeepsFormValues() {
         val offering = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
             true, true, 1u, 1u, 128u, listOf(128u))

@@ -126,9 +126,11 @@ public static class NewMachineDialog
         ReadyDisk? SelectedDisk() => release.SelectedIndex >= 0 && release.SelectedIndex < ready.Count ? ready[release.SelectedIndex] : null;
         void FillDisks(OrigamiDiskChoice? choice)
         {
-            var runsIrix = modelIndex >= 0 && models[modelIndex].RunsIrix;
-            options = OrigamiFfiMethods.OrigamiDiskOptions(ready.Count > 0 || (runsIrix && (diskFault || loadingDisks)))
-                .Where(o => runsIrix || o.Choice != OrigamiDiskChoice.Install).ToList();
+            var model = modelIndex >= 0 ? models[modelIndex] : null;
+            var runsIrix = model?.RunsIrix ?? true;
+            options = OrigamiFfiMethods.OrigamiDiskOptionsForMachine(
+                ready.Count > 0 || (runsIrix && (diskFault || loadingDisks)),
+                model?.Product ?? "", runsIrix, OrigamiPlatform.Windows).ToList();
             filling = true;
             disk.Fill(options.Select(o =>
             {
@@ -288,7 +290,8 @@ public static class NewMachineDialog
         {
             var choice = Chosen();
             release.Visibility = choice == OrigamiDiskChoice.Ready && ready.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            sizeRow.Visibility = choice == OrigamiDiskChoice.Install ? Visibility.Visible : Visibility.Collapsed;
+            sizeRow.Visibility = choice is OrigamiDiskChoice.Install or OrigamiDiskChoice.Empty
+                ? Visibility.Visible : Visibility.Collapsed;
             picture.Root.Visibility = choice == OrigamiDiskChoice.Image ? Visibility.Visible : Visibility.Collapsed;
             var title = options.FirstOrDefault(o => o.Choice == choice)?.Title;
             var selected = SelectedDisk();
@@ -474,7 +477,7 @@ public static class NewMachineDialog
                 var choice = Chosen();
                 SystemDisk? system = choice switch
                 {
-                    OrigamiDiskChoice.Install => new SystemDisk.Empty((uint)size.Value),
+                    OrigamiDiskChoice.Install or OrigamiDiskChoice.Empty => new SystemDisk.Empty((uint)size.Value),
                     OrigamiDiskChoice.Image => picture.Choice.System,
                     OrigamiDiskChoice.Ready => new SystemDisk.Ready(SelectedDisk()!.Name),
                     _ => null,

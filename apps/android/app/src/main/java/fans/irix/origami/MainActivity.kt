@@ -322,7 +322,8 @@ class MainActivity : ComponentActivity() {
     private var setupNameEdited = false
     private var setupOnline by mutableStateOf(true)
     private var offlineFirmwareKeys = emptySet<String>()
-    private var useReadyDisk by mutableStateOf(false)
+    private var setupDiskChoice by mutableStateOf(OrigamiDiskChoice.IMAGE)
+    private val useReadyDisk get() = setupDiskChoice == OrigamiDiskChoice.READY
     private var setupMemoryMib by mutableStateOf<UInt?>(null)
     private var diskChoiceTouched = false
     private var restoreReadyDisk: String? = null
@@ -1035,7 +1036,7 @@ class MainActivity : ComponentActivity() {
         diskProblem = null
         promUri = null
         firmwareProblem = null
-        useReadyDisk = false
+        setupDiskChoice = OrigamiDiskChoice.IMAGE
         diskChoiceTouched = externalForSetup || diskUri != null
         loadReadyDisks(offering)
         suggestSetupName(offering)
@@ -1085,7 +1086,7 @@ class MainActivity : ComponentActivity() {
                         readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
                         if (readyCatalogue == null || !online) {
                             readyDisks.clear()
-                            useReadyDisk = false
+                            if (useReadyDisk) setupDiskChoice = OrigamiDiskChoice.IMAGE
                         }
                     })
                 }
@@ -1106,8 +1107,9 @@ class MainActivity : ComponentActivity() {
         val firmwareAvailable = key in offlineFirmwareKeys || offering.needsLocalProm()
         val disks = if (setupOnline) listed else listed.filter { it.cached && firmwareAvailable }
         readyDisks.complete(request, disks)
-        if (!diskChoiceTouched) useReadyDisk = disks.isNotEmpty()
-        if (disks.isEmpty()) useReadyDisk = false
+        if (!diskChoiceTouched || (useReadyDisk && disks.isEmpty())) {
+            setupDiskChoice = if (disks.isNotEmpty()) OrigamiDiskChoice.READY else OrigamiDiskChoice.IMAGE
+        }
     }
 
     private fun validateMachineName(name: String) {
@@ -1168,15 +1170,17 @@ class MainActivity : ComponentActivity() {
     private fun createMachine() {
         val offering = selectedOffering ?: return
         if (session == null || importing || setupLoading || setupCatalogueError != null || newName.isBlank() || nameValidationPending || nameProblem != null ||
-            firmwareProblem != null || (!useReadyDisk && diskProblem != null) ||
+            firmwareProblem != null || (setupDiskChoice == OrigamiDiskChoice.IMAGE && diskProblem != null) ||
             identityPreview == null || identityPreview?.problem != null ||
             !selectedMemoryAllowed(offering)) return
         val key = offering.engine + ":" + offering.id
         val staged = externalSelection?.takeIf { externalForSetup }
-        if (readyCatalogue?.containsKey(key) == false &&
-            !hasSetupDiskImage(diskUri, staged?.id, diskProblem, !useReadyDisk)) return
+        val noDisk = setupDiskChoice == OrigamiDiskChoice.NO_DISK
+        if (noDisk && !offering.canCreateWithoutDisk()) return
+        if (!noDisk && readyCatalogue?.containsKey(key) == false &&
+            !hasSetupDiskImage(diskUri, staged?.id, diskProblem, setupDiskChoice == OrigamiDiskChoice.IMAGE)) return
         creationFailed = false
-        if (staged != null) {
+        if (staged != null && setupDiskChoice == OrigamiDiskChoice.IMAGE) {
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val started = try {
                 machineImport.startExternalMachine(newName, offering.id, offering.engine, prom, staged.id,
@@ -1204,11 +1208,12 @@ class MainActivity : ComponentActivity() {
             startReadyMachine(offering, disk.name, prom)
         } else {
             val rom = if (offering.needsLocalProm()) promUri ?: return else null
-            val disk = diskUri ?: return
-            importing = true
-            setupProgress = null
-            setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
-            machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib)
+            val disk = if (noDisk) null else diskUri ?: return
+            importing = machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib)
+            if (importing) {
+                setupProgress = null
+                setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
+            }
         }
     }
 
@@ -1386,7 +1391,7 @@ class MainActivity : ComponentActivity() {
         setupSearch = ""
         setupFromBrowse = false
         setupNameEdited = false
-        useReadyDisk = false
+        setupDiskChoice = OrigamiDiskChoice.IMAGE
         diskChoiceTouched = false
         restoreReadyDisk = null
         pendingMetered = null
@@ -2225,18 +2230,17 @@ class MainActivity : ComponentActivity() {
                 chooseDisk.launch(arrayOf("*/*"))
             },
             externalDiskName = externalSelection?.takeIf { externalForSetup }?.displayName,
-            diskChoice = if (useReadyDisk) OrigamiDiskChoice.READY else OrigamiDiskChoice.IMAGE,
+            diskChoice = setupDiskChoice,
             onDiskChoice = { choice ->
                 if (choice != OrigamiDiskChoice.IMAGE && externalForSetup) discardExternalSelection()
                 diskProblem = null
-                useReadyDisk = choice == OrigamiDiskChoice.READY
+                setupDiskChoice = choice
                 diskChoiceTouched = true
                 pendingMetered = null
             },
             onCreate = ::createMachine, onCancel = ::cancelSetup, progress = setupProgress,
             loading = setupLoading, catalogueError = setupCatalogueError, onRetry = ::loadSetupOfferings,
             ready = readyDisks, useReady = useReadyDisk,
-            onDiskMode = { useReadyDisk = it; diskChoiceTouched = true; pendingMetered = null },
             onReadyDisk = { readyDisks.select(it); diskChoiceTouched = true; pendingMetered = null },
             onReadyRetry = ::loadReadyCatalogue,
             readyDiskKeys = readyCatalogue?.keys,
@@ -2913,7 +2917,7 @@ class MainActivity : ComponentActivity() {
                         externalDestinationOpen = false
                         openSetup()
                         externalForSetup = true
-                        useReadyDisk = false
+                        setupDiskChoice = OrigamiDiskChoice.IMAGE
                         diskChoiceTouched = true
                         diskUri = null
                     }) { Text(origamiUiString(OrigamiUiString.NEW_MACHINE_FROM_THIS_DISK)) }
@@ -3469,7 +3473,12 @@ class MainActivity : ComponentActivity() {
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
         restoreOfferingKey = savedInstanceState?.getString("setup-offering")
         restoreReadyDisk = savedInstanceState?.getString("setup-ready-disk")
-        useReadyDisk = savedInstanceState?.getBoolean("setup-use-ready") == true
+        setupDiskChoice = when (savedInstanceState?.getString("setup-disk-choice")) {
+            OrigamiDiskChoice.NO_DISK.name -> OrigamiDiskChoice.NO_DISK
+            OrigamiDiskChoice.READY.name -> OrigamiDiskChoice.READY
+            OrigamiDiskChoice.IMAGE.name -> OrigamiDiskChoice.IMAGE
+            else -> if (savedInstanceState?.getBoolean("setup-use-ready") == true) OrigamiDiskChoice.READY else OrigamiDiskChoice.IMAGE
+        }
         externalCreationInFlight = savedInstanceState?.getBoolean("external-create-active") == true &&
             (machineImport.activeExternalMachine() ||
                 (importStatus is MachineImportStatus.Finished && importStatus.kind == MachineTransferKind.CREATE))
@@ -3754,7 +3763,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("setup-name-edited", setupNameEdited)
         outState.putString("setup-offering", selectedOffering?.let { it.engine + ":" + it.id } ?: restoreOfferingKey)
         outState.putString("setup-ready-disk", readyDisks.selectedName ?: restoreReadyDisk)
-        outState.putBoolean("setup-use-ready", useReadyDisk)
+        outState.putString("setup-disk-choice", setupDiskChoice.name)
         outState.putBoolean("setup-disk-touched", diskChoiceTouched)
         outState.putString("archive-name", archiveName)
         outState.putBoolean("archive-name-dialog", archiveNameDialog)

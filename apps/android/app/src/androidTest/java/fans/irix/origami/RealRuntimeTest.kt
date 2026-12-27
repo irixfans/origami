@@ -33,7 +33,7 @@ class RealRuntimeTest {
             data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
             try {
                 assertEquals(setOf("qemu", "iris"), core.engines().map { it.id }.toSet())
-                assertSupportedOfferings(core, context)
+                assertSupportedOfferings(core)
             } finally {
                 core.shutdown()
             }
@@ -55,7 +55,7 @@ class RealRuntimeTest {
         openAndroidCore(File(context.filesDir, "machines").absolutePath,
             context.applicationInfo.nativeLibraryDir, data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
             try {
-                assertSupportedOfferings(core, context)
+                assertSupportedOfferings(core)
             } finally {
                 core.shutdown()
             }
@@ -95,13 +95,14 @@ class RealRuntimeTest {
         return data to digest
     }
 
-    private fun assertSupportedOfferings(core: OrigamiCore, context: Context) {
-        val offerings = core.catalogue().map { it.engine to it.product }.toSet()
-        val expected = mutableSetOf("iris" to "indy", "qemu" to "octane2")
-        if (File(context.applicationInfo.nativeLibraryDir, "libqemu-system-ia64.so").isFile) {
-            expected.add("qemu" to "altix350")
-        }
-        assertEquals(expected, offerings)
+    private fun assertSupportedOfferings(core: OrigamiCore) {
+        val offerings = core.catalogue()
+        assertTrue(offerings.any { it.engine == "iris" && it.product == "indy" })
+        assertTrue(offerings.any { it.engine == "qemu" && it.product == "octane2" })
+        // A packaged IA64 executable alone does not make the managed Altix offering eligible.
+        assertTrue(offerings.filter { it.product == "altix350" }.all {
+            it.engine == "qemu" && it.id == "altix350.1" && it.cpus == 1u
+        })
     }
 
     private fun ByteArray.sha256(): String =

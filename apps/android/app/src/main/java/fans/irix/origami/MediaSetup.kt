@@ -89,6 +89,8 @@ import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiIdentityPreview
 import uniffi.origami_ffi.OrigamiIdentityField
 import uniffi.origami_ffi.origamiDiskOptions
+import uniffi.origami_ffi.origamiDiskOptionsForMachine
+import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiLibraryLabel
@@ -146,6 +148,12 @@ internal fun MediaSetupDialog(onDismiss: () -> Unit, content: @Composable () -> 
     }
 }
 
+internal fun OrigamiOffering?.setupDiskOptions(readyAvailable: Boolean) =
+    origamiDiskOptionsForMachine(readyAvailable, this?.product.orEmpty(), this?.runsIrix ?: true, OrigamiPlatform.ANDROID)
+
+internal fun OrigamiOffering.canCreateWithoutDisk(): Boolean =
+    setupDiskOptions(false).any { it.choice == OrigamiDiskChoice.NO_DISK }
+
 internal fun OrigamiOffering.needsLocalProm(): Boolean =
     firmware?.let { it == OrigamiFirmwareSource.USER_SUPPLIED } ?: origamiRequiresLocalProm(engine)
 
@@ -166,7 +174,7 @@ internal fun androidSetupProblem(offering: OrigamiOffering): String? {
 }
 
 internal fun setupDiskImageNote(offering: OrigamiOffering, readyDiskKeys: Set<String>?, hasLocalDisk: Boolean): String? =
-    if (!hasLocalDisk && readyDiskKeys?.contains(offering.setupKey()) == false)
+    if (!hasLocalDisk && !offering.canCreateWithoutDisk() && readyDiskKeys?.contains(offering.setupKey()) == false)
         origamiUiString(OrigamiUiString.CHOOSE_A_DISK_IMAGE_FOR_THIS_CONFIGURATION)
     else null
 
@@ -266,10 +274,14 @@ internal fun MediaSetup(
     }
     val needsProm = selectedDiskChoice != OrigamiDiskChoice.INSTALL &&
         selected?.needsLocalProm() == true
+    val readyUnavailable = chooser != null && ready?.disks.isNullOrEmpty() &&
+        (readyCatalogueError != null || chooser.offline)
+    val readyAvailable = !ready?.disks.isNullOrEmpty() || readyUnavailable
+    val offeredDisks = if (chooser == null) origamiDiskOptions(readyAvailable) else selected.setupDiskOptions(readyAvailable)
     val diskReady = when (selectedDiskChoice) {
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
         OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null
-        OrigamiDiskChoice.NO_DISK -> chooser == null && onDiskChoice != null
+        OrigamiDiskChoice.NO_DISK -> onDiskChoice != null && offeredDisks.any { it.choice == OrigamiDiskChoice.NO_DISK }
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
     val offeringProblem = selected?.let(::androidSetupProblem)
@@ -457,18 +469,19 @@ internal fun MediaSetup(
                         val expandedDisk = chooser == null || diskExpanded || selectedDiskChoice != OrigamiDiskChoice.READY
                         if (!expandedDisk) {
                             OrigamiListItem(
-                                headlineContent = { Text(origamiUiString(OrigamiUiString.READY_MADE_DISK)) },
+                                headlineContent = {
+                                    Text(offeredDisks.firstOrNull { it.choice == OrigamiDiskChoice.READY }?.title
+                                        ?: origamiUiString(OrigamiUiString.READY_MADE_DISK))
+                                },
                                 supportingContent = { ready?.selected?.let { Text(it.label) } },
                                 trailingContent = { TextButton(onClick = { diskExpanded = true }) {
                                     Text(origamiUiString(OrigamiUiString.CHANGE))
                                 } },
                             )
                         } else {
-                            val readyUnavailable = chooser != null && ready?.disks.isNullOrEmpty() &&
-                                (readyCatalogueError != null || chooser.offline)
-                            val options = origamiDiskOptions(!ready?.disks.isNullOrEmpty() || readyUnavailable).filter {
+                            val options = offeredDisks.filter {
                                 it.choice == OrigamiDiskChoice.READY || it.choice == OrigamiDiskChoice.IMAGE ||
-                                    (it.choice == OrigamiDiskChoice.NO_DISK && chooser == null && onDiskChoice != null)
+                                    (it.choice == OrigamiDiskChoice.NO_DISK && onDiskChoice != null)
                             }
                             Card(Modifier.fillMaxWidth().selectableGroup(),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
