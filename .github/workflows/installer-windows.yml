@@ -127,6 +127,7 @@ jobs:
           retention-days: 3
 
   test:
+    if: github.server_url == 'https://github.com'
     needs: build
     strategy:
       fail-fast: false
