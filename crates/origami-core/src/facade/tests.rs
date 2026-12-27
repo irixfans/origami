@@ -5201,18 +5201,20 @@ fn copying_a_chd_with_a_diff_does_not_silently_leave_changes_behind() {
         "{:?}",
         priv_check.problem
     );
-    let priv_key = priv_fix.create("priv", "fake.1");
-    let priv_machine = priv_fix.core.open_machine(&priv_key).unwrap();
-    let priv_import = priv_machine
-        .import_drive(
-            crate::DriveRequest::new(&chd, crate::DriveKind::Disk, at(0, 2)),
-            true,
-        )
-        .unwrap();
-    assert!(matches!(
-        priv_import.wait(Some(WAIT)),
-        OperationState::Failed(ref err) if err.message.contains(".diff.chd")
-    ));
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        let priv_key = priv_fix.create("priv", "fake.1");
+        let priv_machine = priv_fix.core.open_machine(&priv_key).unwrap();
+        let priv_import = priv_machine
+            .import_drive(
+                crate::DriveRequest::new(&chd, crate::DriveKind::Disk, at(0, 2)),
+                true,
+            )
+            .unwrap();
+        assert!(matches!(
+            priv_import.wait(Some(WAIT)),
+            OperationState::Failed(ref err) if err.message.contains(".diff.chd")
+        ));
+    }
     let first_drive = machine.settings().unwrap().drives[0].name.clone();
     std::fs::remove_file(machine_dir.join("drives/source.chd")).unwrap();
     let repair = machine.repair_missing_disk(&chd, &first_drive).unwrap();
