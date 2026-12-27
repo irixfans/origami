@@ -1279,6 +1279,7 @@ impl Core {
 
     /// Copy a stopped machine into a new directory under an app-owned staging
     /// parent, including machines waiting for an upgrade.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub fn export_snapshot(&self, key: &str, destination: &Path) -> CoreResult<Operation> {
         match self.open_machine(key) {
             Ok(machine) => machine.export_snapshot(destination),
