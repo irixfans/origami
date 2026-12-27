@@ -2192,7 +2192,7 @@ fn new_machine_dialog(
     retry.set_widget_name("new.disk-retry");
     disk_group.add(&retry);
     let labels = origami_core::facade::disk_labels();
-    let choice = Rc::new(std::cell::Cell::new(DiskChoice::Install));
+    let choice = Rc::new(std::cell::Cell::new(DiskChoice::NoDisk));
     let mut radios: Vec<(DiskChoice, adw::ActionRow, gtk::CheckButton)> = Vec::new();
     let mut first: Option<gtk::CheckButton> = None;
     let mut options = origami_core::facade::disk_options(true);
@@ -2239,6 +2239,7 @@ fn new_machine_dialog(
     let empty_row = row_of(DiskChoice::Empty);
     ready_row.set_visible(false);
     empty_row.set_visible(false);
+    install_row.set_visible(false);
     let size = adw::SpinRow::with_range(1.0, 2048.0, 1.0);
     size.set_title(UiString::DiskSize.text());
     size.add_suffix(
@@ -2275,6 +2276,7 @@ fn new_machine_dialog(
     page.add(&name_group);
     let ready_chosen = Rc::new(std::cell::Cell::new(false));
     let ready_disks = Rc::new(RefCell::new(Vec::<origami_core::facade::ReadyDisk>::new()));
+    let disk_words = Rc::new(RefCell::new(Vec::<origami_core::facade::DiskOption>::new()));
     let creating = Rc::new(std::cell::Cell::new(false));
     let image_ok = Rc::new(std::cell::Cell::new(false));
     let identity = IdentityForm::new();
@@ -2389,15 +2391,14 @@ fn new_machine_dialog(
         );
         let (disk_space, login_hint, ready_chosen) =
             (disk_space.clone(), login_hint.clone(), ready_chosen.clone());
+        let disk_words = disk_words.clone();
         Rc::new(move || {
             let chosen = choice.get();
-            let title = match chosen {
-                DiskChoice::Ready => "Ready-made IRIX disk",
-                DiskChoice::Install => "Install IRIX from discs",
-                DiskChoice::Empty => "Empty disk",
-                DiskChoice::Image => "Use a disk image I already have",
-                DiskChoice::NoDisk => "No disk",
-            };
+            let words = disk_words.borrow();
+            let title = words
+                .iter()
+                .find(|option| option.choice == chosen)
+                .map_or(UiString::Disk.text(), |option| option.title.as_str());
             let disks = ready_disks.borrow();
             let disk = (chosen == DiskChoice::Ready)
                 .then(|| disks.get(release.selected() as usize))
@@ -2474,8 +2475,27 @@ fn new_machine_dialog(
             auto.set(false);
         })
     };
-    ready_row.set_visible(true);
-    set_default();
+    let apply_disk_options = {
+        let (radios, disk_words) = (radios.clone(), disk_words.clone());
+        Rc::new(move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
+            let options = origami_core::facade::disk_options_for_machine(
+                ready_available,
+                &offering.product,
+                offering.runs_irix,
+                origami_core::facade::Platform::Linux,
+            );
+            for (choice, row, _) in &radios {
+                if let Some(option) = options.iter().find(|option| option.choice == *choice) {
+                    row.set_title(&option.title);
+                    row.set_subtitle(&option.caption);
+                    row.set_visible(*choice != DiskChoice::Ready || ready_available);
+                } else {
+                    row.set_visible(false);
+                }
+            }
+            *disk_words.borrow_mut() = options;
+        })
+    };
     {
         let (form, parent) = (form.clone(), parent.clone());
         choose.connect_activated(move |_| form.choose(&parent));
@@ -2491,9 +2511,6 @@ fn new_machine_dialog(
         );
         let (
             release,
-            ready_row,
-            install_row,
-            empty_row,
             radios,
             choice,
             touched,
@@ -2501,9 +2518,6 @@ fn new_machine_dialog(
             ready,
         ) = (
             release.clone(),
-            ready_row.clone(),
-            install_row.clone(),
-            empty_row.clone(),
             radios.clone(),
             choice.clone(),
             touched.clone(),
@@ -2517,18 +2531,16 @@ fn new_machine_dialog(
         );
         let (prom, retry) = (prom.clone(), retry.clone());
         let (disk_space, login_hint) = (disk_space.clone(), login_hint.clone());
+        let apply_disk_options = apply_disk_options.clone();
         Rc::new(move |combo: &adw::ComboRow| {
             let Some(offering) = offerings.borrow().get(combo.selected() as usize).cloned() else {
                 return;
             };
-            install_row.set_visible(offering.runs_irix);
-            empty_row.set_visible(
-                !offering.runs_irix
-                    && !matches!(offering.product.as_str(), "altix330" | "altix350"),
-            );
-            if radios
-                .iter()
-                .any(|(c, row, _)| *c == choice.get() && !row.is_visible())
+            apply_disk_options(&offering, true);
+            if !touched.get()
+                || radios
+                    .iter()
+                    .any(|(c, row, _)| *c == choice.get() && !row.is_visible())
             {
                 set_default();
             }
@@ -2543,7 +2555,6 @@ fn new_machine_dialog(
                 asked,
                 ready_disks,
                 release,
-                ready_row,
                 radios,
                 choice,
                 touched,
@@ -2553,7 +2564,6 @@ fn new_machine_dialog(
                 asked.clone(),
                 ready_disks.clone(),
                 release.clone(),
-                ready_row.clone(),
                 radios.clone(),
                 choice.clone(),
                 touched.clone(),
@@ -2565,10 +2575,16 @@ fn new_machine_dialog(
                 set_default.clone(),
                 disk_summary.clone(),
             );
+            let apply_disk_options = apply_disk_options.clone();
             let retry = retry.clone();
+            let lookup_offering = offering.clone();
             glib::spawn_future_local(async move {
                 let result = gtk::gio::spawn_blocking(move || {
-                    core.chooser_disks(&offering.id, &offering.engine, prom.as_deref())
+                    core.chooser_disks(
+                        &lookup_offering.id,
+                        &lookup_offering.engine,
+                        prom.as_deref(),
+                    )
                 })
                 .await;
                 if turn != asked.get() {
@@ -2579,7 +2595,7 @@ fn new_machine_dialog(
                     _ => (Vec::new(), true),
                 };
                 retry.set_visible(failed);
-                ready_row.set_visible(failed || !found.is_empty());
+                apply_disk_options(&offering, failed || !found.is_empty());
                 let selected = ready_disks
                     .borrow()
                     .get(release.selected() as usize)

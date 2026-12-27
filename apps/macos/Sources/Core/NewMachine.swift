@@ -129,7 +129,14 @@ final class NewMachineModel: ObservableObject {
 
     /// The core's disk choices in listing order; the first is the default.
     var options: [OrigamiDiskOption] {
-        origamiDiskOptions(readyAvailable: readyLoading || readyProblem != nil || !readyDisks.isEmpty)
+        guard offerings.indices.contains(selected) else { return [] }
+        let offering = offerings[selected]
+        return origamiDiskOptionsForMachine(
+            readyAvailable: readyLoading || readyProblem != nil || !readyDisks.isEmpty,
+            product: offering.product,
+            runsIrix: offering.runsIrix,
+            platform: .macos
+        )
             .filter { $0.choice != .install || offerings.indices.contains(selected) && offerings[selected].runsIrix }
     }
 
