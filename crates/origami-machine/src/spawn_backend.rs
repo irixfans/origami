@@ -17,6 +17,9 @@ mod arm {
 
     pub use super::android_spawn::{set_service, RemoteChild};
 
+    /// Losing the broker reply does not prove the child never started.
+    pub const START_ERROR_MAY_LEAVE_CHILD: bool = true;
+
     /// Every child of the app is tied to it: the service kills one whose connection closes.
     pub fn start(command: Command, io: ChildIo, _private: bool) -> io::Result<ManagedChild> {
         Ok(ManagedChild::Remote(spawn(&command, io, true)?))
@@ -92,6 +95,8 @@ mod arm {
 
     pub fn set_service(_: PathBuf) {}
 
+    pub const START_ERROR_MAY_LEAVE_CHILD: bool = false;
+
     pub fn start(mut command: Command, io: ChildIo, private: bool) -> io::Result<ManagedChild> {
         command.stdin(io.stdin).stdout(io.stdout).stderr(io.stderr);
         if private {
@@ -122,4 +127,7 @@ mod arm {
 }
 
 pub(crate) use arm::start;
-pub use arm::{children_inherit_descriptors, may_fork, output, set_service, RemoteChild};
+pub use arm::{
+    children_inherit_descriptors, may_fork, output, set_service, RemoteChild,
+    START_ERROR_MAY_LEAVE_CHILD,
+};

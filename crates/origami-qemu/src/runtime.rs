@@ -1994,7 +1994,7 @@ fn start_background_inner(
         Ok(child) => child,
         Err(error) => {
             drop(log_reader);
-            if using_runner && !cfg!(target_os = "android") {
+            if using_runner && !origami_machine::spawn_backend::START_ERROR_MAY_LEAVE_CHILD {
                 if let Some(eph) = ephemeral {
                     eph.remove_now();
                 }
