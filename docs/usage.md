@@ -416,6 +416,9 @@ serial line A.
 
 ## Altix 330 and 350 with Linux
 
+New Machine lists the Altix 330 and 350 with one processor. Choose the
+ready-made Linux disk, your own image, or No disk. On the command line:
+
 ```sh
 origami create my-altix --preset altix350
 curl -O https://origami-dist.irix.fans/linux/debian-7.11/ia64-debian7-29298dd4.chd

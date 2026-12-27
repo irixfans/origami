@@ -2,18 +2,29 @@
 
 ## Unreleased
 
-Run Linux on an SGI Altix 350, see every screen of a machine, and rename or
-clone a machine from the apps.
+Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
+rename or clone a machine from the apps.
 
-The Altix 350 is a new kind of machine for Origami: an Itanium computer that
-runs Linux instead of IRIX. It has one processor, and Origami downloads its
-firmware for you. A ready-made Debian 7 disk starts to a login prompt on the
-console. Sign in as `root`; there is no password.
+The Altix 330 and 350 are a new kind of machine for Origami: Itanium computers
+that run Linux instead of IRIX. Each has one processor, and Origami downloads
+their firmware for you. A ready-made Debian 7 disk starts to a login prompt on
+the console. Sign in as `root`; there is no password.
 
 Features:
-- Altix 350: a new machine that runs Linux, in all four apps. It has Power off
-  only, so shut Linux down from its console first. On Android it needs a device
-  with enough free memory, and Origami says if yours has too little.
+- Altix 330 and 350: new machines that run Linux, in all four apps. Choose the
+  ready-made Linux disk, your own image, or No disk, which starts at the EFI
+  shell. The 330 has no network. Both have Power off only, so shut Linux down
+  from its console first. On Android they need a device with enough free
+  memory, and Origami says if yours has too little.
+- New Machine: a searchable list of all machines, with engine and model under
+  Advanced. A ready-made disk shows the space it needs and how to sign in.
+- Offline: when the list of disks can't be fetched, New Machine offers Try
+  again.
+- Android: create more kinds of machine, from a ready-made disk or your own
+  image, choose the engine, and add port forwards.
+- First start: on Linux and macOS, a new QEMU machine made from a ready-made
+  disk starts sooner, because the disk is checked once, as it is copied.
+- Linux app: Eject CD works from the menu.
 - Screens: a machine with several screens, such as an Onyx2 with two graphics
   pipes, shows them all. Choose one from the Monitors menu to open it in its own
   window. Android shows one at a time, with a button to switch.
