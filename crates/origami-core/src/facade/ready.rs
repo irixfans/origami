@@ -1,6 +1,6 @@
 //! Ready-made disks: which ones fit a machine, and the download behind Create.
 
-use super::core::Core;
+use super::core::{catalogue_firmware, Core};
 use super::disks::{free_space, size_label};
 use super::error::{CoreError, CoreResult, ErrorKind};
 use super::operation::Control;
@@ -457,7 +457,7 @@ impl Core {
             let engine = engine.info().id;
             let machines = self.inner.describe(number)?;
             for build in &machines.builds {
-                if origami_machine::vocabulary::get().unlisted(&build.product) {
+                if catalogue_firmware(&self.inner.config.profile, &engine, build).is_none() {
                     continue;
                 }
                 let disks: Vec<_> = summaries

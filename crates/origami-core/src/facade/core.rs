@@ -236,6 +236,20 @@ fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: Firmwar
             .any(|image| image.name == "boot-prom" && image.kind == "snprom" && image.required)
 }
 
+pub(super) fn catalogue_firmware(
+    profile: &super::HostProfile,
+    engine: &str,
+    build: &origami_machine::Build,
+) -> Option<FirmwareSource> {
+    if (build.target != "ia64" && vocabulary::get().unlisted(&build.product))
+        || (build.product == "altix350" && build.cpus != 1)
+    {
+        return None;
+    }
+    let firmware = firmware_source(profile, engine, build);
+    (build.target != "ia64" || managed_altix(engine, build, firmware)).then_some(firmware)
+}
+
 /// The index, among `(id, product)` pairs, of the model New Machine selects:
 /// the Octane2 by its description id, else any Octane2, else the first.
 pub fn default_offering<'a>(offers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
@@ -552,15 +566,9 @@ impl Core {
             let android = self.inner.android_memory.enforces(&id);
             let machines = self.inner.describe(index)?;
             for o in &machines.builds {
-                if (o.target != "ia64" && vocabulary::get().unlisted(&o.product))
-                    || (o.product == "altix350" && o.cpus != 1)
-                {
+                let Some(firmware) = catalogue_firmware(&self.inner.config.profile, &id, o) else {
                     continue;
-                }
-                let firmware = firmware_source(&self.inner.config.profile, &id, o);
-                if o.target == "ia64" && !managed_altix(&id, o, firmware) {
-                    continue;
-                }
+                };
                 // An engine with no graphics records says so in its own data.
                 let declared = o.engine.get(&id).and_then(|data| data["display"].as_bool());
                 // One configuration the description cannot describe must not hide the rest.
@@ -2126,7 +2134,10 @@ mod altix_tests {
             altix350.cpus = 1;
             altix350.id = "altix350.1".parse().unwrap();
             altix350.product = "altix350".into();
-            machines.builds.extend([altix, altix350]);
+            let mut prism = altix.clone();
+            prism.id = "prism.1".parse().unwrap();
+            prism.product = "prism".into();
+            machines.builds.extend([altix, altix350, prism]);
         }))
     }
 
@@ -2296,6 +2307,82 @@ mod altix_tests {
             assert!(!library.join(model).exists());
         }
         assert!(!cache.exists());
+    }
+
+    #[test]
+    fn bulk_ready_media_lists_multiple_linux_disks_for_each_managed_altix() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        let entry = |product: &str, release: &str, size: u64, user: &str| {
+            let name = format!("fixtures/{product}-{release}.chd");
+            serde_json::json!({
+                "name": name,
+                "url": format!("{base}{name}"),
+                "sha256": format!("{size:064x}"),
+                "size": size,
+                "os": "Linux",
+                "version": release,
+                "board": "sn",
+                "machines": [product],
+                "login": {
+                    "user": user,
+                    "password": "none",
+                    "screen": "console",
+                    "verified": "synthetic catalogue fixture"
+                }
+            })
+        };
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({
+                "format": 1,
+                "disks": [
+                    entry("altix330", "1", 512, "root"),
+                    entry("altix350", "2", 1024, "root"),
+                    entry("altix330", "3", 1536, "guest"),
+                    entry("prism", "4", 2048, "root"),
+                    entry("altix350", "5", 2560, "admin")
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![engine()], None).unwrap();
+        let media = core.new_machine_media(false).unwrap();
+        assert_eq!(media.offerings.len(), 2);
+        for (product, expected) in [
+            ("altix330", [("1", 512, "root"), ("3", 1536, "guest")]),
+            ("altix350", [("2", 1024, "root"), ("5", 2560, "admin")]),
+        ] {
+            let offering = format!("{product}.1");
+            let ready = media
+                .offerings
+                .iter()
+                .find(|entry| entry.offering == offering && entry.engine == "qemu")
+                .unwrap();
+            assert_eq!(ready.disks.len(), expected.len());
+            for (disk, (release, size, user)) in ready.disks.iter().zip(expected) {
+                assert_eq!(disk.name, format!("fixtures/{product}-{release}.chd"));
+                assert_eq!(disk.version, release);
+                assert_eq!(disk.bytes, size);
+                assert_eq!(
+                    disk.label,
+                    format!("Linux {release}, {}", super::super::size_label(size))
+                );
+                assert_eq!(
+                    disk.login_hint.as_deref(),
+                    Some(
+                        format!("At the console, sign in as {user}. There is no password.")
+                            .as_str()
+                    )
+                );
+            }
+        }
     }
 
     #[test]
