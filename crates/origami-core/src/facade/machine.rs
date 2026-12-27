@@ -21,8 +21,8 @@ mod android_memory_tests;
 #[cfg(test)]
 mod repair_tests;
 
+use super::alerts::AlertKind;
 use super::android_machines;
-use super::android_machines::AndroidHostMemory;
 use super::console::Console;
 use super::cpu::{self, CpuLoadReport, CpuMonitor};
 use super::error::{CoreError, CoreResult, ErrorKind};
@@ -523,10 +523,9 @@ impl Machine {
         &self.inner.key
     }
 
-    /// Check whether this machine's configured guest memory fits Android's
-    /// latest host-memory budget.
-    pub fn android_memory_admission(&self) -> android_machines::AndroidMemoryAdmission {
-        let memory = self.inner.shared.android_memory.memory();
+    /// Check this machine's configured guest memory against host RAM.
+    pub fn memory_check(&self) -> android_machines::MemoryCheck {
+        let engine_id = self.inner.engine().info().id;
         let cached = self.inner.model.lock().unwrap().clone();
         let current = (|| -> CoreResult<model::Machine> {
             let _lock = origami_machine::control::try_lock_for_edit(self.inner.dir.path())
@@ -534,7 +533,7 @@ impl Machine {
                 .ok_or_else(|| CoreError::new(ErrorKind::Busy, "the machine is changing"))?;
             let file =
                 origami_machine::read_machine(self.inner.dir.path()).map_err(CoreError::machine)?;
-            if file.engine.id != self.inner.engine().info().id {
+            if file.engine.id != engine_id {
                 return Err(CoreError::new(
                     ErrorKind::Invalid,
                     "The machine's engine changed. Open the machine again before starting it.",
@@ -543,60 +542,64 @@ impl Machine {
             let machines = self.inner.engine().describe().map_err(CoreError::engine)?;
             model::Machine::from_file(&machines, &file).map_err(CoreError::machine)
         })();
+        let enforce = self.inner.shared.android_memory.enforces(&engine_id);
         let model = match current {
             Ok(model) => model,
-            Err(_) => {
-                return android_machines::memory_admission(
+            Err(_) if enforce => {
+                return android_machines::evaluate_memory(
+                    true,
                     None,
+                    0,
                     cached.boards().count() as u32,
                     cached.memory.per_node_mib,
-                )
+                );
             }
+            Err(_) => cached,
         };
-        if self
-            .inner
+        let nodes = model.boards().count() as u32;
+        let mib = model.memory.per_node_mib;
+        if enforce && !android_machines::is_supported_machine(&engine_id, &model.product) {
+            return android_machines::MemoryCheck {
+                memory_per_node_mib: mib,
+                allowed: false,
+                needed_bytes: android_machines::required_memory_bytes(nodes, mib),
+                available_bytes: Some(0),
+                problem: Some(android_machines::unsupported_problem().to_owned()),
+                warning: None,
+            };
+        }
+        self.inner
             .shared
             .android_memory
-            .enforces(&self.inner.engine().info().id)
-            && !android_machines::is_supported_machine(
-                &self.inner.engine().info().id,
-                &model.product,
-            )
-        {
-            return android_machines::unsupported_admission(
-                model.boards().count() as u32,
-                model.memory.per_node_mib,
-            );
+            .check(Some(&self.inner.key), &engine_id, nodes, mib)
+    }
+
+    /// Low-memory confirmation alert before starting on a desktop host.
+    pub fn start_memory_alert(&self) -> Option<AlertKind> {
+        if self.inner.shared.android_memory.active() {
+            return None;
         }
-        let mut option = android_machines::memory_admission(
-            memory,
-            model.boards().count() as u32,
-            model.memory.per_node_mib,
-        );
-        if self
-            .inner
-            .shared
-            .android_memory
-            .enforces(&self.inner.engine().info().id)
-            && memory.is_some()
-        {
-            let result = self.inner.shared.android_memory.admission(
-                Some(&self.inner.key),
-                model.boards().count() as u32,
-                model.memory.per_node_mib,
-            );
-            option.budget_bytes = result.budget;
-            option.allowed = result.allowed;
-            if !option.allowed && option.problem.is_none() {
-                option.problem = android_machines::memory_admission(
-                    Some(AndroidHostMemory::default()),
-                    model.boards().count() as u32,
-                    model.memory.per_node_mib,
-                )
-                .problem;
-            }
+        let check = self.memory_check();
+        check.warning.as_ref()?;
+        let available = check.available_bytes?;
+        Some(AlertKind::LowMemory {
+            name: self.name().to_owned(),
+            needed: super::disks::size_label(check.needed_bytes),
+            available: super::disks::size_label(available),
+        })
+    }
+
+    /// Check whether this machine's configured guest memory fits Android's
+    /// latest host-memory budget.
+    pub fn android_memory_admission(&self) -> android_machines::AndroidMemoryAdmission {
+        let check = self.memory_check();
+        android_machines::AndroidMemoryAdmission {
+            memory_per_node_mib: check.memory_per_node_mib,
+            allowed: check.allowed,
+            budget_bytes: check.available_bytes.unwrap_or(0),
+            required_bytes: check.needed_bytes,
+            problem: check.problem,
         }
-        option
     }
 
     pub fn name(&self) -> &str {

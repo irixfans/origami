@@ -15,6 +15,21 @@ pub struct AndroidHostMemory {
     pub low_memory: bool,
 }
 
+pub type HostMemory = AndroidHostMemory;
+
+/// Result of checking a guest configuration's memory against this host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryCheck {
+    pub memory_per_node_mib: u32,
+    pub allowed: bool,
+    pub needed_bytes: u64,
+    pub available_bytes: Option<u64>,
+    /// Hard block reason on constrained hosts.
+    pub problem: Option<String>,
+    /// Advisory warning when configured memory exceeds free RAM.
+    pub warning: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AndroidMemoryAdmission {
     pub memory_per_node_mib: u32,
@@ -62,6 +77,91 @@ pub fn filter_supported(
         .collect()
 }
 
+pub fn required_memory_bytes(nodes: u32, memory_per_node_mib: u32) -> u64 {
+    u64::from(nodes)
+        .saturating_mul(u64::from(memory_per_node_mib))
+        .saturating_mul(MIB)
+        .saturating_add(RUNNER_OVERHEAD)
+}
+
+pub fn low_memory_warning(needed_bytes: u64, available_bytes: u64) -> String {
+    if available_bytes == 0 {
+        "This computer is low on free memory.".into()
+    } else {
+        format!(
+            "Needs {} of memory, and {} is free.",
+            super::disks::size_label(needed_bytes),
+            super::disks::size_label(available_bytes),
+        )
+    }
+}
+
+/// Evaluate guest RAM against `memory`. Enforced hosts cap at half of total
+/// RAM minus running reservations; advisory hosts warn above free RAM.
+pub fn evaluate_memory(
+    enforce: bool,
+    memory: Option<HostMemory>,
+    reserved_bytes: u64,
+    nodes: u32,
+    memory_per_node_mib: u32,
+) -> MemoryCheck {
+    let needed_bytes = required_memory_bytes(nodes, memory_per_node_mib);
+    if enforce {
+        let Some(mem) = memory else {
+            return MemoryCheck {
+                memory_per_node_mib,
+                allowed: false,
+                needed_bytes,
+                available_bytes: None,
+                problem: Some(
+                    AndroidError::OrigamiCouldntCheckTheMemoryAvailable
+                        .text()
+                        .to_owned(),
+                ),
+                warning: None,
+            };
+        };
+        let budget = if mem.low_memory || mem.total_bytes == 0 {
+            0
+        } else {
+            mem.available_bytes
+                .min((mem.total_bytes / 2).saturating_sub(reserved_bytes))
+        };
+        let allowed = needed_bytes <= budget;
+        return MemoryCheck {
+            memory_per_node_mib,
+            allowed,
+            needed_bytes,
+            available_bytes: Some(budget),
+            problem: (!allowed).then(|| {
+                AndroidError::NeedsMoreMemoryThanThisDeviceHas
+                    .text()
+                    .to_owned()
+            }),
+            warning: None,
+        };
+    }
+    let available_bytes = memory.map(|mem| {
+        if mem.low_memory || mem.total_bytes == 0 {
+            0
+        } else {
+            mem.available_bytes
+        }
+    });
+    let warning = available_bytes
+        .filter(|&avail| needed_bytes > avail)
+        .map(|avail| low_memory_warning(needed_bytes, avail));
+    MemoryCheck {
+        memory_per_node_mib,
+        allowed: true,
+        needed_bytes,
+        available_bytes,
+        problem: None,
+        warning,
+    }
+}
+
+#[cfg(test)]
 pub fn android_memory_budget(memory: AndroidHostMemory) -> u64 {
     if memory.low_memory || memory.total_bytes == 0 {
         return 0;
@@ -74,22 +174,13 @@ pub fn admit_memory(
     nodes: u32,
     memory_per_node_mib: u32,
 ) -> AndroidMemoryAdmission {
-    let required_bytes = u64::from(nodes)
-        .saturating_mul(u64::from(memory_per_node_mib))
-        .saturating_mul(MIB)
-        .saturating_add(RUNNER_OVERHEAD);
-    let budget_bytes = android_memory_budget(memory);
-    let allowed = required_bytes <= budget_bytes;
+    let check = evaluate_memory(true, Some(memory), 0, nodes, memory_per_node_mib);
     AndroidMemoryAdmission {
-        memory_per_node_mib,
-        allowed,
-        budget_bytes,
-        required_bytes,
-        problem: (!allowed).then(|| {
-            AndroidError::NeedsMoreMemoryThanThisDeviceHas
-                .text()
-                .to_owned()
-        }),
+        memory_per_node_mib: check.memory_per_node_mib,
+        allowed: check.allowed,
+        budget_bytes: check.available_bytes.unwrap_or(0),
+        required_bytes: check.needed_bytes,
+        problem: check.problem,
     }
 }
 
@@ -128,43 +219,6 @@ pub fn validate_create(
         ));
     }
     require_memory(memory, name, nodes, memory_per_node_mib)
-}
-
-pub fn memory_admission(
-    memory: Option<AndroidHostMemory>,
-    nodes: u32,
-    memory_per_node_mib: u32,
-) -> AndroidMemoryAdmission {
-    memory.map_or_else(
-        || AndroidMemoryAdmission {
-            memory_per_node_mib,
-            allowed: false,
-            budget_bytes: 0,
-            required_bytes: u64::from(nodes)
-                .saturating_mul(u64::from(memory_per_node_mib))
-                .saturating_mul(MIB)
-                .saturating_add(RUNNER_OVERHEAD),
-            problem: Some(
-                AndroidError::OrigamiCouldntCheckTheMemoryAvailable
-                    .text()
-                    .to_owned(),
-            ),
-        },
-        |memory| admit_memory(memory, nodes, memory_per_node_mib),
-    )
-}
-
-pub fn unsupported_admission(nodes: u32, memory_per_node_mib: u32) -> AndroidMemoryAdmission {
-    AndroidMemoryAdmission {
-        memory_per_node_mib,
-        allowed: false,
-        budget_bytes: 0,
-        required_bytes: u64::from(nodes)
-            .saturating_mul(u64::from(memory_per_node_mib))
-            .saturating_mul(MIB)
-            .saturating_add(RUNNER_OVERHEAD),
-        problem: Some(unsupported_problem().to_owned()),
-    }
 }
 
 #[cfg(test)]
@@ -329,5 +383,30 @@ mod tests {
         );
         assert_eq!(allowed[0].memory_accepted_mib, accepted);
         assert_eq!(allowed[1].memory_accepted_mib, [32, 64, 128, 256]);
+    }
+
+    #[test]
+    fn desktop_memory_check_warns_without_blocking() {
+        let tight = HostMemory {
+            total_bytes: 16 * GIB,
+            available_bytes: GIB,
+            low_memory: false,
+        };
+        let check = evaluate_memory(false, Some(tight), 0, 1, 2048);
+        assert!(check.allowed);
+        assert_eq!(check.problem, None);
+        assert!(check
+            .warning
+            .as_deref()
+            .is_some_and(|w| w.contains("Needs") && w.contains("is free")));
+
+        let plenty = HostMemory {
+            available_bytes: 8 * GIB,
+            ..tight
+        };
+        assert_eq!(
+            evaluate_memory(false, Some(plenty), 0, 1, 2048).warning,
+            None
+        );
     }
 }

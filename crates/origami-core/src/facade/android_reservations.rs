@@ -45,12 +45,15 @@ fn required(nodes: u32, mib: u32) -> u64 {
 }
 
 impl State {
-    fn admission(&self, exclude: Option<&str>, nodes: u32, mib: u32) -> Admission {
-        let reserved = self
-            .reservations
+    fn reserved_excluding(&self, exclude: Option<&str>) -> u64 {
+        self.reservations
             .iter()
             .filter(|(key, _)| Some(key.as_str()) != exclude)
-            .fold(0u64, |sum, (_, entry)| sum.saturating_add(entry.bytes));
+            .fold(0u64, |sum, (_, entry)| sum.saturating_add(entry.bytes))
+    }
+
+    fn admission(&self, exclude: Option<&str>, nodes: u32, mib: u32) -> Admission {
+        let reserved = self.reserved_excluding(exclude);
         let budget = self
             .facts
             .filter(|f| !f.low_memory && f.total_bytes != 0)
@@ -123,9 +126,39 @@ impl Reservations {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn admission(&self, key: Option<&str>, nodes: u32, mib: u32) -> Admission {
         self.reap();
         self.0.lock().unwrap().admission(key, nodes, mib)
+    }
+
+    pub(crate) fn check(
+        &self,
+        exclude: Option<&str>,
+        engine: &str,
+        nodes: u32,
+        mib: u32,
+    ) -> super::android_machines::MemoryCheck {
+        self.reap();
+        let enforce = self.enforces(engine);
+        let (active, facts, reserved) = {
+            let state = self.0.lock().unwrap();
+            (
+                state.enforced,
+                state.facts,
+                state.reserved_excluding(exclude),
+            )
+        };
+        if enforce {
+            return super::android_machines::evaluate_memory(true, facts, reserved, nodes, mib);
+        }
+        // Keep fake-engine tests independent of host RAM unless a desktop test injected facts.
+        let memory = if active {
+            None
+        } else {
+            facts.or_else(|| (engine != "fake").then(crate::hinv::host_memory).flatten())
+        };
+        super::android_machines::evaluate_memory(false, memory, 0, nodes, mib)
     }
 
     pub(crate) fn reserve(

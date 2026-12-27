@@ -11,7 +11,6 @@ use super::error::{CoreError, CoreResult, ErrorKind};
 use super::event::{Dispatcher, EventKind, Observer, Slot};
 use super::machine::{ExitReason, Machine, MachineState, Shared};
 use super::operation::{self, Operation};
-use super::AndroidError;
 use crate::Report;
 use origami_engine::{Capabilities, Description, Engine};
 use origami_machine::dir::MachineDir;
@@ -186,6 +185,8 @@ pub struct MemoryChoice {
     pub allowed: bool,
     /// Why it is not allowed, in the core's words.
     pub problem: Option<String>,
+    /// Advisory warning when needed memory exceeds free host RAM.
+    pub warning: Option<String>,
 }
 
 /// Whether this host can run `nodes` nodes of `mib` MiB beside what already runs,
@@ -196,23 +197,13 @@ pub(super) fn memory_choice(
     nodes: u32,
     mib: u32,
 ) -> MemoryChoice {
-    let allowed = |allowed, problem| MemoryChoice {
+    let check = memory.check(None, engine, nodes, mib);
+    MemoryChoice {
         mib,
-        allowed,
-        problem,
-    };
-    if !memory.enforces(engine) {
-        return allowed(true, None);
+        allowed: check.allowed,
+        problem: check.problem,
+        warning: check.warning,
     }
-    if memory.admission(None, nodes, mib).allowed {
-        return allowed(true, None);
-    }
-    let word = if memory.memory().is_none() {
-        AndroidError::OrigamiCouldntCheckTheMemoryAvailable
-    } else {
-        AndroidError::NeedsMoreMemoryThanThisDeviceHas
-    };
-    allowed(false, Some(word.text().to_owned()))
 }
 
 fn firmware_source(
@@ -476,6 +467,21 @@ impl Core {
     /// Update the latest memory facts supplied by Android's ActivityManager.
     pub fn set_android_memory_info(&self, memory: AndroidHostMemory) {
         self.inner.android_memory.set_memory(memory);
+    }
+
+    /// Override host memory facts in tests without probing the host OS.
+    pub fn set_host_memory(&self, memory: super::HostMemory) {
+        self.inner.android_memory.set_memory(memory);
+    }
+
+    /// Check `key`'s configured guest memory against this host's RAM.
+    pub fn memory_check(&self, key: &str) -> CoreResult<super::MemoryCheck> {
+        Ok(self.open_machine(key)?.memory_check())
+    }
+
+    /// Low-memory confirmation alert before starting `key` on desktop, if any.
+    pub fn start_memory_alert(&self, key: &str) -> CoreResult<Option<super::AlertKind>> {
+        Ok(self.open_machine(key)?.start_memory_alert())
     }
 
     pub fn engines(&self) -> Vec<EngineSummary> {

@@ -43,7 +43,9 @@ pub use alerts::{
     alert, empty_state, toast, trash_name, Alert, AlertButton, AlertKind, ButtonRole, EmptyKind,
     EmptyState, Toast, ToastKind,
 };
-pub use android_machines::{requires_local_prom, AndroidHostMemory, AndroidMemoryAdmission};
+pub use android_machines::{
+    requires_local_prom, AndroidHostMemory, AndroidMemoryAdmission, HostMemory, MemoryCheck,
+};
 pub use commands::{
     commands_for, display_keys, shortcut_groups, Command, EnabledWhen, Platform, Shortcut,
     ShortcutGroup, ShortcutItem,

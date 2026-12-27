@@ -88,6 +88,12 @@ pub enum AlertKind {
         cables: u32,
         remembers: bool,
     },
+    /// Starting a machine when its configured memory exceeds free host RAM.
+    LowMemory {
+        name: String,
+        needed: String,
+        available: String,
+    },
 }
 
 /// Where a removed machine goes, as the platform names it.
@@ -251,6 +257,17 @@ pub fn alert(kind: &AlertKind, platform: Platform) -> Alert {
                 drives.join(", ")
             ),
             vec![cancel(), button(if *moves { "Copy and move" } else { "Copy" }, Destructive)],
+        ),
+        AlertKind::LowMemory {
+            name,
+            needed,
+            available,
+        } => (
+            format!("Start {name} without enough free memory?"),
+            format!(
+                "{name} needs {needed} of memory, and {available} is free. It may run slowly or close if the system runs out."
+            ),
+            vec![cancel(), button("Start anyway", Destructive)],
         ),
     };
     if let AlertKind::Remove { disk_left, .. } = kind {
@@ -521,6 +538,22 @@ mod tests {
             (ended.text.as_str(), ended.action.as_deref()),
             ("fuel stopped unexpectedly", Some("Show"))
         );
+    }
+
+    #[test]
+    fn low_memory_offers_cancel_and_start_anyway() {
+        let a = alert(
+            &AlertKind::LowMemory {
+                name: "Origin 3200".into(),
+                needed: "4.3 GB".into(),
+                available: "2.1 GB".into(),
+            },
+            Platform::Linux,
+        );
+        assert_eq!(a.title, "Start Origin 3200 without enough free memory?");
+        assert_eq!(labels(&a), ["Cancel", "Start anyway"]);
+        assert_eq!(a.buttons[0].role, ButtonRole::Cancel);
+        assert_eq!(a.buttons[1].role, ButtonRole::Destructive);
     }
 
     #[test]

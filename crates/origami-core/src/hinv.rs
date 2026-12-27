@@ -140,6 +140,25 @@ pub fn gather(
     }
 }
 
+#[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
+fn parse_meminfo_bytes(info: &str) -> Option<(u64, u64)> {
+    let kb = |prefix: &str| {
+        info.lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .map(|n| n << 10)
+    };
+    let total = kb("MemTotal:")?;
+    let available = kb("MemAvailable:")
+        .or_else(|| kb("MemFree:"))
+        .unwrap_or(total);
+    Some((total, available))
+}
+
+pub(crate) fn host_memory() -> Option<crate::facade::HostMemory> {
+    os::host_memory()
+}
+
 /// Vendors pad model strings with spaces, and some already end in "Processor".
 fn collapse(s: &str) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -189,17 +208,18 @@ mod os {
         )
     }
 
-    pub fn memory() -> Option<u64> {
+    pub fn host_memory() -> Option<crate::facade::HostMemory> {
         let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let kb = info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
-        Some(
-            kb.trim()
-                .trim_end_matches("kB")
-                .trim()
-                .parse::<u64>()
-                .ok()?
-                << 10,
-        )
+        let (total_bytes, available_bytes) = super::parse_meminfo_bytes(&info)?;
+        Some(crate::facade::HostMemory {
+            total_bytes,
+            available_bytes,
+            low_memory: false,
+        })
+    }
+
+    pub fn memory() -> Option<u64> {
+        host_memory().map(|m| m.total_bytes)
     }
 
     pub fn free(p: &Path) -> Option<u64> {
@@ -264,6 +284,36 @@ mod os {
 
     pub fn system() -> (Option<String>, Option<String>) {
         (Some("macOS".into()), text("kern.osproductversion"))
+    }
+
+    pub fn host_memory() -> Option<crate::facade::HostMemory> {
+        let total_bytes = memory()?;
+        // SAFETY: `vm` is zeroed plain data and `count` matches `HOST_VM_INFO64_COUNT`.
+        let mut vm: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        let mut count = libc::HOST_VM_INFO64_COUNT;
+        let rc = unsafe {
+            libc::host_statistics64(
+                libc::mach_host_self(),
+                libc::HOST_VM_INFO64,
+                (&raw mut vm).cast(),
+                &mut count,
+            )
+        };
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let available_bytes = if rc == libc::KERN_SUCCESS && page > 0 {
+            u64::from(vm.free_count)
+                .saturating_add(u64::from(vm.inactive_count))
+                .saturating_add(u64::from(vm.purgeable_count))
+                .saturating_mul(page as u64)
+                .min(total_bytes)
+        } else {
+            total_bytes
+        };
+        Some(crate::facade::HostMemory {
+            total_bytes,
+            available_bytes,
+            low_memory: false,
+        })
     }
 
     pub fn memory() -> Option<u64> {
@@ -377,11 +427,19 @@ mod os {
         (rc == 0).then(|| String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]))
     }
 
-    pub fn memory() -> Option<u64> {
+    pub fn host_memory() -> Option<crate::facade::HostMemory> {
         // SAFETY: dwLength is set as the API requires.
         let mut st: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
         st.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
-        (unsafe { GlobalMemoryStatusEx(&mut st) } != 0).then_some(st.ullTotalPhys)
+        (unsafe { GlobalMemoryStatusEx(&mut st) } != 0).then_some(crate::facade::HostMemory {
+            total_bytes: st.ullTotalPhys,
+            available_bytes: st.ullAvailPhys,
+            low_memory: false,
+        })
+    }
+
+    pub fn memory() -> Option<u64> {
+        host_memory().map(|m| m.total_bytes)
     }
 
     pub fn free(p: &Path) -> Option<u64> {
@@ -487,5 +545,24 @@ mod tests {
         assert!(h.memory_bytes.is_some_and(|b| b > 0));
         assert!(h.free_bytes.is_some());
         assert!(format(&h).contains("Main memory size: "));
+        assert!(host_memory().is_some_and(|m| m.total_bytes > 0 && m.available_bytes > 0));
+    }
+
+    #[test]
+    fn parses_proc_meminfo_total_and_available() {
+        let info = "\
+MemTotal:       16384000 kB
+MemFree:         2048000 kB
+MemAvailable:    8192000 kB
+";
+        assert_eq!(
+            parse_meminfo_bytes(info),
+            Some((16_384_000 << 10, 8_192_000 << 10))
+        );
+        let legacy = "MemTotal:       4096000 kB\nMemFree:        1024000 kB\n";
+        assert_eq!(
+            parse_meminfo_bytes(legacy),
+            Some((4_096_000 << 10, 1_024_000 << 10))
+        );
     }
 }

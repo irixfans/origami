@@ -603,6 +603,20 @@ QuitCopying { names: ["origin2000", "octane"] }: Alert {
         },
     ],
 }
+LowMemory { name: "fuel", needed: "4.3 GB", available: "2.1 GB" }: Alert {
+    title: "Start fuel without enough free memory?",
+    body: "fuel needs 4.3 GB of memory, and 2.1 GB is free. It may run slowly or close if the system runs out.",
+    buttons: [
+        AlertButton {
+            label: "Cancel",
+            role: Cancel,
+        },
+        AlertButton {
+            label: "Start anyway",
+            role: Destructive,
+        },
+    ],
+}
 Remove { name: "fuel", disk_left: [] }: Alert {
     title: "Delete fuel?",
     body: "Its disks, firmware settings and everything in its folder go to the Recycle Bin, where you can restore them.",

@@ -53,6 +53,7 @@ fn alert_slot(k: &AlertKind) -> usize {
         AlertKind::FoldDrives { .. } => 10,
         AlertKind::RemoveModule { .. } => 11,
         AlertKind::QuitCopying { .. } => 12,
+        AlertKind::LowMemory { .. } => 13,
     }
 }
 
@@ -582,6 +583,11 @@ fn platform(p: Platform) -> String {
         AlertKind::QuitCopying {
             names: vec!["origin2000".into(), "octane".into()],
         },
+        AlertKind::LowMemory {
+            name: name(),
+            needed: "4.3 GB".into(),
+            available: "2.1 GB".into(),
+        },
     ];
     for disk_left in [
         vec![],
@@ -593,7 +599,7 @@ fn platform(p: Platform) -> String {
             disk_left,
         });
     }
-    covers(&kinds, alert_slot, 13);
+    covers(&kinds, alert_slot, 14);
     for kind in &kinds {
         w.item(&format!("{kind:?}"), alert(kind, p));
     }

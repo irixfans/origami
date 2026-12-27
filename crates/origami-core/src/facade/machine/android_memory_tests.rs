@@ -1136,3 +1136,66 @@ fn the_new_machine_form_is_checked_by_the_core() {
         .unwrap();
     assert!(!install.offered && install.reason.is_some());
 }
+
+#[test]
+fn desktop_warns_without_blocking_when_free_memory_is_tight() {
+    use super::super::android_machines::GIB;
+    let root = tempfile::tempdir().unwrap();
+    let mut config = Config::new(root.path());
+    config.profile = HostProfile::desktop();
+    let core = Core::new(config, vec![Arc::new(QemuTestEngine::iris())], None).unwrap();
+    let tight = AndroidHostMemory {
+        total_bytes: 8 * GIB,
+        available_bytes: 380 * (1 << 20),
+        low_memory: false,
+    };
+    core.set_host_memory(tight);
+    let offer = core.catalogue().unwrap().remove(0);
+    assert!(offer
+        .memory_choices
+        .iter()
+        .all(|c| c.allowed && c.problem.is_none()));
+    assert_eq!(offer.memory_choices[0].mib, 64);
+    assert_eq!(offer.memory_choices[0].warning, None);
+    assert_eq!(offer.memory_choices[1].mib, 128);
+    assert!(offer.memory_choices[1].warning.is_some());
+
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "indy".into(),
+            offering: "indy.1".into(),
+            boot_prom: Some(prom),
+            memory_per_node_mib: Some(128),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(matches!(op.wait(Some(WAIT)), OperationState::Succeeded));
+
+    let key = root.path().join("indy").to_string_lossy().into_owned();
+    let machine = core.open_machine(&key).unwrap();
+    assert_eq!(machine.start_problem(), None);
+    let check = core.memory_check(&key).unwrap();
+    assert!(check.allowed);
+    assert!(check.warning.is_some());
+    assert!(matches!(
+        core.start_memory_alert(&key).unwrap(),
+        Some(super::super::AlertKind::LowMemory { .. })
+    ));
+    let settings = machine.settings().unwrap();
+    assert!(settings
+        .memory_choices
+        .iter()
+        .find(|c| c.mib == 128)
+        .unwrap()
+        .warning
+        .is_some());
+
+    core.set_host_memory(AndroidHostMemory {
+        total_bytes: 8 * GIB,
+        available_bytes: 2 * GIB,
+        low_memory: false,
+    });
+    assert_eq!(core.start_memory_alert(&key).unwrap(), None);
+}
