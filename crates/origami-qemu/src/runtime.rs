@@ -1855,13 +1855,24 @@ fn start_background_inner(
     start: &Start,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(u32, Option<PathBuf>)> {
+    let detached = start.options.lifetime == Lifetime::Detached;
+    let wrapper = detached
+        .then(|| std::env::var_os("ORIGAMI_RUNNER"))
+        .flatten()
+        .filter(|r| !r.is_empty());
+    let using_runner = wrapper.is_some();
     let mut ephemeral = if start.ephemeral {
         run_record::reap_orphaned_ephemerals();
-        Some(run_record::EphemeralDir::create()?)
+        Some(if using_runner {
+            run_record::EphemeralDir::create_delegated()?
+        } else {
+            run_record::EphemeralDir::create()?
+        })
     } else {
         None
     };
-    let state_dir = ephemeral.as_ref().map_or(dir, |e| e.path.as_path());
+    let ephemeral_path = ephemeral.as_ref().map(|eph| eph.path.clone());
+    let state_dir = ephemeral_path.as_deref().unwrap_or(dir);
     if !start.ephemeral && !runner_released(dir, Duration::from_secs(5))? {
         return Err(origami_machine::error::Kinded::new(
             origami_machine::error::Kind::Busy,
@@ -1887,12 +1898,6 @@ fn start_background_inner(
         Display::Shm { .. } | Display::ShmV4 { .. } => "shm",
         Display::None => "none",
     };
-    let detached = start.options.lifetime == Lifetime::Detached;
-    let wrapper = detached
-        .then(|| std::env::var_os("ORIGAMI_RUNNER"))
-        .flatten()
-        .filter(|r| !r.is_empty());
-    let using_runner = wrapper.is_some();
     let mut child = runner_command(exe, wrapper.as_deref());
     if using_runner {
         let file = origami_machine::read_machine(dir)?;
@@ -1980,7 +1985,23 @@ fn start_background_inner(
     let tied = start.options.lifetime == Lifetime::TiedToHost;
     let prev_name = run_record::read(state_dir).ok().map(|r| r.name);
     let io = ChildIo::new(Io::Null, Io::File(log.try_clone()?), Io::File(log));
-    let mut child = ManagedChild::spawn(child, io, tied)?;
+    if using_runner {
+        if let Some(eph) = &mut ephemeral {
+            eph.disarm_cleanup();
+        }
+    }
+    let mut child = match ManagedChild::spawn(child, io, tied) {
+        Ok(child) => child,
+        Err(error) => {
+            drop(log_reader);
+            if using_runner && !cfg!(target_os = "android") {
+                if let Some(eph) = ephemeral {
+                    eph.remove_now();
+                }
+            }
+            return Err(error.into());
+        }
+    };
     let pid = child.id();
     let wait = ready::wait_for_qmp(
         || {
@@ -2015,11 +2036,10 @@ fn start_background_inner(
                         let _ = child.wait();
                     })?;
             }
-            let eph_path = ephemeral.as_mut().map(|eph| {
+            if let Some(eph) = &mut ephemeral {
                 eph.disarm_cleanup();
-                eph.path.clone()
-            });
-            Ok((runner_pid, eph_path))
+            }
+            Ok((runner_pid, ephemeral_path))
         }
         ready::Wait::Exited(status) => {
             let tail = log_tail(log_reader, log_start);

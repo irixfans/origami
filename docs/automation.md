@@ -40,7 +40,11 @@ They never guess a globally running VM when none of those three are set.
 If `ORIGAMI_RUNNER` is set, detached starts run `$ORIGAMI_RUNNER origami serve
 ...` with `ORIGAMI_MACHINE_DIR`, `ORIGAMI_MACHINE_CPUS`, and
 `ORIGAMI_MACHINE_MEMORY_MIB` exported. That lets a short wrapper route runs
-through `srun`, `systemd-run`, `numactl`, or a container runtime.
+through `srun`, `systemd-run`, `numactl`, or a container runtime. For an
+ephemeral start, the runner's computer takes over cleanup when it attaches.
+If a wrapper exits before its runner attaches, the scratch directory stays
+available for a late start. Remove it manually once you know the wrapper
+and any dispatched runner have stopped.
 
 ## Console and guest automation
 

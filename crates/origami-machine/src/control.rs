@@ -1,7 +1,7 @@
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io;
+use std::io::{self, Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
 
@@ -566,6 +566,8 @@ pub fn ephemeral_root() -> Result<std::path::PathBuf> {
 }
 
 const EPHEMERAL_LOCK: &str = "ephemeral.lock";
+const EPHEMERAL_OWNER: &str = "ephemeral.owner";
+const EPHEMERAL_DELEGATION: &str = "\norigami wrapper pending\n";
 
 /// Per-run scratch dir guarded by a shared lock on `ephemeral.lock`;
 /// reaping tests an exclusive `try_lock()` so live runs stay intact.
@@ -581,7 +583,16 @@ impl EphemeralDir {
         Self::create_in(&ephemeral_root()?)
     }
 
+    /// Reserve scratch before a wrapper can dispatch its runner.
+    pub fn create_delegated() -> Result<Self> {
+        Self::create_marked_in(&ephemeral_root()?, EPHEMERAL_DELEGATION)
+    }
+
     pub fn create_in(root: &Path) -> Result<Self> {
+        Self::create_marked_in(root, &this_host())
+    }
+
+    fn create_marked_in(root: &Path, marker: &str) -> Result<Self> {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         prepare_runtime_dir(root)?;
@@ -616,7 +627,7 @@ impl EphemeralDir {
             }
             let mut lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), true)?;
             lock.lock_shared()?;
-            io::Write::write_all(&mut lock, this_host().as_bytes())?;
+            lock.write_all(marker.as_bytes())?;
             // NFS may otherwise keep the name back until the file is closed.
             lock.sync_all()?;
             let id = session_id(&path)?;
@@ -635,12 +646,16 @@ impl EphemeralDir {
 
     /// Join an existing ephemeral directory created by a background starter.
     pub fn attach(path: &Path) -> Result<Self> {
+        Self::attach_on_host(path, &this_host())
+    }
+
+    fn attach_on_host(path: &Path, host: &str) -> Result<Self> {
         let meta = fs::symlink_metadata(path)?;
         if !meta.is_dir() {
             return Err("ephemeral directory must be a real directory".into());
         }
         let canonical = dunce::canonicalize(path)?;
-        let lock = open_ephemeral_lock(&canonical.join(EPHEMERAL_LOCK), false)?;
+        let mut lock = open_ephemeral_lock(&canonical.join(EPHEMERAL_LOCK), false)?;
         lock.lock_shared()?;
         verify_ephemeral_lock(&canonical, &lock)?;
         // A reaper closes the lock before unlinking it on NFS.
@@ -648,6 +663,14 @@ impl EphemeralDir {
             return Err("ephemeral session directory is incomplete".into());
         }
         let id = session_id(&canonical)?;
+        let mut marker = String::new();
+        lock.read_to_string(&mut marker)?;
+        if marker == EPHEMERAL_DELEGATION {
+            // Exclusive file creation arbitrates claims even across NFS hosts.
+            let mut owner = open_ephemeral_lock(&canonical.join(EPHEMERAL_OWNER), true)?;
+            writeln!(owner, "{host}")?;
+            owner.sync_all()?;
+        }
         Ok(Self {
             path: canonical,
             id,
@@ -656,7 +679,7 @@ impl EphemeralDir {
         })
     }
 
-    /// Leave deletion to the runner process once it has started.
+    /// Leave deletion to a runner that can start or is already running.
     pub fn disarm_cleanup(&mut self) {
         self.cleanup = false;
     }
@@ -728,7 +751,7 @@ impl Drop for EphemeralDir {
         if let Some(lock) = self.lock.take() {
             // A starter and its runner can both own the directory.
             if lock.unlock().is_ok() && self.cleanup {
-                try_remove_ephemeral(&self.path, lock);
+                try_remove_ephemeral(&self.path, lock, None);
             }
         }
     }
@@ -794,9 +817,25 @@ fn verify_ephemeral_lock(dir: &Path, lock: &fs::File) -> io::Result<()> {
     Ok(())
 }
 
-fn try_remove_ephemeral(dir: &Path, file: fs::File) -> bool {
+fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>) -> bool {
     if file.try_lock().is_err() || verify_ephemeral_lock(dir, &file).is_err() {
         return false;
+    }
+    if let Some(host) = local_host {
+        let mut marker = String::new();
+        if file.read_to_string(&mut marker).is_err() {
+            return false;
+        }
+        // In a home shared over NFS, a lock held on another computer looks free.
+        let local = if marker == EPHEMERAL_DELEGATION {
+            fs::read_to_string(dir.join(EPHEMERAL_OWNER))
+                .is_ok_and(|owner| owner.strip_suffix('\n') == Some(host))
+        } else {
+            marker == host
+        };
+        if !local {
+            return false;
+        }
     }
     remove_ephemeral_contents(dir);
     let _ = file.unlock();
@@ -813,6 +852,14 @@ pub fn reap_orphaned_ephemerals() -> usize {
 
 /// Reap subdirectories in `root` whose `ephemeral.lock` accepts an exclusive `try_lock()`.
 pub fn reap_orphaned_ephemerals_in(root: &Path) -> usize {
+    reap_orphaned_ephemerals_on_host(root, &this_host())
+}
+
+fn reap_orphaned_ephemerals_on_host(root: &Path, local_host: &str) -> usize {
+    #[cfg(target_os = "linux")]
+    if local_host.is_empty() {
+        return 0;
+    }
     let Ok(meta) = fs::symlink_metadata(root) else {
         return 0;
     };
@@ -831,24 +878,10 @@ pub fn reap_orphaned_ephemerals_in(root: &Path) -> usize {
         if !entry_meta.is_dir() {
             continue;
         }
-        let lock_path = path.join(EPHEMERAL_LOCK);
-        let Ok(lock_meta) = fs::symlink_metadata(&lock_path) else {
+        let Ok(file) = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false) else {
             continue;
         };
-        if !lock_meta.is_file() {
-            continue;
-        }
-        // In a home shared over NFS, a lock held on another computer looks free.
-        let Ok(host) = fs::read_to_string(&lock_path) else {
-            continue;
-        };
-        if host != this_host() {
-            continue;
-        }
-        let Ok(file) = open_ephemeral_lock(&lock_path, false) else {
-            continue;
-        };
-        if try_remove_ephemeral(&path, file) {
+        if try_remove_ephemeral(&path, file, Some(local_host)) {
             reaped += 1;
         }
     }
@@ -1363,6 +1396,50 @@ mod tests {
         drop(lock);
         assert!(EphemeralDir::attach(&path).is_err());
         assert!(finish_ephemeral_removal(&path));
+    }
+
+    #[test]
+    fn a_late_wrapper_runner_claims_its_scratch_from_another_host() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut starter = EphemeralDir::create_marked_in(&eph_root, EPHEMERAL_DELEGATION).unwrap();
+        let path = starter.path.clone();
+        let starter_host = this_host();
+        let runner_host = format!("{starter_host}-runner");
+        starter.disarm_cleanup();
+        drop(starter);
+
+        assert_eq!(
+            reap_orphaned_ephemerals_on_host(&eph_root, &starter_host),
+            0
+        );
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, &runner_host), 0);
+        let mut runner = EphemeralDir::attach_on_host(&path, &runner_host).unwrap();
+        assert!(EphemeralDir::attach_on_host(&path, &starter_host).is_err());
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, &runner_host), 0);
+
+        runner.disarm_cleanup();
+        drop(runner);
+        assert_eq!(
+            reap_orphaned_ephemerals_on_host(&eph_root, &starter_host),
+            0
+        );
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, &runner_host), 1);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_incomplete_wrapper_claim_is_not_an_orphan() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut starter = EphemeralDir::create_marked_in(&eph_root, EPHEMERAL_DELEGATION).unwrap();
+        let path = starter.path.clone();
+        starter.disarm_cleanup();
+        drop(starter);
+        fs::write(path.join(EPHEMERAL_OWNER), b"runner").unwrap();
+
+        assert_eq!(reap_orphaned_ephemerals_on_host(&eph_root, "runner"), 0);
+        assert!(path.exists());
     }
 
     #[cfg(target_os = "linux")]
