@@ -260,6 +260,9 @@ pub enum OrigamiAlertKind {
     PowerOffFailed {
         names: Vec<String>,
     },
+    ShutDownSlow {
+        name: String,
+    },
     CloseWindow {
         name: String,
     },
@@ -307,6 +310,7 @@ impl From<f::AlertKind> for OrigamiAlertKind {
             f::AlertKind::Reset { name } => Self::Reset { name },
             f::AlertKind::ForceQuit { name } => Self::ForceQuit { name },
             f::AlertKind::PowerOffFailed { names } => Self::PowerOffFailed { names },
+            f::AlertKind::ShutDownSlow { name } => Self::ShutDownSlow { name },
             f::AlertKind::CloseWindow { name } => Self::CloseWindow { name },
             f::AlertKind::Remove { name, disk_left } => Self::Remove { name, disk_left },
             f::AlertKind::DetachDrive { name } => Self::DetachDrive { name },
@@ -363,6 +367,7 @@ pub fn origami_alert(kind: OrigamiAlertKind, platform: OrigamiPlatform) -> Origa
         K::Reset { name } => f::AlertKind::Reset { name },
         K::ForceQuit { name } => f::AlertKind::ForceQuit { name },
         K::PowerOffFailed { names } => f::AlertKind::PowerOffFailed { names },
+        K::ShutDownSlow { name } => f::AlertKind::ShutDownSlow { name },
         K::CloseWindow { name } => f::AlertKind::CloseWindow { name },
         K::Remove { name, disk_left } => f::AlertKind::Remove { name, disk_left },
         K::DetachDrive { name } => f::AlertKind::DetachDrive { name },

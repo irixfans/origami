@@ -243,6 +243,16 @@ fn the_apps_ask_the_core_for_the_words_they_wrote_themselves() {
         OrigamiPlatform::Linux,
     );
     assert_eq!(failed.buttons[1].role, OrigamiButtonRole::Destructive);
+    let slow = origami_alert(
+        OrigamiAlertKind::ShutDownSlow {
+            name: "Altix".into(),
+        },
+        OrigamiPlatform::Linux,
+    );
+    assert_eq!(slow.buttons[0].label, "Keep waiting");
+    assert_eq!(slow.buttons[0].role, OrigamiButtonRole::Safe);
+    assert_eq!(slow.buttons[1].label, "Power off");
+    assert_eq!(slow.buttons[1].role, OrigamiButtonRole::Destructive);
     let toast = origami_toast(
         OrigamiToastKind::PictureSize { name: "Fit".into() },
         OrigamiPlatform::Linux,

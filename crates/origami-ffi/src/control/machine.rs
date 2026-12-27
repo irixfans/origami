@@ -546,6 +546,10 @@ pub struct OrigamiMachineView {
     /// Whether host audio is muted for this run; false once the machine stops.
     pub host_audio_muted: bool,
     pub operation: Option<u64>,
+    #[uniffi(default = false)]
+    pub can_shut_down: bool,
+    #[uniffi(default = false)]
+    pub shut_down_slow: bool,
 }
 
 /// One screen of a machine that has several.
@@ -615,6 +619,8 @@ impl From<f::MachineView> for OrigamiMachineView {
             },
             host_audio_muted: v.host_audio_muted,
             operation: v.operation,
+            can_shut_down: v.can_shut_down,
+            shut_down_slow: v.shut_down_slow,
         }
     }
 }
@@ -1217,6 +1223,10 @@ impl OrigamiMachine {
         self.0.view().into()
     }
 
+    pub fn can_shut_down(&self) -> bool {
+        self.0.can_shut_down()
+    }
+
     /// The machine's Diagnostics group; see the core's `diagnostics_report` for the
     /// arguments. Reads the machine's folder, never waits on the engine.
     pub fn diagnostics_report(
@@ -1294,6 +1304,16 @@ impl OrigamiMachine {
             OrigamiStopKind::Force => f::StopKind::Force,
         };
         Ok(Arc::new(OrigamiOperation(self.0.stop(how)?)))
+    }
+
+    /// Ask a guest whose OS and hardware support ACPI power buttons to shut down.
+    pub fn shut_down(&self) -> Res<Arc<OrigamiOperation>> {
+        Ok(Arc::new(OrigamiOperation(self.0.shut_down()?)))
+    }
+
+    /// Extend the patience window after a slow shutdown without re-sending the button.
+    pub fn keep_waiting_shut_down(&self) -> Res<Arc<OrigamiOperation>> {
+        Ok(Arc::new(OrigamiOperation(self.0.keep_waiting_shut_down()?)))
     }
 
     pub fn control(&self, control: OrigamiControl) -> Res<()> {
@@ -1496,6 +1516,8 @@ mod machine_view_tests {
                 total: 0,
             },
             host_audio_muted: false,
+            can_shut_down: false,
+            shut_down_slow: false,
             operation: None,
         }
     }
