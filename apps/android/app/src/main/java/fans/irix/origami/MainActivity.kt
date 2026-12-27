@@ -955,13 +955,24 @@ class MainActivity : ComponentActivity() {
                     offerings = available
                     setupLoading = false
                     val saved = restoreOfferingKey ?: selectedOffering?.let { it.engine + ":" + it.id }
-                    // An empty list leaves the error null so the dialog says no machines are available.
-                    if (available.isNotEmpty()) {
-                        selectedOffering = available.firstOrNull { it.engine + ":" + it.id == saved }
-                        if (setupMemoryMib == null) setupMemoryMib = selectedOffering?.memoryDefaultMib
+                    val refreshed = available.firstOrNull { it.engine + ":" + it.id == saved }
+                    if (selectedOffering != refreshed) {
+                        identityGeneration++
+                        identityPreview = null
+                        identityCaption = null
+                        pendingMetered = null
+                    }
+                    selectedOffering = refreshed
+                    if (refreshed != null) {
+                        setupMemoryMib = refreshed.setupMemoryAfterRefresh(setupMemoryMib)
+                        loadReadyDisks(refreshed, restoreReadyDisk ?: readyDisks.selectedName)
                         restoreOfferingKey = null
-                        selectedOffering?.let { loadReadyDisks(it, restoreReadyDisk) }
                         restoreReadyDisk = null
+                    } else {
+                        restoreOfferingKey = saved
+                        restoreReadyDisk = readyDisks.selectedName ?: restoreReadyDisk
+                        readyLookup?.cancel()
+                        readyDisks.clear()
                     }
                 }
             }
@@ -971,6 +982,8 @@ class MainActivity : ComponentActivity() {
     private fun selectSetupOffering(offering: OrigamiOffering) {
         if (selectedOffering?.let { it.id == offering.id && it.engine == offering.engine } == true) return
         selectedOffering = offering
+        restoreOfferingKey = null
+        restoreReadyDisk = null
         setupMemoryMib = offering.memoryDefaultMib
         identityDraft = AndroidIdentityDraft()
         identityPreview = null
@@ -1063,7 +1076,7 @@ class MainActivity : ComponentActivity() {
 
     private fun createMachine() {
         val offering = selectedOffering ?: return
-        if (session == null || importing || newName.isBlank() || nameValidationPending || nameProblem != null ||
+        if (session == null || importing || setupLoading || setupCatalogueError != null || newName.isBlank() || nameValidationPending || nameProblem != null ||
             firmwareProblem != null || (!useReadyDisk && !noSystemDisk && diskProblem != null) ||
             identityPreview == null || identityPreview?.problem != null ||
             !selectedMemoryAllowed(offering)) return
@@ -1113,7 +1126,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startReadyMachine(offering: OrigamiOffering, disk: String, prom: Uri?) {
-        if (!setup || importing || session == null || !useReadyDisk ||
+        if (!setup || importing || setupLoading || setupCatalogueError != null || session == null || !useReadyDisk ||
             selectedOffering?.let { it.engine + ":" + it.id } != offering.engine + ":" + offering.id ||
             !selectedMemoryAllowed(offering) || readyDisks.selected?.name != disk || newName.isBlank() ||
             nameValidationPending || nameProblem != null || firmwareProblem != null || identityPreview?.problem != null || identityPreview == null ||

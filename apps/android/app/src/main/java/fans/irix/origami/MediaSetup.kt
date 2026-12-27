@@ -139,6 +139,12 @@ internal fun MediaSetupDialog(onDismiss: () -> Unit, content: @Composable () -> 
 internal fun OrigamiOffering.needsLocalProm(): Boolean =
     firmware?.let { it == OrigamiFirmwareSource.USER_SUPPLIED } ?: origamiRequiresLocalProm(engine)
 
+internal fun OrigamiOffering.setupMemoryAfterRefresh(previous: UInt?): UInt =
+    previous?.takeIf { size ->
+        size in memoryAcceptedMib && (memoryChoices.any { it.mib == size && it.allowed } ||
+            memoryChoices.none { it.allowed })
+    } ?: memoryDefaultMib
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MediaSetup(
@@ -200,7 +206,7 @@ internal fun MediaSetup(
         if (onMemoryPerNode == null) localMemoryPerNodeMib = next
         onMemoryPerNode?.invoke(next)
     }
-    LaunchedEffect(selected?.id, selected?.engine, currentIdentity) {
+    LaunchedEffect(selected, currentIdentity) {
         if (selected != null) onPreviewIdentity?.invoke(currentIdentity)
     }
     val resolver = LocalContext.current.contentResolver

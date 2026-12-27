@@ -292,6 +292,27 @@ class MediaSetupDialogTest {
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
     }
 
+    @Test fun refreshedOfferingRechecksIdentityAndReplacesUnavailableMemory() {
+        val indy = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
+            true, true, 1u, 1u, 128u, listOf(64u, 128u),
+            memoryChoices = listOf(OrigamiMemoryChoice(64u, true, null), OrigamiMemoryChoice(128u, true, null)))
+        val refreshed = indy.copy(memoryDefaultMib = 64u, memoryChoices = listOf(
+            OrigamiMemoryChoice(64u, true, null), OrigamiMemoryChoice(128u, false, "Memory unavailable")))
+        var selected by mutableStateOf(indy)
+        var previews = 0
+        compose.setContent {
+            MediaSetup(listOf(selected), selected, "Indy", null, null, false, null,
+                onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {},
+                onPreviewIdentity = { previews++ })
+        }
+        compose.runOnIdle {
+            assertEquals(1, previews)
+            assertEquals(64u, refreshed.setupMemoryAfterRefresh(128u))
+            selected = refreshed
+        }
+        compose.runOnIdle { assertEquals(2, previews) }
+    }
+
     @Test fun aModelWithAnyAllowedMemoryCanBeSelectedDespiteItsBlockedDefault() {
         val blockedDefault = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
             true, true, 1u, 1u, 128u, listOf(64u, 128u),

@@ -186,11 +186,19 @@ impl Core {
         offering: &str,
         engine: Option<&str>,
     ) -> CoreResult<Vec<ReadyDisk>> {
+        self.ready_disks_from(offering, engine, ready::Cache::index)
+    }
+
+    fn ready_disks_from(
+        &self,
+        offering: &str,
+        engine: Option<&str>,
+        index: impl FnOnce(&ready::Cache) -> origami_machine::Result<Vec<ready::Disk>>,
+    ) -> CoreResult<Vec<ReadyDisk>> {
         let (_, offering) = self.inner.find_offering(offering, engine)?;
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
-        Ok(cache
-            .index()
+        Ok(index(&cache)
             .map_err(CoreError::machine)?
             .iter()
             .filter(|d| fits(d, (&offering.product, &offering.processor.id)))
@@ -313,6 +321,50 @@ mod tests {
             board: board.into(),
             machines: machines.iter().map(|m| m.to_string()).collect(),
             games: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn engines_sharing_an_offering_id_can_take_different_ready_disks() {
+        use origami_engine::fake::FakeEngine;
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let mut config = super::super::Config::new(root.path());
+        config.cache_dir = Some(root.path().join("cache"));
+        let indigo = |engine, processor: &str| {
+            Arc::new(FakeEngine::second(engine, |description| {
+                let build = &mut description.builds[0];
+                build.product = "indigo".into();
+                build.id.product = build.product.clone();
+                build.processor.id = processor.into();
+            }))
+        };
+        let core = Core::new(
+            config,
+            vec![
+                indigo("first", "r3000a-33-0m"),
+                indigo("second", "r4000-100-1m"),
+            ],
+            None,
+        )
+        .unwrap();
+        for (engine, expected) in [("first", "ip12"), ("second", "ip20")] {
+            let choices = core
+                .ready_disks_from("indigo.1", Some(engine), |_| {
+                    Ok(["ip12", "ip20"]
+                        .into_iter()
+                        .map(|board| ready::Disk {
+                            name: format!("{board}.chd"),
+                            ..disk(board, &["indigo"])
+                        })
+                        .collect())
+                })
+                .unwrap();
+            assert_eq!(
+                choices.iter().map(|disk| &disk.name).collect::<Vec<_>>(),
+                [&format!("{expected}.chd")]
+            );
         }
     }
 
