@@ -41,6 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: display-windows
+          cache-targets: false
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Build the Windows test and tool binaries
         run: |

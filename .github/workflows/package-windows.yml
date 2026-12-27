@@ -41,6 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: package-windows
+          cache-targets: false
           save-if: ${{ github.event_name != 'pull_request' }}
       # The runner must not import libstdc++-6.dll, which a user's machine lacks: put only the
       # static archives where the linker looks first, so -lstdc++ and -lwinpthread resolve to them.

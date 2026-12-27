@@ -44,6 +44,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: gui-test
+          cache-targets: false
           save-if: ${{ github.event_name != 'pull_request' }}
       - name: Lint
         run: cargo clippy --locked -p origami-render -p origami-gui --all-targets -- -D warnings
