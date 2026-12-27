@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetch the APKs the signed one is checked against: android-previous.sh TAG. The last release's goes
-# to $RUNNER_TEMP/previous, a vX.Y.Z tag's rc at this commit to qualified; any gh error fails.
+# to $RUNNER_TEMP/previous, a vX.Y.Z tag's rc (if any exist) at this commit to qualified; any gh error fails.
 set -euo pipefail
 : "${RUNNER_TEMP:?}" "${GITHUB_REPOSITORY:?}"
 tag=$1
@@ -22,14 +22,19 @@ fi
 case $tag in
     *-*) ;;
     *)
-        rc=$(git tag --points-at HEAD --list "$tag-rc*" | sort -V | tail -n 1)
-        if [ -z "$rc" ]; then
-            echo "::error::No $tag-rcN tag at this commit: tag and qualify a release candidate first" >&2
-            exit 1
+        candidates=$(git tag --list "$tag-rc*")
+        if [ -n "$candidates" ]; then
+            rc=$(git tag --points-at HEAD --list "$tag-rc*" | sort -V | tail -n 1)
+            if [ -z "$rc" ]; then
+                echo "::error::No $tag-rcN tag at this commit: $tag-rc* exists on another commit" >&2
+                exit 1
+            fi
+            # Keep the rc's release page until the release built from it is published.
+            apk=origami-${rc#v}-android-arm64.apk
+            gh release download "$rc" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/qualified" --pattern "$apk"
+            test -f "$RUNNER_TEMP/qualified/$apk"
+        else
+            echo "no $tag-rc* tag exists: skipping qualified release-candidate check"
         fi
-        # Keep the rc's release page until the release built from it is published.
-        apk=origami-${rc#v}-android-arm64.apk
-        gh release download "$rc" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/qualified" --pattern "$apk"
-        test -f "$RUNNER_TEMP/qualified/$apk"
         ;;
 esac

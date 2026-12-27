@@ -118,8 +118,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Signs the APK with the release keystore. A vX.Y.Z tag must carry the native files of the
-  # vX.Y.Z-rcN at the same commit, the APK qualified on devices.
+  # Signs the APK with the release keystore. When any vX.Y.Z-rcN tag exists, a vX.Y.Z tag must
+  # carry the native files of the vX.Y.Z-rcN at the same commit, the APK qualified on devices.
   sign-android:
     needs: build
     if: github.server_url == 'https://github.com' && github.event_name == 'push'

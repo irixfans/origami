@@ -1,6 +1,7 @@
 """build/sign/android-previous.sh fetches the APKs the signed one is checked against, and fails when it cannot."""
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -92,11 +93,35 @@ class AndroidPrevious(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.files("qualified"), [])
 
-    def test_a_release_without_a_candidate_at_the_commit_fails(self):
+    def test_a_release_with_no_candidate_anywhere_passes(self):
         self.tag("v0.8.0", 1)
+        done = self.run_script("v0.8.0")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.files("previous"), ["origami-0.7.0-android-arm64.apk"])
+        self.assertEqual(self.files("qualified"), [])
+
+    def test_a_release_with_a_candidate_on_another_commit_fails(self):
+        self.tag("v0.8.0-rc1", 1)
+        self.git("commit", "-q", "--allow-empty", "-m", "second")
+        self.tag("v0.8.0", 2)
         done = self.run_script("v0.8.0")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("rcN", done.stderr)
+
+    def test_a_git_tag_list_failure_fails(self):
+        self.tag("v0.8.0-rc1", 1)
+        self.git("commit", "-q", "--allow-empty", "-m", "second")
+        self.tag("v0.8.0", 2)
+        real_git = shutil.which("git")
+        fake_git = self.bin / "git"
+        fake_git.write_text(
+            f"#!/bin/sh\n"
+            f'if [ "$1" = "tag" ] && [ "$2" = "--list" ]; then exit 128; fi\n'
+            f'exec "{real_git}" "$@"\n'
+        )
+        fake_git.chmod(fake_git.stat().st_mode | stat.S_IEXEC)
+        done = self.run_script("v0.8.0")
+        self.assertNotEqual(done.returncode, 0)
 
     def test_a_release_tag_that_checkout_made_lightweight_is_accepted(self):
         # actions/checkout refetches a tag ref by commit, so the release tag loses its tag object

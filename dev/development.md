@@ -792,10 +792,11 @@ removes it even when signing fails. Keep an offline backup of the key. Losing it
 ends updates for every installed copy, so do not rotate or re-create it without
 that backup.
 
-Every `vX.Y.Z` tag, a hotfix included, needs a `vX.Y.Z-rcN` tag on the same
-commit, so tag and build the release candidate first and the release later at
-that commit. `build/sign/android-previous.sh` then downloads the candidate's APK
-from its GitHub release page, and the release must carry its native libraries.
+A release candidate is optional: a `vX.Y.Z` tag may be cut directly when no
+`vX.Y.Z-rcN` tag exists anywhere. If any `vX.Y.Z-rcN` tag exists, the `vX.Y.Z`
+tag must be on the same commit as a candidate; `build/sign/android-previous.sh`
+then downloads that candidate's APK from its GitHub release page, and the release
+must carry its native libraries.
 Keep the candidate's release page until the release built from it is published:
 deleting it breaks that release. The script checks that the tag being released
 points at the checked-out commit, not what `git describe` names: `actions/checkout`
