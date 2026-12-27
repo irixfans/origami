@@ -368,16 +368,21 @@ fn an_o2_moves_between_iris_and_qemu_with_its_flash_and_nvram() {
         origami_core::apply_change(&qemu, &dir, &change)
     };
     switch(&dir, "qemu");
-    fit("r10000-195mhz-1mb").unwrap();
+    fit("r5000-200mhz-1mb").unwrap();
     let refused = put_on_engine(&[&qemu, &iris], &dir, Some("iris"), &[]);
     let refused = refused.err().unwrap().to_string();
     assert!(
-        refused.contains("Both engines have the R12000 400 MHz, 2 MB cache"),
+        refused.contains("Both engines have the R10000 195 MHz, 1 MB cache and the R12000 400"),
         "{refused}"
     );
+    // The one QEMU gives a new O2 is on both.
+    fit("r10000-195mhz-1mb").unwrap();
+    put_on_engine(&[&qemu, &iris], &dir, Some("iris"), &[])
+        .unwrap()
+        .keep();
+    switch(&dir, "qemu");
     fit("r12000-400mhz-2mb").unwrap();
     assert_eq!(definition(), before);
-    put_on_engine(&[&qemu, &iris], &dir, Some("iris"), &[]).unwrap();
 }
 
 #[test]
