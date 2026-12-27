@@ -637,6 +637,40 @@ commands. It works even though the login screen does not.
 9. Choose **Start**. The login screen comes back after a minute or two, and
    typing and clicking work.
 
+### An Onyx2 starts, but its screen stays black
+
+This affects a machine made with the ready-made IRIX 6.5.30 disk
+`ip27-uber-b5fa25dc`. IRIX runs, but the disk has the graphical login switched
+off. You can switch it on once by typing two commands. Your own files are not
+touched.
+
+The commands go in the machine's console, a text window where IRIX takes typed
+commands.
+
+1. Start the machine. If the console is not showing, choose **Show console** in
+   the toolbar, or press Ctrl+Shift+O (Option+Command+C on a Mac).
+2. Wait for a menu headed System Maintenance Menu, which ends in `Option?`.
+   This can take three or four minutes. Click in the console, type `1` and
+   press Enter. If IRIX starts without showing the menu, carry on.
+3. Wait until you see a line ending in `console login:`, then type `root` and
+   press Enter. No password is needed unless you have set one.
+4. When you see `TERM = (vt100)`, press Enter. IRIX is ready when the last line
+   looks like `my-onyx2 1#`, with your machine's name.
+5. Type or paste these lines one at a time, and press Enter after each.
+
+   ```
+   chkconfig windowsystem on
+   init 6
+   ```
+
+   The first prints nothing when it works. The second restarts IRIX.
+6. Wait about four minutes, or longer on a slow computer, then choose **Show
+   screen**. The login screen is there.
+
+From now on the login screen appears whenever IRIX starts. If the machine stops
+at the System Maintenance Menu when you start it, type `1` and press Enter in
+the console, as in step 2.
+
 ## The same from the command line
 
 The same machines work from the CLI, on the same directories:
