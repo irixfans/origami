@@ -48,13 +48,16 @@ class NewMachineChooserTest {
         compose.runOnIdle { assertEquals(indy, chosen) }
     }
 
-    @Test fun catalogueButtonOpensAnUnfilteredSearch() {
+    @Test fun catalogueButtonUsesTheSelectedLabelAndOpensUnfilteredSearch() {
         var query: String? = null
+        var selected by mutableStateOf<OrigamiOffering?>(null)
         compose.setContent {
             SetupCatalogueButton(AndroidChooser(false, "", {}, { query = it }, {}, {},
-                offline = false, firmwareOffline = true))
+                offline = false, firmwareOffline = true), selected)
         }
-        compose.onNodeWithText(origamiUiString(OrigamiUiString.ALL_MACHINES)).performClick()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.ALL_MACHINES)).assertIsDisplayed()
+        compose.runOnIdle { selected = indy }
+        compose.onNodeWithText(indy.label).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("", query) }
     }
 }

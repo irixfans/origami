@@ -78,9 +78,9 @@ internal fun androidBrowseRows(
 }
 
 @Composable
-internal fun SetupCatalogueButton(chooser: AndroidChooser) {
+internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffering?) {
     TextButton(onClick = { chooser.onBrowse("") }, modifier = Modifier.testTag("all-machines")) {
-        Text(origamiUiString(OrigamiUiString.ALL_MACHINES))
+        Text(selected?.label ?: origamiUiString(OrigamiUiString.ALL_MACHINES))
     }
 }
 

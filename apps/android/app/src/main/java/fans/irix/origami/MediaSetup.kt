@@ -376,7 +376,7 @@ internal fun MediaSetup(
                         OutlinedButton(onClick = onCancel) { Text(origamiUiString(OrigamiUiString.CANCEL)) }
                     }
                 } else {
-                    SetupFormLayout(Modifier.weight(1f), split, chooser) {
+                    SetupFormLayout(Modifier.weight(1f), split, chooser, selected) {
                         if (message != null) {
                             Surface(color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                 shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
@@ -392,10 +392,8 @@ internal fun MediaSetup(
                         }
                         if (chooser == null) SetupSection(origamiUiString(OrigamiUiString.MACHINE))
                         else selected?.let {
-                            SetupSection(it.topologyName)
                             if (split) MachineArtwork(it.product, it.topology, hero = true,
                                 modifier = Modifier.fillMaxWidth().height(90.dp))
-                            Text(it.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!it.hasDisplay) Text(origamiUiString(OrigamiUiString.THIS_MACHINE_HAS_NO_SCREEN),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -616,18 +614,18 @@ internal fun MediaSetup(
 
 @Composable
 private fun SetupFormLayout(
-    modifier: Modifier, split: Boolean, chooser: AndroidChooser?,
+    modifier: Modifier, split: Boolean, chooser: AndroidChooser?, selected: OrigamiOffering?,
     fields: @Composable ColumnScope.() -> Unit,
 ) {
     Row(modifier) {
         if (split && chooser != null) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                SetupCatalogueButton(chooser)
+                SetupCatalogueButton(chooser, selected)
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!split && chooser != null) SetupCatalogueButton(chooser)
+            if (!split && chooser != null) SetupCatalogueButton(chooser, selected)
             fields()
         }
     }

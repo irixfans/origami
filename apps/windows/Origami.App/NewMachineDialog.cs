@@ -72,15 +72,17 @@ public static class NewMachineDialog
         IReadOnlyList<string> engines = Array.Empty<string>();
         var switching = false;
         var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
-        var selectedModel = Caption("new.model");
         var all = new Button { Content = Ui.T(OrigamiUiString.AllMachines), HorizontalAlignment = HorizontalAlignment.Stretch };
         var back = new Button { Content = Ui.T(OrigamiUiString.BackToMachineChoices) };
         var search = new AutoSuggestBox { Header = Labels.NewMachine.Model, PlaceholderText = Ui.T(OrigamiUiString.SearchMachineCatalogue) };
         var results = new StackPanel { Spacing = 4 };
-        var catalogue = new StackPanel { Spacing = 8, Children = { back, Heading(Ui.T(OrigamiUiString.AllMachines)), search, results }, Visibility = Visibility.Collapsed };
+        var catalogueHeading = Heading(Ui.T(OrigamiUiString.AllMachines));
+        var catalogue = new StackPanel { Spacing = 8, Children = { back, catalogueHeading, search, results }, Visibility = Visibility.Collapsed };
         var retry = new Button { Content = Ui.T(OrigamiUiString.RetryMachineCatalogue), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(choose, "new.choose");
         AutomationProperties.SetAutomationId(all, "new.all");
+        AutomationProperties.SetHelpText(all, Ui.T(OrigamiUiString.BrowseMachineCatalogue));
+        AutomationProperties.SetAutomationId(catalogueHeading, "new.catalogue.heading");
         AutomationProperties.SetAutomationId(search, "new.search");
         AutomationProperties.SetAutomationId(back, "new.back");
         AutomationProperties.SetAutomationId(retry, "new.retry");
@@ -218,7 +220,7 @@ public static class NewMachineDialog
         var choices = new StackPanel
         {
             Spacing = 10,
-            Children = { choose, selectedModel, all, promRow, diskHeading,
+            Children = { choose, all, promRow, diskHeading,
                 diskSummary, diskDetails, diskSpace, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
         };
         var form = new ContentControl { Content = choices, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -306,7 +308,6 @@ public static class NewMachineDialog
         engine.SelectionChanged += (_, _) =>
         {
             if (switching || engine.SelectedIndex < 0) return;
-            Show(selectedModel, NewMachine.Label(models[modelIndex]));
             var choice = Chosen();
             var wasReady = choice == OrigamiDiskChoice.Ready;
             ++asked;
@@ -378,7 +379,7 @@ public static class NewMachineDialog
             engine.ItemsSource = engines.Select(core.EngineName).ToList();
             engine.SelectedIndex = 0;
             engine.Visibility = engines.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            Show(selectedModel, NewMachine.Label(offering));
+            all.Content = NewMachine.Label(offering);
             Show(diskStatus, null);
             ++asked;
             readyLoaded = loadingDisks = diskFault = false;
