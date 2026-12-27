@@ -275,21 +275,14 @@ monitor prompt or at an install step. Instead the app says "The screen is
 ready", with a Show screen button, and does not switch later by itself. A
 machine whose PROM console is graphics starts on its screen. Starting or
 resetting the machine starts over on the console, and so does a reboot inside
-IRIX where QEMU reports one. Showing the console releases a captured mouse.
+IRIX when the emulator reports it. Showing the console releases a captured
+mouse.
 The switch is announced to screen readers, and the console fades in unless
 the system asks for reduced motion.
 
-The runner keeps a second QMP monitor open on every QEMU machine and counts
-the `RESET` events QEMU sends into the run record (`resets`), which is how
-the app knows of a reset it did not ask for. A reset from the app or
-`origami reset` is counted. On an Origin 200 with sgi-origami-11.1.90-3 a
-`reboot` typed inside IRIX was not: QEMU sent no `RESET`, so the machine stays
-where it is. Other boards are not checked.
-
-An iris machine counts the resets its guest makes through the hardware. A
-`reboot` typed inside IRIX on an Indy makes none: the PROM restarts without
-one, so the machine stays on the screen, while the app's own Reset and Start
-return to the console. The Indigo2 and Octane2 are not checked.
+A `reboot` typed inside the guest is not always reported, on either engine. The
+machine then stays on the screen. Reset in the app always returns to the
+console.
 
 A machine whose console is set to a serial line prints its PROM and system
 messages here. One whose console is graphics prints little. Choose the line in
@@ -326,9 +319,8 @@ main menu or, on Windows with nothing selected, the empty page) is the app's
 window and opens with no machine selected. It has a Versions
 group (Origami, QEMU, iris and Instigator), a This computer group (operating
 system, processor, architecture, memory, graphics and the renderer), and,
-when a machine is selected, a group for it, worded by the core so all three
-apps show the same lines: its model, engine, status, details, the last
-error, each display with its size and whether it has a picture, the
+when a machine is selected, a group for it: its model, engine, status,
+details, the last error, each display with its size and whether it has a picture, the
 console's connection and how many frame updates the screen has received and
 shown. A running machine adds the engine's own version (the one that is
 running, which for a machine left running may not be the one bundled), when
@@ -398,7 +390,7 @@ change the engine refuses is not made, and the reason is on the module or cable
 it is about. This is [`origami config modules`](usage.md#modules). New machine
 does not ask for modules: make the machine first, then change them here. The page
 is absent for a machine in one box, such as an Octane, and where the engine cannot
-change the modules, as QEMU sgi-origami 11.1.90-19 and older cannot.
+change the modules.
 
 ![Settings at Network, with Bridged chosen and its fields open](images/app/linux-network.png)
 
