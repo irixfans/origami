@@ -35,7 +35,7 @@ pub struct Disk {
 pub struct DiskLogin {
     pub user: String,
     pub password: LoginPassword,
-    pub screen: LoginScreen,
+    pub screen: Option<LoginScreen>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -55,11 +55,18 @@ pub enum LoginScreen {
 fn verified_login<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<DiskLogin>, D::Error> {
+    fn present_screen<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> std::result::Result<Option<LoginScreen>, D::Error> {
+        LoginScreen::deserialize(d).map(Some)
+    }
+
     #[derive(Deserialize)]
     struct Entry {
         user: String,
         password: LoginPassword,
-        screen: LoginScreen,
+        #[serde(default, deserialize_with = "present_screen")]
+        screen: Option<LoginScreen>,
         verified: String,
     }
 
@@ -693,7 +700,7 @@ mod tests {
                 Some(DiskLogin {
                     user: "operator".into(),
                     password,
-                    screen
+                    screen: Some(screen),
                 })
             );
         }

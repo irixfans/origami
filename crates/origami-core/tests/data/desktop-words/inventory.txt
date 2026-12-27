@@ -1025,6 +1025,7 @@
 "Needs {} free for the download and the machine’s copy."
 "Needs {} free in the download cache and {} free in the machine library."
 "Needs {} free in the machine library."
+"Sign in as {}. {password}"
 "That disk is not for the machine you chose. Pick the disk again."
 "The check was cancelled."
 "The download and the machine’s copy need"

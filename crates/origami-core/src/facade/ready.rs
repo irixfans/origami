@@ -97,18 +97,18 @@ fn ready_label(d: &ready::Disk, cached: bool) -> String {
 
 fn login_hint(disk: &ready::Disk) -> Option<String> {
     let login = disk.login.as_ref()?;
-    let screen = match login.screen {
+    let screen = login.screen.map(|screen| match screen {
         ready::LoginScreen::Greeter => "the sign-in screen",
         ready::LoginScreen::Console => "the console",
-    };
+    });
     let password = match login.password {
         ready::LoginPassword::None => "There is no password.",
         ready::LoginPassword::Required => "A password is required.",
     };
-    Some(format!(
-        "At {screen}, sign in as {}. {password}",
-        login.user
-    ))
+    Some(match screen {
+        Some(screen) => format!("At {screen}, sign in as {}. {password}", login.user),
+        None => format!("Sign in as {}. {password}", login.user),
+    })
 }
 
 fn ready_disk(disk: &ready::Disk, cache: &ready::Cache, library: &Path) -> ReadyDisk {
@@ -673,7 +673,7 @@ mod tests {
             ] {
                 item.login = Some(ready::DiskLogin {
                     user: "operator".into(),
-                    screen,
+                    screen: Some(screen),
                     password,
                 });
                 assert_eq!(
@@ -681,6 +681,41 @@ mod tests {
                     Some(format!("At {at}, sign in as operator. {status}"))
                 );
             }
+        }
+    }
+
+    #[test]
+    fn ready_login_without_a_screen_uses_neutral_instructions() {
+        use serde_json::{json, Value};
+
+        let item = json!({
+            "name": "fixtures/example.chd",
+            "url": "https://origami-dist.irix.fans/fixtures/example.chd",
+            "sha256": "0".repeat(64),
+            "size": 512,
+            "version": "fixture",
+            "board": "sn",
+            "machines": ["altix350"]
+        });
+        let hint = |login: Value| {
+            let mut item = item.clone();
+            item["login"] = login;
+            login_hint(&serde_json::from_value(item).unwrap())
+        };
+        let mut login = json!({"user": "root", "password": "none", "verified": "fixture"});
+        assert_eq!(
+            hint(login.clone()).as_deref(),
+            Some("Sign in as root. There is no password.")
+        );
+        login["user"] = json!("operator");
+        login["password"] = json!("required");
+        assert_eq!(
+            hint(login.clone()).as_deref(),
+            Some("Sign in as operator. A password is required.")
+        );
+        for invalid in [Value::Null, json!("unrecognized"), json!(42)] {
+            login["screen"] = invalid;
+            assert_eq!(hint(login.clone()), None);
         }
     }
 
