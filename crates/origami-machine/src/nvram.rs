@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     /// The BASEIO PROM's environment in a 32 KiB Timekeeper: Origin 200,
-    /// Origin 2000, Onyx2, Origin 300, Origin 3000, Fuel, Onyx 350 and
-    /// Tezro.
+    /// Origin 2000, Onyx2, Origin 300, Origin 350, Origin 3000, Fuel,
+    /// Onyx 350, Onyx4 and Tezro.
     BaseIo,
     /// The IP30 PROM's environment in an Octane's 512-byte DS1687 image.
     Octane,
@@ -42,6 +42,10 @@ const BASEIO: &[&str] = &[
     "fuel",
     "onyx350",
     "tezro",
+    "onyx4",
+    "origin350",
+    "origin3800",
+    "tezro-rack",
 ];
 const OCTANE: &[&str] = &["octane", "octane2"];
 const IP27: &[&str] = &[
@@ -686,6 +690,16 @@ mod tests {
         assert_eq!(nvram.get("AutoLoad").unwrap().1, "Yes");
         assert_eq!(nvram.get("root").unwrap().1, "dks0d1s0");
         assert_eq!(nvram.get("netaddr").unwrap().1, "192.0.2.15");
+    }
+
+    #[test]
+    fn the_later_ip35_and_ip59_models_take_the_baseio_layout() {
+        let machines = crate::test_machines();
+        let mut build = crate::preset(&machines, "origin3200").unwrap();
+        for product in ["onyx4", "origin350", "origin3800", "tezro-rack"] {
+            build.product = product.into();
+            assert_eq!(Layout::for_build(&build).unwrap(), Layout::BaseIo);
+        }
     }
 
     #[test]

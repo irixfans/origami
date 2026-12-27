@@ -7,6 +7,8 @@ Changed:
   QEMU and iris. The O2+ still can't, because iris has no O2+.
 - O2: a new one on iris gets that processor instead of the 180 MHz R5000.
   Existing machines keep theirs.
+- `origami config nvram` reads and changes the PROM settings of an Onyx4, an
+  Origin 350, an Origin 3800 and a Tezro rack.
 
 ## 0.10.0 - 2026-12-28
 
