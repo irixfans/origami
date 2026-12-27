@@ -167,6 +167,14 @@ impl StoreSet {
     }
 }
 
+/// CLI-only choices with no shipped compatibility promise.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub struct DeveloperOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qemu_catalogue: Option<PathBuf>,
+}
+
 /// Which engine runs the machine, and the settings only that engine reads.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineChoice {
@@ -182,6 +190,15 @@ pub struct EngineChoice {
 }
 
 impl EngineChoice {
+    pub fn developer(&self) -> Result<Option<DeveloperOptions>> {
+        self.private
+            .get("developer")
+            .cloned()
+            .map(toml::Value::try_into)
+            .transpose()
+            .map_err(Into::into)
+    }
+
     pub fn qemu(extra_args: &[String]) -> Self {
         let mut private = toml::Table::new();
         if !extra_args.is_empty() {

@@ -294,9 +294,28 @@ fn create_from_inner(
             },
         )?
     } else {
-        engine.preflight_create()?;
         offer
     };
+    if spec
+        .developer
+        .as_ref()
+        .is_some_and(|options| options.qemu_catalogue.is_some())
+    {
+        let machine = origami_machine::model::Machine::from_build(
+            &offer,
+            spec.memory_per_node_mib,
+            None,
+            pipes.clone(),
+            inputs.clone(),
+        );
+        let problems = engine.problems(&machine, &offer);
+        if !problems.is_empty() {
+            return Err(origami_machine::describe::join(problems));
+        }
+    }
+    if bios.is_none() {
+        engine.preflight_create()?;
+    }
     let firmware = engine.firmware(&offer, bios.or(boot_prom), io_prom)?;
     // Held until machine.toml is written, so a second create rescans the
     // siblings only after this emu-id is on disk.
@@ -339,6 +358,7 @@ fn create_from_inner(
             io_prom: firmware.io_prom.as_deref(),
         },
         MachineCreateOptions {
+            developer: spec.developer.clone(),
             memory_per_node: spec.memory_per_node_mib,
             identity: mac.map(|mac| Identity::new(&mac, Some(emu_id))),
             pipes,

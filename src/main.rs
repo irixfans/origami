@@ -1004,9 +1004,20 @@ fn command(
             }
         }
         Action::Create(args) => {
-            let spec = args.spec()?;
+            let mut spec = args.spec()?;
+            let choice = if let Some(qemu) = qemu {
+                if args.engine == Some(EngineChoice::Iris) {
+                    return Err("--qemu requires the QEMU engine".into());
+                }
+                spec.developer = Some(origami_machine::model::DeveloperOptions {
+                    qemu_catalogue: Some(dunce::canonicalize(qemu)?),
+                });
+                Some(EngineChoice::Qemu)
+            } else {
+                args.engine
+            };
             if let Some(product) = args.product()? {
-                let able: Vec<&dyn Engine> = match args.engine {
+                let able: Vec<&dyn Engine> = match choice {
                     Some(choice) => vec![engines.by_choice(choice)],
                     None if spec.firmware.bios.is_some() => {
                         vec![engines.by_choice(cli::EngineChoice::Qemu)]
@@ -1017,7 +1028,7 @@ fn command(
                 emit(&report, json_out);
                 return Ok(());
             }
-            let engine: &dyn Engine = match args.engine {
+            let engine: &dyn Engine = match choice {
                 Some(choice) => {
                     let chosen = engines.by_choice(choice);
                     let cat = chosen.describe()?;

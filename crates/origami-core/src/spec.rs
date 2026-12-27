@@ -225,6 +225,8 @@ pub struct MachineSpec {
     pub settings: BTreeMap<String, String>,
     pub identity: IdentityRequest,
     pub firmware: FirmwareRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<origami_machine::model::DeveloperOptions>,
     /// Applied after creation, as [`crate::Change::SetNetwork`].
     pub network: Option<NetworkChange>,
     /// Attached after creation, as [`crate::Change::AttachDrive`].
@@ -244,6 +246,7 @@ impl MachineSpec {
             settings: BTreeMap::new(),
             identity: IdentityRequest::default(),
             firmware: FirmwareRequest::default(),
+            developer: None,
             network: None,
             drives: vec![],
         }

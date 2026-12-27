@@ -223,6 +223,29 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
 }
 
 #[test]
+fn gui_refuses_a_developer_catalogue_before_opening_the_machine() {
+    let f = fixture();
+    let key = f.create("developer", "fake.1");
+    let dir = Path::new(&key);
+    let mut file = origami_machine::read_machine(dir).unwrap();
+    let developer = origami_machine::model::DeveloperOptions {
+        qemu_catalogue: Some(dir.join("developer-qemu")),
+    };
+    file.engine.private.insert(
+        "developer".into(),
+        toml::Value::try_from(developer).unwrap(),
+    );
+    origami_machine::write_machine(dir, &file).unwrap();
+    let error = f.core.open_machine(&key).err().unwrap();
+    assert!(
+        error
+            .to_string()
+            .contains("Open it with the Origami command line"),
+        "{error}"
+    );
+}
+
+#[test]
 fn machine_diagnostics_without_frame_counts_keeps_machine_facts() {
     let f = fixture();
     let key = f.create("indy", "fake.1");

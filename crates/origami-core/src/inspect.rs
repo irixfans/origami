@@ -144,11 +144,14 @@ pub(crate) fn share_guest_os(dir: &Path, file: &MachineFile) -> shares::GuestOs 
 /// What `origami show` says about the machine in `dir`.
 pub fn show(engine: &dyn Engine, dir: &Path) -> std::result::Result<Report, Incomplete> {
     collect(|report| {
-        let Loaded {
-            dir,
-            file,
-            machines,
-        } = open(engine, dir)?;
+        let file = read_machine(dir)?;
+        if let Some(options) = file.engine.developer()? {
+            report.detail("developer configuration: may use options outside the shipped catalogue");
+            if let Some(dir) = options.qemu_catalogue {
+                report.detail(format!("developer QEMU catalogue: {}", dir.display()));
+            }
+        }
+        let machines = check(engine, dir, &file)?;
         let offer = &machines.build(&file.machine)?;
         report.detail(format!(
             "{}: {}, {}, {} per node",

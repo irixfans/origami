@@ -516,6 +516,35 @@ fn describe(switches: &Switches) -> Result<(), String> {
             }
         }
     }
+    if let Some(value) = switches.text("onyx350-display") {
+        for config in machines["configurations"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if config["machine"] != "onyx350" {
+                continue;
+            }
+            for slot in config["graphics"]["slots"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+            {
+                for family in slot["families"].as_array_mut().into_iter().flatten() {
+                    for product in family["products"].as_array_mut().into_iter().flatten() {
+                        for setting in product["settings"].as_array_mut().into_iter().flatten() {
+                            if setting["name"] == "display" {
+                                setting["values"]
+                                    .as_array_mut()
+                                    .unwrap()
+                                    .push(json!({"value": value, "description": "Synthetic display option"}));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     let configurations = machines["configurations"].take();
     let mut out = io::stdout();
     let reply = |out: &mut io::Stdout, value: Value| {

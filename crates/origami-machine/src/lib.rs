@@ -949,6 +949,7 @@ pub struct MachineInit<'a> {
 
 /// Initial settings written when a machine is created.
 pub struct MachineCreateOptions {
+    pub developer: Option<model::DeveloperOptions>,
     pub memory_per_node: Option<u32>,
     pub identity: Option<Identity>,
     pub pipes: Vec<graphics::Pipe>,
@@ -970,6 +971,7 @@ pub fn create_configured(
         build,
         init,
         MachineCreateOptions {
+            developer: None,
             memory_per_node,
             identity,
             pipes,
@@ -1018,6 +1020,7 @@ fn create_configured_inner(
     private_media: bool,
 ) -> Result<()> {
     let MachineCreateOptions {
+        developer,
         memory_per_node,
         identity,
         pipes,
@@ -1068,6 +1071,12 @@ fn create_configured_inner(
             bios_io.as_deref().or(init.io_prom),
         );
         machine.engine.id = init.stores.engine_id();
+        if let Some(developer) = developer {
+            machine
+                .engine
+                .private
+                .insert("developer".into(), toml::Value::try_from(developer)?);
+        }
         write_machine(dir, &machine.to_file())
     })();
     if result.is_err() && !reserved {

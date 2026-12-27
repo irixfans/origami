@@ -1457,6 +1457,17 @@ impl Core {
             ));
         }
         let file = origami_machine::read_machine(&path).map_err(CoreError::machine)?;
+        if file
+            .engine
+            .developer()
+            .map_err(CoreError::machine)?
+            .is_some()
+        {
+            return Err(CoreError::new(
+                ErrorKind::Unsupported,
+                "This machine uses developer options. Open it with the Origami command line.",
+            ));
+        }
         let (index, mut machine_model) = self.inner.model_of(&file)?;
         let engine = self.inner.engines[index].clone();
         machine_model.engine.id = engine.info().id;

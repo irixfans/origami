@@ -16,6 +16,94 @@ fn create<'a>(dir: &'a str, prom: &'a str, options: &[&'a str]) -> Vec<&'a str> 
     args
 }
 
+#[cfg(unix)]
+#[test]
+fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let bundled = support::fake_runtime(root).join("qemu-system-mips64");
+    let custom = support::fake_runtime(&root.join("developer"));
+    let wrapper = custom.join("qemu-system-mips64");
+    std::fs::remove_file(&wrapper).unwrap();
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nORIGAMI_FAKE=\"schema-5,onyx350-display=dg5-2-tvo${{ORIGAMI_TEST_REFUSAL:-}}\" exec {} \"$@\"\n",
+            origami_machine::shell_quote(bundled.to_str().unwrap()),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let prom = support::synthetic_prom(root);
+    let machine = root.join("tvo");
+    let args = [
+        "create",
+        machine.to_str().unwrap(),
+        "--product",
+        "onyx350",
+        "--graphics",
+        "ir3",
+        "--graphics-slot",
+        "widget-10",
+        "--graphics-setting",
+        "display=dg5-2-tvo",
+        "--prom",
+        prom.to_str().unwrap(),
+    ];
+    let bundled_refusal = fail(root, &args);
+    assert!(
+        bundled_refusal.contains("does not offer display=dg5-2-tvo"),
+        "{bundled_refusal}"
+    );
+    assert!(!machine.exists());
+
+    let mut command = support::origami(root);
+    let output = command
+        .env("ORIGAMI_FAKE", "schema-5")
+        .env(
+            "ORIGAMI_TEST_REFUSAL",
+            ",refuse=developer QEMU rejected this machine",
+        )
+        .args(args)
+        .arg("--qemu")
+        .arg(&custom)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("developer QEMU rejected this machine"),
+        "{output:?}"
+    );
+    assert!(!machine.exists());
+
+    let mut selected = args.to_vec();
+    selected.extend(["--qemu", custom.to_str().unwrap()]);
+    ok(root, &selected);
+    let file = read_machine(&machine).unwrap();
+    assert_eq!(file.pipe[0].settings["display"], "dg5-2-tvo");
+    assert_eq!(
+        file.engine.developer().unwrap().unwrap().qemu_catalogue,
+        Some(custom.clone())
+    );
+    let summary = ok(
+        root,
+        &[
+            "info",
+            "-m",
+            machine.to_str().unwrap(),
+            "--qemu",
+            custom.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        summary.contains("outside the shipped catalogue")
+            && summary.contains("developer QEMU catalogue"),
+        "{summary}"
+    );
+}
+
 #[test]
 fn a_machine_is_created_by_what_it_is() {
     let root = tempfile::tempdir().unwrap();
