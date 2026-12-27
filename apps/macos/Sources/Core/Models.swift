@@ -1033,7 +1033,10 @@ final class AppModel: ObservableObject {
     func changed(_ keys: Set<String>, library: Bool) {
         if library {
             rescan()
-            for key in keys { models.first { $0.id == key }?.refreshReadyLoginHint() }
+            let affected = keys.isEmpty
+                ? models.filter { $0.id == selected || windowOf($0.id) != nil }
+                : models.filter { keys.contains($0.id) }
+            for model in affected { model.refreshReadyLoginHint() }
         }
         for k in keys { models.first { $0.id == k }?.refresh() }
     }
