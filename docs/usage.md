@@ -654,13 +654,16 @@ origami share add -m my-octane src ~/code
 origami run -m my-octane
 ```
 
-`share add` prints the commands to run as root in IRIX, once the guest is up
-with `nfs.sw.nfs` installed:
+`share add` prints the commands to run as root in the guest. For IRIX, once it
+is up with `nfs.sw.nfs` installed:
 
 ```sh
 mkdir -p /mnt/src
 mount 10.98.0.4:/src /mnt/src
 ```
+
+For Linux, with NFS client support installed, the mount command is
+`mount -t nfs -o vers=3,nolock 10.98.0.4:/src /mnt/src`.
 
 Guest files are owned by root and land on the host as you. Remove a share
 with `origami share rm -m my-octane src`. Shares work in user, private,

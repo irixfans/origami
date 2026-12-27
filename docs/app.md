@@ -400,7 +400,7 @@ change the modules, as QEMU sgi-origami 11.1.90-19 and older cannot.
 
 The page also holds port forwards from the host to the guest. Shared folders
 shares a folder of this computer with the guest over NFS: pick the folder, give it a
-name, and the page shows the two commands to run as root in IRIX to mount it,
+name, and the page shows the commands to run as root in the guest to mount it,
 with Copy. This is [`origami share add`](usage.md#share-a-host-folder). Startup
 and firmware picks the console serial line, the same choice as
 [`origami config set --console`](usage.md#which-serial-line-is-the-console). A running
