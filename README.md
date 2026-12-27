@@ -4,7 +4,8 @@
 
 Nightly, when main has moved: a built archive boots a published IRIX 6.5.30 Origin 200 on Linux, macOS and Windows and checks login, `hinv`, networking, NFS, a CD-ROM and a clean halt ([the systems](tests/data/systems.toml), [the checks](tests/functional/checks.rs)).
 
-An experimental SGI emulator built on QEMU. Vibe coded paper silicon.
+An experimental SGI emulator. QEMU runs most machines and iris, a second
+emulator, runs the rest. Vibe coded paper silicon.
 
 Inspired by [Iris](https://github.com/techomancer/iris), and nostalgia for the
 SGI systems I cut my teeth on. This became an adventure in burning tokens.
@@ -23,6 +24,8 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 - **SN0:** Origin 200, Origin 2000, Onyx2.
 - **SN1:** Origin 300, Origin 3200, 3400 and 3900, Onyx 3000, Onyx 350, Fuel, Tezro.
 - **Other:** Octane / Octane2, O2.
+- **On iris only:** Indy, Indigo2.
+- **Itanium, running Linux:** Altix 350.
 
 | Hardware | Emulated bits |
 |---|---|
@@ -48,12 +51,12 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 ## What's in here
 
 The Rust `origami` CLI manages machines, disks, consoles and network installs.
-QEMU does the emulation. [Instigator](https://github.com/jamesbraid/instigator)
+QEMU and iris do the emulation. [Instigator](https://github.com/jamesbraid/instigator)
 serves the installation media.
 
 The CLI has fewer presets than QEMU has configurations. The
 [user guide](docs/usage.md) covers the built in options, and the
-[QEMU machine reference](https://github.com/jamesbraid/qemu-sgi-origami/blob/sgi-origami/docs/specs/sgi-sn.rst) covers the rest.
+[QEMU machine reference](https://github.com/jamesbraid/qemu-sgi-origami/blob/sgi-origami/docs/system/mips/sgi/index.rst) covers the rest.
 
 Some combinations boot to a desktop.  Others are an opportunity to stare at a
 serial console. This is a vibe coded experimental playground. Expect broken
@@ -63,14 +66,17 @@ things and frequent changes.
 
 Preview builds target Linux, Windows and macOS on x86-64 and arm64, and Android
 on arm64. Each release has the [desktop app](docs/app.md), which can also
-install IRIX or download a ready-made IRIX disk, and the `origami` command. On
+install IRIX or download a ready-made disk, and the `origami` command. There is
+also a command-only download, which leaves out iris and so cannot run the Indy
+or Indigo2. On
 Windows the signed `-setup.exe` installer adds a Start menu entry and puts
 `origami` on your PATH. PROMs and default IRIX installation media are pulled on-demand, or
 you can use local copies. Start with `origami presets` and the
 [user guide](docs/usage.md).
 
-The Android app is an APK on the release page. It runs Indy and Octane2
-machines from an existing IRIX disk ([the app guide](docs/app.md#android)).
+The Android app is an APK on the release page. It runs Indy, Octane2 and Altix
+350 machines from a ready-made disk or one you already have
+([the app guide](docs/app.md#android)).
 
 On Android, add Origami's F-Droid repository to F-Droid: `https://jamesbraid.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.
 
