@@ -100,11 +100,11 @@ own PROM file instead:
 origami create my-octane --preset octane2-vpro --prom prom.img
 ```
 
-For development on Origin 300 or Origin 2000, create a machine that passes a
+For development on Origin 2000, create a machine that passes a
 local BIOS directly to QEMU with `-bios`:
 
 ```sh
-origami create my-o300 --preset origin300-2 --bios custom.bin
+origami create my-o2000 --product origin2000-deskside --bios custom.bin
 ```
 
 Origami keeps a byte-for-byte copy in the machine and omits the node flash

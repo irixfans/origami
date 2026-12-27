@@ -1172,7 +1172,7 @@ pub struct CreateArgs {
     /// A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
     #[arg(long, value_name = "PORT,PORT", value_parser = parse_cable, requires = "module")]
     pub cable: Vec<Cable>,
-    /// Boot a local BIOS directly on an Origin 300 or Origin 2000
+    /// Boot a local BIOS directly on an Origin 2000
     #[arg(long, value_name = "FILE", conflicts_with = "prom")]
     pub bios: Option<PathBuf>,
     /// Engine to create the machine for; omit for one that can build it
