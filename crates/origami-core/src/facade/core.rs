@@ -2238,6 +2238,7 @@ mod altix_tests {
         let library = temp.path().join("library");
         let cache = temp.path().join("cache");
         let mut config = Config::new(&library);
+        config.profile.user_firmware_engines = &["qemu"];
         config.cache_dir = Some(cache.clone());
         let core = Core::new(config, vec![engine()], None).unwrap();
         let catalogue = core.catalogue().unwrap();
