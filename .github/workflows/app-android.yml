@@ -67,18 +67,20 @@ on:
       - '.github/workflows/app-android.yml'
       - '.github/actions/**'
   workflow_dispatch:
+  schedule:
+    - cron: '11 9 * * *'
 
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes the run in progress.
+# A newer push to the same ref supersedes the run in progress, except the nightly one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
-    if: github.server_url != 'https://github.com'
+    if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     container:
       image: docker.io/library/node:22-trixie
@@ -227,8 +229,8 @@ jobs:
         timeout-minutes: 48
         env:
           DEADLINE_SECONDS: 2700
-          # One runner has a device, so a pull request runs each test once; main also runs each class alone.
-          TOGETHER_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
+          # One runner has a device, so only the nightly and manual runs also run each class alone.
+          TOGETHER_ONLY: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '1' || '' }}
         run: apps/android/ci/instrumented-run.sh "$RUNNER_TEMP/instrumented"
       # The emulator runs the app's arm64 code through a translator, and a child forked from it could hang before
       # exec. This starts children while other threads run cold arm64 code; it builds its own arm64 app.
@@ -273,7 +275,7 @@ jobs:
 
   # The same checks on GitHub's runners, which have the JDK, CMake and clang the container installs.
   github:
-    if: github.server_url == 'https://github.com'
+    if: github.server_url == 'https://github.com' && github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
