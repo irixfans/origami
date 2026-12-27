@@ -170,6 +170,32 @@ pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOptio
         .collect()
 }
 
+pub fn disk_options_for_machine(
+    ready_available: bool,
+    product: &str,
+    runs_irix: bool,
+    platform: super::Platform,
+) -> Vec<DiskOption> {
+    let altix = matches!(product, "altix330" | "altix350");
+    let mut options = disk_options_for(ready_available, runs_irix && !altix);
+    if altix {
+        options.retain(|option| option.choice != DiskChoice::Empty);
+        for option in &mut options {
+            match option.choice {
+                DiskChoice::Ready => {
+                    option.title = "Ready-made Linux disk".into();
+                    option.caption = "Linux installed and ready to start.".into();
+                }
+                DiskChoice::NoDisk => option.caption = "Start at the EFI shell.".into(),
+                _ => {}
+            }
+        }
+    } else if platform == super::Platform::Android {
+        options.retain(|option| matches!(option.choice, DiskChoice::Ready | DiskChoice::Image));
+    }
+    options
+}
+
 pub fn disk_labels() -> DiskLabels {
     let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
     DiskLabels {
@@ -781,6 +807,30 @@ mod tests {
         assert_eq!(non_irix[1].title, "Empty disk");
         let non_irix_no_ready = disk_options_for(false, false);
         assert_eq!(non_irix_no_ready[0].choice, DiskChoice::Empty);
+    }
+
+    #[test]
+    fn altix_choices_offer_linux_images_and_diskless_creation() {
+        for platform in [
+            crate::facade::Platform::Linux,
+            crate::facade::Platform::Android,
+        ] {
+            for product in ["altix330", "altix350"] {
+                let options = disk_options_for_machine(true, product, false, platform);
+                assert_eq!(
+                    options
+                        .iter()
+                        .map(|option| option.choice)
+                        .collect::<Vec<_>>(),
+                    [DiskChoice::Ready, DiskChoice::Image, DiskChoice::NoDisk]
+                );
+                assert_eq!(options[0].title, "Ready-made Linux disk");
+                assert_eq!(
+                    disk_options_for_machine(false, product, false, platform),
+                    &options[1..]
+                );
+            }
+        }
     }
 
     #[test]

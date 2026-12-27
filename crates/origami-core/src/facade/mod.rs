@@ -61,8 +61,9 @@ pub(crate) use core::{name_problem, CreationStage, STAGE_MARKER};
 pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{
-    classify_drop, disk_labels, disk_options, disk_options_for, drop_caption, image_verdict,
-    size_label, DiskChoice, DiskImageCheck, DiskLabels, DiskOption, DropKind, ImageVerdict,
+    classify_drop, disk_labels, disk_options, disk_options_for, disk_options_for_machine,
+    drop_caption, image_verdict, size_label, DiskChoice, DiskImageCheck, DiskLabels, DiskOption,
+    DropKind, ImageVerdict,
 };
 pub use error::{CoreError, CoreResult, ErrorFix, ErrorKind};
 pub use event::{Event, EventKind, Observer};

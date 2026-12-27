@@ -570,7 +570,26 @@ pub fn origami_disk_options(ready_available: bool) -> Vec<OrigamiDiskOption> {
 /// The New machine disk choices for an IRIX or non-IRIX machine, in listing order.
 #[uniffi::export]
 pub fn origami_disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<OrigamiDiskOption> {
-    f::disk_options_for(ready_available, runs_irix)
+    disk_options_to_ffi(f::disk_options_for(ready_available, runs_irix))
+}
+
+#[uniffi::export]
+pub fn origami_disk_options_for_machine(
+    ready_available: bool,
+    product: String,
+    runs_irix: bool,
+    platform: OrigamiPlatform,
+) -> Vec<OrigamiDiskOption> {
+    disk_options_to_ffi(f::disk_options_for_machine(
+        ready_available,
+        &product,
+        runs_irix,
+        platform.into(),
+    ))
+}
+
+fn disk_options_to_ffi(options: Vec<f::DiskOption>) -> Vec<OrigamiDiskOption> {
+    options
         .into_iter()
         .map(|o| OrigamiDiskOption {
             choice: o.choice.into(),
