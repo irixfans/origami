@@ -291,6 +291,66 @@ pub enum OrigamiAlertKind {
         cables: u32,
         remembers: bool,
     },
+    LowMemory {
+        name: String,
+        needed: String,
+        available: String,
+    },
+}
+
+impl From<f::AlertKind> for OrigamiAlertKind {
+    fn from(kind: f::AlertKind) -> Self {
+        match kind {
+            f::AlertKind::QuitRunning { names } => Self::QuitRunning { names },
+            f::AlertKind::PowerOff { name } => Self::PowerOff { name },
+            f::AlertKind::Reset { name } => Self::Reset { name },
+            f::AlertKind::ForceQuit { name } => Self::ForceQuit { name },
+            f::AlertKind::PowerOffFailed { names } => Self::PowerOffFailed { names },
+            f::AlertKind::CloseWindow { name } => Self::CloseWindow { name },
+            f::AlertKind::Remove { name, disk_left } => Self::Remove { name, disk_left },
+            f::AlertKind::DetachDrive { name } => Self::DetachDrive { name },
+            f::AlertKind::RemoveDownload { name } => Self::RemoveDownload { name },
+            f::AlertKind::StandIns {
+                engine,
+                parts,
+                moves,
+            } => Self::StandIns {
+                engine,
+                parts,
+                moves,
+            },
+            f::AlertKind::FoldDrives {
+                engine,
+                drives,
+                moves,
+            } => Self::FoldDrives {
+                engine,
+                drives,
+                moves,
+            },
+            f::AlertKind::QuitCopying { names } => Self::QuitCopying { names },
+            f::AlertKind::RemoveModule {
+                title,
+                processors,
+                cables,
+                remembers,
+            } => Self::RemoveModule {
+                title,
+                processors,
+                cables,
+                remembers,
+            },
+            f::AlertKind::LowMemory {
+                name,
+                needed,
+                available,
+            } => Self::LowMemory {
+                name,
+                needed,
+                available,
+            },
+        }
+    }
 }
 
 #[uniffi::export]
@@ -335,6 +395,15 @@ pub fn origami_alert(kind: OrigamiAlertKind, platform: OrigamiPlatform) -> Origa
             processors,
             cables,
             remembers,
+        },
+        K::LowMemory {
+            name,
+            needed,
+            available,
+        } => f::AlertKind::LowMemory {
+            name,
+            needed,
+            available,
         },
     };
     let a = f::alert(&kind, platform.into());

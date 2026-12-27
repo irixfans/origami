@@ -1137,6 +1137,14 @@ impl OrigamiMachine {
         self.0.start_problem().map(Into::into)
     }
 
+    pub fn memory_check(&self) -> crate::OrigamiMemoryCheck {
+        self.0.memory_check().into()
+    }
+
+    pub fn start_memory_alert(&self) -> Option<crate::OrigamiAlertKind> {
+        self.0.start_memory_alert().map(Into::into)
+    }
+
     /// The network modes this host offers for the machine, in picker order.
     pub fn network_choices(&self) -> Res<Vec<crate::OrigamiMachineNetworkChoice>> {
         Ok(self

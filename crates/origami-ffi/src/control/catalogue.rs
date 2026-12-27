@@ -44,6 +44,8 @@ pub struct OrigamiMemoryChoice {
     pub mib: u32,
     pub allowed: bool,
     pub problem: Option<String>,
+    #[uniffi(default = None)]
+    pub warning: Option<String>,
 }
 
 impl From<f::MemoryChoice> for OrigamiMemoryChoice {
@@ -52,6 +54,30 @@ impl From<f::MemoryChoice> for OrigamiMemoryChoice {
             mib: c.mib,
             allowed: c.allowed,
             problem: c.problem,
+            warning: c.warning,
+        }
+    }
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiMemoryCheck {
+    pub memory_per_node_mib: u32,
+    pub allowed: bool,
+    pub needed_bytes: u64,
+    pub available_bytes: Option<u64>,
+    pub problem: Option<String>,
+    pub warning: Option<String>,
+}
+
+impl From<f::MemoryCheck> for OrigamiMemoryCheck {
+    fn from(c: f::MemoryCheck) -> Self {
+        Self {
+            memory_per_node_mib: c.memory_per_node_mib,
+            allowed: c.allowed,
+            needed_bytes: c.needed_bytes,
+            available_bytes: c.available_bytes,
+            problem: c.problem,
+            warning: c.warning,
         }
     }
 }
@@ -503,5 +529,13 @@ impl OrigamiCore {
             problem: p.problem,
             problem_field: p.problem_field.map(Into::into),
         })
+    }
+
+    pub fn memory_check(&self, key: String) -> Res<OrigamiMemoryCheck> {
+        Ok(self.core.memory_check(&key)?.into())
+    }
+
+    pub fn start_memory_alert(&self, key: String) -> Res<Option<crate::OrigamiAlertKind>> {
+        Ok(self.core.start_memory_alert(&key)?.map(Into::into))
     }
 }
