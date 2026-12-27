@@ -154,6 +154,7 @@ name = "Onyx 4"
 [[product]]
 id = "onyx4-g2"
 name = "Onyx 4 with G2 brick"
+unlisted = true
 default-board = "x2"
 
 [[product]]

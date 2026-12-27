@@ -151,6 +151,17 @@ fn a_magnum_made_elsewhere_is_refused_and_left_alone() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
 
+/// IRIX stops on this machine, so New Machine leaves it out.
+#[test]
+fn an_onyx4_with_a_g2_brick_is_not_listed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("g2");
+    let path = path.to_str().unwrap();
+    let listed = fail(root.path(), &["create", path, "--product", "cray"]);
+    assert!(listed.contains(", onyx4, "), "{listed}");
+    assert!(!listed.contains("onyx4-g2"), "{listed}");
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it, and nobody can download one. The list of products leaves it out.
 #[test]

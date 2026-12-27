@@ -27,6 +27,9 @@ Fixes:
 - `guest cp` refuses a file too large for the serial console before typing
   any of it, and names `share add` and `drive attach`. It typed until the
   client gave up.
+- New Machine and the list `create` prints leave out the Onyx4 with a G2 brick:
+  IRIX 6.5.30 stops with a kernel fault as it starts. One you have opens as
+  before, and `create --product onyx4-g2` still makes one.
 - `guest cp --via cdrom` on a machine with no CD drive says how to add one.
 - `guest cp --via cdrom` waits longer for a larger file, and leaves the disc in
   the drive when the copy does not finish. It gave a 98 MB file 60 seconds.
