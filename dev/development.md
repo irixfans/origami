@@ -769,9 +769,11 @@ Android fails the same way: a tag build never publishes an unsigned APK.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
 again before `SHA256SUMS` is computed at publish. macOS is signed once, in the
 `macos-universal` job after `cargo xtask universal` joins the two builds, so the
-thin per-architecture packages stay ad hoc signed. Windows is signed after the
-build, by the four-leg `sign-windows` job in `release.yml`, which re-uploads each
-Windows artifact; only that job requests `id-token: write`.
+thin per-architecture packages stay ad hoc signed. Windows is signed by
+the four-leg `sign-windows` job in `build.yml`, which re-uploads each Windows
+artifact, and the installers are built from those; neither waits for the macOS
+apps. Only those jobs request `id-token: write`, so every workflow that calls
+`build.yml` has to allow it.
 
 Environment secrets: `MACOS_CERT_P12_BASE64` (Developer ID Application
 certificate and key), `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `ASC_KEY_ID`,
@@ -795,7 +797,7 @@ fails with AADSTS700213 prints the subject it saw. The app needs the Artifact
 Signing Certificate Profile Signer role. Only PE files with no signature yet
 are signed, which leaves Microsoft's own DLLs alone.
 
-The Android APK is signed by the `sign-android` job in `release.yml`, which
+The Android APK is signed by the `sign-android` job in `build.yml`, which
 downloads the unsigned APK, signs it with `build/sign/android-sign.sh`, checks
 it with `build/sign/android-verify.sh` and re-uploads it. The keystore secrets are
 in the signing step alone, which runs no Cargo, so no dependency's build script

@@ -57,6 +57,11 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true'
     uses: ./.github/workflows/build.yml
+    # GitHub checks these even for the release-only signing jobs, which do not run here.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
 
   linux:
     name: "Integration tests: guests on a real LAN (Linux)"

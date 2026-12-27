@@ -82,6 +82,11 @@ jobs:
     needs: plan
     if: needs.plan.outputs.run == 'true' && inputs.release == '' && github.server_url == 'https://github.com'
     uses: ./.github/workflows/build.yml
+    # GitHub checks these even for the release-only signing jobs, which do not run here.
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
 
   boot:
     name: boot on ${{ matrix.name }}
