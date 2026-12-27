@@ -1278,13 +1278,20 @@ mod tests {
         assert!(resolve(&Iris::built_in(), &file).is_err());
     }
 
-    /// A shell script in place of iris.
+    /// A shell script in place of iris, written from a child so no fork by another test thread
+    /// can inherit a write descriptor and make running it fail with "Text file busy".
     #[cfg(unix)]
     fn program(dir: &Path, script: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
+        use std::io::Write;
         let path = dir.join("iris");
-        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut writer = Command::new("sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(writer.stdin.take().unwrap(), "#!/bin/sh\n{script}").unwrap();
+        assert!(writer.wait().unwrap().success());
         path
     }
 
