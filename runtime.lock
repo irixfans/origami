@@ -17,14 +17,14 @@ windows-arm64  = { url = "https://github.com/jamesbraid/qemu-sgi-origami/release
 windows-x86_64 = { url = "https://github.com/jamesbraid/qemu-sgi-origami/releases/download/sgi-origami-11.1.90-19/sgi-origami-11.1.90-19-windows-x86_64.zip", sha256 = "131f222e497d7868302855fef1fea551dc58b0b68281c14be6d7ab7622de36be" }
 
 [instigator]
-tag = "v0.6.0"
+tag = "v0.7.1"
 [instigator.platforms]
-linux-arm64    = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.6.0/instigator_0.6.0_linux_arm64.tar.gz", sha256 = "e68d0ba9201e4c179fe562095b2fbcd4d66b52e0050d98cdd0b39cca18fa9e6c" }
-linux-x86_64   = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.6.0/instigator_0.6.0_linux_amd64.tar.gz", sha256 = "fb48d827ba1824d4fb97475e3383e3a9a0f5959e22e7c1e4d8625c5c5449d574" }
-macos-arm64    = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.6.0/instigator_0.6.0_darwin_arm64.tar.gz", sha256 = "8f17f862697f855e493a576a52fb19de212f5dbd6b0c2150c2e5fd1ab80a7c1c" }
-macos-x86_64   = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.6.0/instigator_0.6.0_darwin_amd64.tar.gz", sha256 = "d513f77187fde0e975805297c8c3fdb3324c7d4dc4ee606c385b5c78b477a12d" }
-windows-arm64  = { commit = "4acffdef6802e1d19715d80eef1face0d8286b2b" }
-windows-x86_64 = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.6.0/instigator_0.6.0_windows_amd64.zip", sha256 = "98a28664bfcbe5dbd8d366d52cfde453bb9d4ed1199e83b5b22ae2da374284e9" }
+linux-arm64    = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.7.1/instigator_0.7.1_linux_arm64.tar.gz", sha256 = "a3a86e8124b15ef4bf6b3e9b378d8dd633011dd7e66b6499d64929a80aa95c3f" }
+linux-x86_64   = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.7.1/instigator_0.7.1_linux_amd64.tar.gz", sha256 = "9a70fc56993e1e931aea47743ca2fbed7edcdce7ecd6d8e016b3d5bbf452ceb2" }
+macos-arm64    = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.7.1/instigator_0.7.1_darwin_arm64.tar.gz", sha256 = "25b07c200df584ca414a01e8f6ccdd8247602b6527c7c4ca71547d140a332d27" }
+macos-x86_64   = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.7.1/instigator_0.7.1_darwin_amd64.tar.gz", sha256 = "83283c1affea4866971514eba5292d7f19a97da7a5806ea69f9bffa34496c963" }
+windows-arm64  = { commit = "08267d41845bce325d1699e076b20781dcd576ef" }
+windows-x86_64 = { url = "https://github.com/jamesbraid/instigator/releases/download/v0.7.1/instigator_0.7.1_windows_amd64.zip", sha256 = "aa3555ef4fae6284aa210f5e7751d1ab3ed86d4dec4e2cac708a599314d71091" }
 
 [stills]
 version = "20261128-20e2d633"
