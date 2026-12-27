@@ -169,7 +169,7 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
 
         let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
         let machine = core.start_machine(product).unwrap();
-        let session = engine.session_in(&dir).unwrap();
+        let session = engine.session_in(Path::new(machine.key())).unwrap();
         let no_region = origami_engine::status::NO_DISPLAY_REGION;
         machine.inner.run.lock().unwrap().frames = Some(Arc::new(NoRegion(no_region.into())));
         assert!(!machine.view().has_display);
