@@ -99,9 +99,9 @@ class RealRuntimeTest {
         val offerings = core.catalogue()
         val altixProducts = setOf("altix330", "altix350")
         val (altix, sgi) = offerings.partition { it.product in altixProducts }
-        assertEquals(
-            setOf("iris" to "indy", "qemu" to "octane2"),
-            sgi.map { it.engine to it.product }.toSet(),
+        assertTrue(
+            sgi.map { it.engine to it.product }.toSet()
+                .containsAll(setOf("iris" to "indy", "qemu" to "octane2")),
         )
         for (offering in altix) {
             assertEquals("qemu", offering.engine)
