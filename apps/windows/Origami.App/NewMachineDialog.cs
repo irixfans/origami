@@ -72,7 +72,15 @@ public static class NewMachineDialog
         IReadOnlyList<string> engines = Array.Empty<string>();
         var switching = false;
         var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
-        var all = new Button { Content = Ui.T(OrigamiUiString.AllMachines), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var modelTitle = new TextBlock { Text = Ui.T(OrigamiUiString.AllMachines), VerticalAlignment = VerticalAlignment.Center };
+        var disclosure = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+        var modelRow = new Grid { ColumnSpacing = 8, Children = { modelTitle, disclosure } };
+        modelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        modelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(disclosure, 1);
+        var all = new Button { Content = modelRow, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(all, modelTitle.Text);
+        AutomationProperties.SetAccessibilityView(disclosure, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         var back = new Button { Content = Ui.T(OrigamiUiString.BackToMachineChoices) };
         var search = new AutoSuggestBox { Header = Labels.NewMachine.Model, PlaceholderText = Ui.T(OrigamiUiString.SearchMachineCatalogue) };
         var results = new StackPanel { Spacing = 4 };
@@ -81,6 +89,7 @@ public static class NewMachineDialog
         var retry = new Button { Content = Ui.T(OrigamiUiString.RetryMachineCatalogue), Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(choose, "new.choose");
         AutomationProperties.SetAutomationId(all, "new.all");
+        AutomationProperties.SetAutomationId(modelTitle, "new.model.title");
         AutomationProperties.SetHelpText(all, Ui.T(OrigamiUiString.SearchMachineCatalogue));
         AutomationProperties.SetAutomationId(catalogueHeading, "new.catalogue.heading");
         AutomationProperties.SetAutomationId(search, "new.search");
@@ -379,7 +388,8 @@ public static class NewMachineDialog
             engine.ItemsSource = engines.Select(core.EngineName).ToList();
             engine.SelectedIndex = 0;
             engine.Visibility = engines.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            all.Content = NewMachine.Label(offering);
+            modelTitle.Text = NewMachine.Label(offering);
+            AutomationProperties.SetName(all, modelTitle.Text);
             Show(diskStatus, null);
             ++asked;
             readyLoaded = loadingDisks = diskFault = false;
