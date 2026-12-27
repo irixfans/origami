@@ -2222,6 +2222,11 @@ mod altix_tests {
         config.profile = super::super::HostProfile::android();
         config.cache_dir = Some(temp.path().join("absent-cache"));
         let core = Core::new(config, vec![engine()], None).unwrap();
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 8 << 30,
+            available_bytes: 8 << 30,
+            low_memory: false,
+        });
         let catalogue = core.catalogue().unwrap();
         for product in ["altix330", "altix350"] {
             let offer = catalogue.iter().find(|o| o.product == product).unwrap();
