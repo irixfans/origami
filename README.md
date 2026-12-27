@@ -25,7 +25,7 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 - **SN1:** Origin 300, Origin 3200, 3400 and 3900, Onyx 3000, Onyx 350, Fuel, Tezro.
 - **Other:** Octane / Octane2, O2.
 - **On iris only:** Indy, Indigo2.
-- **Itanium, running Linux:** Altix 350.
+- **Itanium, running Linux:** Altix 330, Altix 350.
 
 | Hardware | Emulated bits |
 |---|---|
@@ -74,8 +74,8 @@ Windows the signed `-setup.exe` installer adds a Start menu entry and puts
 you can use local copies. Start with `origami presets` and the
 [user guide](docs/usage.md).
 
-The Android app is an APK on the release page. It runs Indy, Octane2 and Altix
-350 machines from a ready-made disk or one you already have
+The Android app is an APK on the release page. It runs machines that fit the
+device's memory, from a ready-made disk or one you already have
 ([the app guide](docs/app.md#android)).
 
 On Android, add Origami's F-Droid repository to F-Droid: `https://jamesbraid.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.

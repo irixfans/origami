@@ -131,8 +131,9 @@ successful one shows a brief toast naming the machine.
 ## Create a machine
 
 Choose New machine (the `+` above the library, or Ctrl+N, Cmd+N on macOS).
-The dialog asks for an engine, a model, a name and a disk. **Advanced** has what most
-machines leave alone.
+The dialog has a machine, a disk and a name. The machine entry opens **All
+machines**, grouped by family, which you can search by name, processor or
+board. **Advanced** holds the engine and what most machines leave alone.
 
 ![The Engine list open in the New machine dialog, offering QEMU (Origami) and Iris](images/app/linux-engine.png)
 
@@ -146,18 +147,21 @@ On macOS the list is left out when there is only one engine.
 
 ![New machine with Iris chosen, the Indy model and a name typed](images/app/linux-new-machine.png)
 
-Model is the machine to build: an Octane2, an Origin 200 and so on, with
-its CPU count, such as "Fuel, 1 CPU". The list follows the engine you picked. **Name** is the
-machine's name and its directory name. Press Create. Creating a machine for
-the first time downloads its PROM and checks it. This is
-[`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
-`origami presets` lists the same models.
+The model is the machine to build: an Octane2, an Origin 200 and so on, with
+its CPU count, such as "Fuel, 1 CPU". **Name** is the machine's name and its
+directory name, and is filled in from the model until you type your own. Press
+Create. Creating a machine for the first time downloads its PROM and checks it.
+This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
+`origami presets` lists the starter machines.
 
 Disk is the machine's system disk. The choices are a ready-made IRIX disk
 (first, and marked Recommended, when one is offered for the model), install
 IRIX from discs, which starts with an empty disk of the size you give (4 GB to
 start with) and opens the install assistant, a disk image you already have
 (CHD, qcow2 or raw), or no disk.
+An Altix runs Linux and has no install assistant:
+its choices are a ready-made Linux disk, your own image, or (on desktop) no disk. See
+[Altix](#altix).
 Use a disk made for the same kind of machine. An image is copied into the
 machine's folder, which keeps your original safe and the machine in one
 place, or used where it is. A CHD keeps its changes apart from your file
@@ -171,7 +175,9 @@ System card on the machine's page. This is
 When the disk server lists a ready-made, boot-checked IRIX disk for the model
 you picked, **Ready-made IRIX disk** is offered, with a list of IRIX
 releases and their sizes. A disk whose index entry lists games reads "with
-games".
+games". The dialog says how much free space the disk needs and, where the list
+records it, how to sign in. If the list cannot be fetched, the dialog offers
+**Try again**.
 
 ![New machine with the Ready-made IRIX disk chosen](images/app/linux-ready-disk.png)
 
@@ -196,6 +202,14 @@ another number, or give an address of your own for a machine that will sit on
 your network. The sheet says why a number or address cannot be used. It is
 `origami create --emu-id` and `--mac`.
 
+### Altix
+
+The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
+with one processor and downloads their firmware. Choose **Ready-made Linux
+disk** for Debian 7.11, then press Start. They have no screen, so you use them
+through the [console](#the-console): sign in as `root`; there is no password.
+The 330 has no network, and on Android the 350 also runs offline. Their button
+is Power off, so shut Linux down from the console first.
 ## Start it
 
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The
@@ -320,8 +334,8 @@ window and opens with no machine selected. It has a Versions
 group (Origami, QEMU, iris and Instigator), a This computer group (operating
 system, processor, architecture, memory, graphics and the renderer), and,
 when a machine is selected, a group for it: its model, engine, status,
-details, the last error, each display with its size and whether it has a picture, the
-console's connection and how many frame updates the screen has received and
+details, the last error, each display with its size and whether it has a
+picture, the console's connection and how many frame updates the screen has received and
 shown. A running machine adds the engine's own version (the one that is
 running, which for a machine left running may not be the one bundled), when
 it started and how long ago, how many times it has reset (the guest's own
@@ -515,11 +529,9 @@ licence with the components under each, and a search box.
 
 ## Android
 
-The Android app runs Iris's Indy and QEMU's Octane2 from an existing IRIX disk
-on an Android 11 or later phone or tablet with a 64-bit ARM processor. It is built on
-the same core as the desktop apps, with a layout for phones and one for tablets.
-The other models, among them every machine built from modules, the
-`origami` command and the Install IRIX assistant are not part of it.
+The Android app runs machines on QEMU and iris on an Android 11 or later phone
+or tablet with a 64-bit ARM processor. It is built on the same core as the desktop apps, with a layout for phones and one for tablets.
+The `origami` command and the Install IRIX assistant are not part of it.
 
 To install it, download `origami-<version>-android-arm64.apk` from the
 [release page](https://github.com/jamesbraid/origami/releases) and open it in
