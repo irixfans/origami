@@ -81,6 +81,12 @@ processor modules and settings. `origami presets --all` shows them all.
 | `o2` | O2 | onboard |
 | `onyx350` | Onyx 350, 4 CPUs | VPro V12 |
 | `tezro` | Tezro tower, 4 CPUs | VPro V12 |
+| `altix330` | Altix 330, 1 CPU | none |
+| `altix350` | Altix 350, 1 CPU | none |
+| `prism` | Prism, 4 CPUs | FireGL |
+
+The Altix machines and Prism are Itanium computers that run
+[Linux](#altix-330-and-350-with-linux), not IRIX.
 
 ## Create a machine
 
@@ -396,6 +402,22 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `--display local` to see the PROM menu and the console, and set the PROM's
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
+
+## Altix 330 and 350 with Linux
+
+```sh
+origami create my-altix --preset altix350
+curl -O https://origami-dist.irix.fans/linux/debian-7.11/ia64-debian7-29298dd4.chd
+origami drive attach -m my-altix ia64-debian7-29298dd4.chd --type disk --target 1
+origami run -m my-altix
+```
+
+`create` downloads the firmware. The disk holds Debian 7.11 and uses the
+serial console, which `run` puts in your terminal. Sign in as `root`; there is
+no password. `--preset altix330` makes an Altix 330, which boots the same disk
+and has no network.
+
+Shut Linux down from its console before you stop the machine.
 
 ## Install IRIX
 
@@ -773,14 +795,7 @@ uses, which need not be the first one listed.
 
 An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
-connects `l1` to a socket of yours: then you have to send it. New Machine lists
-the Altix 330 and Altix 350 when the app has a compatible Itanium QEMU runtime,
-managed firmware, and a ready-made disk for the selected model. On desktop,
-you can choose that disk, import an image, or choose No Disk. On Android,
-the runtime needs to work through the app's private launcher, the offering
-needs to be approved for that host, and you must choose a ready-made disk
-or copy in a compatible image. For other IA64 configurations, point `ORIGAMI_QEMU`
-at a compatible build and use the command line.
+connects `l1` to a socket of yours: then you have to send it.
 
 A Fuel whose PROM has `console=d` set talks on IOC3 port A. Choose the line
 while the machine is stopped:
