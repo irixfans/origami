@@ -1009,6 +1009,21 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func start(_ m: MachineModel, on engine: String? = nil, standIns: [String] = []) {
+        guard m.canStart, m.busy == nil else { return }
+        let core = m.coreHost.core
+        let key = m.record.key
+        DispatchQueue.global(qos: .userInitiated).async {
+            let alert = try? core.startMemoryAlert(key: key)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let alert, !self.confirmed(alert) { return }
+                    m.start(on: engine, standIns: standIns)
+                }
+            }
+        }
+    }
+
     /// Ask with the core's alert; true when the answer is a button that does the thing.
     func confirmed(_ kind: OrigamiAlertKind) -> Bool {
         let alert = origamiAlert(kind: kind, platform: thisPlatform)
@@ -1020,7 +1035,7 @@ final class AppModel: ObservableObject {
         guard isEnabled(command, on: target) else { return }
         let m = target ?? current
         switch command {
-        case .start: m?.start()
+        case .start: if let m { start(m) }
         case .powerOff:
             if let m, confirmed(.powerOff(name: m.name)) {
                 m.stop { [weak self, weak m] e in if let e, let m { self?.stopFailed(m, e) } }

@@ -203,7 +203,7 @@ struct MachineSettings: View {
                             Button(ui(.startWithStandIns)) {
                                 guard app.confirmed(.standIns(engine: option.name, parts: option.standIns.map(\.title), moves: !option.current)) else { return }
                                 dismiss()
-                                model.start(on: option.id, standIns: option.standIns.map(\.id))
+                                app.start(model, on: option.id, standIns: option.standIns.map(\.id))
                             }.disabled(locked || edit.working)
                         }
                         if !option.drives.isEmpty {
@@ -446,6 +446,9 @@ struct MachineSettings: View {
                 Picker(ui(.memoryPerNode), selection: Binding(get: { Int(s.memoryPerNodeMib) }, set: { edit.apply(.setMemory(mib: UInt32($0))) })) {
                     ForEach(s.memoryAllowedMib.map { Int($0) }, id: \.self) { Text("\($0) MiB").tag($0) }
                 }.disabled(locked || edit.working)
+                if let note = s.memoryChoices.first(where: { $0.mib == s.memoryPerNodeMib }).flatMap({ $0.warning ?? $0.problem }) {
+                    Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
             } else { loadingRow }
         case .modules:
             if let p = edit.modules { modulesPane(p) }
