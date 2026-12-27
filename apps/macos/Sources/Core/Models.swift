@@ -345,9 +345,13 @@ final class MachineModel: ObservableObject, Identifiable {
 
     /// Run `work` off the main thread; `done` runs on it afterwards. A failure
     /// leaves `failureState` (a start that failed shows its error, not "Stopped").
+    private var backgroundToken = 0
+
     private func background(_ title: String, failureState: MachineState? = nil,
                             _ work: @escaping @Sendable (MachineSession) throws -> Void,
                             done: (@MainActor (Error?) -> Void)?) {
+        backgroundToken += 1
+        let token = backgroundToken
         busy = title
         do {
             let s = try open()
@@ -355,15 +359,21 @@ final class MachineModel: ObservableObject, Identifiable {
                 var error: Error?
                 do { try work(s) } catch let e { error = e }
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self.finished(error, failureState: failureState, done: done) }
+                    MainActor.assumeIsolated { self.finished(token: token, error, failureState: failureState, done: done) }
                 }
             }
         } catch {
-            finished(error, failureState: failureState, done: done)
+            finished(token: token, error, failureState: failureState, done: done)
         }
     }
 
-    private func finished(_ error: Error?, failureState: MachineState?, done: (@MainActor (Error?) -> Void)?) {
+    private func finished(token: Int, _ error: Error?, failureState: MachineState?, done: (@MainActor (Error?) -> Void)?) {
+        guard token == backgroundToken else {
+            // A superseding stop (Force quit over Saving) owns busy and error reporting.
+            refresh()
+            done?(nil)
+            return
+        }
         busy = nil
         // Stopping a machine that has already ended is not a failure.
         if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); return }

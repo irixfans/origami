@@ -359,6 +359,12 @@ struct StateCard: View {
                     Text(card.body).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 420)
                 }
                 if model.shown == .saving { ProgressView().controlSize(.small) }
+                if model.shown == .needsUpgrade, let warning = model.record.upgradeWarning {
+                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 420)
+                }
                 if model.shown == .needsUpgrade, let e = model.upgradeError {
                     Text(e.message).foregroundStyle(.red).multilineTextAlignment(.center).frame(maxWidth: 420).textSelection(.enabled)
                     if let d = e.detail { DetailsDisclosure(text: d) }
@@ -367,7 +373,8 @@ struct StateCard: View {
                 HStack {
                     ForEach(Array(buttons(card).enumerated()), id: \.offset) { i, a in
                         if i == 0 {
-                            Button(a.label) { perform(a) }.buttonStyle(.borderedProminent).tint(.accentColor)
+                            Button(a.label) { perform(a) }.buttonStyle(.borderedProminent)
+                                .tint(a.kind == .forceQuit ? .red : .accentColor)
                                 .controlSize(.large).keyboardShortcut(.defaultAction)
                         } else {
                             Button(a.label) { perform(a) }
@@ -393,6 +400,7 @@ struct StateCard: View {
         switch a.kind {
         case .openConsole: model.showSurface(.console)
         case .powerOff: app.invoke(.powerOff)
+        case .forceQuit: app.invoke(.forceQuit)
         case .reconnect, .tryAgain: app.invoke(.start)
         case .resume: app.invoke(.resume)
         case .upgrade: upgrade()

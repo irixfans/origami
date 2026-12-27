@@ -52,6 +52,8 @@ struct MachineRecord: Identifiable, Hashable {
     let nodes: Int
     let memoryPerNodeMiB: Int
     let needsUpgrade: Bool
+    /// Shown before upgrading when older Origami releases cannot open the result.
+    let upgradeWarning: String?
     /// What the system disk holds, such as "IRIX 6.5.30", once the core has read it.
     let systemDisk: String?
     /// Install IRIX is offered only to machines that run IRIX.
@@ -91,6 +93,7 @@ struct MachineRecord: Identifiable, Hashable {
         nodes = Int(s.nodes)
         memoryPerNodeMiB = Int(s.memoryPerNodeMib)
         needsUpgrade = s.needsUpgrade
+        upgradeWarning = s.upgradeWarning
         systemDisk = s.systemDisk
         runsIrix = s.runsIrix
         summary = s
