@@ -270,6 +270,10 @@ final class NewMachineModel: ObservableObject {
         }
     }
 
+    var machinePickerTitle: String {
+        offerings.indices.contains(selected) ? label(offerings[selected]) : Labels.NewMachine.all
+    }
+
     func label(_ o: OrigamiOffering) -> String { o.label }
 
     /// The engine as a person knows it, from the core.

@@ -3033,6 +3033,15 @@ def audit_dialogs(a, machine, fit):
     fields = [f for i, f in enumerate(r["fields"]) if i == 0 or f != r["fields"][i - 1]]
     if fit:
         check("no label is cut short in New Machine", not r["ellipsized"], r["ellipsized"])
+    check("New Machine names the selected model on the closed chooser",
+          len(fields) > 1 and fields[1] not in ("", "All machines"), r["fields"])
+    a.req("activate new.all-machines open")
+    def browser_fields():
+        fields = a.req("audit new.dialog").get("fields", [])
+        return fields if "All machines" in fields else None
+    fields = a.wait("the catalogue browser title", browser_fields, 10, 0.25)
+    check("the open browser is titled All machines", fields is not None)
+    a.req("activate new.all-machines close")
     a.req("activate new.dialog")
     time.sleep(1)
     a.req("invoke machine.install-irix " + machine)

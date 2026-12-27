@@ -826,6 +826,9 @@ func runSelfTest(library: String, out: String) {
         // Engines: always an explicit one, the catalogue's own; a change keeps the model when the new engine offers it.
         let engines = nm.engines
         let explicit = nm.engine != nil && engines.contains(nm.engine ?? "")
+        check("new-machine-closed-chooser-names-the-selected-model",
+              nm.offerings.indices.contains(nm.selected) && nm.machinePickerTitle == nm.offerings[nm.selected].label,
+              ["title": nm.machinePickerTitle])
         var kept = true, filtered = true
         for e in engines {
             let before = nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : ""

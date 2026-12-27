@@ -65,7 +65,7 @@ struct NewMachineSheet: View {
             Button { browsing = true } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(Labels.NewMachine.all)
+                        Text(model.machinePickerTitle)
                         under(ui(.searchMachineCatalogue))
                     }
                     Spacer()
@@ -75,10 +75,8 @@ struct NewMachineSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("f", modifiers: .command)
-            if model.offerings.indices.contains(model.selected) {
-                let offering = model.offerings[model.selected]
-                LabeledContent(Labels.NewMachine.model, value: model.label(offering))
-                if !offering.hasDisplay { under("This machine has no graphics. You use it through the console.") }
+            if model.offerings.indices.contains(model.selected), !model.offerings[model.selected].hasDisplay {
+                under("This machine has no graphics. You use it through the console.")
             }
             if model.needsProm {
                 LabeledContent(ui(.bootProm)) {

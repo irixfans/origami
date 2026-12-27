@@ -2119,15 +2119,32 @@ fn new_machine_dialog(
         select_model(engine, id);
     });
     let show_model = {
-        let (all_machines, offerings) = (all_machines.clone(), offerings.clone());
-        move |combo: &adw::ComboRow| {
-            if let Some(offering) = offerings.borrow().get(combo.selected() as usize) {
-                all_machines.set_subtitle(&offering.label);
-            }
-        }
+        let offerings = offerings.clone();
+        Rc::new(move |row: &adw::ExpanderRow, combo: &adw::ComboRow| {
+            let offerings = offerings.borrow();
+            let title = if row.is_expanded() {
+                UiString::AllMachines.text()
+            } else {
+                offerings
+                    .get(combo.selected() as usize)
+                    .map_or(UiString::AllMachines.text(), |offering| &offering.label)
+            };
+            row.set_title(title);
+        })
     };
-    show_model(&combo);
-    combo.connect_selected_notify(show_model);
+    show_model(&all_machines, &combo);
+    {
+        let (show_model, row) = (show_model.clone(), all_machines.downgrade());
+        combo.connect_selected_notify(move |combo| {
+            if let Some(row) = row.upgrade() {
+                show_model(&row, combo);
+            }
+        });
+    }
+    {
+        let combo = combo.clone();
+        all_machines.connect_expanded_notify(move |row| show_model(row, &combo));
+    }
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
         .title(UiString::BootProm.text())
@@ -2150,6 +2167,9 @@ fn new_machine_dialog(
     let disk_space = gtk::Label::builder()
         .wrap(true)
         .xalign(0.0)
+        .margin_top(8)
+        .margin_start(12)
+        .margin_end(12)
         .visible(false)
         .build();
     disk_space.set_widget_name("new.disk-space");
