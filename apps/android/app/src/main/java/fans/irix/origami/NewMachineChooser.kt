@@ -139,7 +139,7 @@ internal fun BrowseSetupMachines(
             items(models, key = { it.offering.product }) { row -> BrowseModel(row, readyKeys, chooser.onChoose) }
         }
         if (limited.isNotEmpty()) {
-            item { BrowseHeading(origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER)) }
+            item { BrowseHeading(origamiUiString(OrigamiUiString.UNAVAILABLE_FOR_SETUP)) }
             items(limited, key = { it.offering.product }) { row ->
                 BrowseModel(row, readyKeys, chooser.onChoose)
             }

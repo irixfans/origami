@@ -311,7 +311,7 @@ class MediaSetupDialogTest {
                 readyDiskKeys = emptySet(), externalDiskName = diskName)
         }
         compose.onNodeWithTag("setup-model").performClick()
-        val group = origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER)
+        val group = origamiUiString(OrigamiUiString.UNAVAILABLE_FOR_SETUP)
         val model = origamiModelWithMemory(o2plus.label, 128u)
         compose.onNodeWithText(group).assertIsDisplayed()
         compose.onNodeWithText(model).assertIsNotEnabled()

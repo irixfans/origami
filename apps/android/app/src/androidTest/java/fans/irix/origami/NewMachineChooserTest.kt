@@ -27,7 +27,7 @@ class NewMachineChooserTest {
         val unsupported = indy.copy(id = "indy.3", cpus = 3u)
         val selected = androidBrowseRows(listOf(unsupported, larger, indy), "  ip24\t xl  ", true,
             setOf(larger.setupKey(), unsupported.setupKey(), indy.setupKey())) {
-            if (it.cpus > 2u) "Needs a computer" else null
+            if (it.id == unsupported.id) "Needs more memory than this device has" else null
         }
         assertEquals(listOf(indy), selected.map { it.offering })
         assertEquals(emptyList<AndroidBrowseRow>(), androidBrowseRows(listOf(indy), "fuel", false, null) { null })

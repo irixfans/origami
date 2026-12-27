@@ -190,7 +190,7 @@ ui_strings! {
     SearchMachineCatalogue => "Search by name, processor or board",
     ShowTheRest => "Show the rest",
     Change => "Change",
-    NeedsAComputer => "Needs a computer",
+    UnavailableForSetup => "Unavailable",
     NewMachine => "New machine",
     NewMachineFromThisDisk => "New machine from this disk",
     NoDownloadedDisks => "No downloaded disks",

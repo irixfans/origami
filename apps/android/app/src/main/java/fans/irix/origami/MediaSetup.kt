@@ -691,7 +691,7 @@ private fun <T> SetupPicker(
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             (options + limitedOptions).forEachIndexed { index, option ->
                 if (index == options.size) {
-                    Text(origamiUiString(OrigamiUiString.NEEDS_A_COMPUTER),
+                    Text(origamiUiString(OrigamiUiString.UNAVAILABLE_FOR_SETUP),
                         Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
                         style = MaterialTheme.typography.labelLarge)
                 }

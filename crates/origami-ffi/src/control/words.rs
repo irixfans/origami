@@ -147,7 +147,7 @@ mirror!(
     SearchMachineCatalogue,
     ShowTheRest,
     Change,
-    NeedsAComputer,
+    UnavailableForSetup,
     NewMachine,
     NewMachineFromThisDisk,
     NoDownloadedDisks,
