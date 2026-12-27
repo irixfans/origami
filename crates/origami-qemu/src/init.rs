@@ -136,7 +136,11 @@ const O2_UPDATE_HEADER: usize = 256;
 /// pad byte the machine's `rom-image` loading uses. So the tool gets a copy
 /// without the header, padded. Other machines' images are decoded by the
 /// tool and pass through.
-fn flash_image_boot_prom(build: &Build, boot_prom: &Path) -> Result<Option<tempfile::TempPath>> {
+fn flash_image_boot_prom(
+    build: &Build,
+    boot_prom: &Path,
+    dir: &Path,
+) -> Result<Option<tempfile::TempPath>> {
     let raw = build
         .firmware
         .iter()
@@ -157,7 +161,8 @@ fn flash_image_boot_prom(build: &Build, boot_prom: &Path) -> Result<Option<tempf
         return Ok(None);
     }
     image.resize(flash.size as usize, 0xff);
-    let mut file = tempfile::NamedTempFile::new()?;
+    // Keep the temp file beside `state`: Android apps cannot write to `/data/local/tmp`.
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
     std::io::Write::write_all(&mut file, &image)?;
     // Close the write handle so the init tool can open the file on Windows.
     Ok(Some(file.into_temp_path()))
@@ -203,10 +208,10 @@ impl StorePreparer for InitTool<'_> {
 
     fn stage_boot_prom(
         &self,
-        build: &Build,
-        boot_prom: &Path,
+        _build: &Build,
+        _boot_prom: &Path,
     ) -> Result<Option<tempfile::TempPath>> {
-        flash_image_boot_prom(build, boot_prom)
+        Ok(None)
     }
 
     fn create_stores(
@@ -219,6 +224,12 @@ impl StorePreparer for InitTool<'_> {
         if build.bios().is_some() {
             return create_bios_stores(build, boot_prom, io_prom, state);
         }
+        let stage_dir = state
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let padded = flash_image_boot_prom(build, boot_prom, stage_dir)?;
+        let boot_prom = padded.as_ref().map_or(boot_prom, |file| file.as_ref());
         let kept = kept_prom(build);
         let image = match kept {
             Some(store) => read_kept_prom(build, store, boot_prom)?,
@@ -253,10 +264,10 @@ impl StorePreparer for Runtime {
 
     fn stage_boot_prom(
         &self,
-        build: &Build,
-        boot_prom: &Path,
+        _build: &Build,
+        _boot_prom: &Path,
     ) -> Result<Option<tempfile::TempPath>> {
-        flash_image_boot_prom(build, boot_prom)
+        Ok(None)
     }
 
     fn create_stores(
@@ -295,7 +306,8 @@ mod tests {
     fn an_unreadable_prom_image_is_not_found_by_kind() {
         let machines = crate::test_machines();
         let o2 = &origami_machine::preset(&machines, "o2").unwrap();
-        let error = flash_image_boot_prom(o2, Path::new("/no/such/prom")).unwrap_err();
+        let dir = tempfile::tempdir().unwrap();
+        let error = flash_image_boot_prom(o2, Path::new("/no/such/prom"), dir.path()).unwrap_err();
         assert_eq!(Kinded::kind_of(error.as_ref()), Some(Kind::NotFound));
     }
 
@@ -309,21 +321,68 @@ mod tests {
         bytes.resize(O2_UPDATE_HEADER, 0);
         bytes.extend_from_slice(&[1, 2, 3]);
         fs::write(&media, &bytes).unwrap();
-        let padded = flash_image_boot_prom(o2, &media).unwrap().unwrap();
+        let padded = flash_image_boot_prom(o2, &media, dir.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(padded.parent(), Some(dir.path()));
         let flash = fs::read(&padded).unwrap();
         assert_eq!(flash.len(), 512 * 1024);
         assert_eq!(flash[..3], [1, 2, 3]);
         assert!(flash[3..].iter().all(|&byte| byte == 0xff));
         // An image without the header is only padded.
         fs::write(&media, [9u8, 8]).unwrap();
-        let flash = fs::read(flash_image_boot_prom(o2, &media).unwrap().unwrap()).unwrap();
+        let flash = fs::read(
+            flash_image_boot_prom(o2, &media, dir.path())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(flash[..2], [9, 8]);
         // One that overfills the flash is left for the init tool to refuse.
         fs::write(&media, vec![0u8; 512 * 1024 + 1]).unwrap();
-        assert!(flash_image_boot_prom(o2, &media).unwrap().is_none());
+        assert!(flash_image_boot_prom(o2, &media, dir.path())
+            .unwrap()
+            .is_none());
         // Other machines' images pass through.
         let fuel = &origami_machine::preset(&machines, "fuel-1").unwrap();
-        assert!(flash_image_boot_prom(fuel, &media).unwrap().is_none());
+        assert!(flash_image_boot_prom(fuel, &media, dir.path())
+            .unwrap()
+            .is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn o2_store_creation_stages_boot_prom_under_state_parent_not_temp_dir() {
+        let machines = crate::test_machines();
+        let o2 = &origami_machine::preset(&machines, "o2").unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let tool = crate::test_support::init_tool(root.path());
+        let media = root.path().join("media.image");
+        let mut bytes = b"PROM".to_vec();
+        bytes.resize(O2_UPDATE_HEADER, 0);
+        bytes.extend_from_slice(&[1, 2, 3]);
+        fs::write(&media, &bytes).unwrap();
+
+        let machine_dir = root.path().join("o2-machine");
+        fs::create_dir(&machine_dir).unwrap();
+        let state = machine_dir.join("state");
+        InitTool(&tool)
+            .create_stores(o2, &media, None, &state)
+            .unwrap();
+
+        let args: Vec<String> = fs::read_to_string(format!("{}.args", tool.display()))
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let staged = args
+            .windows(2)
+            .find_map(|pair| (pair[0] == "--boot-prom").then_some(Path::new(&pair[1])))
+            .expect("--boot-prom argument");
+        assert_eq!(staged.parent(), Some(machine_dir.as_path()));
+        assert_ne!(staged.parent(), Some(std::env::temp_dir().as_path()));
+        assert!(!staged.exists());
+        assert!(state.join("node0-flash.raw").is_file());
     }
 
     #[cfg(unix)]
