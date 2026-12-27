@@ -1206,12 +1206,24 @@ mod tests {
 
     #[test]
     fn only_acpi_hardware_advertises_an_acpi_power_button() {
-        for product in ["altix330", "altix350", "altix3000", "prism"] {
-            assert!(get().acpi_power_button(product), "{product}");
-        }
-        for product in ["magnum", "origin200", "octane2", "o2", ""] {
+        for product in [
+            "altix330",
+            "altix350",
+            "altix3000",
+            "prism",
+            "magnum",
+            "origin200",
+            "octane2",
+            "o2",
+            "",
+        ] {
             assert!(!get().acpi_power_button(product), "{product}");
         }
+        let parsed: Product = toml::from_str(
+            "id = \"vw320\"\nname = \"Visual Workstation 320\"\nacpi-power-button = true\n",
+        )
+        .unwrap();
+        assert!(parsed.acpi_power_button);
     }
 
     #[test]

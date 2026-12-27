@@ -427,6 +427,8 @@ pub(crate) struct MachineInner {
     pub(crate) run: Mutex<Run>,
     exit_wake: Condvar,
     can_shut_down: AtomicBool,
+    #[cfg(test)]
+    acpi_power_button_override: AtomicBool,
     pub(crate) console: Arc<Console>,
     held: Mutex<Held>,
     hooks: Mutex<Arc<Vec<Hook>>>,
@@ -541,6 +543,8 @@ impl Machine {
                 }),
                 exit_wake: Condvar::new(),
                 can_shut_down: AtomicBool::new(false),
+                #[cfg(test)]
+                acpi_power_button_override: AtomicBool::new(false),
                 held: Mutex::default(),
                 hooks: Mutex::new(Arc::new(Vec::new())),
                 next_hook: AtomicU64::new(1),
@@ -761,6 +765,14 @@ impl Machine {
         } else {
             self.inner.refresh_can_shut_down()
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_acpi_power_button_for_test(&self, on: bool) {
+        self.inner
+            .acpi_power_button_override
+            .store(on, Ordering::Release);
+        self.inner.refresh_can_shut_down();
     }
 
     /// The machine's Diagnostics group for the window and its copy button; see
@@ -2206,7 +2218,12 @@ impl MachineInner {
         let Ok(file) = origami_machine::read_machine(self.dir.path()) else {
             return false;
         };
-        if !vocabulary::get().acpi_power_button(&file.machine.product) {
+        #[cfg(not(test))]
+        let has_button = vocabulary::get().acpi_power_button(&file.machine.product);
+        #[cfg(test)]
+        let has_button = self.acpi_power_button_override.load(Ordering::Acquire)
+            || vocabulary::get().acpi_power_button(&file.machine.product);
+        if !has_button {
             return false;
         }
         let Some(drive) = super::core::system_drive(&file) else {

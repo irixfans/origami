@@ -1487,9 +1487,19 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
         super::disks::seed_label_for_test(&disk_path, label);
     };
 
-    // Empty / unknown disk on Altix -> false; detected Linux -> true; Windows/IRIX/BSD -> false.
+    // Altix 330/350/3000 and Prism ignore QEMU system_powerdown, so can_shut_down stays false even with Linux.
+    for ia64 in ["altix330", "altix350", "altix3000", "prism"] {
+        let root = tempfile::tempdir().unwrap();
+        let m = make(root.path(), ia64, true);
+        seed_os(&m, "Linux (Debian GNU/Linux 12)");
+        assert!(!m.can_shut_down(), "{ia64}");
+        assert!(!m.view().can_shut_down, "{ia64}");
+    }
+
+    // With ACPI hardware enabled: empty -> false; detected Linux -> true; Windows/IRIX/BSD -> false.
     let altix_root = tempfile::tempdir().unwrap();
     let altix = make(altix_root.path(), "altix350", true);
+    altix.set_acpi_power_button_for_test(true);
     assert!(!altix.can_shut_down());
     assert!(!altix.view().can_shut_down);
 
@@ -1507,9 +1517,10 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
         ErrorKind::Unsupported
     );
 
-    // Engine without Control::PowerButton (like Iris) -> false even with a Linux disk.
+    // Engine without Control::PowerButton (like Iris) -> false even with ACPI hardware and Linux.
     let no_btn_root = tempfile::tempdir().unwrap();
     let iris_altix = make(no_btn_root.path(), "altix350", false);
+    iris_altix.set_acpi_power_button_for_test(true);
     seed_os(&iris_altix, "Linux (Debian GNU/Linux 12)");
     assert!(!iris_altix.can_shut_down());
 
@@ -1538,6 +1549,7 @@ fn shut_down_sends_power_button_and_exits_cleanly() {
         .unwrap();
     assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
     let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    machine.set_acpi_power_button_for_test(true);
     let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
     super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
     assert_eq!(
@@ -1582,6 +1594,7 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
         .unwrap();
     assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
     let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    machine.set_acpi_power_button_for_test(true);
     let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
     super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
     assert_eq!(
@@ -1651,6 +1664,7 @@ fn reset_after_slow_shutdown_clears_power_button_intent() {
         .unwrap();
     assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
     let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    machine.set_acpi_power_button_for_test(true);
     let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
     super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
     assert_eq!(
