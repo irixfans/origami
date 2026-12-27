@@ -232,14 +232,19 @@ internal fun AndroidMachineSettings(
                             it,
                             origamiMib(it),
                             admission?.allowed ?: memoryChoices.isEmpty(),
-                            admission?.problem ?: if (memoryChoices.isNotEmpty()) origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_CHECK_THE_MEMORY_AVAILABLE) else null,
+                            admission?.problem ?: admission?.warning
+                                ?: if (memoryChoices.isNotEmpty()) origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_CHECK_THE_MEMORY_AVAILABLE) else null,
                         )
                     }, access.hardware,
                 ) { onChange(OrigamiChange.SetMemory(it)) }
-                memoryChoices.firstOrNull { it.mib == settings.memoryPerNodeMib && !it.allowed }
-                    ?.problem?.let { problem ->
-                        Text(problem, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
-                    }
+                val currentChoice = memoryChoices.firstOrNull { it.mib == settings.memoryPerNodeMib }
+                (currentChoice?.problem ?: currentChoice?.warning)?.let { note ->
+                    Text(
+                        note,
+                        Modifier.padding(horizontal = 16.dp),
+                        color = if (currentChoice?.allowed == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             MachineSettingsPane.MODULES -> {
                 modulesProblem?.let { Refusal(it) }
