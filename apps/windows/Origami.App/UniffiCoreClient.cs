@@ -176,6 +176,8 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 
+    public Task<string?> MachineNameProblemAsync(string name) => Task.Run(() => _core.MachineNameProblem(name));
+
     public Task<string> CreateMachineAsync(string name, string offeringId, string? engine = null, CancellationToken ct = default, SystemDisk? disk = null, IProgress<CopyProgress>? progress = null, IdentityRequest? identity = null, string? bootProm = null) => Task.Run(() =>
     {
 #if ORIGAMI_FAKE

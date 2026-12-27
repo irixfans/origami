@@ -239,9 +239,12 @@ public static class NewMachineDialog
         string? identityProblem = null;
         var identityPending = false;
         var namePending = false;
+        var checkingName = false;
+        string? nameProblem = null;
+        int nameCheck = 0;
         var busy = false;
         void SyncRetry() => retry.Visibility = diskFault ? Visibility.Visible : Visibility.Collapsed;
-        void Sync() => dlg.IsPrimaryButtonEnabled = !busy && !identityPending && !namePending && choices.Visibility == Visibility.Visible
+        void Sync() => dlg.IsPrimaryButtonEnabled = !busy && !identityPending && !namePending && !checkingName && nameProblem is null && choices.Visibility == Visibility.Visible
             && engine.SelectedIndex >= 0 && NewMachine.CanCreate(name.Text, modelIndex, NeedsProm(), prom) && identityProblem is null
             && Chosen() is { } choice && (choice != OrigamiDiskChoice.Image || picture.Choice.Ready)
             && (choice != OrigamiDiskChoice.Ready || !loadingDisks && SelectedDisk() is { Name.Length: > 0 });
@@ -322,7 +325,25 @@ public static class NewMachineDialog
             RefreshIdentity();
             SyncRetry();
         };
-        name.TextChanged += (_, _) => { Show(nameError, null); Sync(); };
+        name.TextChanged += async (_, _) =>
+        {
+            var turn = ++nameCheck;
+            var wanted = name.Text.Trim();
+            nameProblem = null;
+            Show(nameError, null);
+            checkingName = wanted.Length != 0;
+            Sync();
+            if (!checkingName) return;
+            string? problem;
+            try { problem = await core.MachineNameProblemAsync(wanted); }
+            catch (Exception ex) { problem = core.ProblemOf(ex).Message; }
+            if (turn != nameCheck) return;
+            checkingName = false;
+            nameProblem = problem;
+            Show(nameError, problem);
+            if (problem is not null && nameError.XamlRoot is not null) nameError.StartBringIntoView();
+            Sync();
+        };
         picture.Changed += Sync;
         disk.SelectionChanged += () => { if (!filling) ShowDiskParts(); };
         release.SelectionChanged += (_, _) => ShowDiskParts();

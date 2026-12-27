@@ -130,7 +130,6 @@ mirror!(
     BackToMachineChoices,
     ChangeSystemDisk,
     RetryMachineCatalogue,
-    BrowseMachineCatalogue,
     LookingForReadyMadeDisks,
     ConnectToRefreshReadyMadeDisks,
     NoReadyMadeDiskForThisMachine,

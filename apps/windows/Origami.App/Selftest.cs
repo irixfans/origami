@@ -736,15 +736,20 @@ public static class Selftest
                     && FindOpen<NumberBox>(w, "new.size") is { Visibility: Visibility.Visible });
             PickDisk(uniffi.origami_ffi.OrigamiDiskChoice.NoDisk);
             // A name the core refuses: its sentence stays on the dialog, under the name, where it can be read.
-            FindOpen<TextBox>(w, "new.name")!.Text = "a/b";
-            await Until(() => FindButton(w, "Create") is { IsEnabled: true }, 3000);
-            Press(FindButton(w, "Create"));
+            const string invalidName = "a/b";
+            var expectedNameProblem = await core.MachineNameProblemAsync(invalidName);
+            FindOpen<TextBox>(w, "new.name")!.Text = invalidName;
             TextBlock? nameError = null;
             var inView = false;
             // The sentence is set before the dialog is laid out again: size and place are read only once it has a height.
             await Until(() => (nameError = FindOpen<TextBlock>(w, "new.name.error")) is { Visibility: Visibility.Visible, Text.Length: > 0, ActualHeight: > 0 }
                 && (inView = nameError.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(0, nameError.ActualHeight)).Y <= w.XamlRootForTest.Size.Height), 5000);
-            Check("new machine: the refusal shows under the name and is not cut off", nameError is { Text.Length: > 0, IsTextTrimmed: false } && inView && FindOpen<ContentDialog>(w, null) != null, nameError?.Text ?? "no text");
+            Check("new machine: the refusal shows under the name and is not cut off",
+                expectedNameProblem is { Length: > 0 } && nameError is { IsTextTrimmed: false }
+                    && nameError.Text == expectedNameProblem && inView
+                    && FindButton(w, "Create") is { IsEnabled: false },
+                nameError?.Text ?? "no text");
+            var refusalText = nameError?.Text;
             await Capture(w, dir, "new-machine-error");
             // Advanced open, with a machine ID the core refuses, its sentence under the field.
             var adv = FindOpen<Expander>(w, "new.advanced")!;
@@ -763,7 +768,7 @@ public static class Selftest
             await Task.Delay(500);
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
-            Check("new machine: the refusal says no path or flag", nameError is not null && !nameError.Text.Contains('/') && !nameError.Text.Contains('\\') && !nameError.Text.Contains("--"), nameError?.Text ?? "none");
+            Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
         }
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();

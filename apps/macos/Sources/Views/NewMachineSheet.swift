@@ -66,7 +66,7 @@ struct NewMachineSheet: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Labels.NewMachine.all)
-                        under(ui(.browseMachineCatalogue))
+                        under(ui(.searchMachineCatalogue))
                     }
                     Spacer()
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)

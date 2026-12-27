@@ -542,7 +542,7 @@ key that signs the repository's index, not of the APK's key.
 Machines live in the app's private storage. In **New Machine**, open **All
 machines** to search by model, processor, or board. Where a model has several
 configurations or engines, choose among them under **Advanced**. A configuration
-the device cannot run stays visible under **Unavailable**. Configurations
+the device cannot run stays visible under **Unavailable for setup**. Configurations
 without a compatible ready-made disk also appear there until you choose a disk
 image from Files. Iris configurations with a TCP-only console, including Fuel,
 need a desktop.
