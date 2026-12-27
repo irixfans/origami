@@ -3,7 +3,7 @@ use crate::facade::core::{name_problem, publish_stage, CreationStage};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -298,6 +298,9 @@ fn copy_dir(
             }
         }
         let file_type = entry.file_type()?;
+        if folder == "state" && file_type.is_socket() {
+            continue;
+        }
         let folder = Path::new(folder).join(&name);
         let folder = folder.to_str().unwrap_or_default();
         let to = destination.join(name);
@@ -305,8 +308,10 @@ fn copy_dir(
             copy_dir(&from, &to, folder, None, depth + 1, control, budget)?;
         } else if file_type.is_file() {
             copy_file(&from, &to, control, budget)?;
-        } else if !(file_type.is_symlink() && folder.starts_with("state/disks/disk-")) {
-            // iris is given a disk through such a link, made again at each start.
+        } else if !(file_type.is_symlink()
+            && (folder.starts_with("state/disks/disk-") || folder == "logs/serial.log"))
+        {
+            // iris disk links and the logs/serial.log alias are recreated on start.
             return Err(unsupported_entry(&from));
         }
     }
@@ -1358,5 +1363,51 @@ mod tests {
             origami_machine::read_machine(&restored).unwrap().drive[0].image,
             root.path().join("missing-disk.raw").display().to_string()
         );
+    }
+
+    #[test]
+    fn stopped_machine_export_skips_serial_log_symlink_and_keeps_line_log() {
+        let (root, _core, machine) = fixture();
+        let source = std::path::Path::new(machine.key());
+        let logs = source.join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("serial-l1.log"), b"PROM boot\n").unwrap();
+        symlink("serial-l1.log", logs.join("serial.log")).unwrap();
+
+        let exported = root.path().join("staged/Indy");
+        assert_eq!(
+            machine.export_snapshot(&exported).unwrap().wait(None),
+            OperationState::Succeeded
+        );
+        assert_eq!(
+            fs::read(exported.join("logs/serial-l1.log")).unwrap(),
+            b"PROM boot\n"
+        );
+        assert!(fs::symlink_metadata(exported.join("logs/serial.log")).is_err());
+
+        symlink("serial-l1.log", logs.join("other.log")).unwrap();
+        let rejected = root.path().join("staged/Rejected");
+        assert!(
+            matches!(machine.export_snapshot(&rejected).unwrap().wait(None), OperationState::Failed(error) if error.kind == ErrorKind::Invalid)
+        );
+    }
+
+    #[test]
+    fn stopped_machine_export_skips_leftover_state_sockets() {
+        let (root, _core, machine) = fixture();
+        let source = std::path::Path::new(machine.key());
+        let state = source.join("state");
+        for name in ["console.sock", "s0.sock", "display.sock"] {
+            drop(std::os::unix::net::UnixListener::bind(state.join(name)).unwrap());
+        }
+
+        let exported = root.path().join("staged/Indy");
+        assert_eq!(
+            machine.export_snapshot(&exported).unwrap().wait(None),
+            OperationState::Succeeded
+        );
+        for name in ["console.sock", "s0.sock", "display.sock"] {
+            assert!(fs::symlink_metadata(exported.join("state").join(name)).is_err());
+        }
     }
 }
