@@ -329,14 +329,16 @@ final class MachineModel: ObservableObject, Identifiable {
     func openForTest() { _ = try? open() }
 
     func failStartForTest(_ message: String) {
+        backgroundToken += 1
         busy = "Starting…"; set(.starting)
-        finished(NSError(domain: "origami", code: 1, userInfo: [NSLocalizedDescriptionKey: message]), failureState: .stoppedUnexpectedly, done: nil)
+        finished(token: backgroundToken, NSError(domain: "origami", code: 1, userInfo: [NSLocalizedDescriptionKey: message]), failureState: .stoppedUnexpectedly, done: nil)
     }
 
     /// For tests: a start that failed with the core's own error, fix and detail included.
     func failStartForTest(_ info: OrigamiErrorInfo) {
+        backgroundToken += 1
         busy = "Starting…"; set(.starting)
-        finished(InfoError(info: info), failureState: .stoppedUnexpectedly, done: nil)
+        finished(token: backgroundToken, InfoError(info: info), failureState: .stoppedUnexpectedly, done: nil)
     }
 
     /// For tests: pretend the UI is stale.

@@ -2043,7 +2043,7 @@ public sealed partial class MainWindow : Window
         _shutDownMode = On("machine.shut-down");
         var powerId = _shutDownMode ? "machine.shut-down" : "machine.stop";
         PowerLabel.Text = Title(powerId);
-        Tip(PowerSplit, powerId);
+        ToolTipService.SetToolTip(PowerSplit, Ui.Tooltip(powerId));
         _powerOffItem.Visibility = _shutDownMode ? Visibility.Visible : Visibility.Collapsed;
         _powerOffItem.IsEnabled = canStop;
         // While it starts the button cancels the start, in the core's words.

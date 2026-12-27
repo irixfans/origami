@@ -135,7 +135,7 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
             if let source = app.model(named: "renamed") {
                 let clone = NameModel(app: app, request: NameRequest(key: source.id, clone: true))
                 let offered = clone.name
-                let file = URL(fileURLWithPath: source.id).appendingPathComponent("machine.toml")
+                let file = URL(fileURLWithPath: source.id).appendingPathComponent("host.toml")
                 let port = "\n[[port]]\nname = \"ttyS1\"\nsocket = \"127.0.0.1:5999\"\n"
                 try? ((String(contentsOf: file, encoding: .utf8)) + port).write(to: file, atomically: true, encoding: .utf8)
                 var told = ""

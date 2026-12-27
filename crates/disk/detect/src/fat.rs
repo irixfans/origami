@@ -221,7 +221,11 @@ impl FatVol {
                 let mut pair = [0u8; 2];
                 read_all(&self.part, self.fat_offset + c + c / 2, &mut pair).then_some(())?;
                 let val = u16::from_le_bytes(pair);
-                let next = if c % 2 == 0 { val & 0x0FFF } else { val >> 4 } as u32;
+                let next = if c.is_multiple_of(2) {
+                    val & 0x0FFF
+                } else {
+                    val >> 4
+                } as u32;
                 (2..0x0FF8).contains(&next).then_some(next)
             }
             FatKind::Fat16 => {

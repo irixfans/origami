@@ -1711,7 +1711,7 @@ def remove():
         a.req("activate name.go")
         a.wait("the rename", lambda: a.state()["library"] == ["studio"], 30, 0.5)
         check("Rename moves the machine to its new name", os.path.isdir(os.path.join(lib, "studio")) and not os.path.exists(os.path.join(lib, "keepme")), a.state()["library"])
-        with open(os.path.join(lib, "studio", "machine.toml"), "a") as f:
+        with open(os.path.join(lib, "studio", "host.toml"), "a") as f:
             f.write('\n[[port]]\nname = "ttyS1"\nsocket = "127.0.0.1:5999"\n')
         a.req("invoke machine.clone studio")
         a.wait("the dialog", lambda: a.req("widget name.go").get("found"), 10, 0.2)
