@@ -25,6 +25,9 @@ pub struct Product {
     /// The display is part of the machine, with no graphics board to choose.
     #[serde(default)]
     pub onboard_display: bool,
+    /// The hardware power button sends an ACPI shutdown event in QEMU.
+    #[serde(default)]
+    pub acpi_power_button: bool,
     /// The graphics board a new machine gets where the engine names none.
     pub default_board: Option<String>,
     /// The flash holds no record of the processor, so another can go in.
@@ -672,6 +675,10 @@ impl Vocabulary {
         self.product(product).is_some_and(|p| p.onboard_display)
     }
 
+    pub fn acpi_power_button(&self, product: &str) -> bool {
+        self.product(product).is_some_and(|p| p.acpi_power_button)
+    }
+
     pub fn replaceable_processor(&self, product: &str) -> bool {
         self.product(product)
             .is_some_and(|p| p.replaceable_processor)
@@ -1194,6 +1201,16 @@ mod tests {
         }
         for product in ["origin200", "octane2", ""] {
             assert!(!get().onboard_display(product), "{product}");
+        }
+    }
+
+    #[test]
+    fn only_acpi_hardware_advertises_an_acpi_power_button() {
+        for product in ["altix330", "altix350", "altix3000", "prism"] {
+            assert!(get().acpi_power_button(product), "{product}");
+        }
+        for product in ["magnum", "origin200", "octane2", "o2", ""] {
+            assert!(!get().acpi_power_button(product), "{product}");
         }
     }
 

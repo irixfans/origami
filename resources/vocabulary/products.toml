@@ -161,24 +161,28 @@ id = "altix330"
 name = "Altix 330"
 unlisted = true
 irix = false
+acpi-power-button = true
 
 [[product]]
 id = "altix350"
 name = "Altix 350"
 unlisted = true
 irix = false
+acpi-power-button = true
 
 [[product]]
 id = "altix3000"
 name = "Altix 3000"
 unlisted = true
 irix = false
+acpi-power-button = true
 
 [[product]]
 id = "prism"
 name = "Prism"
 unlisted = true
 irix = false
+acpi-power-button = true
 
 [[product]]
 id = "magnum"
