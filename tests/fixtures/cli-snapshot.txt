@@ -154,7 +154,7 @@ Options:
       --cable <PORT,PORT>
           A cable, such as 001c04/link,001r19/2; repeatable, omit for the standard ones
       --bios <FILE>
-          Boot a local BIOS directly on an Origin 2000
+          Boot a local BIOS directly on an Origin 2000 or Origin 300
       --engine <ENGINE>
           Engine to create the machine for; omit for one that can build it [possible values: qemu, iris]
       --qemu-device <MODEL[,KEY=VALUE]...>
