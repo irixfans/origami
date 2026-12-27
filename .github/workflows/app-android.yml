@@ -258,6 +258,7 @@ jobs:
             ${{ runner.temp }}/instrumented/final.txt
             ${{ runner.temp }}/instrumented/*.instrument.txt
             ${{ runner.temp }}/instrumented/*.crash.txt
+            ${{ runner.temp }}/instrumented/*.logcat.txt
             ${{ runner.temp }}/instrumented/device.txt
             ${{ runner.temp }}/instrumented/results.txt
             ${{ runner.temp }}/instrumented/evidence*.txt
