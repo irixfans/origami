@@ -327,8 +327,10 @@ fn images<'a>(dir: &Path, staged: &'a MachineFile, ephemeral: bool) -> Vec<(&'a 
 
 /// The forwards iris's NAT serves, each with its host port chosen. iris only
 /// logs a port it cannot bind, so that is refused here.
-fn resolve_forwards(file: &MachineFile, guest_stream: Option<&str>) -> Result<Vec<PortForward>> {
-    // Other modes leave forwards inactive, as they do on QEMU.
+pub(crate) fn resolve_forwards(
+    file: &MachineFile,
+    guest_stream: Option<&str>,
+) -> Result<Vec<PortForward>> {
     if file.network.mode != "user" {
         return Ok(Vec::new());
     }
@@ -339,19 +341,30 @@ fn resolve_forwards(file: &MachineFile, guest_stream: Option<&str>) -> Result<Ve
                 .into(),
         );
     }
+    origami_machine::validate_forwards(&file.network.forward)?;
     let mut resolved = file.network.forward.clone();
-    for rule in &mut resolved {
-        if rule.host_port == 0 {
-            rule.host_port = origami_machine::control::free_port()?;
-            continue;
-        }
-        let address = ("127.0.0.1", rule.host_port);
-        let bound = if rule.protocol == "udp" {
-            std::net::UdpSocket::bind(address).map(drop)
+    // Hold probes until every rule has a distinct port for its protocol.
+    let mut positions: Vec<_> = (0..resolved.len()).collect();
+    positions.sort_by_key(|&index| resolved[index].host_port == 0);
+    let mut tcp = Vec::new();
+    let mut udp = Vec::new();
+    for index in positions {
+        let rule = &mut resolved[index];
+        let address = (std::net::Ipv4Addr::LOCALHOST, rule.host_port);
+        let port = if rule.protocol == "udp" {
+            std::net::UdpSocket::bind(address).and_then(|socket| {
+                let port = socket.local_addr()?.port();
+                udp.push(socket);
+                Ok(port)
+            })
         } else {
-            std::net::TcpListener::bind(address).map(drop)
+            std::net::TcpListener::bind(address).and_then(|socket| {
+                let port = socket.local_addr()?.port();
+                tcp.push(socket);
+                Ok(port)
+            })
         };
-        bound.map_err(|e| {
+        rule.host_port = port.map_err(|e| {
             format!(
                 "port forward {}: host port {} is not available: {e}",
                 rule.name, rule.host_port
@@ -1686,6 +1699,7 @@ mod tests {
         let rule = &config["port_forward"][0];
         assert_eq!(rule["host_port"].as_integer(), Some(port.into()), "{rule}");
         assert_eq!(rule["guest_port"].as_integer(), Some(23), "{rule}");
+        assert_eq!(rule["bind"].as_str(), Some("localhost"), "{rule}");
 
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         file.network.forward[0].host_port = taken.local_addr().unwrap().port();

@@ -2474,7 +2474,11 @@ pub fn launch(
         }
         None => file,
     };
-    let original_forwards = file.network.forward.clone();
+    let original_forwards = if file.network.mode == "user" {
+        file.network.forward.clone()
+    } else {
+        Vec::new()
+    };
     let (resolved_forwards, mut forward_probes) = resolve_forwards(&original_forwards)?;
     let mut forwarded_file;
     let file = if file.network.forward != resolved_forwards {
@@ -2953,9 +2957,7 @@ fn check_private_launch(
     {
         return Err("private runner shares require user or hosted private networking".into());
     }
-    if !file.network.forward.is_empty() {
-        return Err("private runner does not allow port forwards".into());
-    }
+    origami_machine::validate_forwards(&file.network.forward)?;
     match file.network.mode.as_str() {
         "none" => Ok(()),
         "user" if allow_user_network => Ok(()),
@@ -3379,9 +3381,68 @@ mod tests {
             host_port: 1234,
             guest_port: 23,
         });
+        assert!(check_private_launch(&file, &[], false).is_ok());
+        file.network.mode = "user".into();
         assert!(check_private_launch(&file, &[], false).is_err());
+        file.network.mode = "none".into();
         file.network.forward.clear();
         assert!(check_private_launch(&file, &["-vnc".into(), ":0".into()], false).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_runner_user_forwards_use_loopback_and_require_valid_rules() {
+        let machines = test_machines();
+        let build = &preset(&machines, "octane2-vpro").unwrap();
+        let mut file = machine(build);
+        file.network.mode = "user".into();
+        file.network.forward = vec![
+            PortForward {
+                name: "ssh".into(),
+                protocol: "tcp".into(),
+                host_port: 2222,
+                guest_port: 22,
+            },
+            PortForward {
+                name: "dns".into(),
+                protocol: "udp".into(),
+                host_port: 5353,
+                guest_port: 53,
+            },
+        ];
+
+        assert!(check_private_launch(&file, &[], true).is_ok());
+        let args = launch_arguments(
+            &machines,
+            Path::new("octane"),
+            Path::new("octane"),
+            &file,
+            build,
+            Display::None,
+            None,
+            DriveCache::default(),
+            false,
+            true,
+            None,
+            None,
+            None,
+            VendorSpecificProp::ScsiHd,
+        )
+        .unwrap();
+        let network = args.windows(2).find(|arg| arg[0] == "-netdev").unwrap();
+        let forwards: Vec<_> = network[1]
+            .split(',')
+            .filter(|option| option.starts_with("hostfwd="))
+            .collect();
+        assert_eq!(
+            forwards,
+            [
+                "hostfwd=tcp:127.0.0.1:2222-:22",
+                "hostfwd=udp:127.0.0.1:5353-:53"
+            ]
+        );
+        file.network.forward[0].protocol = "sctp".into();
+        assert!(check_private_launch(&file, &[], true).is_err());
     }
 
     #[cfg(unix)]
@@ -3452,14 +3513,6 @@ mod tests {
             .iter()
             .any(|arg| arg.contains("hostfwd") || arg.contains("guestfwd")));
         file.share.clear();
-        file.network.forward.push(PortForward {
-            name: "test".into(),
-            protocol: "tcp".into(),
-            host_port: 1234,
-            guest_port: 23,
-        });
-        assert!(check_private_launch(&file, &[], true).is_err());
-        file.network.forward.clear();
         file.network.mode = "none".into();
         assert!(check_private_launch(&file, &[], true).is_ok());
     }

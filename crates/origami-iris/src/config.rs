@@ -63,9 +63,6 @@ fn check_mode(build: &Build, file: &MachineFile, private: bool) -> Result<()> {
     if !private && file.network.mode == "private" && file.network.endpoint.is_none() {
         return Err(NO_ENDPOINT.into());
     }
-    if !file.network.forward.is_empty() {
-        return Err("iris machines do not take port forwards yet".into());
-    }
     if !file.share.is_empty() && !matches!(file.network.mode.as_str(), "user" | "private") {
         return Err("iris shares require user or hosted private networking".into());
     }
@@ -287,12 +284,13 @@ pub(crate) fn render(
         }
     }
     config.insert("machine".into(), machine.into());
-    if file.network.mode == "user" && !file.network.forward.is_empty() {
+    if file.network.mode == "user" && run.guest.is_none() && !file.network.forward.is_empty() {
         let rules = file.network.forward.iter().map(|rule| {
             table([
                 ("proto", rule.protocol.clone().into()),
                 ("host_port", i64::from(rule.host_port).into()),
                 ("guest_port", i64::from(rule.guest_port).into()),
+                ("bind", "localhost".into()),
             ])
         });
         config.insert("port_forward".into(), rules.collect::<Vec<_>>().into());
@@ -630,6 +628,35 @@ mod tests {
         assert!(check_private(&build, &file).is_ok());
         file.network.endpoint = Some("tcp:127.0.0.1:1234".into());
         assert!(check_private(&build, &file).is_err());
+    }
+
+    #[test]
+    fn private_iris_user_nat_renders_only_loopback_forwards() {
+        let (build, mut file) = indy();
+        for protocol in ["tcp", "udp"] {
+            file.network.forward.push(origami_machine::PortForward {
+                name: protocol.into(),
+                protocol: protocol.into(),
+                host_port: 2222,
+                guest_port: 22,
+            });
+        }
+        let read =
+            |file, host| toml::from_str::<toml::Table>(&text(&build, file, host).unwrap()).unwrap();
+        let config = read(&file, &private());
+        let rules = config["port_forward"].as_array().unwrap();
+        assert_eq!(rules.len(), 2);
+        for (rule, protocol) in rules.iter().zip(["tcp", "udp"]) {
+            assert_eq!(rule["proto"].as_str(), Some(protocol));
+            assert_eq!(rule["bind"].as_str(), Some("localhost"));
+        }
+        let switch = Host {
+            guest: Some("unix:/private/guest"),
+            ..private()
+        };
+        assert!(!read(&file, &switch).contains_key("port_forward"));
+        file.network.mode = "none".into();
+        assert!(!read(&file, &private()).contains_key("port_forward"));
     }
 
     #[test]

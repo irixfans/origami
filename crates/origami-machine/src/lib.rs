@@ -667,6 +667,39 @@ fn check_memory(build: &Build, memory: u32) -> Result<()> {
     .into())
 }
 
+/// Check the named rules before rendering them into a network backend.
+pub fn validate_forwards(forwards: &[PortForward]) -> Result<()> {
+    let mut names = std::collections::HashSet::new();
+    let mut host_ports = std::collections::HashSet::new();
+    for forward in forwards {
+        if forward.name.is_empty()
+            || !forward
+                .name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        {
+            return Err("forward name must use letters, digits, hyphens, or underscores".into());
+        }
+        if !matches!(forward.protocol.as_str(), "tcp" | "udp") {
+            return Err(format!("forward {} must use tcp or udp", forward.name).into());
+        }
+        if forward.guest_port == 0 {
+            return Err(format!("forward {} needs a nonzero guest port", forward.name).into());
+        }
+        if !names.insert(&forward.name) {
+            return Err(format!("duplicate forward name: {}", forward.name).into());
+        }
+        if forward.host_port != 0 && !host_ports.insert((&forward.protocol, forward.host_port)) {
+            return Err(format!(
+                "duplicate {} host port {}",
+                forward.protocol, forward.host_port
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 /// Check the network choice against what this host's QEMU can run. Tap
 /// names the host interface in `interface`; private and vmnet use `endpoint`.
 pub fn validate_network(file: &MachineFile) -> Result<()> {
@@ -780,34 +813,7 @@ pub fn validate(machines: &Description, dir: &Path, file: &MachineFile) -> Resul
     peripherals::check_number_files(dir, file)?;
     validate_network(file)?;
     shares::validate(file)?;
-    let mut names = std::collections::HashSet::new();
-    let mut host_ports = std::collections::HashSet::new();
-    for forward in &file.network.forward {
-        if forward.name.is_empty()
-            || !forward
-                .name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
-            return Err("forward name must use letters, digits, hyphens, or underscores".into());
-        }
-        if !matches!(forward.protocol.as_str(), "tcp" | "udp") {
-            return Err(format!("forward {} must use tcp or udp", forward.name).into());
-        }
-        if forward.guest_port == 0 {
-            return Err(format!("forward {} needs a nonzero guest port", forward.name).into());
-        }
-        if !names.insert(&forward.name) {
-            return Err(format!("duplicate forward name: {}", forward.name).into());
-        }
-        if forward.host_port != 0 && !host_ports.insert((&forward.protocol, forward.host_port)) {
-            return Err(format!(
-                "duplicate {} host port {}",
-                forward.protocol, forward.host_port
-            )
-            .into());
-        }
-    }
+    validate_forwards(&file.network.forward)?;
     stores::check_state(dir, &build)?;
     if let Some(identity) = &file.identity {
         if !valid_mac(&identity.mac) {

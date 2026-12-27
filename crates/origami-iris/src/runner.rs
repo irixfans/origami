@@ -105,7 +105,7 @@ pub fn serve_with_options(
     if !cfg!(test) {
         install_panic_exit();
     }
-    let file = match machine_file {
+    let mut file = match machine_file {
         Some(path) => toml::from_str::<Texts>(&std::fs::read_to_string(path)?)?.parse()?,
         None => read_machine(dir)?,
     };
@@ -182,6 +182,8 @@ pub fn serve_with_options(
             file.share.len()
         );
     }
+    let forwards = crate::external::resolve_forwards(&file, None)?;
+    file.network.forward = forwards.clone();
     let nat_peer = if let Some(shares) = shares.as_ref().filter(|_| file.network.mode == "user") {
         let addresses = origami_machine::addressing::Addresses::of(&file)?;
         let gateway = iris::net::GatewayConfig {
@@ -190,6 +192,19 @@ pub fn serve_with_options(
             netmask: std::net::Ipv4Addr::new(255, 255, 255, 0),
             dns_resolver: resolver.clone(),
             isolate_host_loopback: cfg!(target_os = "android"),
+            port_forwards: forwards
+                .iter()
+                .map(|rule| iris::config::PortForwardConfig {
+                    proto: if rule.protocol == "tcp" {
+                        iris::config::ForwardProto::Tcp
+                    } else {
+                        iris::config::ForwardProto::Udp
+                    },
+                    host_port: rule.host_port,
+                    guest_port: rule.guest_port,
+                    bind: iris::config::ForwardBind::Localhost,
+                })
+                .collect(),
             ..Default::default()
         };
         Some(crate::shares_nat::NatPeer::start(
@@ -345,7 +360,7 @@ pub fn serve_with_options(
             display_socket: display,
             engine_version: None,
             command_line: Vec::new(),
-            forwards: Vec::new(),
+            forwards,
             pcap: None,
             removable: removable.into_iter().map(|(name, _)| name).collect(),
             connect_console: true,
