@@ -206,10 +206,13 @@ internal class SessionStopState {
     private var liveConfirmation: LiveForceQuitConfirmation? = null
     @Volatile var failure: StopFailure? = null
         private set
+    @Volatile var shutDownSlow = false
+        private set
 
     fun beginClean(): Boolean {
         if (pending) return false
         failure = null
+        shutDownSlow = false
         liveConfirmation = null
         forcing = false
         pending = true
@@ -237,10 +240,20 @@ internal class SessionStopState {
         failure = StopFailure(message)
     }
 
+    fun markShutDownSlow() {
+        pending = false
+        shutDownSlow = true
+    }
+
+    fun clearShutDownSlow() {
+        shutDownSlow = false
+    }
+
     fun clear() {
         pending = false
         forcing = false
         failure = null
+        shutDownSlow = false
         liveConfirmation = null
     }
 }
@@ -392,6 +405,8 @@ class SessionService : Service() {
         const val ACTION_PAUSE = "fans.irix.origami.PAUSE"
         const val ACTION_RESUME = "fans.irix.origami.RESUME"
         const val ACTION_STOP = "fans.irix.origami.STOP"
+        const val ACTION_SHUT_DOWN = "fans.irix.origami.SHUT_DOWN"
+        const val ACTION_KEEP_WAITING_SHUT_DOWN = "fans.irix.origami.KEEP_WAITING_SHUT_DOWN"
         const val ACTION_RESET = "fans.irix.origami.RESET"
         const val EXTRA_MACHINE = "machine"
         const val EXTRA_ENGINE = "engine"
@@ -563,6 +578,8 @@ class SessionService : Service() {
         fun thermalNoticeFor(key: String): String? = sessions.get(key)?.let(::thermalNotice)
         internal fun startFailureFor(key: String): String? = startFailures.forKey(key)
         internal fun stopFailureFor(key: String): StopFailure? = sessions.get(key)?.stop?.failure
+        internal fun shutDownSlowFor(key: String): Boolean = sessions.get(key)?.stop?.shutDownSlow == true
+        internal fun clearShutDownSlow(key: String) { sessions.get(key)?.stop?.clearShutDownSlow() }
 
         internal fun forceQuit(key: String, confirmation: StopFailure) {
             val record = sessions.get(key) ?: return
@@ -778,6 +795,8 @@ class SessionService : Service() {
     private fun dispatchControl(record: SessionRecord, action: String?) {
         when (action) {
             ACTION_STOP -> if (record.stop.beginClean()) requestStop(record, OrigamiStopKind.CLEAN)
+            ACTION_SHUT_DOWN -> if (record.stop.beginClean()) requestShutDown(record, sendPowerButton = true)
+            ACTION_KEEP_WAITING_SHUT_DOWN -> if (record.stop.beginClean()) requestShutDown(record, sendPowerButton = false)
             ACTION_PAUSE, ACTION_RESUME, ACTION_RESET -> {
                 if (!record.saving) binder.withCore(onFailure = ::logActionFailure) { core ->
                     if (!current(record) || record.saving) return@withCore
@@ -923,6 +942,51 @@ class SessionService : Service() {
                         result.exceptionOrNull()?.let(::logActionFailure)
                         failed(unavailable)
                     }
+                }
+            }
+        }
+    }
+
+    private fun requestShutDown(record: SessionRecord, sendPowerButton: Boolean) {
+        record.saving = true
+        refreshNotifications()
+        val unavailable = origamiAlert(
+            OrigamiAlertKind.PowerOffFailed(listOf(record.name ?: record.key)), OrigamiPlatform.ANDROID,
+        ).body
+        fun failed(message: String) {
+            onMain(record) {
+                record.saving = false
+                record.stop.failed(message)
+                refreshNotifications()
+                worker.execute { if (current(record)) inspectState(record) }
+            }
+        }
+        val onFailure: (Exception) -> Unit = {
+            logActionFailure(it)
+            failed((it as? CoreException)?.let { core -> origamiErrorInfo(core).message } ?: unavailable)
+        }
+        binder.withCore(onFailure = onFailure, on = stopper) { core ->
+            if (!current(record)) return@withCore
+            val operation = core.openMachine(record.key).use {
+                if (sendPowerButton) it.shutDown() else it.keepWaitingShutDown()
+            }
+            watchOperation(record, operation, stop = true) { result ->
+                when (val state = result.getOrNull()) {
+                    OrigamiOperationState.Succeeded -> finish(record)
+                    is OrigamiOperationState.Failed -> {
+                        val slow = runCatching { core.openMachine(record.key).use { it.view().shutDownSlow } }.getOrDefault(false)
+                        if (slow) {
+                            onMain(record) {
+                                record.saving = false
+                                record.stop.markShutDownSlow()
+                                refreshNotifications()
+                                worker.execute { if (current(record)) inspectState(record) }
+                            }
+                        } else {
+                            failed(state.message)
+                        }
+                    }
+                    else -> failed(unavailable)
                 }
             }
         }

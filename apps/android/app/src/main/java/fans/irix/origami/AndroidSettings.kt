@@ -70,6 +70,7 @@ import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiNetworkChoice
 import uniffi.origami_ffi.OrigamiNetworkMode
+import uniffi.origami_ffi.OrigamiSharesPolicy
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiEmptyState
 import uniffi.origami_ffi.origamiUiString
@@ -146,6 +147,7 @@ internal fun AndroidMachineSettings(
     onAllowLocalNetwork: (() -> Unit)? = null,
     localNetworkAvailable: Boolean = true,
     onShareFolder: ((String) -> Unit)? = null,
+    sharesPolicy: OrigamiSharesPolicy? = null,
     memoryChoices: List<OrigamiMemoryChoice> = emptyList(),
     driveRows: List<OrigamiDriveRow> = emptyList(),
     canPowerOff: Boolean = locked,
@@ -327,11 +329,19 @@ internal fun AndroidMachineSettings(
                 }
             }
             MachineSettingsPane.SHARES -> {
-                if (settings.shares.isEmpty()) SettingValue(origamiEmptyState(OrigamiEmptyKind.NO_SHARED_FOLDERS).title)
-                SettingNote(origamiSettingsLabel(OrigamiSettingsLabel.OPEN_ORIGAMI_IN_FILES_TO_ADD))
+                val canAdd = sharesPolicy?.canAdd ?: true
+                val note = sharesPolicy?.note
+                if (settings.shares.isEmpty()) {
+                    if (canAdd) {
+                        SettingValue(origamiEmptyState(OrigamiEmptyKind.NO_SHARED_FOLDERS).title)
+                        SettingNote(origamiSettingsLabel(OrigamiSettingsLabel.OPEN_ORIGAMI_IN_FILES_TO_ADD))
+                    } else {
+                        SettingNote(note ?: "")
+                    }
+                }
                 settings.shares.forEach { share ->
                     SettingValue(share.name, share.mountProblem, icon = R.drawable.ic_folder_shared)
-                    if (share.mountLines.isNotEmpty()) CopyableSetting(settingText(OrigamiUiString.RUN_THESE_AS_ROOT_IN), share.mountLines.joinToString("\n"), monospace = true)
+                    if (share.mountLines.isNotEmpty()) CopyableSetting(note ?: settingText(OrigamiUiString.RUN_THESE_AS_ROOT_IN), share.mountLines.joinToString("\n"), monospace = true)
                     SettingActions {
                         TextButton(onClick = { onChange(OrigamiChange.RemoveShare(share.name)) }, enabled = access.hardware) {
                             Text(settingText(OrigamiUiString.STOP_SHARING))
@@ -340,7 +350,7 @@ internal fun AndroidMachineSettings(
                 }
                 if (onShareFolder != null) {
                     SettingActions(outlined = true) {
-                        OutlinedButton(onClick = { addShare = true }, enabled = access.hardware) {
+                        OutlinedButton(onClick = { addShare = true }, enabled = access.hardware && canAdd) {
                             ButtonIcon(R.drawable.ic_add)
                             Text(settingText(OrigamiUiString.SHARE_A_FOLDER))
                         }
@@ -377,7 +387,8 @@ internal fun AndroidMachineSettings(
         }
     }
 
-    if (addShare && access.hardware && onShareFolder != null) {
+    val canAddShare = sharesPolicy?.canAdd ?: true
+    if (addShare && access.hardware && canAddShare && onShareFolder != null) {
         ShareFolderDialog(onClose = { addShare = false }) { shareName ->
             addShare = false
             onShareFolder(shareName)

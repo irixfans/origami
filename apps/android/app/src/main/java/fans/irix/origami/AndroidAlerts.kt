@@ -20,10 +20,16 @@ import uniffi.origami_ffi.origamiSettingsLabel
 
 /** The core's words for one confirmation, as the desktops show them. */
 @Composable
-internal fun CoreAlertDialog(kind: OrigamiAlertKind, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun CoreAlertDialog(
+    kind: OrigamiAlertKind,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    onCancelButton: (() -> Unit)? = null,
+) {
     val alert = origamiAlert(kind, OrigamiPlatform.ANDROID)
     val confirm = alert.buttons.first { it.role == OrigamiButtonRole.DESTRUCTIVE }
-    val cancel = alert.buttons.first { it.role == OrigamiButtonRole.CANCEL }
+    val cancel = alert.buttons.firstOrNull { it.role == OrigamiButtonRole.CANCEL }
+        ?: alert.buttons.first { it.role != OrigamiButtonRole.DESTRUCTIVE }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(alert.title) },
@@ -33,7 +39,7 @@ internal fun CoreAlertDialog(kind: OrigamiAlertKind, onDismiss: () -> Unit, onCo
                 Text(confirm.label, color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(cancel.label) } },
+        dismissButton = { TextButton(onClick = onCancelButton ?: onDismiss) { Text(cancel.label) } },
     )
 }
 

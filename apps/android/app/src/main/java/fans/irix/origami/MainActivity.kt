@@ -164,6 +164,7 @@ import uniffi.origami_ffi.origamiRequiresLocalProm
 import uniffi.origami_ffi.OrigamiEngineRow
 import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
+import uniffi.origami_ffi.OrigamiSharesPolicy
 
 /** The machine's CD drive as the core says it can be changed. */
 private data class CdDetails(val key: String, val change: OrigamiCdChange) {
@@ -186,6 +187,7 @@ private data class SettingsPage(
     /** Null where the machine's modules cannot be changed, and with why where they could not be read. */
     val modules: OrigamiModulePane?,
     val modulesProblem: String?,
+    val sharesPolicy: OrigamiSharesPolicy,
 )
 
 /** A start on an engine the person chose, with its own [standIns] in place of the machine's parts. */
@@ -499,6 +501,7 @@ class MainActivity : ComponentActivity() {
     private var forceConfirmation by mutableStateOf<Pair<String, StopFailure>?>(null)
     private var liveForcePendingKey by mutableStateOf<String?>(null)
     private var liveForceConfirmation by mutableStateOf<Pair<String, LiveForceQuitConfirmation>?>(null)
+    private var shutDownSlowKey by mutableStateOf<String?>(null)
     private var stopFailures by mutableStateOf<Map<String, StopFailure>>(emptyMap())
     private var askNotifications by mutableStateOf<String?>(null)
     private var powerNote by mutableStateOf<String?>(null)
@@ -687,6 +690,7 @@ class MainActivity : ComponentActivity() {
                     if (forceConfirmation?.let { (key, failure) -> stopFailures[key] !== failure } == true) {
                         forceConfirmation = null
                     }
+                    shutDownSlowKey = list.firstOrNull { session?.shutDownSlowFor(it.key) == true }?.key
                     displayKeys = displays
                     if (consoleWindowKey == null && selectedKey == navigation.selectedKey &&
                         screenGeneration == selectedScreenGeneration && !consolePanelShown && selectedTab != null) {
@@ -1702,7 +1706,8 @@ class MainActivity : ComponentActivity() {
                     runCatching { machine.bootConsole() }.getOrNull(),
                     settings.memoryChoices, rows,
                     core.engines().firstOrNull { it.id == view.engine }?.name ?: view.engine,
-                    engines.getOrDefault(emptyList()), problem(engines), modulePane.getOrNull(), problem(modulePane))
+                    engines.getOrDefault(emptyList()), problem(engines), modulePane.getOrNull(), problem(modulePane),
+                    machine.sharesPolicy())
             }
             runOnUiThread {
                 if (!isDestroyed && settingsKey == key) {
@@ -2365,6 +2370,9 @@ class MainActivity : ComponentActivity() {
                     onReset = if (commandEnabled("machine.reset", machineView.state)) {
                         { sendSessionAction(active.key, SessionService.ACTION_RESET) }
                     } else null,
+                    onShutDown = if (machineView.canShutDown && machineView.state == OrigamiMachineState.RUNNING) {
+                        { dispatchSessionAction(active.key, SessionService.ACTION_SHUT_DOWN) }
+                    } else null,
                     onForceQuit = if (commandEnabled("machine.force-quit", machineView.state)) {
                         { requestLiveForceQuit(active.key) }
                     } else null,
@@ -2576,6 +2584,7 @@ class MainActivity : ComponentActivity() {
                             touchMode = touchOverride(page.key), onTouchMode = { setTouchOverride(page.key, it) },
                             mouseMode = mouseOverride(page.key), onMouseMode = { setMouseOverride(page.key, it) },
                             onShareFolder = { name -> addSharedFolder(page.key, name) },
+                            sharesPolicy = page.sharesPolicy,
                             localNetworkAvailable = localNetworkGranted,
                             onAllowLocalNetwork = ::allowLocalNetwork,
                             memoryChoices = page.memoryOptions,
@@ -2721,6 +2730,28 @@ class MainActivity : ComponentActivity() {
                 liveForceConfirmation = null
                 session?.forceQuit(key, confirmation)
             })
+        }
+        if (powerKey == null && resetKey == null && forceConfirmation == null && liveForceConfirmation == null) {
+            shutDownSlowKey?.let { key ->
+                val name = machines.firstOrNull { it.key == key }?.name ?: key
+                CoreAlertDialog(
+                    OrigamiAlertKind.ShutDownSlow(name),
+                    onDismiss = {
+                        shutDownSlowKey = null
+                        session?.clearShutDownSlow(key)
+                    },
+                    onCancelButton = {
+                        shutDownSlowKey = null
+                        session?.clearShutDownSlow(key)
+                        dispatchSessionAction(key, SessionService.ACTION_KEEP_WAITING_SHUT_DOWN)
+                    },
+                    onConfirm = {
+                        shutDownSlowKey = null
+                        session?.clearShutDownSlow(key)
+                        dispatchSessionAction(key, SessionService.ACTION_STOP)
+                    },
+                )
+            }
         }
         powerNote?.let { key ->
             AlertDialog(onDismissRequest = { powerNote = null },
@@ -3449,6 +3480,8 @@ class MainActivity : ComponentActivity() {
             "view.shortcuts" -> requestShowKeyboardShortcuts()
             "machine.start" -> if (key != null && key !in sessionOwnedKeys && session?.owns(key) != true)
                 requestStartFromLibrary(key) else return false
+            "machine.shut-down" -> if (key != null && selectedMachineView?.takeIf { it.key == key }?.canShutDown == true)
+                dispatchSessionAction(key, SessionService.ACTION_SHUT_DOWN) else return false
             "machine.stop" -> if (key != null) sendSessionAction(key, SessionService.ACTION_STOP) else return false
             "machine.pause" -> if (key != null) dispatchSessionAction(key, SessionService.ACTION_PAUSE) else return false
             "machine.resume" -> if (key != null) dispatchSessionAction(key, SessionService.ACTION_RESUME) else return false

@@ -119,6 +119,7 @@ internal fun GuestScreen(
     onDiagnostics: (() -> Unit)? = null,
     onPause: (() -> Unit)? = null,
     onReset: (() -> Unit)? = null,
+    onShutDown: (() -> Unit)? = null,
     onForceQuit: (() -> Unit)? = null,
     forceQuitLabel: String? = null,
     compactLayout: Boolean? = null,
@@ -292,6 +293,7 @@ internal fun GuestScreen(
               if (onPause != null) MenuItem(origamiUiString(OrigamiUiString.PAUSE), R.drawable.ic_pause) { onPause(); moreOpen = false }
               else if (onResume != null) MenuItem(origamiUiString(OrigamiUiString.RESUME), R.drawable.ic_play_arrow) { onResume(); moreOpen = false }
               if (onReset != null) MenuItem(origamiUiString(OrigamiUiString.RESET), R.drawable.ic_restart_alt) { onReset(); moreOpen = false }
+              if (onShutDown != null) MenuItem(origamiUiString(OrigamiUiString.POWER_OFF), R.drawable.ic_power_settings_new) { onPower(); moreOpen = false }
               if (onForceQuit != null && forceQuitLabel != null) MenuItem(forceQuitLabel, R.drawable.ic_warning) { onForceQuit(); moreOpen = false }
               HorizontalDivider()
           }
@@ -371,8 +373,11 @@ internal fun GuestScreen(
                         "guest-toolbar-screenshot", onScreenshot)
                     ToolbarIcon(origamiUiString(OrigamiUiString.FULL_SCREEN), R.drawable.ic_fullscreen, "guest-toolbar-fullscreen",
                         { onFullScreenChange(true) })
-                    // As on the desktop toolbars, Power off acts at once and the rest of the power commands sit in a menu.
-                    ToolbarIcon(origamiUiString(OrigamiUiString.POWER_OFF), R.drawable.ic_power_settings_new, "guest-toolbar-power", onPower)
+                    // As on the desktop toolbars, Shut down or Power off acts at once and the rest sit in the menu.
+                    ToolbarIcon(
+                        origamiUiString(if (onShutDown != null) OrigamiUiString.SHUT_DOWN else OrigamiUiString.POWER_OFF),
+                        R.drawable.ic_power_settings_new, "guest-toolbar-power", onShutDown ?: onPower,
+                    )
                     GuestMoreAnchor(moreOpen = moreOpen, saving = saving, onOpen = { moreOpen = true },
                         onDismiss = { moreOpen = false }, menuContent = { moreMenuItems() })
                 },
@@ -403,7 +408,7 @@ internal fun GuestScreen(
                     add(CustomAccessibilityAction(consoleToggleLabel ?: origamiUiString(OrigamiUiString.SHOW_CONSOLE)) { onConsole(); true })
                 }
                 add(CustomAccessibilityAction(origamiGuestLabel(if (keyboardVisible) OrigamiGuestLabel.HIDE_KEYBOARD else OrigamiGuestLabel.SHOW_KEYBOARD)) { onKeyboard(); true })
-                add(CustomAccessibilityAction(origamiUiString(OrigamiUiString.POWER_OFF)) { onPower(); true })
+                add(CustomAccessibilityAction(origamiUiString(if (onShutDown != null) OrigamiUiString.SHUT_DOWN else OrigamiUiString.POWER_OFF)) { (onShutDown ?: onPower)(); true })
                 if (onPause != null) add(CustomAccessibilityAction(origamiUiString(OrigamiUiString.PAUSE)) { onPause(); true })
             }
         }
@@ -581,10 +586,12 @@ internal fun GuestScreen(
                         ToolbarIcon(origamiGuestLabel(OrigamiGuestLabel.EXIT_FULL_SCREEN), R.drawable.ic_fullscreen_exit,
                             "guest-toolbar-fullscreen", { toolbarAction { onFullScreenChange(false) } })
                     }
-                    if (!compact) ToolbarIcon(origamiUiString(OrigamiUiString.POWER_OFF), R.drawable.ic_power_settings_new,
-                        "guest-toolbar-power", { toolbarAction(onPower) })
+                    if (!compact) ToolbarIcon(
+                        origamiUiString(if (onShutDown != null) OrigamiUiString.SHUT_DOWN else OrigamiUiString.POWER_OFF),
+                        R.drawable.ic_power_settings_new, "guest-toolbar-power", { toolbarAction(onShutDown ?: onPower) },
+                    )
                     else GuestPowerMenuAnchor(
-                        label = origamiUiString(OrigamiUiString.POWER_OFF),
+                        label = origamiUiString(if (onShutDown != null) OrigamiUiString.SHUT_DOWN else OrigamiUiString.POWER_OFF),
                         testTag = "guest-toolbar-power",
                         expanded = powerMenuOpen,
                         saving = saving,
@@ -593,6 +600,7 @@ internal fun GuestScreen(
                         onPause = onPause,
                         onResume = onResume,
                         onReset = onReset,
+                        onShutDown = onShutDown,
                         onPowerOff = onPower,
                         onForceQuit = onForceQuit,
                         forceQuitLabel = forceQuitLabel,
@@ -690,6 +698,7 @@ private fun GuestPowerMenuAnchor(
     onPause: (() -> Unit)?,
     onResume: (() -> Unit)?,
     onReset: (() -> Unit)?,
+    onShutDown: (() -> Unit)?,
     onPowerOff: () -> Unit,
     onForceQuit: (() -> Unit)?,
     forceQuitLabel: String?,
@@ -700,6 +709,7 @@ private fun GuestPowerMenuAnchor(
             if (onPause != null) MenuItem(origamiUiString(OrigamiUiString.PAUSE), R.drawable.ic_pause) { onDismiss(); onPause() }
             else if (onResume != null) MenuItem(origamiUiString(OrigamiUiString.RESUME), R.drawable.ic_play_arrow) { onDismiss(); onResume() }
             if (onReset != null) MenuItem(origamiUiString(OrigamiUiString.RESET), R.drawable.ic_restart_alt) { onDismiss(); onReset() }
+            if (onShutDown != null) MenuItem(origamiUiString(OrigamiUiString.SHUT_DOWN), R.drawable.ic_power_settings_new) { onDismiss(); onShutDown() }
             MenuItem(origamiUiString(OrigamiUiString.POWER_OFF), R.drawable.ic_power_settings_new) { onDismiss(); onPowerOff() }
             if (onForceQuit != null && forceQuitLabel != null) {
                 HorizontalDivider()

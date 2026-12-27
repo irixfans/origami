@@ -772,6 +772,13 @@ private fun MachineDetail(
                                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                 Text(origamiUiString(OrigamiUiString.RESET))
                             }
+                            if (machineView?.canShutDown == true && machine.state == OrigamiMachineState.RUNNING) {
+                                TextButton(onClick = { onAction(machine.key, SessionService.ACTION_SHUT_DOWN) }) {
+                                    Icon(painterResource(R.drawable.ic_power_settings_new), null, Modifier.size(ButtonDefaults.IconSize))
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text(origamiUiString(OrigamiUiString.SHUT_DOWN))
+                                }
+                            }
                             TextButton(onClick = { onAction(machine.key, SessionService.ACTION_STOP) },
                                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                                 Icon(painterResource(R.drawable.ic_power_settings_new), null, Modifier.size(ButtonDefaults.IconSize))
