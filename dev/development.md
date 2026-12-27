@@ -98,7 +98,7 @@ keeps the library optimised in debug builds.
 
 ### iris
 
-`cargo build --release --features iris` links the iris emulator into the `origami` executable, for the machines the `indy` preset makes. iris is a git dependency of `crates/origami-iris` at an exact commit of `jamesbraid/iris` (the `origami/zero-copy` branch, which carries patches we do not send upstream), and the two `[patch.crates-io]` entries in the workspace `Cargo.toml` repeat iris's own for `winit` and `block`. Move the pin in its own change. Only the runner process (`origami serve`) links iris; the crate's engine half, which front ends use to start a machine, does not. The `iris` test runs the engine contract suite and the core against a real iris machine, and takes a picture from its display socket: `cargo test --features iris --test iris`. `cargo test -p origami-iris` runs the display conformance suite against iris's push host with synthetic boards. `cargo run --release -p origami-iris --example v4_shot -- SOCKET OUT.ppm` is a bare viewer for a running machine.
+`cargo build --release --features iris` links the iris emulator into the `origami` executable, so that it can run iris machines. The app packages are built that way; the command-line archives are not. iris is a git dependency of `crates/origami-iris` at an exact commit of `jamesbraid/iris` (a fork that carries patches we do not send upstream), and the two `[patch.crates-io]` entries in the workspace `Cargo.toml` repeat iris's own for `winit` and `block`. Move the pin in its own change. Only the runner process (`origami serve`) links iris; the crate's engine half, which front ends use to start a machine, does not. The `iris` test runs the engine contract suite and the core against a real iris machine, and takes a picture from its display socket: `cargo test --features iris --test iris`. `cargo test -p origami-iris` runs the display conformance suite against iris's push host with synthetic boards. `cargo run --release -p origami-iris --example v4_shot -- SOCKET OUT.ppm` is a bare viewer for a running machine.
 
 ### Before a QEMU release exists, or for a QEMU change
 
@@ -174,7 +174,7 @@ embeds its Git description through `vergen-gitcl`, and every front end shows it.
 Each platform builds natively with Cargo: Apple Silicon or Intel on macOS 15
 or newer, x86-64 or arm64 Linux, and x86-64 or arm64 Windows with the MSVC
 toolchain.
-Native guest graphics and input remain unqualified on macOS and Windows. The Linux release needs
+The Linux release needs
 the host's PulseAudio and ALSA client libraries, X11 and udev; the QEMU
 release is built on an older glibc so it runs on current distributions. SDL
 uses the host's display and input services.
@@ -457,8 +457,7 @@ On an x86_64 emulator the app's arm64 code runs through a translator
 (`libndk_translation.so`). A `fork` from translated code can leave the child waiting forever,
 before `exec`, on a translator lock another thread held at the fork, so QEMU never starts. A
 test binary that spawned with plain std `Command`, with no `pre_exec`, hung in 15 of 15 runs
-with one busy thread and with four. `posix_spawn` hangs the same way. The measurements are in
-the evidence store under `android-translator-fork-20261212`.
+with one busy thread and with four. `posix_spawn` hangs the same way.
 
 So no code of ours forks on Android. The app's Java runtime forks in native code, and
 `SpawnService` (started by `openAndroidCore`) starts every child: the core in the app and the

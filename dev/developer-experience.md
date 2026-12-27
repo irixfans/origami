@@ -58,8 +58,9 @@ IRIX disk. See [Developing Origami](development.md#live-guest-workflow-tests).
 - I can halt cleanly.
   - Check: `halt -p` in the guest ends the engine, and `info` says the guest
     powered off.
-  - Status: covered from the serial console, `tests/functional`. `origami stop`
-    ends the engine without halting IRIX.
+  - Status: covered from the serial console, `tests/functional` and the
+    workflow tests, which also run `origami stop --halt`. A plain
+    `origami stop` ends the engine without halting IRIX.
 
 ## Disk image builder
 
@@ -104,7 +105,7 @@ MCP, the control plane in [automation.md](../docs/automation.md) and
 
 ## Done
 
-Every story above is covered: its check is a test in this repository, the test
-has passed on the release being shipped, and the user documentation says how to
+The work is done when every story above is covered: its check is a test in this
+repository, the test has passed on the release being shipped, and the user documentation says how to
 do it. Where a check needs an IRIX disk that CI does not have, someone runs it
 before the release.
