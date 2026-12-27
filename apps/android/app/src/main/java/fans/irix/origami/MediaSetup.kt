@@ -91,6 +91,7 @@ import uniffi.origami_ffi.OrigamiIdentityField
 import uniffi.origami_ffi.origamiDiskOptions
 import uniffi.origami_ffi.origamiDiskOptionsForMachine
 import uniffi.origami_ffi.OrigamiPlatform
+import uniffi.origami_ffi.origamiNewMachineNetworkNotice
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiLibraryLabel
@@ -445,6 +446,12 @@ internal fun MediaSetup(
                             }
                             if (memoryChoices.isEmpty()) {
                                 selected?.let { Text(origamiMib(it.memoryDefaultMib), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        }
+                        if (selected != null) {
+                            origamiNewMachineNetworkNotice(OrigamiPlatform.ANDROID)?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (chooser == null) memoryField()

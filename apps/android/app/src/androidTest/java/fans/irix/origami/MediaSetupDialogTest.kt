@@ -185,6 +185,7 @@ class MediaSetupDialogTest {
         compose.onNodeWithText(readyTitle).performScrollTo().assertIsDisplayed()
         val noDisk = options.first { it.choice == OrigamiDiskChoice.NO_DISK }
         compose.onNodeWithText(noDisk.title).performScrollTo().performClick()
+        compose.onNodeWithText("This machine starts with networking off.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("setup-create").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(OrigamiDiskChoice.NO_DISK, created) }
     }

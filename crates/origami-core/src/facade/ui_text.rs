@@ -605,6 +605,12 @@ pub fn machine_id_caption(next: u32) -> String {
     format!("Sets the machine's serial number, host ID and Ethernet address. {next} is the next free ID.")
 }
 
+pub fn new_machine_network_notice(platform: super::Platform) -> Option<&'static str> {
+    super::HostProfile::for_platform(platform)
+        .offline_by_default
+        .then_some("This machine starts with networking off.")
+}
+
 /// The pointer hint over the picture while the mouse is captured.
 pub fn capture_hint(platform: super::Platform) -> String {
     let keys = if platform == super::Platform::Macos {
@@ -655,6 +661,18 @@ pub fn every_text() -> Vec<(String, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_machine_network_notice_matches_the_host_default() {
+        use super::super::Platform;
+        assert_eq!(
+            new_machine_network_notice(Platform::Android),
+            Some("This machine starts with networking off.")
+        );
+        for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
+            assert_eq!(new_machine_network_notice(platform), None);
+        }
+    }
 
     #[test]
     fn the_version_line_is_the_same_for_a_tag_and_a_number() {
