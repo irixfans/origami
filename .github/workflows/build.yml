@@ -497,11 +497,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # A download that hangs would otherwise use up this job's hours.
       - uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           pattern: origami-*macos-*
           path: thin
       - uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           name: xtask-macos-x86_64
           path: xtask-bin
