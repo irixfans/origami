@@ -466,7 +466,8 @@ no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network.
 
 Shut Linux down from its console before you stop the machine. On the Altix
-330 with the ready-made Debian disk, sign in as root and run `halt -p`.
+330 with the ready-made Debian disk, sign in as root and run `halt -p`. Wait
+for “Power down” before stopping the machine.
 
 ## Install IRIX
 

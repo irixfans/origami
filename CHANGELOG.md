@@ -8,20 +8,22 @@ Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
 rename or clone a machine from the apps.
 
 Breaking:
-- O2: machines no longer use `timer-cpu-time`. Migration: if you saved
-  `timer-cpu-time` in a machine's settings with the CLI, run
-  `origami config upgrade` before starting.
+- O2: if you changed the `timer-cpu-time` setting yourself from the command
+  line, run `origami config upgrade` before starting that machine. Everyone else
+  needs to do nothing.
 
 Features:
-- Altix 330 and 350: new Itanium machines that run Linux, in all four apps.
-  Origami downloads their firmware; choose the ready-made Debian 7 disk (sign
+- Altix 330 and 350: new Itanium machines with one processor that run Linux, in
+  all four apps. Origami downloads their firmware; choose the ready-made Debian 7 disk (sign
   in as `root`, no password), your own image, or (on desktop) No disk to start
   at the EFI shell. The 330 has no network, and on Android the 350 also runs
   offline. Both have Power off only, so shut Linux down from the console first.
-- New Machine: a searchable list of all machines, with engine and model under
-  Advanced. Ready-made disks show the space they need and how to sign in.
+- New Machine: a searchable list of all machines, with the engine under
+  Advanced. Ready-made disks show the space they need. The Altix Linux disk
+  also shows how to sign in.
 - Android: create more kinds of machine from a ready-made disk or your own
-  image, choose the engine, and add port forwards.
+  image, choose the engine, and add port forwards. New machines start offline.
+  Networking is supported by iris and by Octane and Octane2 on QEMU.
 - Linux app: Eject CD works from the menu.
 - Screens: a machine with several screens, such as an Onyx2 with two graphics
   pipes, shows them all. Choose one from the Monitors menu to open it in its own
@@ -30,7 +32,7 @@ Features:
   `origami rename`. A clone gets its own disks, machine ID and Ethernet address.
 - Memory: Linux, macOS and Windows now warn when free memory is low and ask
   before starting a machine.
-- Saving: Force quit can end a disk save that does not finish.
+- Saving: If saving a disk gets stuck, Force quit now ends it.
 - Shared folders: Linux machines get Linux mount commands instead of IRIX ones.
 - Developer tools: `origami presets`, `create` and `drive attach` accept
   `--qemu`, and `guest boot` and `debug status` work with Itanium machines.

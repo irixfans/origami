@@ -214,7 +214,8 @@ disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and on Android the 350 also runs offline. Their button
 is Power off, so shut Linux down from the console first. On the Altix 330
-with the ready-made Debian disk, sign in as root and run `halt -p`.
+with the ready-made Debian disk, sign in as root and run `halt -p`. Wait for
+“Power down”, then press Power off.
 
 ## Start it
 
