@@ -1834,13 +1834,13 @@ def new_machine_return():
                 and a.wait("dialog to close", lambda: not a.req("widget new.dialog").get("mapped"), 30, 0.2)
             )
 
-        if not open_form("return-name"):
+        if not open_form("return-name-"):
             check("Name test setup reaches enabled Create", False)
             return
         focused = a.req("focus new.name").get("ok")
         expanded = a.req("activate new.advanced open").get("ok")
         time.sleep(0.6)
-        typed = key("End") and type_text("-after-advanced")
+        typed = key("End") and type_text("after-advanced")
         if not check("Name keeps focus and Return after Advanced opens", focused and expanded and typed and key("Return") and made("return-name-after-advanced"), a.state()["library"]):
             return
 
