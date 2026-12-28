@@ -814,12 +814,8 @@ impl Machine {
         let drive = file
             .system_drive()
             .filter(|drive| !drive.image.is_empty())
-            .ok_or_else(|| {
-                CoreError::new(
-                    ErrorKind::NotFound,
-                    "The self-test machine has no system disk.",
-                )
-            })?;
+            .ok_or(std::io::ErrorKind::NotFound)
+            .map_err(std::io::Error::from)?;
         let image = origami_machine::resolve(dir, &drive.image);
         super::saved_sign_in::record(
             dir,

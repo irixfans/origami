@@ -593,10 +593,7 @@ impl MachineUi {
                 return;
             }
             let Some(label) = weak.upgrade() else { return };
-            let hint = result
-                .ok()
-                .flatten()
-                .filter(|hint| !hint.trim().is_empty());
+            let hint = result.ok().flatten().filter(|hint| !hint.trim().is_empty());
             label.set_label(hint.as_deref().unwrap_or_default());
             label.set_visible(hint.is_some());
         });

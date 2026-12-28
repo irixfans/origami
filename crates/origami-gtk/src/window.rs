@@ -2447,8 +2447,8 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let e = m.entry.borrow().clone();
     let error = m.error.borrow().clone();
     let card = machine_card(shown, error.as_ref(), &e.name, Platform::Linux);
-    let login_hint = matches!(shown, ShownState::Stopped | ShownState::Exited)
-        .then(ready_login_hint_label);
+    let login_hint =
+        matches!(shown, ShownState::Stopped | ShownState::Exited).then(ready_login_hint_label);
     rebuild_veil(m, shown, card.as_ref());
 
     let page = adw::StatusPage::builder().vexpand(true).build();

@@ -1169,7 +1169,6 @@ impl Core {
                                 }
                             }
                             let request = system_disk_request(&copied, *overlay);
-                            let request = system_disk_request(&copied, *overlay);
                             if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
                                 super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
                             }

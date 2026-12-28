@@ -3432,6 +3432,8 @@ fn saved_ready_login_follows_verified_system_disk_without_the_cache() {
     assert!(f.core.cached_disks().unwrap().is_empty());
     std::fs::remove_file(cache.path().join("disks/index.json")).unwrap();
 
+    let host = std::fs::read_to_string(Path::new(&key).join("host.toml")).unwrap();
+    assert!(!host.contains("ready-login"));
     let reopened = fixture_in(f.root.path()).core.open_machine(&key).unwrap();
     assert_eq!(
         reopened.ready_login_hint().as_deref(),
