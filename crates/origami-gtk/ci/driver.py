@@ -1276,6 +1276,8 @@ def settings():
         shot("new-machine")
         check("New Machine shows a collapsed machine browser", a.req("widget new.all-machines").get("mapped"))
         a.req("activate new.advanced open")
+        # Opening Advanced moves the keyboard to the machine ID 400 ms later, where Return does nothing.
+        time.sleep(1)
         check("Advanced can choose Iris", a.req("activate new.engine Iris").get("ok"))
         a.req("activate new.disk-details open")
         focused = a.wait("the name field", lambda: a.req("focus new.name").get("ok"), 30, 0.5)
