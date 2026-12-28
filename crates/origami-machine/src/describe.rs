@@ -1102,9 +1102,10 @@ impl Description {
         if !problems.is_empty() {
             return Err(problems);
         }
-        let usual = |build: &&Build| {
-            let size = machine.sizes.first();
-            size.is_some_and(|size| (size.nodes, size.smp) == (build.nodes, build.cpus))
+        let usual = |build: &&Build| match vocabulary::get().default_nodes(product) {
+            Some(nodes) => build.nodes == nodes,
+            None => (machine.sizes.first())
+                .is_some_and(|size| (size.nodes, size.smp) == (build.nodes, build.cpus)),
         };
         let found = self.builds.iter().filter(made_of).filter(sized);
         if let Some(build) = found.filter(processor).min_by_key(|build| !usual(build)) {

@@ -36,6 +36,8 @@ pub struct Product {
     /// The flash holds no record of the processor, so another can go in.
     #[serde(default)]
     pub replaceable_processor: bool,
+    /// Nodes a new machine gets instead of the engine's default.
+    pub default_nodes: Option<u32>,
     /// Memory per node a new machine gets instead of the engine's default.
     /// IRIX 6.5 has little left for a user in an Origin 200's smallest fit.
     pub default_memory_mib: Option<u32>,
@@ -678,6 +680,10 @@ impl Vocabulary {
         self.product(product).is_some_and(|p| p.usb_input_only)
     }
 
+    pub fn default_nodes(&self, product: &str) -> Option<u32> {
+        self.product(product)?.default_nodes
+    }
+
     pub fn default_board(&self, product: &str) -> Option<&str> {
         self.product(product)?.default_board.as_deref()
     }
@@ -1226,6 +1232,7 @@ mod tests {
             "altix330",
             "altix350",
             "altix4700",
+            "altix450",
             "altix3000",
             "prism",
             "magnum",

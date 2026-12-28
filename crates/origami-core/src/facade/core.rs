@@ -230,7 +230,7 @@ fn firmware_source(
 pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
     match product {
         "altix330" | "altix350" => Some((1, "snprom")),
-        "altix4700" => Some((2, "snprom-shub2")),
+        "altix4700" | "altix450" => Some((2, "snprom-shub2")),
         _ => None,
     }
 }
@@ -244,6 +244,8 @@ fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: Firmwar
     engine == "qemu"
         && build.target == "ia64"
         && altix_model(&build.product).is_some()
+        // The 450 also comes with more blades; New Machine builds one.
+        && (build.product != "altix450" || build.nodes == 1)
         && (build.product != "altix350" || android_machines::altix350_gui_configuration(build))
         && firmware == FirmwareSource::Downloaded
         && build.firmware.iter().any(|image| {
@@ -2444,11 +2446,11 @@ mod altix_tests {
         }
     }
 
-    /// A QEMU that also has a SHub 2 blade machine.
+    /// A QEMU that also has the SHub 2 blade machines, the 450 in one and four blades.
     fn blade_engine() -> Arc<FakeEngine> {
         Arc::new(FakeEngine::second("qemu", |machines| {
             let template = machines.builds[0].clone();
-            let blades = [("altix4700", 1)];
+            let blades = [("altix4700", 1), ("altix450", 4), ("altix450", 1)];
             for (product, nodes) in blades {
                 let mut machine = machines.machines[0].clone();
                 machine.name = product.into();
@@ -2499,20 +2501,35 @@ mod altix_tests {
     }
 
     #[test]
-    fn a_shub2_altix_refuses_the_shub1_firmware() {
+    fn new_machine_offers_the_altix_450_with_one_blade_only() {
+        let [offer] = &offered("altix450")[..] else {
+            panic!("expected one Altix 450");
+        };
+        assert_eq!(offer.product_label, "Altix 450");
+        assert_eq!((offer.cpus, offer.nodes), (2, 1));
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        let builds = blade_engine().describe().unwrap().builds.clone();
+        let four = builds.iter().find(|build| build.nodes == 4).unwrap();
+        assert!(!managed_altix("qemu", four, FirmwareSource::Downloaded));
+    }
+
+    #[test]
+    fn the_shub2_altix_machines_refuse_the_shub1_firmware() {
         for build in &blade_engine().describe().unwrap().builds {
-            if build.product != "altix4700" {
+            if build.product != "altix4700" && build.product != "altix450" {
                 continue;
             }
             let mut build = build.clone();
-            assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            if build.nodes == 1 {
+                assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            }
             build.firmware[0].kind = "snprom".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
         }
     }
 
     #[test]
-    fn a_listed_linux_disk_reaches_the_altix_4700_and_short_memory_blocks_it() {
+    fn a_listed_linux_disk_reaches_the_blade_altixes_and_short_memory_blocks_them() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("cache");
         let mut config = Config::new(root.path().join("library"));
@@ -2522,7 +2539,7 @@ mod altix_tests {
         let disk = serde_json::json!({
             "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
             "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
-            "machines": ["altix4700"],
+            "machines": ["altix4700", "altix450"],
             "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
         });
         std::fs::create_dir_all(cache.join("disks")).unwrap();
@@ -2533,7 +2550,7 @@ mod altix_tests {
         .unwrap();
         let core = Core::new(config, vec![blade_engine()], None).unwrap();
         let media = core.new_machine_media(false).unwrap();
-        let listed = ["altix4700"];
+        let listed = ["altix4700", "altix450"];
         for product in listed {
             let offer = media
                 .offerings
@@ -2551,7 +2568,7 @@ mod altix_tests {
             low_memory: false,
         });
         for offer in core.catalogue().unwrap() {
-            if offer.product == "altix4700" {
+            if offer.product.starts_with("altix4") {
                 assert_eq!(
                     offer.memory_choices[0].problem.as_deref(),
                     Some("Needs more memory than this device has")

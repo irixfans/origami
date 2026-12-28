@@ -177,6 +177,13 @@ name = "Altix 4700"
 irix = false
 
 [[product]]
+id = "altix450"
+name = "Altix 450"
+irix = false
+# QEMU's own default has four blades.
+default-nodes = 1
+
+[[product]]
 id = "altix3000"
 name = "Altix 3000"
 unlisted = true
