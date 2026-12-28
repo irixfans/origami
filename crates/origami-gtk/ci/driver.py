@@ -1912,6 +1912,65 @@ def cards():
         a.stop()
 
 
+def no_drawing():
+    """A running machine whose picture cannot be drawn says so; one that has sent no picture never does."""
+    create_machine("octane2")
+
+    def run(how, body):
+        a = App({"ORIGAMI_TEST_NO_DRAW": how})
+        try:
+            a.wait("library", lambda: a.state()["library"], 30)
+            a.req("open octane2")
+            a.req("invoke machine.start octane2")
+            a.wait("up", lambda: (a.machine("octane2") or {}).get("state") in ("Starting", "Running"), 120, 0.5)
+            body(a)
+        finally:
+            a.req("invoke machine.force-quit octane2")
+            a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+            a.stop()
+
+    card = lambda a: a.req("widget card.details").get("mapped")
+    state = lambda a: (a.machine("octane2") or {}).get("state")
+
+    def slow(a):
+        early = a.wait("the card", lambda: card(a), 75, 1)
+        m = a.machine("octane2")
+        check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
+
+    def stuck(a):
+        began = time.time()
+        a.wait("a screen", lambda: (a.machine("octane2") or {}).get("stages", [0, 0])[1], 60, 0.2)
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        waited = time.time() - began
+        check("a picture that never reaches the window shows the card", shown and state(a) == "Running", state(a))
+        check("after 30 seconds, not before", 25 <= waited <= 60, waited)
+        for scheme in ("light", "dark"):
+            a.req("scheme " + scheme)
+            time.sleep(1.5)
+            shot("no-drawing-" + scheme)
+        a.req("activate card.details open")
+        time.sleep(1)
+        shot("no-drawing-details")
+        a.req("invoke view.console octane2")
+        check("Show console opens the console", a.wait("console", lambda: state(a) == "Running" and not card(a), 10, 0.5), state(a))
+
+    def gave_up(a):
+        began = time.time()
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        check("giving up shows the card at once", shown and state(a) == "Running" and time.time() - began < 25, [state(a), time.time() - began])
+
+    def late(a):
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        a.req("draw-once octane2")
+        gone = a.wait("the card to go", lambda: not card(a), 10, 0.5)
+        check("one late picture, then nothing, takes the card away", shown and gone, [bool(shown), bool(card(a))])
+
+    run("none", slow)
+    run("drop", late)
+    run("drop", stuck)
+    run("give-up", gave_up)
+
+
 def captures_misc():
     """Pictures for sign-off that need no running machine: dark mode, the main menu, the shortcuts window, the System
     card on a machine whose disk is recognised, the Can't open row, and New machine with Advanced open and an error."""
@@ -3557,7 +3616,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

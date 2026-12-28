@@ -16,10 +16,10 @@ use gtk::{gio, glib};
 use origami_core::facade::console_panel_title;
 use origami_core::facade::{
     classify_drop, details_with_versions, drop_caption, empty_state, in_own_window,
-    library_line_for, machine_card, monitors, row_in_own_window, show_in_label, showing,
-    state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole, CoreError,
-    DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform, RunProblem, ShownState,
-    StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
+    library_line_for, machine_card, monitors, no_drawing_card, row_in_own_window, show_in_label,
+    showing, state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole,
+    CoreError, DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform, RunProblem,
+    ShownState, StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
 };
 use origami_core::Change;
 use origami_engine::Control;
@@ -1278,7 +1278,10 @@ fn give_keyboard(app: &Rc<App>, key: &str) {
         return raise(app, id);
     }
     if let Some(m) = app::by_key(app, key) {
-        if matches!(m.state.get(), State::Running | State::NoPicture) {
+        if matches!(
+            m.state.get(),
+            State::Running | State::NoPicture | State::NotDrawn
+        ) {
             m.take_keyboard();
         }
     }
@@ -1866,7 +1869,10 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     let m = current(app, w);
     let st = m.as_ref().map(|m| m.state.get());
     let up = st.is_some_and(State::is_up);
-    let running = matches!(st, Some(State::Running | State::NoPicture));
+    let running = matches!(
+        st,
+        Some(State::Running | State::NoPicture | State::NotDrawn)
+    );
     let selected = m.is_some() || w.list.selected_row().is_some();
     if m.as_ref().is_some_and(|m| m.busy.get())
         && matches!(
@@ -2038,7 +2044,7 @@ pub fn refresh(app: &Rc<App>) {
     app::sync_workspace(app);
     let machines: Vec<_> = app.machines.borrow().clone();
     for m in machines {
-        if m.hero_state.get() != Some(m.shown()) {
+        if m.hero_state.get() != Some(m.hero_key()) {
             rebuild_hero(&m);
         }
         // Showing the console lets go of the pointer.
@@ -2366,6 +2372,16 @@ fn rebuild_veil(m: &Rc<MachineUi>, shown: ShownState, card: Option<&origami_core
         m.veil.remove(&c);
     }
     m.veil.remove_css_class("scrim");
+    if m.state.get() == State::NotDrawn {
+        let mut card = no_drawing_card(&m.name, Platform::Linux);
+        card.details = Some(m.draw_error.borrow().clone().unwrap_or_else(|| {
+            "No picture reached the window for 30 seconds, and no drawing error was reported."
+                .into()
+        }));
+        m.veil.set_visible(true);
+        veil_card(m, &card);
+        return;
+    }
     let Some(card) = card.filter(|_| matches!(shown, ShownState::NoPicture | ShownState::Paused))
     else {
         m.veil.set_visible(false);
@@ -2382,16 +2398,26 @@ fn rebuild_veil(m: &Rc<MachineUi>, shown: ShownState, card: Option<&origami_core
         m.veil.append(&b);
         return;
     }
+    veil_card(m, card);
+}
+
+fn veil_card(m: &MachineUi, card: &origami_core::facade::Card) {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    body.append(&card_buttons(&card.actions));
+    if let Some(d) = &card.details {
+        body.append(&crate::card::details_row(d));
+    }
     let page = adw::StatusPage::builder()
         .title(&card.title)
         .description(&card.body)
-        .child(&card_buttons(&card.actions))
+        .child(&body)
         .build();
     page.add_css_class("on-dark");
     let plate = gtk::Box::builder()
         .css_classes(["plate"])
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
+        .hexpand(true)
         .build();
     plate.append(&page);
     m.veil.append(&plate);
@@ -2435,7 +2461,7 @@ fn summary_card(icon: &str, value: &str, title: &str) -> adw::Clamp {
 /// Rebuild a machine's page: the card its state has, and what it is made of.
 pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let shown = m.shown();
-    m.hero_state.set(Some(shown));
+    m.hero_state.set(Some(m.hero_key()));
     while let Some(c) = m.hero.first_child() {
         m.hero.remove(&c);
     }

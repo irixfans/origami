@@ -89,6 +89,7 @@ fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
     let run = m.machine.run_serial();
     if reset_for_run(&m.seq_run, run, &m.seq, &m.size) {
         *m.last.borrow_mut() = None;
+        m.drawn();
     }
     let mut pixels = m.pixels.borrow_mut();
     let frame = match m.machine.take_frame(m.head.get() as usize, &mut pixels) {
@@ -99,6 +100,13 @@ fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
             return;
         }
     };
+    #[cfg(feature = "selftest")]
+    if frame.is_some() && test_no_draw(m) {
+        return;
+    }
+    if frame.is_some() && m.undrawn_since.get().is_none() {
+        m.undrawn_since.set(Some(Instant::now()));
+    }
     match frame {
         Some(Frame::Imported(f)) => {
             drop(pixels);
@@ -140,6 +148,39 @@ fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
     }
 }
 
+/// Stand-ins for a computer that cannot draw, which CI has no GPU to be: `drop` loses every
+/// picture, `give-up` also stops trying, `none` is a machine that has sent none yet.
+#[cfg(feature = "selftest")]
+fn test_no_draw(m: &HeadView) -> bool {
+    let Ok(how) = std::env::var("ORIGAMI_TEST_NO_DRAW") else {
+        return false;
+    };
+    if how != "none" && m.undrawn_since.get().is_none() {
+        m.undrawn_since.set(Some(Instant::now()));
+    }
+    if how == "give-up" {
+        give_up(m, "test: drawing gave up");
+    }
+    true
+}
+
+fn give_up(m: &HeadView, why: &str) {
+    m.gave_up.set(true);
+    *m.draw_error.borrow_mut() = Some(why.into());
+}
+
+/// One picture landing outside a frame wake, as a GPU copy does, and then nothing more.
+#[cfg(feature = "selftest")]
+pub fn test_draw_once(m: &crate::machine::MachineUi) {
+    if let Some(hook) = m.hook.take() {
+        m.machine.remove_frame_hook(hook);
+    }
+    let bytes = glib::Bytes::from_owned(vec![0x80; 64 * 64 * 4]);
+    let tex = gdk::MemoryTexture::new(64, 64, gdk::MemoryFormat::B8g8r8x8, &bytes, 64 * 4);
+    m.set_texture(tex.upcast_ref());
+    shown(m, 64, 64, m.seq.get(), m.machine.run_serial());
+}
+
 /// Show `tex` as the picture, before the machine sends another.
 pub fn restore(m: &HeadView, tex: &gtk::gdk::Texture) {
     // The copying path updates changed rows into this buffer, so it holds the whole restored picture.
@@ -160,6 +201,7 @@ pub fn restore(m: &HeadView, tex: &gtk::gdk::Texture) {
 }
 
 fn shown(m: &HeadView, w: u32, h: u32, seq: u64, run: u64) {
+    m.drawn();
     let before = m.size.replace((w, h));
     if before == (0, 0) {
         m.run.set(run);
@@ -200,7 +242,8 @@ fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate, run: u6
         return;
     }
     let Some(live) = &app.dev else { return };
-    if app.gpu_loss.borrow().broken.is_some() {
+    if let Some(why) = &app.gpu_loss.borrow().broken {
+        give_up(m, why);
         return;
     }
     let dev = live.get();
@@ -417,8 +460,10 @@ fn gpu_trouble(app: &Rc<App>, m: &Rc<HeadView>, why: &str) {
     let old = m.scanout.borrow_mut().take();
     // Images left on a device that was already replaced are the same loss.
     let stale = old.is_some_and(|s| !Arc::ptr_eq(s.device(), &live.get()));
+    *m.draw_error.borrow_mut() = Some(why.into());
     let mut loss = app.gpu_loss.borrow_mut();
-    if loss.broken.is_some() {
+    if let Some(broken) = &loss.broken {
+        give_up(m, broken);
         return;
     }
     eprintln!("origami-gtk: the view's GPU failed ({why})");
@@ -439,6 +484,7 @@ fn gpu_trouble(app: &Rc<App>, m: &Rc<HeadView>, why: &str) {
             m.status
                 .set_label(&format!("The GPU cannot show the picture: {why}"));
             m.status.set_visible(true);
+            give_up(m, &why);
             loss.broken = Some(why);
             return;
         }

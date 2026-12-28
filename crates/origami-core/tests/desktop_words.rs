@@ -674,6 +674,8 @@ fn platform(p: Platform) -> String {
         ),
     );
 
+    w.item("no drawing card", no_drawing_card("fuel", p));
+
     w.section("status bar");
     for (follows, captured) in [(false, false), (true, false), (false, true)] {
         w.item(

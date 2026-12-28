@@ -223,25 +223,24 @@ pub fn run(mut cfg: Config) -> glib::ExitCode {
                 }
             });
         }
-        // The one state that needs a clock: no picture after a wait.
+        // The states that need a clock: no picture, or none drawn, after a wait.
         let tick = app.clone();
         glib::timeout_add_local(Duration::from_secs(1), move || {
             let waiting: Vec<_> = tick
                 .machines
                 .borrow()
                 .iter()
-                .filter(|m| m.state.get() == State::Starting)
+                .filter(|m| {
+                    // A late GPU copy clears the card's cause without a wake.
+                    matches!(m.state.get(), State::Starting | State::NotDrawn)
+                        || m.undrawn_since.get().is_some()
+                })
                 .cloned()
                 .collect();
-            for m in waiting {
+            for m in &waiting {
                 m.apply_state();
             }
-            if tick
-                .machines
-                .borrow()
-                .iter()
-                .any(|m| m.state.get() == State::Starting)
-            {
+            if !waiting.is_empty() {
                 window::refresh(&tick);
             }
             glib::ControlFlow::Continue
