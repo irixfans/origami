@@ -791,12 +791,20 @@ func runSelfTest(library: String, out: String) {
     do {
         let nm = NewMachineModel(app: app)
         nm.load()
-        check("new-machine-catalogue-loads", waitFor(30) { !nm.loading && !nm.offerings.isEmpty },
-              ["offerings": nm.offerings.map(\.id), "selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none"])
-        // Named, not recomputed through the core, so a default that never matches the catalogue fails here.
+        let loaded = waitFor(30) { !nm.loading && !nm.offerings.isEmpty }
+        check("new-machine-opens-without-a-machine", loaded && !nm.offerings.indices.contains(nm.selected)
+              && nm.name.isEmpty && !nm.canCreate && nm.machinePickerTitle == Labels.NewMachine.choose,
+              ["offerings": nm.offerings.map(\.id), "selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none",
+               "name": nm.name, "can_create": nm.canCreate, "title": nm.machinePickerTitle])
         let octane2 = nm.offerings.firstIndex { $0.product == "octane2" } ?? 0
-        check("new-machine-selects-the-core-default", nm.selected == octane2,
-              ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none"])
+        nm.name = "typed before choice"
+        nm.choose(octane2)
+        let keptTypedName = nm.selected == octane2 && nm.name == "typed before choice"
+        nm.name = ""
+        nm.choose(octane2)
+        check("new-machine-choice-keeps-a-typed-name-and-fills-an-empty-one",
+              keptTypedName && nm.selected == octane2 && !nm.name.isEmpty,
+              ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none", "name": nm.name])
         // Advanced: the ID is prefilled with the next free one, and a bad one stops Create with the core's sentence.
         let prefilled = waitFor(30) { !nm.idText.isEmpty && nm.identity?.mac.isEmpty == false }
         check("new-machine-advanced-prefills-the-id-and-address", prefilled, ["id": nm.idText, "mac": nm.identity?.mac ?? ""])
@@ -820,7 +828,9 @@ func runSelfTest(library: String, out: String) {
         if fake {
             let offline = NewMachineModel(app: app, readyLookup: { _, _, _, _ in throw URLError(.notConnectedToInternet) })
             offline.load()
-            let failed = waitFor(30) { offline.readyProblem != nil }
+            let offlineLoaded = waitFor(30) { !offline.loading && !offline.offerings.isEmpty }
+            offline.choose(offline.offerings.firstIndex { $0.product == "octane2" } ?? 0)
+            let failed = offlineLoaded && waitFor(30) { offline.readyProblem != nil }
             offline.name = "offline"
             check("new-machine-offline-keeps-the-ready-made-choice", failed && offline.disk == .ready && !offline.canCreate,
                   ["problem": offline.readyProblem ?? "none"])
@@ -855,6 +865,7 @@ func runSelfTest(library: String, out: String) {
                   ["active": app.current?.name ?? "none"])
             // The real sheet flow on the fake engine has no firmware to offer, so it must explain and stay.
             let bare = NewMachineModel(app: app); bare.load(); _ = waitFor(30) { !bare.loading }
+            bare.choose(bare.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             bare.name = "needs-firmware"; bare.disk = .noDisk
             var bareResult: Bool?
             bare.create { ok in bareResult = ok }
@@ -863,6 +874,7 @@ func runSelfTest(library: String, out: String) {
                   ["error": bare.error ?? "none"])
             // The same name again is refused: the error shows and the sheet stays.
             let again = NewMachineModel(app: app); again.load(); _ = waitFor(30) { !again.loading }
+            again.choose(again.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             again.bootProm = library + "/prom.bin"; again.name = "gamma"; again.disk = .noDisk
             var second: Bool?
             again.create { ok in second = ok }
@@ -1082,6 +1094,7 @@ func runSelfTest(library: String, out: String) {
             let nm = NewMachineModel(app: app)
             nm.load()
             _ = waitFor(60) { !nm.loading }
+            nm.choose(nm.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             nm.name = "ui-new-machine"
             nm.disk = .noDisk
             var result: Bool?
@@ -1870,6 +1883,7 @@ func runSelfTest(library: String, out: String) {
         func made(_ name: String, _ setup: (NewMachineModel) -> Void) -> String? {
             let nm = NewMachineModel(app: app)
             nm.load(); _ = waitFor(30) { !nm.loading }
+            nm.choose(nm.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             nm.bootProm = library + "/prom.bin"; nm.name = name
             setup(nm)
             var result: Bool?
@@ -1930,6 +1944,7 @@ func runSelfTest(library: String, out: String) {
     do {
         let nm = NewMachineModel(app: app)
         nm.load(); _ = waitFor(30) { !nm.loading }
+        nm.choose(nm.offerings.firstIndex { $0.runsIrix } ?? 0)
         nm.disk = .noDisk
         let offeredWithoutDisk = nm.offersInstall
         nm.disk = .empty

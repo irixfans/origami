@@ -9,8 +9,8 @@ enum Labels {
     enum NewMachine {
         static let engine = "Engine", model = "Model", name = "Name", disk = "Disk", advanced = "Advanced"
         static var release: String { origamiDiskLabels().release }
-        static let choose = ui(.chooseAMachine), all = ui(.allMachines)
-        static let fields = [choose, all, disk, name, advanced]
+        static let machine = ui(.machine), choose = ui(.chooseAMachine), all = ui(.allMachines)
+        static let fields = [machine, choose, name, disk, advanced]
         static let expertFields = [engine, model]
     }
 }

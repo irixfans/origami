@@ -22,9 +22,11 @@ struct NewMachineSheet: View {
                 Form {
                     Group {
                         machine
-                        disk
                         name
-                        advanced
+                        if model.hasSelection {
+                            disk
+                            advanced
+                        }
                     }
                     .disabled(model.creating)
                     if let p = model.progress { OperationProgress(progress: p) { model.cancelCopy() } }
@@ -61,7 +63,7 @@ struct NewMachineSheet: View {
     }
 
     @ViewBuilder private var machine: some View {
-        Section(Labels.NewMachine.choose) {
+        Section(ui(.machine)) {
             Button { browsing = true } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {

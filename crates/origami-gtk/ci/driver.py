@@ -1081,15 +1081,26 @@ def qmp_inserted(machine_dir):
     return [(b.get("inserted") or {}).get("file", "") for b in qmp(machine_dir, "query-block")["return"]]
 
 
+def choose_new_machine(a, product):
+    """Choose a matching offering through New Machine's existing list."""
+    if not a.req("activate new.all-machines open").get("ok"):
+        return False
+    rows = a.req("rows new.offering").get("rows", [])
+    row = next((row for row in rows if product.lower() in row.get("title", "").lower()), None)
+    return bool(row and a.req("activate " + row["name"]).get("ok"))
+
+
 def new_machine(a, name, disk, picks=(), place=None):
     """New Machine through its real controls; returns once the machine is listed."""
     a.req("invoke machine.new")
     ok = lambda r: r.get("ok")
+    a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+    if not choose_new_machine(a, "Octane2"):
+        raise SystemExit("Octane2 was not available in New Machine")
+    a.wait("disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5)
+    a.req("activate new.disk-details open")
     radio = {"Empty disk": "install", "Your own image": "image", "No disk": "none", "Ready-made disk": "ready"}[disk]
-    a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
-    a.wait("the dialog", lambda: a.req("widget new.disk." + radio).get("found"), 30, 0.5)
-    # A ready-made disk, once offered, is the default; let it arrive so the pick below sticks.
-    a.wait("the ready-made disk", lambda: a.req("widget new.disk.ready").get("mapped"), 20, 0.5)
+    a.wait("the disk choice", lambda: a.req("widget new.disk-row." + radio).get("mapped"), 30, 0.5)
     a.wait("the choice", lambda: ok(a.req("activate new.disk." + radio)), 30, 0.5)
     for path in picks:
         a.req("pick " + path)
@@ -1272,6 +1283,8 @@ def settings():
         check("a memory size the machine does not take is refused", "error" in r, r)
         disks(a)
         a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        check("New Machine chooses Octane2 from the visible list", choose_new_machine(a, "Octane2"))
         time.sleep(2)
         shot("new-machine")
         check("New Machine shows a collapsed machine browser", a.req("widget new.all-machines").get("mapped"))
@@ -1637,6 +1650,8 @@ def install():
         check("the assistant says the machine stopped and holds Continue", banner and widget("install.continue").get("sensitive") is False, [banner, widget("install.continue")])
         # New Machine offers the install only with an empty disk.
         a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        check("New Machine selects an IRIX machine before showing its disk", choose_new_machine(a, "Octane2"))
         a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
         shown = a.wait("the install row", lambda: widget("new.disk.install").get("mapped"), 30, 0.5)
         check("New Machine offers Install IRIX from discs for a machine that runs IRIX", shown, widget("new.disk.install"))
@@ -1774,19 +1789,52 @@ def forms():
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
-        a.req("invoke machine.new")
-        a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
-        a.wait("the dialog", lambda: a.req("widget new.disk.install").get("found"), 30, 0.5)
         rows = lambda p: {r["name"]: r for r in a.req("rows " + p).get("rows", [])}
+
+        def choose_octane2():
+            a.req("activate new.all-machines open")
+            candidates = rows("new.offering")
+            candidate = next((r for r in candidates.values() if "Octane2" in r.get("title", "")), None)
+            return candidate and a.req("activate " + candidate["name"]).get("ok")
+
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        initial = a.req("widget new.all-machines")
+        check("New Machine opens with no model, empty name and disabled Create",
+              initial.get("title") == "Choose a machine"
+              and a.req("widget new.name").get("text") == ""
+              and not a.req("widget new.create").get("sensitive")
+              and not a.req("widget new.disk-group").get("mapped")
+              and not a.req("widget new.advanced").get("mapped"), initial)
+        a.req("activate new.name typed-first")
+        check("typing a name before choosing a machine does not enable Create",
+              a.req("widget new.name").get("text") == "typed-first"
+              and not a.req("widget new.create").get("sensitive"), a.req("widget new.create"))
+        selected = choose_octane2()
+        a.req("activate new.disk-details open")
+        disk_ready = a.wait("No disk choice", lambda: a.req("widget new.disk-row.none").get("mapped"), 30, 0.5)
+        a.req("activate new.disk.none")
+        create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
+        check("an explicit machine choice keeps the typed name and enables Create",
+              selected and disk_ready and create_ready and a.req("widget new.name").get("text") == "typed-first",
+              a.req("widget new.name"))
+        a.req("activate new.dialog")
+
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        selected = choose_octane2()
+        a.req("activate new.disk-details open")
+        disk_ready = a.wait("No disk choice", lambda: a.req("widget new.disk-row.none").get("mapped"), 30, 0.5)
+        a.req("activate new.disk.none")
+        create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
+        name = a.req("widget new.name").get("text") or ""
+        check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
         disk = rows("new.disk-row")
         check("the disk choices are rows with the core's captions", disk.get("new.disk-row.install", {}).get("subtitle") == "Start with an empty disk and run the install assistant." and disk.get("new.disk-row.none", {}).get("subtitle") == "Add one later in Settings.", disk)
         check("a ready-made disk, when offered, is first", "new.disk-row.ready" not in disk or list(disk)[0] == "new.disk-row.ready", list(disk))
         time.sleep(3)
         shot("forms-new-machine")
-        r = a.req("activate new.name octane2")
-        a.req("activate new.disk.none")
-        taken = a.wait("Create", lambda: a.req("activate new.create").get("ok"), 20, 0.5)
-        a.req("activate new.name")
+        a.req("focus new.name")
         shot("forms-new-machine-name")
         a.req("activate new.dialog")
         time.sleep(1)
@@ -1839,6 +1887,19 @@ def drops():
         r = a.req("drop library " + img)
         opened = a.wait("New machine", lambda: a.req("widget new.dialog").get("found"), 30, 0.5)
         check("a disk image dropped on the library opens New machine", r.get("ok") and opened, r)
+        chooser = a.req("widget new.all-machines")
+        check("dropping an image still opens with no model and keeps Create disabled",
+              chooser.get("title") == "Choose a machine"
+              and a.req("widget new.name").get("text") == ""
+              and not a.req("widget new.create").get("sensitive")
+              and not a.req("widget new.disk-group").get("mapped"), chooser)
+        a.req("activate new.all-machines open")
+        offers = a.req("rows new.offering").get("rows", [])
+        octane = next((row for row in offers if "Octane2" in row.get("title", "")), None)
+        selected = octane and a.req("activate " + octane["name"]).get("ok")
+        image = a.req("widget new.disk.image")
+        check("choosing a machine after a drop preserves the image and its validation",
+              selected and a.req("widget new.disk-group").get("mapped") and image.get("active"), image)
         a.req("activate new.dialog")
     finally:
         a.stop()
@@ -1961,7 +2022,10 @@ def captures_misc():
         key("Escape")
         time.sleep(1)
         a.req("invoke machine.new")
-        a.wait("the dialog", lambda: a.req("widget new.advanced").get("found"), 30, 0.5)
+        a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        if not choose_new_machine(a, "Octane2"):
+            check("New Machine selects Octane2 before Advanced", False)
+            return
         a.req("activate new.advanced open")
         a.req("activate new.id 0")
         note = a.wait("the error", lambda: (a.req("activate new.id-note").get("text") or "").startswith("Choose a number") or None, 20, 0.5)
@@ -3046,8 +3110,9 @@ def audit_dialogs(a, machine, fit):
     fields = [f for i, f in enumerate(r["fields"]) if i == 0 or f != r["fields"][i - 1]]
     if fit:
         check("no label is cut short in New Machine", not r["ellipsized"], r["ellipsized"])
-    check("New Machine names the selected model on the closed chooser",
-          len(fields) > 1 and fields[1] not in ("", "All machines"), r["fields"])
+    check("New Machine names the unselected machine row and search hint",
+          len(fields) > 1 and fields[1] == "Choose a machine",
+          {"fields": r["fields"], "labels": r["labels"]})
     a.req("activate new.all-machines open")
     def browser_fields():
         fields = a.req("audit new.dialog").get("fields", [])
@@ -3144,7 +3209,8 @@ def docs():
     try:
         # The machine is made the way a user makes it: Ready-made disk in New Machine, downloaded once and cached.
         a.req("invoke machine.new")
-        a.wait("the Octane2 model", lambda: a.req("activate new.model Octane2").get("ok"), 60, 0.5)
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        check("the user picks Octane2 from the machine list", choose_new_machine(a, "Octane2"))
         # A model change reloads the disk list and resets the choice, so let that finish first.
         time.sleep(8)
         a.req("activate new.disk-details open")
@@ -3188,8 +3254,11 @@ def docs():
         time.sleep(1)
         # New Machine: the Engine list open, then iris chosen and a name typed.
         a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        check("the user picks Octane2 before changing its engine", choose_new_machine(a, "Octane2"))
+        a.req("activate new.advanced open")
         time.sleep(2)
-        key("Return")
+        a.req("activate new.engine")
         time.sleep(1)
         doc_shot("linux-engine")
         key("Down")
@@ -3343,12 +3412,17 @@ def supplied_prom():
         with open(prom, "wb") as f:
             f.write(bytes(512 << 10))
         a.req("invoke machine.new")
-        a.wait("the dialog", lambda: a.req("activate new.model Octane2").get("ok"), 60, 0.5)
+        a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        if not choose_new_machine(a, "Octane2"):
+            check("New Machine selects Octane2 before testing its PROM", False)
+            return
+        a.req("activate new.disk-details open")
         a.req("activate new.name indigo")
         a.req("activate new.disk.none")
         create = lambda: a.req("widget new.create").get("sensitive")
         ready = a.wait("Create", create, 30, 0.5)
         check("an Octane2 needs no PROM", ready and not a.req("widget new.prom").get("mapped"))
+        a.req("activate new.advanced open")
         r = a.req("activate new.model IRIS Indigo")
         if not r.get("ok"):
             return skip("an Indigo waits for its PROM", "New machine does not list the Indigo")
