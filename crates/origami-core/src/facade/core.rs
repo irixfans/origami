@@ -242,7 +242,7 @@ pub(super) fn catalogue_firmware(
     build: &origami_machine::Build,
 ) -> Option<FirmwareSource> {
     if (build.target != "ia64" && vocabulary::get().unlisted(&build.product))
-        || (build.product == "altix350" && build.cpus != 1)
+        || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
     {
         return None;
     }
@@ -2218,6 +2218,23 @@ mod altix_tests {
         build.cpus = 1;
         build.id = "altix350.2".parse().unwrap();
         assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+    }
+
+    #[test]
+    fn new_machine_offers_each_altix_with_one_processor_only() {
+        let described = engine().describe().unwrap();
+        let profile = super::super::HostProfile::android();
+        for model in ["altix330", "altix350"] {
+            let mut build = described
+                .builds
+                .iter()
+                .find(|build| build.product == model)
+                .unwrap()
+                .clone();
+            assert!(catalogue_firmware(&profile, "qemu", &build).is_some());
+            build.cpus = 2;
+            assert!(catalogue_firmware(&profile, "qemu", &build).is_none());
+        }
     }
 
     #[test]
