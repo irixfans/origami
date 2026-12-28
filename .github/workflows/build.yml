@@ -87,14 +87,16 @@ jobs:
         if: matrix.part == 'package' || !matrix.part
         # Not every PC has the Visual C++ runtime. iris's prebuilt CHD library links its DLLs, so compile that too.
         run: |
-          if [ "${{ matrix.platform }}" = windows-arm64 ]; then
-            export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static" LIBCHDMAN_FORCE_SOURCE=1
+          if [ "$RUNNER_OS" = Windows ]; then
+            export LIBCHDMAN_FORCE_SOURCE=1
+            export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
           fi
           cargo xtask dist --out dist ${{ matrix.target && format('--platform {0} --target {1}', matrix.platform, matrix.target) || '' }}
-      - name: The Arm64 archive needs no Visual C++ runtime
-        if: matrix.platform == 'windows-arm64' && matrix.part == 'package'
+      - name: The Windows archive needs no Visual C++ runtime
+        if: startsWith(matrix.platform, 'windows') && matrix.part == 'package'
         run: |
-          mkdir crt && /c/Windows/System32/tar.exe -xf dist/origami-cli-*-windows-arm64.zip -C crt
+          mkdir crt && /c/Windows/System32/tar.exe -xf dist/origami-cli-*-windows-*.zip -C crt
           if grep -rliaE '(vcruntime|msvcp|concrt|vcomp)[0-9a-z_]*\.dll' crt; then echo "these need the Visual C++ runtime" >&2; exit 1; fi
       - name: Start the extracted archive
         if: (matrix.part == 'package' || !matrix.part) && !matrix.target
