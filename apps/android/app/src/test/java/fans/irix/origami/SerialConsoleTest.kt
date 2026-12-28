@@ -250,6 +250,16 @@ class SerialConsoleTest {
         assertEquals("", consoleInputAfterSend("ifconfig", true))
     }
 
+    @Test fun composedLettersReachTheMachineAsTheyAreTyped() {
+        assertEquals(0 to "r", consoleInputEdit("", "r", composing = true))
+        assertEquals(0 to "o", consoleInputEdit("r", "ro", composing = true))
+        assertEquals(1 to "", consoleInputEdit("ro", "r", composing = true))
+        assertEquals(0 to "", consoleInputEdit("root", "root", composing = false))
+        assertEquals(1 to "t ", consoleInputEdit("roor", "root ", composing = false))
+        assertNull(consoleInputEdit("", "한", composing = true))
+        assertEquals(2 to "你", consoleInputEdit("ni", "你", composing = false))
+    }
+
     @Test fun retiredMachineWaitsForEveryTerminalLease() {
         val events = mutableListOf<String>()
         val owner = SerialMachineOwner { events += "machine closed" }

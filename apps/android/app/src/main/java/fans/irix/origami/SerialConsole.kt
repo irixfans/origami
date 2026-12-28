@@ -319,6 +319,13 @@ internal fun serialScrollLines(keyCode: Int, shift: Boolean, rows: Int): Int? {
 
 internal fun consoleInputAfterSend(text: String, accepted: Boolean): String = if (accepted) "" else text
 
+/** Backspaces and new text that turn [sent] into [text]; null to wait for a CJK composition to finish. */
+internal fun consoleInputEdit(sent: String, text: String, composing: Boolean): Pair<Int, String>? {
+    if (composing && text.any { it !in ' '..'~' }) return null
+    val kept = sent.commonPrefixWith(text).length
+    return (sent.length - kept) to text.substring(kept)
+}
+
 internal fun serialInputFits(stroke: SerialKeyStroke): Boolean =
     (stroke.key as? OrigamiTerminalKey.Text)?.text?.length?.let { it <= 65536 } ?: true
 
@@ -717,6 +724,8 @@ internal fun SerialConsole(
     }
     var cursor by remember(machine) { mutableStateOf<Pair<Int, Int>?>(null) }
     var input by remember(machine) { mutableStateOf(TextFieldValue()) }
+    // What the machine already has of the word the keyboard is still composing.
+    var sent by remember(machine) { mutableStateOf("") }
     var error by remember(machine) { mutableStateOf<String?>(null) }
     var inputError by remember(machine) { mutableStateOf<String?>(null) }
     var disconnected by remember(machine) { mutableStateOf<String?>(null) }
@@ -866,12 +875,31 @@ internal fun SerialConsole(
         return true
     }
     fun sendText(text: String): Boolean = text.isEmpty() || send(SerialKeyStroke(OrigamiTerminalKey.Text(text)))
+    fun forwardInput(text: String, composing: Boolean): Boolean {
+        val (backspaces, added) = consoleInputEdit(sent, text, composing) ?: return true
+        repeat(backspaces) {
+            if (!send(SerialKeyStroke(OrigamiTerminalKey.Backspace))) return false
+            sent = sent.dropLast(1)
+        }
+        if (!sendText(added)) return false
+        sent = text
+        return true
+    }
+    // A key or paste goes after the composed word, which the keyboard must then forget.
+    fun endComposing(): Boolean {
+        if (inputBlocked || input.composition == null) return true
+        if (!forwardInput(input.text, composing = false)) return false
+        input = TextFieldValue("")
+        sent = ""
+        return true
+    }
     fun copySelection(): Boolean {
         val selected = selection ?: return false
         clipboard.setPrimaryClip(ClipData.newPlainText("", serialSelectionText(selected.rows, selected.start, selected.end)))
         return true
     }
     fun pasteClipboard(): Boolean {
+        if (!endComposing()) return false
         val clip = clipboard.primaryClip ?: return false
         val text = if (clip.itemCount > 0) clip.getItemAt(0).text ?: return false else return false
         val current = resources.writer ?: return false
@@ -1126,13 +1154,19 @@ internal fun SerialConsole(
             BasicTextField(
                 value = input,
                 onValueChange = { next ->
-                    if (inputBlocked || next.composition != null) {
+                    if (inputBlocked) {
                         input = next
                     } else {
-                        val accepted = sendText(next.text)
-                        val remaining = consoleInputAfterSend(next.text, accepted)
-                        input = if (remaining.isEmpty()) TextFieldValue("") else next
-                        inputBlocked = !accepted && remaining.isNotEmpty()
+                        val accepted = forwardInput(next.text, composing = next.composition != null)
+                        if (next.composition != null) {
+                            input = next
+                        } else {
+                            val unsent = next.text.substring(sent.commonPrefixWith(next.text).length)
+                            val remaining = consoleInputAfterSend(unsent, accepted)
+                            input = if (remaining.isEmpty()) TextFieldValue("") else next.copy(text = remaining)
+                            inputBlocked = remaining.isNotEmpty()
+                            sent = ""
+                        }
                     }
                 },
                 modifier = Modifier.offset(x = (-100).dp, y = (-100).dp).size(1.dp).alpha(0.01f).focusRequester(focusRequester).testTag("serial-input")
@@ -1153,11 +1187,11 @@ internal fun SerialConsole(
                             keyEvent.isCtrlPressed,
                             keyEvent.isAltPressed,
                         ) ?: return@onPreviewKeyEvent false
-                        send(stroke)
+                        if (endComposing()) send(stroke)
                         true
                     },
                 textStyle = TextStyle(color = Color.Transparent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.None),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.None),
                 singleLine = true,
             )
             disconnected?.let { message ->
@@ -1191,10 +1225,10 @@ internal fun SerialConsole(
                 .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KeyButton(origamiKeyCap(OrigamiKeyName.ENTER)) { send(SerialKeyStroke(OrigamiTerminalKey.Enter)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.ESC)) { send(SerialKeyStroke(OrigamiTerminalKey.Escape)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.TAB)) { send(SerialKeyStroke(OrigamiTerminalKey.Tab)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.CTRL_C)) { send(SerialKeyStroke(OrigamiTerminalKey.Text("c"), ctrl = true)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.ENTER)) { if (endComposing()) send(SerialKeyStroke(OrigamiTerminalKey.Enter)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.ESC)) { if (endComposing()) send(SerialKeyStroke(OrigamiTerminalKey.Escape)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.TAB)) { if (endComposing()) send(SerialKeyStroke(OrigamiTerminalKey.Tab)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.CTRL_C)) { if (endComposing()) send(SerialKeyStroke(OrigamiTerminalKey.Text("c"), ctrl = true)) }
         }
     }
 }
