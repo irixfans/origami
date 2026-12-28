@@ -1947,10 +1947,7 @@ fn machine_search(
             .title(&offering.label)
             .activatable(true)
             .build();
-        row.set_widget_name(&format!(
-            "new.offering.{}.{}",
-            offering.engine, offering.id
-        ));
+        row.set_widget_name(&format!("new.offering.{}.{}", offering.engine, offering.id));
         row.set_subtitle(&engine_name(&offering.engine));
         list.append(&row);
     }

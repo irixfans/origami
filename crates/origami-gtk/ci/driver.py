@@ -3113,6 +3113,9 @@ def audit_dialogs(a, machine, fit):
     check("New Machine names the unselected machine row and search hint",
           len(fields) > 1 and fields[1] == "Choose a machine",
           {"fields": r["fields"], "labels": r["labels"]})
+    # The other apps compare the fields a chosen machine shows.
+    check("New Machine offers the Octane2", choose_new_machine(a, "Octane2"))
+    a.wait("the disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5)
     a.req("activate new.all-machines open")
     def browser_fields():
         fields = a.req("audit new.dialog").get("fields", [])
