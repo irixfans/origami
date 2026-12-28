@@ -43,8 +43,7 @@ Changed:
 - Command-line downloads: the `origami-cli-*` archives now include iris, so
   they can run Indy, Indigo2 and octane2-iris.
 - Downloads: the downloads include the Itanium emulator, adding about 13 to
-  19 MB to each archive (more for the universal macOS app) and about 40 MB
-  installed on Android.
+  19 MB to each archive (more for the universal macOS app).
 - Memory: a new Origin 3000 or Onyx 3000 starts with 512 MiB per node, and a
   new Origin 3900 with 1 GiB. Existing machines keep theirs.
 
