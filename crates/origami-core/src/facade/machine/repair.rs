@@ -361,7 +361,6 @@ impl Machine {
                         .map(|c| c.as_os_str().to_string_lossy())
                         .collect::<Vec<_>>()
                         .join("/");
-                    file.drive[index].ready_login = None;
                     let mut check_file = file.clone();
                     let mut present = Vec::with_capacity(check_file.drive.len());
                     for disk in &check_file.drive {

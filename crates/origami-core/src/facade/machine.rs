@@ -807,6 +807,34 @@ impl Machine {
         )
     }
 
+    #[cfg(feature = "selftest")]
+    pub fn seed_ready_login_for_selftest(&self) -> CoreResult<()> {
+        let dir = self.inner.dir.path();
+        let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
+        let drive = file
+            .system_drive()
+            .filter(|drive| !drive.image.is_empty())
+            .ok_or_else(|| {
+                CoreError::new(
+                    ErrorKind::NotFound,
+                    "The self-test machine has no system disk.",
+                )
+            })?;
+        let image = origami_machine::resolve(dir, &drive.image);
+        super::saved_sign_in::record(
+            dir,
+            &image,
+            drive.bus,
+            drive.target,
+            &origami_machine::ready::DiskLogin {
+                user: "root".into(),
+                password: origami_machine::ready::LoginPassword::None,
+                screen: Some(origami_machine::ready::LoginScreen::Console),
+            },
+        )?;
+        Ok(())
+    }
+
     pub fn can_shut_down(&self) -> bool {
         if self.inner.live(&self.inner.run.lock().unwrap()) {
             self.inner.can_shut_down.load(Ordering::Acquire)

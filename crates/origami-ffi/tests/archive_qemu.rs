@@ -137,7 +137,6 @@ fn round_trip(format: &str, base_bytes: Vec<u8>) {
         product: None,
         serial: None,
         vendor_specific: None,
-        ready_login: None,
     });
     origami_machine::write_machine(source, &file).unwrap();
     let folder = source

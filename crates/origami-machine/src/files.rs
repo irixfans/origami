@@ -225,12 +225,6 @@ struct HostDrive {
     read_only: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     overlay: bool,
-    #[serde(
-        default,
-        rename = "ready-login",
-        skip_serializing_if = "Option::is_none"
-    )]
-    ready_login: Option<crate::ready::DiskLogin>,
 }
 
 /// The text of both files.
@@ -429,7 +423,6 @@ fn split(file: &MachineFile) -> (Definition, Host) {
                 image: drive.image.clone(),
                 read_only: drive.read_only,
                 overlay: drive.overlay,
-                ready_login: drive.ready_login.clone(),
             })
             .collect(),
         share: file.share.clone(),
@@ -455,22 +448,13 @@ fn join(definition: Definition, mut host: Host) -> Result<MachineFile> {
         .map(|drive| {
             let mine = host.drive.iter().position(|other| other.name == drive.name);
             // Taken, so two drives of one name each find their own.
-            let (image, read_only, overlay, ready_login) = mine.map_or_else(
-                || (String::new(), drive.kind == "cdrom", false, None),
-                |index| {
-                    let backing = host.drive.remove(index);
-                    (
-                        backing.image,
-                        backing.read_only,
-                        backing.overlay,
-                        backing.ready_login,
-                    )
-                },
-            );
+            let backing = mine.map(|index| host.drive.remove(index));
             Drive {
-                read_only,
-                overlay,
-                image,
+                read_only: backing
+                    .as_ref()
+                    .map_or(drive.kind == "cdrom", |backing| backing.read_only),
+                overlay: backing.as_ref().is_some_and(|backing| backing.overlay),
+                image: backing.map_or_else(String::new, |backing| backing.image),
                 name: drive.name,
                 kind: drive.kind,
                 bus: drive.bus,
@@ -479,7 +463,6 @@ fn join(definition: Definition, mut host: Host) -> Result<MachineFile> {
                 product: drive.product,
                 serial: drive.serial,
                 vendor_specific: drive.vendor_specific,
-                ready_login,
             }
         })
         .collect();

@@ -202,7 +202,6 @@ fn fixture(h: &dyn Harness, name: &str, stores: bool) -> Fixture {
         product: None,
         serial: None,
         vendor_specific: None,
-        ready_login: None,
     };
     machine.drives = vec![
         drive("disk", "disk", targets[0], &disk),

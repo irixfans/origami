@@ -663,7 +663,6 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
-            ready_login: None,
         });
         let paths = prepare(dir.path(), &file, true).unwrap();
         assert_eq!(paths.len(), 1);
@@ -700,7 +699,6 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
-            ready_login: None,
         });
         let first = prepare(dir.path(), &file, true).unwrap().remove(0);
         std::fs::write(&first.diff, b"guest writes").unwrap();
@@ -745,7 +743,6 @@ mod tests {
             product: None,
             serial: None,
             vendor_specific: None,
-            ready_login: None,
         });
         assert_eq!(prepare(dir.path(), &file, true).unwrap()[0].diff, old.diff);
         let root = dir.path().join("state/iris-overlays");
@@ -876,7 +873,6 @@ mod tests {
                 product: None,
                 serial: None,
                 vendor_specific: None,
-                ready_login: None,
             });
         }
         file

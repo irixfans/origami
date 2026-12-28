@@ -443,9 +443,6 @@ pub struct Drive {
     pub serial: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor_specific: Option<String>,
-    /// Verified catalogue defaults for this backing image.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ready_login: Option<ready::DiskLogin>,
 }
 
 /// `arg` quoted so a shell reads it back as one word.

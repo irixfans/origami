@@ -346,8 +346,8 @@ pub(super) fn saved_login_hint(
     if !meta.is_file() {
         return None;
     }
-    if let Some(login) = &drive.ready_login {
-        return format_login_hint(login);
+    if let Some(login) = super::saved_sign_in::read(dir, drive, &image) {
+        return format_login_hint(&login);
     }
     #[cfg(unix)]
     {

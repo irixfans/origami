@@ -1228,6 +1228,11 @@ impl OrigamiMachine {
         self.0.ready_login_hint()
     }
 
+    #[cfg(feature = "fake")]
+    pub fn seed_ready_login_for_selftest(&self) -> Res<()> {
+        Ok(self.0.seed_ready_login_for_selftest()?)
+    }
+
     pub fn can_shut_down(&self) -> bool {
         self.0.can_shut_down()
     }

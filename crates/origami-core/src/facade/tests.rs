@@ -3445,7 +3445,7 @@ fn saved_ready_login_follows_verified_system_disk_without_the_cache() {
             .open_machine(clone.to_str().unwrap())
             .unwrap()
             .ready_login_hint(),
-        reopened.ready_login_hint()
+        None
     );
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -3463,9 +3463,23 @@ fn saved_ready_login_follows_verified_system_disk_without_the_cache() {
                 .open_machine(exported.to_str().unwrap())
                 .unwrap()
                 .ready_login_hint(),
-            reopened.ready_login_hint()
+            None
         );
     }
+
+    let system = Path::new(&key).join("drives/a.img");
+    let mut updated = image.clone();
+    *updated.last_mut().unwrap() ^= 1;
+    std::fs::write(&system, updated).unwrap();
+    assert!(reopened.ready_login_hint().is_some());
+
+    let original = system.with_extension("old");
+    std::fs::rename(&system, &original).unwrap();
+    std::fs::write(&system, &image).unwrap();
+    assert_eq!(reopened.ready_login_hint(), None);
+    std::fs::remove_file(&system).unwrap();
+    std::fs::rename(&original, &system).unwrap();
+    assert!(reopened.ready_login_hint().is_some());
 
     let other = f.root.path().join("unrelated.img");
     std::fs::write(&other, &image).unwrap();
