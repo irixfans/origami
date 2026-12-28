@@ -789,11 +789,7 @@ They were tested on a Fuel with IRIX 6.5.30.
    `inetd.conf` are `login`, `shell` and `exec`.
 
    ```sh
-   sed 's/^login/#login/' /etc/inetd.conf > /tmp/inetd.conf
-   cp /tmp/inetd.conf /etc/inetd.conf
-   sed 's/^shell/#shell/' /etc/inetd.conf > /tmp/inetd.conf
-   cp /tmp/inetd.conf /etc/inetd.conf
-   sed 's/^exec/#exec/' /etc/inetd.conf > /tmp/inetd.conf
+   sed -e 's/^login/#login/' -e 's/^shell/#shell/' -e 's/^exec/#exec/' /etc/inetd.conf > /tmp/inetd.conf
    cp /tmp/inetd.conf /etc/inetd.conf
    /etc/killall -HUP inetd
    ```
