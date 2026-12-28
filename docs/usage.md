@@ -466,8 +466,11 @@ no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
-console. In the starts we've seen, Linux kept working. Press Return to get
-the prompt back.
+console. In the starts we've seen, Linux kept working. On Windows, press
+Return to get the prompt back.
+
+On Android an Altix can take about half an hour to reach its login. If the
+console lines hide the prompt, you can still type `root` and press Return.
 
 Shut Linux down from its console before you stop the machine. On the Altix
 330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
