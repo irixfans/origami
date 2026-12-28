@@ -203,7 +203,11 @@ impl Cache {
         })
     }
 
-    fn chooser_index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<IndexRefresh> {
+    fn chooser_index_from_fetch(
+        &self,
+        base: &str,
+        fetched: Result<String>,
+    ) -> Result<IndexRefresh> {
         match fetched {
             Err(error) if index_connection_failed(&error) => self.chooser_cached_index(),
             result => self.index_from_fetch(base, Ok(result?)),
@@ -378,9 +382,9 @@ fn index_missing(error: &crate::Error) -> bool {
 fn index_connection_failed(error: &crate::Error) -> bool {
     use std::io::ErrorKind;
     match error.downcast_ref::<ureq::Error>() {
-        Some(ureq::Error::HostNotFound | ureq::Error::Timeout(_) | ureq::Error::ConnectionFailed) => {
-            true
-        }
+        Some(
+            ureq::Error::HostNotFound | ureq::Error::Timeout(_) | ureq::Error::ConnectionFailed,
+        ) => true,
         Some(ureq::Error::Io(error)) => matches!(
             error.kind(),
             ErrorKind::ConnectionAborted
