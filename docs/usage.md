@@ -465,6 +465,10 @@ serial console, which `run` puts in your terminal. Sign in as `root`; there is
 no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network.
 
+On Windows, the Altix 330 can print bursts of `timer tick` lines on its
+console. In our run Linux kept working. Press Return to get the prompt
+back.
+
 Shut Linux down from its console before you stop the machine. On the Altix
 330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
 for “Power down” before stopping the machine.
