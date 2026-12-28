@@ -434,6 +434,13 @@ public static class Selftest
         var irix = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("disks: the IRIX fixture is found", File.Exists(irix), irix);
         string DiskKey(string n) => core.Machines().FirstOrDefault(m => m.Name == n)?.Key ?? "";
+        async Task PickNewModel(Button all)
+        {
+            Press(all);
+            var model = "new.model." + offers[core.DefaultOffering(offers)].Id;
+            await Until(() => FindOpen<Button>(w, model) != null, 2000);
+            Press(FindOpen<Button>(w, model));
+        }
         async Task<TextBox?> OpenNewWithModel()
         {
             Button? all = null;
@@ -443,14 +450,11 @@ public static class Selftest
                 await Until(() => (all = FindOpen<Button>(w, "new.all")) != null, 2000);
             }
             if (all is null) return null;
-            Press(all);
-            var offering = offers[core.DefaultOffering(offers)];
-            var model = "new.model." + offering.Id;
-            if (FindOpen<AutoSuggestBox>(w, "new.search") is { } search) search.Text = offering.Product;
-            await Until(() => FindOpen<Button>(w, model) != null, 2000);
-            var result = FindOpen<Button>(w, model);
-            if (result is null) return null;
-            Press(result);
+            Check("new machine: no model is selected and Create is disabled",
+                FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+                FindOpen<TextBox>(w, "new.name") is { Text.Length: 0 } &&
+                FindButton(w, "Create") is { IsEnabled: false });
+            await PickNewModel(all);
             await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }
                 && FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000);
             return FindOpen<TextBox>(w, "new.name");
@@ -778,7 +782,7 @@ public static class Selftest
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
-        // Drop: a disk image on the library opens New machine with it chosen; the core names each kind and its caption.
+        // A dropped disk waits for an explicit machine choice.
         var irixDisk = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("drop: the core tells a CD image from a disk image and words what each does",
             uniffi.origami_ffi.OrigamiFfiMethods.OrigamiClassifyDrop(Path.Combine(dir, "one.iso")) == uniffi.origami_ffi.OrigamiDropKind.CdImage
@@ -786,8 +790,20 @@ public static class Selftest
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.CdImage) == "Change CD"
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.DiskImage) == "New machine from this disk");
         _ = w.DropFileAsync(irixDisk, uniffi.origami_ffi.OrigamiDropKind.DiskImage);
-        Check("drop: a disk image dropped on the library opens New machine with it chosen",
-            await Until(() => FindOpen<TextBlock>(w, "disk.file")?.Text.StartsWith("disk-irix-6.5.30.img") == true, 10_000), FindOpen<TextBlock>(w, "disk.file")?.Text ?? "none");
+        await Until(() => FindOpen<Button>(w, "new.all") != null, 10_000);
+        var dropName = FindOpen<TextBox>(w, "new.name");
+        Check("drop: no model is selected and Create is disabled",
+            FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+            dropName is { Text.Length: 0 } && FindButton(w, "Create") is { IsEnabled: false });
+        if (dropName != null && FindOpen<Button>(w, "new.all") is { } dropAll)
+        {
+            dropName.Text = "From my disk";
+            await PickNewModel(dropAll);
+            Check("drop: choosing a machine retains the image and typed name",
+                await Until(() => FindOpen<TextBlock>(w, "disk.file") is { Text: var text } &&
+                    text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
+                    && dropName.Text == "From my disk", dropName.Text);
+        }
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
         if (selected != null) w.SelectForTest(selected);

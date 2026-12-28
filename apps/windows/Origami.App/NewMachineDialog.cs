@@ -72,7 +72,7 @@ public static class NewMachineDialog
         IReadOnlyList<string> engines = Array.Empty<string>();
         var switching = false;
         var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
-        var modelTitle = new TextBlock { Text = Ui.T(OrigamiUiString.AllMachines), VerticalAlignment = VerticalAlignment.Center };
+        var modelTitle = new TextBlock { Text = Ui.T(OrigamiUiString.SearchMachineCatalogue), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var disclosure = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
         var modelRow = new Grid { ColumnSpacing = 8, Children = { modelTitle, disclosure } };
         modelRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -109,7 +109,7 @@ public static class NewMachineDialog
 
         var labels = core.Labels();
         var disk = new DiskList { Spacing = 2 };
-        var diskDetails = new Expander { Header = Ui.T(OrigamiUiString.ChangeSystemDisk), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var diskDetails = new Expander { Visibility = Visibility.Collapsed, Header = Ui.T(OrigamiUiString.ChangeSystemDisk), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var diskSummary = Caption("new.disk.summary");
         var diskSpace = Caption("new.disk.space");
         var diskLoginHint = Caption("new.disk.login-hint");
@@ -204,7 +204,7 @@ public static class NewMachineDialog
         var addressShown = Caption("new.mac");
         var typed = new TextBox { PlaceholderText = "08:00:69:__:__:__", IsEnabled = false };
         var addressError = Note("new.mac.error", "", Ui.ToneBrush(Tone.Critical));
-        var advanced = new Expander { Header = Labels.NewMachine.Advanced, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        var advanced = new Expander { Visibility = Visibility.Collapsed, Header = Labels.NewMachine.Advanced, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Content = new StackPanel { Spacing = 8, Children = { engine, id, idCaption, idError, address, addressShown, typed, addressError } } };
         AutomationProperties.SetAutomationId(id, "new.id");
         AutomationProperties.SetAutomationId(custom, "new.mac.custom");
@@ -227,6 +227,7 @@ public static class NewMachineDialog
         AutomationProperties.SetAutomationId(advanced, "new.advanced");
         diskDetails.Content = new StackPanel { Spacing = 8, Children = { disk, release, sizeRow, picture.Root } };
         var diskHeading = Heading(Ui.T(OrigamiUiString.Disk));
+        diskHeading.Visibility = Visibility.Collapsed;
         AutomationProperties.SetAutomationId(diskHeading, "new.disk.heading");
         var choices = new StackPanel
         {
@@ -362,28 +363,30 @@ public static class NewMachineDialog
         release.SelectionChanged += (_, _) => ShowDiskParts();
         diskDetails.Expanding += (_, _) => { if (!switching && !readyLoaded) SyncReady(); };
 
-        string? suggested = null;
+        var nameEdited = false;
+        var settingSuggestedName = false;
+        name.TextChanging += (_, _) => { if (!settingSuggestedName) nameEdited = true; };
         int nameTurn = 0;
         async void SuggestName(string product)
         {
             var turn = ++nameTurn;
-            var before = name.Text;
-            namePending = before.Length == 0 || before == suggested;
+            namePending = !nameEdited;
             Sync();
             if (!namePending) return;
             try
             {
                 var candidate = await core.SuggestedMachineNameAsync(product.ToLowerInvariant());
-                if (turn != nameTurn || name.Text != before) return;
-                suggested = candidate;
-                name.Text = candidate;
+                if (turn != nameTurn || nameEdited) return;
+                settingSuggestedName = true;
+                try { name.Text = candidate; }
+                finally { settingSuggestedName = false; }
             }
             catch (Exception ex) { if (turn == nameTurn) Show(nameError, core.ProblemOf(ex).Message); }
             finally { if (turn == nameTurn) { namePending = false; Sync(); } }
         }
-        void SelectModel(int index, bool dropped = false)
+        void SelectModel(int index)
         {
-            var useImage = dropped || (image is not null && Chosen() == OrigamiDiskChoice.Image);
+            var useImage = image is not null && (modelIndex < 0 || Chosen() == OrigamiDiskChoice.Image);
             switching = true;
             modelIndex = index;
             var offering = models[index];
@@ -397,7 +400,7 @@ public static class NewMachineDialog
             ++asked;
             readyLoaded = loadingDisks = diskFault = false;
             SetReady(Array.Empty<ReadyDisk>(), null);
-            diskDetails.Visibility = Visibility.Visible;
+            diskHeading.Visibility = diskDetails.Visibility = advanced.Visibility = Visibility.Visible;
             diskDetails.IsExpanded = useImage;
             FillDisks(useImage ? OrigamiDiskChoice.Image : null);
             switching = false;
@@ -456,10 +459,9 @@ public static class NewMachineDialog
             search.Text = e.Character.ToString();
             e.Handled = true;
         };
-        dlg.Opened += (_, _) => { if (image is null) all.Focus(FocusState.Programmatic); };
+        dlg.Opened += (_, _) => all.Focus(FocusState.Programmatic);
         ShowMatches();
         retry.Click += (_, _) => SyncReady();
-        SelectModel(core.DefaultOffering(models), dropped: image is not null);
         if (image is not null) await picture.SetAsync(image);
 
         string? created = null;

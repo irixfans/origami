@@ -318,7 +318,6 @@ class MainActivity : ComponentActivity() {
     private var readyCatalogueGeneration = 0L
     private var setupBrowse by mutableStateOf(false)
     private var setupSearch by mutableStateOf("")
-    private var setupFromBrowse = false
     private var setupNameEdited = false
     private var setupOnline by mutableStateOf(true)
     private var offlineFirmwareKeys = emptySet<String>()
@@ -946,7 +945,7 @@ class MainActivity : ComponentActivity() {
         closeDetail()
         setup = true
         if (importing) return
-        setupBrowse = prefs().getBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, false)
+        setupBrowse = false
         setupMessage = null
         loadSetupOfferings()
     }
@@ -1018,7 +1017,6 @@ class MainActivity : ComponentActivity() {
 
     private fun chooseBrowseOffering(offering: OrigamiOffering) {
         setupBrowse = false
-        setupFromBrowse = true
         selectSetupOffering(offering)
     }
 
@@ -1252,7 +1250,6 @@ class MainActivity : ComponentActivity() {
                         when (val result = status.result) {
                             is MachineImportResult.Created -> {
                                 val wasVisible = setup || transferVisible
-                                if (setupFromBrowse) prefs().edit().putBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, true).apply()
                                 clearSetupDraft()
                                 transferVisible = false
                                 if (wasVisible) navigation.select(result.key)
@@ -1389,7 +1386,6 @@ class MainActivity : ComponentActivity() {
         readyDisks.clear()
         setupBrowse = false
         setupSearch = ""
-        setupFromBrowse = false
         setupNameEdited = false
         setupDiskChoice = OrigamiDiskChoice.IMAGE
         diskChoiceTouched = false
@@ -3469,7 +3465,6 @@ class MainActivity : ComponentActivity() {
         diskUri = savedInstanceState?.getString("setup-disk")?.let(Uri::parse)
         setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
         setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
-        setupFromBrowse = savedInstanceState?.getBoolean("setup-from-browse") ?: false
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
         restoreOfferingKey = savedInstanceState?.getString("setup-offering")
         restoreReadyDisk = savedInstanceState?.getString("setup-ready-disk")
@@ -3759,7 +3754,6 @@ class MainActivity : ComponentActivity() {
         outState.putString("setup-disk", diskUri?.toString())
         outState.putBoolean("setup-browse", setupBrowse)
         outState.putString("setup-search", setupSearch)
-        outState.putBoolean("setup-from-browse", setupFromBrowse)
         outState.putBoolean("setup-name-edited", setupNameEdited)
         outState.putString("setup-offering", selectedOffering?.let { it.engine + ":" + it.id } ?: restoreOfferingKey)
         outState.putString("setup-ready-disk", readyDisks.selectedName ?: restoreReadyDisk)
