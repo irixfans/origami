@@ -1614,6 +1614,24 @@ fn sas_wwn(dir: &Path, identity: Option<&origami_machine::Identity>, drive: &Dri
     0x5080_0690_0000_0000 | bits
 }
 
+/// Only a CHD keeps `--overlay` writes apart without the Unix qcow2 overlays.
+fn refuse_unkept_writes(dir: &Path, drives: &[Drive]) -> Result<()> {
+    for drive in drives.iter().filter(|d| d.overlay && !d.read_only) {
+        let image = resolve(dir, &drive.image);
+        if origami_machine::disk_format(&image) != "chd" {
+            return Err(format!(
+                "drive {} is set to keep its changes apart (--overlay), which Origami can't \
+                 do on Windows for this image, so starting would change {}; detach the \
+                 drive, then attach a copy of the image without --overlay",
+                drive.name,
+                image.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn add_drive(
     args: &mut Vec<String>,
@@ -2343,6 +2361,9 @@ pub fn launch(
     mut interrupt: Option<crate::interrupt::Interrupt>,
 ) -> Result<Launched> {
     origami_machine::peripherals::refuse(file)?;
+    if cfg!(not(unix)) && !options.prom_only {
+        refuse_unkept_writes(dir, &file.drive)?;
+    }
     let state_dir = options.ephemeral_dir.as_deref().unwrap_or(dir);
     let ephemeral = options.ephemeral || options.ephemeral_dir.is_some();
     let cancel_file = start_cancel_file(state_dir);
@@ -4381,6 +4402,30 @@ mod tests {
             drive_option(true),
             "if=none,id=drive0,file=/images/irix.chd,format=chd,readonly=off,overlay=on"
         );
+    }
+
+    #[test]
+    fn an_overlay_that_only_unix_can_keep_apart_is_refused() {
+        let drive = |image: &str, read_only, overlay| Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: image.into(),
+            read_only,
+            overlay,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let refused = |d| refuse_unkept_writes(Path::new("/machine"), &[d]).is_err();
+        for image in ["irix.raw", "irix.qcow2"] {
+            assert!(refused(drive(image, false, true)), "{image}");
+            assert!(!refused(drive(image, true, true)), "{image}");
+            assert!(!refused(drive(image, false, false)), "{image}");
+        }
+        assert!(!refused(drive("irix.chd", false, true)));
     }
 
     #[test]
