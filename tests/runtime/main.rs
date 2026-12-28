@@ -897,3 +897,61 @@ fn a_module_keeps_its_files_when_others_come_and_go() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+#[ignore]
+fn paused_start_with_gdb_holds_at_reset_vector_and_serves_rsp() {
+    use std::io::Read;
+    let machines = machines();
+    let build = origami_machine::preset(&machines, "origin200-1").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let machine = create(root.path(), "gdb-hold", "origin200-1", &build, &[]).unwrap();
+
+    let started = run(
+        root.path(),
+        "run",
+        &machine,
+        &["-d", "--display", "none", "--hold", "--gdb", "0", "--json"],
+    )
+    .unwrap();
+    let run_json: serde_json::Value = serde_json::from_slice(&started.stdout).unwrap();
+    let gdb_port = run_json["gdb_port"].as_u64().unwrap_or(0) as u16;
+    assert!(gdb_port > 0, "run --json missing gdb_port: {run_json}");
+
+    let status_out = run(root.path(), "debug status", &machine, &["--json"]).unwrap();
+    let status: serde_json::Value = serde_json::from_slice(&status_out.stdout).unwrap();
+    assert_eq!(status["running"], false, "guest must stay paused: {status}");
+    assert_eq!(status["gdb_port"], gdb_port, "{status}");
+    assert_eq!(status["cpus"][0]["halted"], true, "{status}");
+    assert_eq!(
+        status["cpus"][0]["pc"], "0xffffffffbfc00000",
+        "guest must hold at reset vector before cont: {status}"
+    );
+
+    let mut gdb = std::net::TcpStream::connect_timeout(
+        &format!("127.0.0.1:{gdb_port}").parse().unwrap(),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    gdb.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    gdb.write_all(b"$qSupported#37").unwrap();
+    gdb.flush().unwrap();
+    let mut buf = [0u8; 256];
+    let n = gdb.read(&mut buf).unwrap();
+    let reply = String::from_utf8_lossy(&buf[..n]);
+    assert!(
+        reply.contains('+') || reply.contains('$'),
+        "unexpected GDB RSP reply: {reply:?}"
+    );
+    drop(gdb);
+
+    let regs_out = run(root.path(), "debug regs", &machine, &["--json"]).unwrap();
+    let regs: serde_json::Value = serde_json::from_slice(&regs_out.stdout).unwrap();
+    let pc = regs["groups"]["special"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|r| r["reg"] == "pc"))
+        .and_then(|r| r["value"].as_str());
+    assert_eq!(pc, Some("0xffffffffbfc00000"), "{regs}");
+
+    run(root.path(), "stop", &machine, &[]).unwrap();
+}
