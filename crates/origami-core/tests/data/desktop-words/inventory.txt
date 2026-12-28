@@ -435,7 +435,7 @@
 "Choose a ready-made disk, an image to copy, or no system disk for this Altix."
 "Choose a ready-made disk, an image, or no system disk for this Altix."
 "Create machine"
-"Creating this Itanium machine needs a supported Altix 330 or 350 runtime and managed firmware."
+"Creating this Itanium machine needs a supported Altix runtime and managed firmware."
 "Export machine"
 "Give the machine a name."
 "Invalid destination path."

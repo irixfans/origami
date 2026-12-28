@@ -172,6 +172,11 @@ name = "Altix 350"
 irix = false
 
 [[product]]
+id = "altix4700"
+name = "Altix 4700"
+irix = false
+
+[[product]]
 id = "altix3000"
 name = "Altix 3000"
 unlisted = true

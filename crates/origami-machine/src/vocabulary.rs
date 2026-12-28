@@ -1225,6 +1225,7 @@ mod tests {
         for product in [
             "altix330",
             "altix350",
+            "altix4700",
             "altix3000",
             "prism",
             "magnum",

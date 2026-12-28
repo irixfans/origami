@@ -263,6 +263,7 @@ fn synthetic_image(path: &Path, kind: &str) -> Vec<u8> {
         // An Indigo reads its PROM file at each start, at the exact size.
         "ip20-prom" => 512 * 1024,
         "ip12-prom" => 256 * 1024,
+        "snprom-shub2" => 12 * 1024 * 1024,
         _ => 64 * 1024,
     };
     let mut image = vec![0x10, 0x00, 0xff, 0xff, 0, 0, 0, 0];

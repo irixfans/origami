@@ -800,7 +800,7 @@ mod tests {
             crate::facade::Platform::Linux,
             crate::facade::Platform::Android,
         ] {
-            for product in ["altix330", "altix350"] {
+            for product in ["altix330", "altix350", "altix4700"] {
                 let options = disk_options_for_machine(true, product, false, platform);
                 assert_eq!(
                     options

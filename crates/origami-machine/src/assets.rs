@@ -264,6 +264,19 @@ mod tests {
     }
 
     #[test]
+    fn manifest_lists_the_shub2_snprom_download() {
+        let manifest = manifest().unwrap();
+        let prom = manifest.get("snprom-shub2").unwrap();
+        assert_eq!(prom.path, "prom/shub2snprom-10.54.bin");
+        assert_eq!(prom.size, 12_582_912);
+        assert_eq!(
+            prom.sha256,
+            "3ea833181fda8968a5297043f2260d2fc255983ecca1d418292ee008b5e2c793"
+        );
+        validate_https_url(&format!("{}{}", manifest.base_url, prom.path)).unwrap();
+    }
+
+    #[test]
     fn manifest_lists_snprom_download() {
         let manifest = manifest().unwrap();
         let prom = manifest.get("snprom").unwrap();

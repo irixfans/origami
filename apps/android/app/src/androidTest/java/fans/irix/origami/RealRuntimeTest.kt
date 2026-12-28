@@ -13,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import uniffi.origami_ffi.origamiIsManagedAltix
 import uniffi.origami_ffi.OrigamiCore
 import uniffi.origami_ffi.OrigamiFirmwareSource
 import uniffi.origami_ffi.OrigamiOperationState
@@ -119,8 +120,7 @@ class RealRuntimeTest {
 
     private fun assertSupportedOfferings(core: OrigamiCore) {
         val offerings = core.catalogue()
-        val altixProducts = setOf("altix330", "altix350")
-        val (altix, sgi) = offerings.partition { it.product in altixProducts }
+        val (altix, sgi) = offerings.partition { origamiIsManagedAltix(it.product) }
         assertTrue(
             sgi.map { it.engine to it.product }.toSet()
                 .containsAll(setOf("iris" to "indy", "qemu" to "octane2")),

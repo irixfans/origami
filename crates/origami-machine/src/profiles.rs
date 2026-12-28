@@ -191,6 +191,7 @@ mod tests {
                 "octane2-iris",
                 "altix330",
                 "altix350",
+                "altix4700",
                 "prism"
             ]
         );
