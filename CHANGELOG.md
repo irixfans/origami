@@ -16,8 +16,10 @@ Features:
 - Altix 330 and 350: new Itanium machines with one processor that run Linux, in
   all four apps. Origami downloads their firmware; choose the ready-made Debian 7 disk (sign
   in as `root`, no password), your own image, or (on desktop) No disk to start
-  at the EFI shell. The 330 has no network, and on Android the 350 also runs
-  offline. Both have Power off only, so shut Linux down from the console first.
+  at the EFI shell. The 330 has no network, and the 350 has none on Android.
+  Both have Power off only. For the Altix 330 with the ready-made Debian disk,
+  follow this shutdown sequence. Before you press Power off, type `poweroff` at
+  the console and wait for "Power down".
 - New Machine: a searchable list of all machines, with the engine under
   Advanced. Ready-made disks show the space they need. The Altix Linux disk
   also shows how to sign in.

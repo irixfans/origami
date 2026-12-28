@@ -212,10 +212,10 @@ The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
 with one processor and downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-The 330 has no network, and on Android the 350 also runs offline. Their button
-is Power off, so shut Linux down from the console first. On the Altix 330
-with the ready-made Debian disk, sign in as root and run `poweroff`. Wait for
-“Power down”, then press Power off.
+The 330 has no network, and the 350 has none on Android. Both have Power off
+only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
+sequence. Before you press Power off, type `poweroff` at the console and wait
+for "Power down".
 
 ## Start it
 
