@@ -646,6 +646,9 @@ fn handle(app: &Rc<App>, msg: Msg) {
                 }
             }
             Some(key) => {
+                if ev.kinds.contains(&EventKind::Library) {
+                    rescan(app);
+                }
                 let Some(m) = by_key(app, &key) else { return };
                 if ev.kinds.contains(&EventKind::Console) {
                     m.term.pull(&m.machine);

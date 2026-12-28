@@ -584,6 +584,8 @@ impl MachineUi {
         };
         let request = self.ready_login_hint_request.get().wrapping_add(1);
         self.ready_login_hint_request.set(request);
+        label.set_label("");
+        label.set_visible(false);
         let weak = label.downgrade();
         let machine = self.machine.clone();
         let m = self.clone();

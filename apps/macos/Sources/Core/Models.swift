@@ -1033,9 +1033,9 @@ final class AppModel: ObservableObject {
     func changed(_ keys: Set<String>, library: Bool) {
         if library {
             rescan()
-            let affected = keys.isEmpty
-                ? models.filter { $0.id == selected || windowOf($0.id) != nil }
-                : models.filter { keys.contains($0.id) }
+            let affected = models.filter {
+                keys.contains($0.id) || $0.id == selected || windowOf($0.id) != nil
+            }
             for model in affected { model.refreshReadyLoginHint() }
         }
         for k in keys { models.first { $0.id == k }?.refresh() }
