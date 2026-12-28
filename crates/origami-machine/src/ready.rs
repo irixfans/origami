@@ -35,7 +35,6 @@ pub struct Disk {
 pub struct DiskLogin {
     pub user: String,
     pub password: LoginPassword,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<LoginScreen>,
 }
 

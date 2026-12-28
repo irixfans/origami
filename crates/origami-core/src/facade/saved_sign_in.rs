@@ -32,15 +32,12 @@ enum Backing {
 
 impl Backing {
     fn read(path: &Path) -> Option<Self> {
-        #[cfg(any(target_os = "android", all(target_os = "linux", target_env = "gnu")))]
+        #[cfg(any(target_os = "android", target_os = "linux"))]
         {
             linux_backing(path)
         }
 
-        #[cfg(all(
-            unix,
-            not(any(target_os = "android", all(target_os = "linux", target_env = "gnu")))
-        ))]
+        #[cfg(all(unix, not(any(target_os = "android", target_os = "linux"))))]
         {
             use std::os::unix::fs::MetadataExt;
 
@@ -99,31 +96,20 @@ impl Backing {
     }
 }
 
-#[cfg(any(target_os = "android", all(target_os = "linux", target_env = "gnu")))]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 fn linux_backing(path: &Path) -> Option<Backing> {
-    use std::os::unix::ffi::OsStrExt;
+    use rustix::fs::{statx, AtFlags, FileType, StatxFlags, CWD};
 
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let required = libc::STATX_TYPE | libc::STATX_INO | libc::STATX_BTIME;
-    let mut info = std::mem::MaybeUninit::<libc::statx>::zeroed();
-    // SAFETY: The path and stat buffer remain valid through the system call.
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_statx,
-            libc::AT_FDCWD,
-            path.as_ptr(),
-            libc::AT_SYMLINK_NOFOLLOW,
-            libc::STATX_BASIC_STATS | libc::STATX_BTIME,
-            info.as_mut_ptr(),
-        )
-    };
-    if result != 0 {
-        return None;
-    }
-    // SAFETY: The successful call wrote a statx record into the zeroed buffer.
-    let info = unsafe { info.assume_init() };
-    if info.stx_mask & required != required
-        || u32::from(info.stx_mode) & libc::S_IFMT != libc::S_IFREG
+    let required = StatxFlags::TYPE | StatxFlags::INO | StatxFlags::BTIME;
+    let info = statx(
+        CWD,
+        path,
+        AtFlags::SYMLINK_NOFOLLOW,
+        StatxFlags::BASIC_STATS | StatxFlags::BTIME,
+    )
+    .ok()?;
+    if info.stx_mask & required.bits() != required.bits()
+        || FileType::from_raw_mode(info.stx_mode.into()) != FileType::RegularFile
         || info.stx_ino == 0
         || info.stx_btime.tv_nsec >= 1_000_000_000
     {
