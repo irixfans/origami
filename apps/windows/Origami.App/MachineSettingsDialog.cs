@@ -444,6 +444,13 @@ public static class MachineSettingsDialog
 
         void NetworkPage(MachineSettings s, bool ok, Action<MachineChange> apply)
         {
+            if (!s.HasNetwork)
+            {
+                var none = Text(Ui.T(OrigamiUiString.MachineHasNoNetwork));
+                AutomationProperties.SetAutomationId(none, "settings.network.none");
+                body.Children.Add(none);
+                return;
+            }
             var choices = core.NetworkModes();
             var setup = core.HostBridgedSetup();
             static bool IsHost(string mode) => mode is "tap" or "vmnet";

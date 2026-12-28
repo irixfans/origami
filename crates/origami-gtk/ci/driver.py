@@ -1767,6 +1767,7 @@ def empty():
 def forms():
     """New machine, Settings and the shortcuts window as the redesign lays them out, through the real controls."""
     create_machine("octane2")
+    create_machine("altix", "altix330")
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
@@ -1799,6 +1800,13 @@ def forms():
         a.req("activate prefs.page.startup-firmware")
         time.sleep(1)
         check("Settings says Startup messages on", a.req("rows settings.startup-messages").get("rows", [{}])[0].get("title") == "Startup messages on", a.req("rows settings.startup-messages"))
+        a.req("activate settings.dialog")
+        time.sleep(1)
+        a.req("invoke machine.settings altix")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("activate prefs.page.network")
+        time.sleep(1)
+        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
         a.req("activate settings.dialog")
         time.sleep(1)
     finally:

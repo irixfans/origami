@@ -149,6 +149,7 @@ mirror!(
     UnavailableForSetup,
     NewMachine,
     NewMachineFromThisDisk,
+    MachineHasNoNetwork,
     NoDownloadedDisks,
     Nodes,
     Ok,

@@ -48,7 +48,9 @@ public sealed record MachineSettings(
     string Engine = "",
     IReadOnlyList<MemoryChoice>? MemoryChoices = null,
     /// <summary>Whether the guest OS supports shared folders and the note to show.</summary>
-    SharesPolicy? SharesPolicy = null);
+    SharesPolicy? SharesPolicy = null,
+    /// <summary>Whether the machine has a network card.</summary>
+    bool HasNetwork = true);
 
 /// <summary>What one engine makes of a stopped machine, as the core words it. <c>StandIns</c> are the parts a person has to accept its own in place of,
 /// and <c>Drives</c> the ones to copy so that it sees their changes, with <c>CopyLabel</c> on the button.</summary>

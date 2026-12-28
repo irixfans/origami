@@ -58,6 +58,7 @@ struct Loaded {
     host_gpu: Option<bool>,
     disk_target: Option<origami_core::ScsiAddress>,
     cd_target: Option<origami_core::ScsiAddress>,
+    has_network: bool,
     network: NetworkSetting,
     shares: Vec<origami_core::facade::ShareSetting>,
     shares_policy: origami_core::facade::SharesPolicy,
@@ -82,6 +83,7 @@ fn load(machine: &origami_core::facade::Machine, dir: &std::path::Path) -> Resul
         host_gpu: settings.host_gpu,
         disk_target: settings.disk_target,
         cd_target: settings.cd_target,
+        has_network: settings.has_network,
         network: settings.network,
         shares: settings.shares,
         shares_policy: settings.shares_policy,
@@ -840,6 +842,11 @@ fn build_machine_dialog(
             // Forwards do nothing with the network off.
             fg.set_visible(l.network.mode != origami_core::NetworkMode::None);
             net.add(&fg);
+            let net = if l.has_network {
+                net
+            } else {
+                no_network_page()
+            };
             dialog.add(&net);
             if !notes.is_empty() {
                 dialog.set_visible_page(&net);
@@ -1212,6 +1219,23 @@ fn shares_group(
         g.add(&add);
     }
     page.add(&g);
+}
+
+/// The Network page of a machine with no network card: the sentence and nothing to set.
+fn no_network_page() -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::builder()
+        .title(UiString::Network.text())
+        .icon_name("network-wired-symbolic")
+        .build();
+    let g = adw::PreferencesGroup::new();
+    let text = gtk::Label::builder()
+        .label(UiString::MachineHasNoNetwork.text())
+        .wrap(true)
+        .build();
+    text.set_widget_name("settings.network.none");
+    g.add(&text);
+    page.add(&g);
+    page
 }
 
 /// Mode, the Bridged fields, the Ethernet address and the private subnet.

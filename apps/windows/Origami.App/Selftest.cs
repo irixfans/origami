@@ -1515,6 +1515,10 @@ public static class Selftest
         }
         w.Invoke("machine.stop", true);
         Check("headless: stopping closes the pane", await Until(() => core.Status(blind).State == MachineState.Stopped && w.ConsoleStageForTest == null && w.TerminalForTest(blind) == null, 8000), core.Status(blind).Reason);
+        w.OpenSettingsForTest(null);
+        await GoPage("network");
+        Check("network: a machine with no network has the sentence and nothing to set", await Until(() => FindOpen<TextBlock>(w, "settings.network.none") != null, 3000) && FindOpen<RadioButtons>(w, "settings.network") == null);
+        await CloseDialog(w);
 
         // --- the stopped machine's pane is tinted with its chassis colour, fading toward the bottom ---
         Check("tint: the summary pane is tinted, strongest at the top", await Until(() => w.TintForTest is not null && w.TintTopAlphaForTest == PaneTint.TopAlpha && w.TintBottomAlphaForTest == PaneTint.BottomAlpha, 3000),

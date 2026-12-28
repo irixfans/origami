@@ -143,6 +143,9 @@ pub struct OrigamiMachineSettings {
     /// now; the core always says, so a record built by hand in a test may leave it out.
     #[uniffi(default = [])]
     pub memory_choices: Vec<OrigamiMemoryChoice>,
+    /// Whether the machine has a network card.
+    #[uniffi(default = true)]
+    pub has_network: bool,
 }
 
 impl From<f::MachineSettings> for OrigamiMachineSettings {
@@ -179,6 +182,7 @@ impl From<f::MachineSettings> for OrigamiMachineSettings {
                 .collect(),
             disk_target: s.disk_target.map(Into::into),
             cd_target: s.cd_target.map(Into::into),
+            has_network: s.has_network,
             network: s.network.into(),
             forwards: s
                 .forwards

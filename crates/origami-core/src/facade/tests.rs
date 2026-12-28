@@ -6331,6 +6331,16 @@ fn copying_a_chd_with_a_diff_does_not_silently_leave_changes_behind() {
 }
 
 #[test]
+fn settings_say_whether_the_machine_has_a_network() {
+    let f = fixture();
+    for (name, offering, has) in [("wired", "fake.1", true), ("none", "fakeblind.1", false)] {
+        let key = f.create(name, offering);
+        let machine = f.core.open_machine(&key).unwrap();
+        assert_eq!(machine.settings().unwrap().has_network, has, "{offering}");
+    }
+}
+
+#[test]
 fn new_machine_offers_single_cpu_altix350_only_and_enables_user_network() {
     let root = tempfile::tempdir().unwrap();
     let engine = Arc::new(FakeEngine::second("qemu", |machines| {
