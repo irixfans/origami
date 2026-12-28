@@ -2682,6 +2682,8 @@ fn new_machine_dialog(
         .halign(gtk::Align::End)
         .visible(false)
         .build();
+    bar.set_widget_name("new.progress");
+    stop.set_widget_name("new.stop");
     for w in [
         bar.upcast_ref::<gtk::Widget>(),
         line.upcast_ref(),
