@@ -111,6 +111,7 @@ still), because hinv has no closer one.
 | `octane2` | Octane2 (R12000, R14000; VPro V6, V8, V10, V12) | `#2e354e` |
 | `o2` | O2 (R5000, R10000, R12000; first marks: cube and SiliconGraphics, O2 badge) | `#3d5a6d` |
 | `indy` | Indy (R4000, R4600, R5000) | `#5e7d93` |
+| `indigo-r4000` | IRIS Indigo (R4000) | `#384883` |
 | `indigo2-impact` | Indigo2 IMPACT (R10000, purple) | `#7e6a76` |
 | `tezro-tower` | Tezro (tower) | `#4c629c` |
 | `origin200-tower` | Origin 200 (tower) | `#080e1e` |

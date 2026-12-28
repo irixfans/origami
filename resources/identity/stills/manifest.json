@@ -2,6 +2,7 @@
   "topologies": {},
   "products": {
     "fuel": "fuel",
+    "indigo": "indigo-r4000",
     "indigo2": "indigo2-impact",
     "indy": "indy",
     "o2": "o2",
@@ -42,6 +43,10 @@
     "indy": {
       "name": "Indy (R4000, R4600, R5000)",
       "colour": "#5e7d93"
+    },
+    "indigo-r4000": {
+      "name": "IRIS Indigo (R4000)",
+      "colour": "#384883"
     },
     "indigo2-impact": {
       "name": "Indigo2 IMPACT (R10000, purple)",

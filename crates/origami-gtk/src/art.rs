@@ -71,7 +71,7 @@ macro_rules! stills {
 }
 
 stills!(
-    "fuel" "octane" "octane2" "o2" "indy" "indigo2-impact" "tezro-tower"
+    "fuel" "octane" "octane2" "o2" "indy" "indigo-r4000" "indigo2-impact" "tezro-tower"
     "origin200-tower" "origin2000-deskside" "origin2000-rack" "onyx2-deskside"
     "onyx2-rack" "origin300" "origin350" "onyx350" "origin3000" "origin3200"
     "origin3900" "onyx3000" "onyx4"
