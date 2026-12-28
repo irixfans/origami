@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-28
+
 Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
 rename or clone a machine from the apps.
 
@@ -55,8 +57,7 @@ Fixes:
   Android Export works on a machine that needs an upgrade.
 - Export: exporting a QEMU machine that has been started or force-stopped no
   longer fails on `logs/serial.log` or leftover sockets.
-- Shared disks: two machines sharing one disk image with `--overlay` can both
-  run; starts that would damage another machine's saved changes are refused.
+- Shared disks: on Linux and macOS, two machines sharing one disk image with `--overlay` can both run; starts that would damage another machine's saved changes are refused.
 - CHD disks: copying a compressed disk into a machine brings its `.diff.chd`
   saved changes (Android asks you to fold them in first).
 - Disk formats: `origami drive attach` and the apps refuse a qcow2 or CHD disk
