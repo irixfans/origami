@@ -1,5 +1,7 @@
 package fans.irix.origami
 
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -74,7 +76,17 @@ import kotlin.math.min
 /** Stands in for the system's accessibility state, which a test process shares with every earlier test. */
 internal val LocalAccessibilityEnabled = staticCompositionLocalOf<Boolean?> { null }
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun toggleSoftKeyboard(view: View) {
+    val keyboard = view.context.getSystemService(InputMethodManager::class.java)
+    if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+        keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+    } else {
+        view.requestFocus()
+        keyboard.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun GuestScreen(
     input: GuestInput,
@@ -169,7 +181,7 @@ internal fun GuestScreen(
         input.touchExplorationEnabled = touchExplorationEnabled
     }
     val cpuLoadOverlay = LocalConfiguration.current.screenWidthDp < 600
-    val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val keyboardVisible = WindowInsets.isImeVisible
     val view = androidx.compose.ui.platform.LocalView.current
     var guestBoundsInRoot by remember(view) { mutableStateOf<Rect?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
