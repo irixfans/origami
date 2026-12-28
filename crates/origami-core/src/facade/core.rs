@@ -252,16 +252,6 @@ pub(super) fn catalogue_firmware(
     (build.target != "ia64" || managed_altix(engine, build, firmware)).then_some(firmware)
 }
 
-/// The index, among `(id, product)` pairs, of the model New Machine selects:
-/// the Octane2 by its description id, else any Octane2, else the first.
-pub fn default_offering<'a>(offers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
-    let offers: Vec<_> = offers.into_iter().collect();
-    let at = |f: &dyn Fn(&(&str, &str)) -> bool| offers.iter().position(f);
-    at(&|o| o.0 == "octane2.1")
-        .or_else(|| at(&|o| o.1 == "octane2"))
-        .or(if offers.is_empty() { None } else { Some(0) })
-}
-
 /// One entry of the machine library.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineSummary {
@@ -2452,24 +2442,6 @@ mod altix_tests {
         assert!(error.to_string().contains("managed firmware"));
         assert!(!library.join("altix").exists());
         assert!(!cache.exists());
-    }
-}
-
-#[cfg(test)]
-mod default_offering_tests {
-    use super::default_offering;
-
-    // The shells pass the description's configuration ids and products, as the fixture spells them.
-    #[test]
-    fn prefers_the_octane2_by_its_catalogue_id_then_product_then_the_first() {
-        let fuel = ("fuel.1", "fuel");
-        let o2 = ("o2.1", "o2");
-        let octane2 = ("octane2.1", "octane2");
-        let other = ("octane2.2", "octane2");
-        assert_eq!(default_offering([fuel, o2, octane2]), Some(2));
-        assert_eq!(default_offering([fuel, other]), Some(1));
-        assert_eq!(default_offering([fuel]), Some(0));
-        assert_eq!(default_offering([]), None);
     }
 }
 

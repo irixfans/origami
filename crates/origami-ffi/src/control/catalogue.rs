@@ -307,24 +307,6 @@ pub enum OrigamiSystemDisk {
     },
 }
 
-/// What picking the default model needs of an offering.
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct OrigamiOfferingKey {
-    pub id: String,
-    pub product: String,
-}
-
-/// The index of the model New Machine selects among `offerings`, or none when empty.
-#[uniffi::export]
-pub fn origami_default_offering(offerings: Vec<OrigamiOfferingKey>) -> Option<u32> {
-    f::default_offering(
-        offerings
-            .iter()
-            .map(|o| (o.id.as_str(), o.product.as_str())),
-    )
-    .map(|i| i as u32)
-}
-
 #[cfg(target_os = "android")]
 /// Whether a machine of `engine` needs a PROM image the person supplies.
 #[uniffi::export]
