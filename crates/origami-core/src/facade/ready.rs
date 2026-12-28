@@ -156,6 +156,20 @@ fn failure(error: DownloadError) -> CoreError {
     }
 }
 
+fn missing_disk(name: &str, machine: (&str, &str), index: Option<&[ready::Disk]>) -> CoreError {
+    if index.is_some_and(|disks| {
+        !disks
+            .iter()
+            .any(|disk| disk.name != name && fits(disk, machine))
+    }) {
+        return CoreError::new(
+            ErrorKind::NotFound,
+            "This disk is no longer available. Choose another disk option.",
+        );
+    }
+    failure(DownloadError::Missing)
+}
+
 /// Whether the volumes of `a` and `b` are the same one, where that can be told.
 fn same_volume(a: &std::path::Path, b: &std::path::Path) -> bool {
     #[cfg(unix)]
@@ -284,12 +298,12 @@ pub(crate) fn acquire(
     control: &Control,
 ) -> CoreResult<AcquiredDisk> {
     let cache = ready::Cache::selected(cache_dir).map_err(CoreError::machine)?;
-    let disk = cache
-        .cached_index()
-        .map_err(CoreError::machine)?
-        .into_iter()
-        .find(|d| d.name == name)
-        .ok_or_else(|| failure(DownloadError::Missing))?;
+    let index = cache.cached_index().map_err(CoreError::machine)?;
+    let disk = index
+        .iter()
+        .find(|disk| disk.name == name)
+        .cloned()
+        .ok_or_else(|| missing_disk(name, machine, Some(&index)))?;
     if !fits(&disk, machine) {
         return Err(CoreError::new(
             ErrorKind::Invalid,
@@ -320,7 +334,12 @@ pub(crate) fn acquire(
                     !control.is_cancelled()
                 },
             )
-            .map_err(failure)?;
+            .map_err(|error| match error {
+                DownloadError::Missing => {
+                    missing_disk(name, machine, cache.cached_index().ok().as_deref())
+                }
+                error => failure(error),
+            })?;
     }
     let held = hold(&disk)?;
     let path = cache.cached_path(&disk).ok_or_else(|| {
@@ -916,6 +935,33 @@ mod tests {
             error.message,
             "This disk is no longer available. Choose another disk."
         );
+    }
+
+    #[test]
+    fn missing_disk_only_suggests_other_options_when_no_compatible_release_remains() {
+        let machine = ("octane", "r12000-400mhz-2mb");
+        let missing = disk("ip30", &["octane"]);
+        let mut other_model = disk("ip24", &["indy"]);
+        other_model.name = "irix/indy.chd".into();
+        let mut compatible = missing.clone();
+        compatible.name = "irix/another.chd".into();
+        let only_missing = [missing.clone(), other_model];
+        let with_compatible = [missing.clone(), compatible];
+
+        for index in [Some(&[][..]), Some(&only_missing[..])] {
+            let error = missing_disk(&missing.name, machine, index);
+            assert_eq!(error.kind, ErrorKind::NotFound);
+            assert_eq!(
+                error.message,
+                "This disk is no longer available. Choose another disk option."
+            );
+        }
+        for index in [None, Some(&with_compatible[..])] {
+            assert_eq!(
+                missing_disk(&missing.name, machine, index).message,
+                failure(DownloadError::Missing).message
+            );
+        }
     }
 
     #[test]
