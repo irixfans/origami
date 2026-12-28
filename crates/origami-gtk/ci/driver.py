@@ -1805,6 +1805,73 @@ def forms():
         a.stop()
 
 
+def new_machine_return():
+    """Return submits New Machine from Name, ID and custom address entries."""
+    if mode != "x11":
+        skip("new-machine-return", "needs XTest")
+        return
+    a = App()
+    try:
+        a.state()
+
+        def open_form(name):
+            a.req("invoke machine.new")
+            if not a.wait("dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5):
+                return False
+            if not a.wait("disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5):
+                return False
+            if not a.wait("no disk row", lambda: a.req("widget new.disk.none").get("mapped"), 30, 0.5):
+                return False
+            return (
+                a.req("activate new.disk.none").get("ok")
+                and a.req("activate new.name " + name).get("ok")
+                and a.wait("Create enabled", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
+            )
+
+        def made(name):
+            return bool(
+                a.wait("machine " + name, lambda: name in a.state()["library"], 30, 0.2)
+                and a.wait("dialog to close", lambda: not a.req("widget new.dialog").get("mapped"), 30, 0.2)
+            )
+
+        if not open_form("return-name"):
+            check("Name test setup reaches enabled Create", False)
+            return
+        focused = a.req("focus new.name").get("ok")
+        expanded = a.req("activate new.advanced open").get("ok")
+        time.sleep(0.6)
+        typed = key("End") and type_text("-after-advanced")
+        if not check("Name keeps focus and Return after Advanced opens", focused and expanded and typed and key("Return") and made("return-name-after-advanced"), a.state()["library"]):
+            return
+
+        if not open_form("return-id"):
+            check("ID test setup reaches enabled Create", False)
+            return
+        expanded = a.req("activate new.advanced open").get("ok")
+        shown = a.wait("machine ID", lambda: a.req("widget new.id").get("mapped"), 10, 0.2)
+        enabled = a.wait("Create enabled", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
+        focused = a.req("focus new.id").get("ok")
+        time.sleep(0.6)
+        if not check("machine ID submits with Return", expanded and shown and enabled and focused and key("Return") and made("return-id"), a.state()["library"]):
+            return
+
+        if not open_form("return-address"):
+            check("Address test setup reaches enabled Create", False)
+            return
+        expanded = a.req("activate new.advanced open").get("ok")
+        custom = a.req("activate new.mac-custom Custom").get("ok")
+        shown = a.wait("custom address field", lambda: a.req("widget new.mac-entry").get("mapped"), 10, 0.2)
+        focused = a.req("focus new.mac-entry").get("ok")
+        time.sleep(0.6)
+        typed = type_text("08:00:69:12:34:56")
+        enabled = a.wait("Create enabled", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
+        created = enabled and key("Return") and made("return-address")
+        saved = created and "08:00:69:12:34:56" in machine_files(os.path.join(lib, "return-address")).lower()
+        check("custom address keeps focus and submits with Return", expanded and custom and shown and focused and typed and created and saved, a.state()["library"])
+    finally:
+        a.stop()
+
+
 def drops():
     """A CD image dropped on a machine's page changes its disc; a disk image dropped on the library
     starts New machine with it; anything else is refused."""
@@ -3546,7 +3613,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:
