@@ -63,7 +63,6 @@ impl Link {
         let _ = fs::create_dir_all(&logs);
         let filename = origami_machine::serial::log_name(line);
         let log = logs.join(&filename);
-        #[cfg(unix)]
         if primary {
             let alias = logs.join("serial.log");
             let is_symlink = fs::symlink_metadata(&alias).is_ok_and(|m| m.file_type().is_symlink());
@@ -84,6 +83,7 @@ impl Link {
             } else if is_symlink {
                 let _ = fs::remove_file(&alias);
             }
+            #[cfg(unix)]
             if fs::symlink_metadata(&alias).is_err() {
                 let _ = std::os::unix::fs::symlink(&filename, &alias);
             }
@@ -359,6 +359,22 @@ mod tests {
         link.set_writer(writer);
         link.ensure().unwrap();
         assert!(marker.exists(), "the first connect leaves the marker");
+    }
+
+    #[test]
+    fn a_named_line_does_not_leave_old_output_in_serial_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("serial.log"), b"old iris output\n").unwrap();
+        fs::write(logs.join("serial-mace_a.log"), b"new qemu output\n").unwrap();
+        let _ = Link::new_for_line(dir.path(), "mace_a", true);
+        assert_eq!(
+            fs::read(logs.join("serial-old.log")).unwrap(),
+            b"old iris output\n"
+        );
+        let serial = fs::read(logs.join("serial.log")).unwrap_or_default();
+        assert_ne!(serial, b"old iris output\n");
     }
 
     #[cfg(unix)]
