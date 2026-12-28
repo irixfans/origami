@@ -338,6 +338,7 @@ ui_strings! {
     NotEnoughFreeSpace => "Not enough free space.",
     OpenOneFileAtATime => "Open one file at a time.",
     OrigamiCouldntCheckTheMemoryAvailable => "Origami couldn't check the memory available on this device. Try again.",
+    OrigamiCouldntLoadTheListOfReadyMadeDisks => "Origami couldn't load the list of ready-made disks.",
     OrigamiDoesntHavePermissionToRead => "Origami doesn't have permission to read this file. Open it again from Files.",
     OutboundNetworkingIsUnavailableForThisMachine => "Outbound networking is unavailable for this machine.",
     PowerOffTheMachineToChange => "Power off the machine to change its CD.",

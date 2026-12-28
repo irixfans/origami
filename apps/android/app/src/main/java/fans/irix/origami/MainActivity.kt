@@ -1096,7 +1096,12 @@ class MainActivity : ComponentActivity() {
                         }
                         restoreReadyDisk = null
                     }, onFailure = { failure ->
-                        readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
+                        readyCatalogueError = if (online) {
+                            android.util.Log.w("Origami", "Ready disk catalogue lookup failed", failure)
+                            origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_LOAD_THE_LIST_OF_READY_MADE_DISKS)
+                        } else {
+                            failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
+                        }
                         if (readyCatalogue == null || !online) {
                             readyDisks.clear()
                             if (useReadyDisk) setupDiskChoice = OrigamiDiskChoice.IMAGE

@@ -1447,6 +1447,7 @@
 "Open the main menu"
 "Origami"
 "Origami couldn't check the memory available on this device. Try again."
+"Origami couldn't load the list of ready-made disks."
 "Origami doesn't have permission to read this file. Open it again from Files."
 "Outbound networking is unavailable for this machine."
 "Packages to install, one per line"
