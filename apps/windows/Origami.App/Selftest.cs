@@ -493,21 +493,14 @@ public static class Selftest
         {
             var withHint = DiskKey("Disk empty");
             var withoutHint = core.Machines().First(m => m.Key != withHint).Key;
-            var host = Path.Combine(core.LibraryRoot, "Disk empty", "host.toml");
-            var original = File.ReadAllText(host);
             const string expected = "At the console, sign in as root. There is no password.";
-            try
-            {
-                File.WriteAllText(host, original.Replace("[[drive]]",
-                    "[[drive]]\nready-login = { user = \"root\", password = \"none\", screen = \"console\" }"));
-                w.SelectForTest(withoutHint);
-                w.SelectForTest(withHint);
-                Check("ready disk: machine page shows the sign-in", await Until(() => w.ReadyLoginHintForTest == expected, 4000),
-                    w.ReadyLoginHintForTest ?? "absent");
-                w.SelectForTest(withoutHint);
-                Check("ready disk: another machine has no sign-in", w.ReadyLoginHintForTest is null);
-            }
-            finally { File.WriteAllText(host, original); }
+            core.Open(withHint).SeedReadyLoginForSelftest();
+            w.SelectForTest(withoutHint);
+            w.SelectForTest(withHint);
+            Check("ready disk: machine page shows the sign-in", await Until(() => w.ReadyLoginHintForTest == expected, 4000),
+                w.ReadyLoginHintForTest ?? "absent");
+            w.SelectForTest(withoutHint);
+            Check("ready disk: another machine has no sign-in", w.ReadyLoginHintForTest is null);
         }
         var (copyMade, copyNote, copyBadge) = await NewWithDisk("Disk copy", uniffi.origami_ffi.OrigamiDiskChoice.Image, irix, true);
         var copyDrives = copyMade ? (await core.SettingsAsync(DiskKey("Disk copy"))).Drives : new List<Drive>();
