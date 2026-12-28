@@ -1162,6 +1162,12 @@ fn command(
             let iris = effective_engine == origami_iris::ENGINE;
             let iris_bin = resolve_iris_bin(effective_engine, args.iris.as_deref())?;
             check_iris_ports(args.iris_ports, iris_bin.as_deref())?;
+            if iris && iris_bin.is_none() && args.gdb.is_some() {
+                return Err(
+                    "--gdb is not supported by the built-in iris engine; use --engine qemu or --iris BIN --iris-ports"
+                        .into(),
+                );
+            }
             let wanted = args.engine.map(EngineChoice::as_str);
             let all = engines.all();
             let mut chosen = None;
@@ -1297,15 +1303,31 @@ fn command(
                     return Err(SIGNALLED.into());
                 }
                 chosen.iter_mut().for_each(origami_core::Chosen::keep);
+                let gdb_port = args.gdb.and_then(|_| {
+                    let control_dir = eph_dir.as_deref().unwrap_or(dir);
+                    origami_host::client::status_json(control_dir)
+                        .ok()
+                        .flatten()
+                        .and_then(|st| st["gdb_port"].as_u64())
+                        .map(|p| p as u16)
+                        .or_else(|| origami_host::client::debug_gdb(control_dir).ok())
+                });
                 if json_out {
-                    emit_json(&json!({
+                    let mut out = json!({
                         "running": true,
                         "pid": pid,
                         "dir": dir.display().to_string(),
                         "ephemeral_dir": eph_dir.as_ref().map(|p| p.display().to_string()),
-                    }));
+                    });
+                    if let Some(port) = gdb_port {
+                        out["gdb_port"] = json!(port);
+                    }
+                    emit_json(&out);
                 } else {
                     println!("running: pid {pid}");
+                    if let Some(port) = gdb_port {
+                        println!("gdb: 127.0.0.1:{port}");
+                    }
                     if let Some(eph_dir) = eph_dir {
                         println!("ephemeral: {}", eph_dir.display());
                     }
@@ -1464,6 +1486,12 @@ fn command(
                         args.gdb,
                         args.iris_ports,
                         &args.engine_args,
+                    );
+                }
+                if args.gdb.is_some() {
+                    return Err(
+                        "--gdb is not supported by the built-in iris engine; use --engine qemu or --iris BIN --iris-ports"
+                            .into(),
                     );
                 }
                 let shared = matches!(display, runtime::Display::Shm { .. });

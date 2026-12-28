@@ -201,6 +201,7 @@ settings: MachineSettings {
             target: 4,
         },
     ),
+    has_network: true,
     network: NetworkSetting {
         mode: User,
         endpoint: None,

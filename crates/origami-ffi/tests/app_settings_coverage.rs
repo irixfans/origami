@@ -64,7 +64,7 @@ const APPS: &[App] = &[
         file: "apps/android/app/src/main/java/fans/irix/origami/AndroidSettings.kt",
         spell: camel,
         names: &[],
-        exempt: &[],
+        exempt: &[("has_network", "each network choice says why it is off")],
     },
     App {
         name: "Linux",

@@ -79,6 +79,12 @@ pub trait Importer: Send + Sync {
         false
     }
 
+    /// Version 4: whether the viewer draws `wrap_shm` memory whose pixels are
+    /// red first (XB24). Without it such pictures are copied, and swapped then.
+    fn draws_red_first(&self) -> bool {
+        true
+    }
+
     /// Version 4: the kinds of GPU slot this importer can import now, as
     /// measured on its own device. The viewer offers each in `HELLO`.
     fn gpu_kinds(&self) -> Vec<KindOffer> {

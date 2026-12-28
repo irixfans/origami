@@ -13,6 +13,7 @@ use crate::vk;
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use origami_engine::{Frame, ImportedUpdate};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -64,7 +65,31 @@ pub fn pump(app: &Rc<App>, m: &Rc<MachineUi>) {
     }
 }
 
+/// Reset `seq` and `size` on a change from a known earlier run; an initial
+/// same-run pump (e.g. after `restore`) keeps the restored size.
+fn reset_for_run(
+    seen: &Cell<Option<u64>>,
+    run: u64,
+    seq: &Cell<u64>,
+    size: &Cell<(u32, u32)>,
+) -> bool {
+    let prev = seen.replace(Some(run));
+    if prev == Some(run) {
+        return false;
+    }
+    seq.set(0);
+    if prev.is_some() {
+        size.set((0, 0));
+        return true;
+    }
+    false
+}
+
 fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
+    let run = m.machine.run_serial();
+    if reset_for_run(&m.seq_run, run, &m.seq, &m.size) {
+        *m.last.borrow_mut() = None;
+    }
     let mut pixels = m.pixels.borrow_mut();
     let frame = match m.machine.take_frame(m.head.get() as usize, &mut pixels) {
         Ok(f) => f,
@@ -81,7 +106,7 @@ fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
                 so.mark_dirty(&f.update.runs, f.update.resized);
             }
             *m.last.borrow_mut() = Some(f.clone());
-            present_imported(app, m, &f);
+            present_imported(app, m, &f, run);
         }
         Some(Frame::Rows(u)) => {
             // The copying fallback: rows into a full-frame buffer, then a
@@ -109,7 +134,7 @@ fn pump_view(app: &Rc<App>, m: &Rc<HeadView>) {
                 w * 4,
             );
             m.set_texture(tex.upcast_ref());
-            shown(m, u.width, u.height, u.seq);
+            shown(m, u.width, u.height, u.seq, run);
         }
         None => {}
     }
@@ -125,13 +150,19 @@ pub fn restore(m: &HeadView, tex: &gtk::gdk::Texture) {
         *m.fallback.borrow_mut() = bytes.to_vec();
     }
     m.set_texture(tex);
-    shown(m, tex.width() as u32, tex.height() as u32, m.seq.get());
+    shown(
+        m,
+        tex.width() as u32,
+        tex.height() as u32,
+        m.seq.get(),
+        m.machine.run_serial(),
+    );
 }
 
-fn shown(m: &HeadView, w: u32, h: u32, seq: u64) {
+fn shown(m: &HeadView, w: u32, h: u32, seq: u64, run: u64) {
     let before = m.size.replace((w, h));
     if before == (0, 0) {
-        m.run.set(m.machine.run_serial());
+        m.run.set(run);
         m.picture_appeared();
     }
     if before != (w, h) {
@@ -150,7 +181,24 @@ fn shown(m: &HeadView, w: u32, h: u32, seq: u64) {
     m.status.set_visible(false);
 }
 
-fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate) {
+/// Arm a timer for `run`; a pending older run's timer does not block it.
+fn schedule_retry(pending: &Cell<Option<u64>>, run: u64) -> bool {
+    pending.replace(Some(run)) != Some(run)
+}
+
+/// Claim `run`'s armed timer, or leave state untouched for another run's timer.
+fn fire_retry(pending: &Cell<Option<u64>>, run: u64) -> bool {
+    if pending.get() != Some(run) {
+        return false;
+    }
+    pending.set(None);
+    true
+}
+
+fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate, run: u64) {
+    if run != m.machine.run_serial() {
+        return;
+    }
     let Some(live) = &app.dev else { return };
     if app.gpu_loss.borrow().broken.is_some() {
         return;
@@ -195,14 +243,16 @@ fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate) {
     let Some(p) = pending else {
         // GTK or the compositor holds every image; try again shortly. The
         // picture is in the machine's memory, so nothing is lost by waiting.
-        if !m.retry_pending.replace(true) {
+        if schedule_retry(&m.retry_run, run) {
             m.stats.borrow_mut().retries += 1;
             let (app, m) = (app.clone(), m.clone());
             glib::timeout_add_local_once(Duration::from_millis(4), move || {
-                m.retry_pending.set(false);
+                if !fire_retry(&m.retry_run, run) {
+                    return;
+                }
                 let last = m.last.borrow().clone();
                 if let Some(f) = last {
-                    present_imported(&app, &m, &f);
+                    present_imported(&app, &m, &f, run);
                 }
             });
         }
@@ -216,6 +266,7 @@ fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate) {
         .send(Job {
             pending: p,
             key: m.machine.key().into(),
+            run,
             tx: app.tx.clone(),
         })
         .ok();
@@ -224,6 +275,7 @@ fn present_imported(app: &Rc<App>, m: &Rc<HeadView>, f: &ImportedUpdate) {
 struct Job {
     pending: vk::Pending,
     key: Arc<str>,
+    run: u64,
     tx: async_channel::Sender<Msg>,
 }
 
@@ -236,7 +288,8 @@ fn worker() -> &'static std::sync::mpsc::Sender<Job> {
             .spawn(move || {
                 for mut j in rx {
                     let r = j.pending.wait();
-                    let _ = j.tx.send_blocking(Msg::CopyDone(j.key, j.pending, r));
+                    let _ =
+                        j.tx.send_blocking(Msg::CopyDone(j.key, j.run, j.pending, r));
                 }
             })
             .expect("spawn gpu wait thread");
@@ -244,9 +297,36 @@ fn worker() -> &'static std::sync::mpsc::Sender<Job> {
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CopyDecision {
+    Show,
+    Discard,
+    Fail,
+}
+
+/// `seq` only orders pictures within one run; another run's copy is dropped (and
+/// its slot freed) before any error handling, whatever its `seq`.
+fn select_copy(
+    copy_run: u64,
+    current_run: u64,
+    seq: u64,
+    shown_seq: u64,
+    ok: bool,
+) -> CopyDecision {
+    if copy_run != current_run {
+        CopyDecision::Discard
+    } else if !ok {
+        CopyDecision::Fail
+    } else if seq < shown_seq {
+        CopyDecision::Discard
+    } else {
+        CopyDecision::Show
+    }
+}
+
 /// A queued copy has finished on the GPU: show it, unless a newer picture is
-/// already on screen or the images were replaced meanwhile.
-pub fn copy_done(app: &Rc<App>, m: &MachineUi, p: vk::Pending, r: Result<(), String>) {
+/// already on screen, it belongs to another run or the images were replaced meanwhile.
+pub fn copy_done(app: &Rc<App>, m: &MachineUi, run: u64, p: vk::Pending, r: Result<(), String>) {
     let of = |v: &Rc<HeadView>| {
         v.scanout
             .borrow()
@@ -260,6 +340,12 @@ pub fn copy_done(app: &Rc<App>, m: &MachineUi, p: vk::Pending, r: Result<(), Str
     let Some(so) = guard.as_mut().filter(|s| s.id == p.scanout) else {
         return;
     };
+    if select_copy(run, m.machine.run_serial(), p.seq, m.seq.get(), r.is_ok())
+        == CopyDecision::Discard
+    {
+        so.discard(p.slot);
+        return;
+    }
     if let Err(e) = r {
         // The GPU may still be using the image; wait it out, and make every
         // image take a full copy next time.
@@ -269,17 +355,13 @@ pub fn copy_done(app: &Rc<App>, m: &MachineUi, p: vk::Pending, r: Result<(), Str
         gpu_trouble(app, m, &format!("copy: {e}"));
         return;
     }
-    if p.seq < m.seq.get() {
-        so.discard(p.slot);
-        return;
-    }
     let ready = so.complete(&p);
     let (w, h) = (so.width, so.height);
     drop(guard);
-    show_ready(app, m, ready, w, h, p.seq);
+    show_ready(app, m, ready, w, h, p.seq, run);
 }
 
-fn show_ready(app: &Rc<App>, m: &Rc<HeadView>, r: vk::Ready, w: u32, h: u32, seq: u64) {
+fn show_ready(app: &Rc<App>, m: &Rc<HeadView>, r: vk::Ready, w: u32, h: u32, seq: u64, run: u64) {
     let (free, keep) = (r.free.clone(), r.fd.clone());
     let display = m.picture.display();
     // SAFETY: the fd stays open (`keep`) until GTK drops the texture, and the
@@ -304,7 +386,7 @@ fn show_ready(app: &Rc<App>, m: &Rc<HeadView>, r: vk::Ready, w: u32, h: u32, seq
         Ok(t) => {
             m.set_texture(t.upcast_ref());
             m.shown_slot.set(Some(r.slot));
-            shown(m, w, h, seq);
+            shown(m, w, h, seq, run);
             let mut s = m.stats.borrow_mut();
             s.imported += 1;
             push_capped(&mut s.copy_us, r.gpu_time.as_micros() as u32);
@@ -371,4 +453,76 @@ fn reopen(app: &App) -> Result<Arc<vk::Dev>, String> {
         return Err(format!("{} cannot export dma-bufs", d.describe()));
     }
     Ok(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_run_seq_one_is_admitted_after_old_run_eighty_four() {
+        let seq = Cell::new(0);
+        let size = Cell::new((0, 0));
+        let seq_run = Cell::new(None);
+        reset_for_run(&seq_run, 1, &seq, &size);
+        seq.set(84);
+        size.set((1280, 1024));
+        assert_eq!(
+            select_copy(1, 1, 83, seq.get(), true),
+            CopyDecision::Discard
+        );
+        assert_eq!(select_copy(1, 1, 84, seq.get(), true), CopyDecision::Show);
+
+        // Switching to run 2: fresh seq 1 must be admitted before any state check.
+        reset_for_run(&seq_run, 2, &seq, &size);
+        assert_eq!(select_copy(2, 2, 1, seq.get(), true), CopyDecision::Show);
+        assert_eq!(seq.get(), 0);
+        assert_eq!(size.get(), (0, 0));
+        seq.set(1);
+        size.set((1280, 1024));
+
+        // Late run 1 copies and errors are discarded before error handling.
+        assert_eq!(
+            select_copy(1, 2, 85, seq.get(), true),
+            CopyDecision::Discard
+        );
+        assert_eq!(
+            select_copy(1, 2, 0, seq.get(), false),
+            CopyDecision::Discard
+        );
+        assert_eq!(seq.get(), 1);
+
+        // Same-run error handling and ordering are unchanged.
+        assert_eq!(select_copy(2, 2, 0, seq.get(), false), CopyDecision::Fail);
+        assert_eq!(select_copy(2, 2, 2, seq.get(), true), CopyDecision::Show);
+        seq.set(2);
+        assert_eq!(select_copy(2, 2, 1, seq.get(), true), CopyDecision::Discard);
+
+        // Initial pump after restore (take_frame -> None) keeps restored size.
+        let restored_seq = Cell::new(0);
+        let restored_size = Cell::new((1280, 1024));
+        let restored_run = Cell::new(None);
+        reset_for_run(&restored_run, 3, &restored_seq, &restored_size);
+        assert_eq!(restored_size.get(), (1280, 1024));
+    }
+
+    #[test]
+    fn stale_retry_timer_neither_blocks_nor_clears_new_run_retry() {
+        let retry_run = Cell::new(None);
+        assert!(schedule_retry(&retry_run, 1));
+        // Run 2 finds every image held before run 1's delayed timer fires.
+        assert!(schedule_retry(&retry_run, 2));
+        assert!(!schedule_retry(&retry_run, 2));
+
+        // Run 1's late timer neither clears nor retries run 2's armed state.
+        assert!(!fire_retry(&retry_run, 1));
+        assert_eq!(retry_run.get(), Some(2));
+
+        // Run 2's own timer claims and cleans up its state, allowing a re-arm.
+        assert!(fire_retry(&retry_run, 2));
+        assert_eq!(retry_run.get(), None);
+        assert!(schedule_retry(&retry_run, 2));
+        assert!(!fire_retry(&retry_run, 1));
+        assert_eq!(retry_run.get(), Some(2));
+    }
 }

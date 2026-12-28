@@ -109,6 +109,17 @@ pub(crate) fn connect_nonblocking(
         }
         stream.set_nonblocking(true)?;
     }
+    // std sets this on its own sockets only; without it a closed peer's SIGPIPE kills the CLI.
+    #[cfg(target_os = "macos")]
+    {
+        let on: libc::c_int = 1;
+        let size = std::mem::size_of_val(&on) as libc::socklen_t;
+        let on = (&on as *const libc::c_int).cast();
+        // SAFETY: fd is open and on holds size bytes.
+        if unsafe { libc::setsockopt(fd, libc::SOL_SOCKET, libc::SO_NOSIGPIPE, on, size) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
     let deadline = std::time::Instant::now() + timeout;
     loop {
         // SAFETY: addr is initialized and len covers its pathname and terminator.
@@ -1401,6 +1412,24 @@ fn into_data(r: Reply) -> Result<Value, ClientError> {
 mod tests {
     use super::*;
     use std::net::{Shutdown, TcpListener};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_connected_unix_socket_does_not_raise_sigpipe() {
+        use std::os::fd::AsRawFd;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s");
+        let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let stream = connect_nonblocking(&path, Duration::from_secs(1)).unwrap();
+        let mut on: libc::c_int = 0;
+        let mut size = std::mem::size_of_val(&on) as libc::socklen_t;
+        let fd = stream.as_raw_fd();
+        let out = (&mut on as *mut libc::c_int).cast();
+        // SAFETY: fd is open and out holds size bytes.
+        let got =
+            unsafe { libc::getsockopt(fd, libc::SOL_SOCKET, libc::SO_NOSIGPIPE, out, &mut size) };
+        assert_eq!((got, on != 0), (0, true));
+    }
 
     /// About 1 connection in 300 went wrong, so this makes thousands.
     #[test]

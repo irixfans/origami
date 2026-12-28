@@ -127,11 +127,14 @@ pub struct HeadView {
     pub size: Cell<(u32, u32)>,
     pub head: Cell<u32>,
     pub seq: Cell<u64>,
+    /// The run `seq` counts in: a new run numbers its pictures from the start.
+    pub seq_run: Cell<Option<u64>>,
     pub last_frame: Cell<Instant>,
     pub fallback: RefCell<Vec<u8>>,
     pub pixels: RefCell<Vec<u8>>,
     pub stats: RefCell<FrameStats>,
-    pub retry_pending: Cell<bool>,
+    /// The run a scheduled retry timer belongs to, if one is armed.
+    pub retry_run: Cell<Option<u64>>,
 
     // input
     /// The machine's pointer mode, which all its views share.
@@ -287,11 +290,12 @@ impl HeadView {
             size: Cell::new((0, 0)),
             head: Cell::new(head),
             seq: Cell::new(0),
+            seq_run: Cell::new(None),
             last_frame: Cell::new(Instant::now()),
             fallback: RefCell::new(Vec::new()),
             pixels: RefCell::new(Vec::new()),
             stats: RefCell::new(FrameStats::default()),
-            retry_pending: Cell::new(false),
+            retry_run: Cell::new(None),
             pointer,
             captured: Cell::new(false),
             last_pos: Cell::new(None),

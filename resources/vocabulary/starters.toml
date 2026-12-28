@@ -162,6 +162,7 @@ id = "o2"
 product = "o2"
 processors = [1]
 processor = "r10000-195mhz-1mb"
+engine = "qemu"
 
 [[starter]]
 id = "tezro"

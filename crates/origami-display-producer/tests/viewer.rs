@@ -6,8 +6,9 @@ use origami_display::v4::sys::{UnixListener, UnixStream};
 use origami_display::v4::testext::{self, kind, pattern, Stimulus};
 use origami_display::v4::viewer::Viewer;
 use origami_display::v4::wire;
-use origami_display::Taken;
+use origami_display::{Importer, Memory, Taken};
 use origami_display_producer::reference;
+use origami_engine::GpuMemory;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,6 +32,10 @@ impl Rig {
     }
 
     fn start_as(push: bool, fourcc: u32) -> Rig {
+        Rig::start_with(push, fourcc, None)
+    }
+
+    fn start_with(push: bool, fourcc: u32, importer: Option<Arc<dyn Importer>>) -> Rig {
         static N: AtomicU64 = AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("viewer-{}-{n}", std::process::id()));
@@ -54,6 +59,9 @@ impl Rig {
                 payload: vec![],
             },
         ));
+        if let Some(i) = importer {
+            viewer.set_importer(i);
+        }
         let wakes = Arc::new(AtomicU64::new(0));
         let thread = {
             let (viewer, wakes) = (viewer.clone(), wakes.clone());
@@ -335,10 +343,59 @@ fn a_hidden_viewer_asks_for_nothing_new_and_showing_it_brings_the_change() {
     });
 }
 
+/// Takes shared memory in place, but can't draw it red first.
+struct BlueFirst;
+
+struct Mem;
+impl GpuMemory for Mem {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+impl Importer for BlueFirst {
+    fn caps(&self) -> u32 {
+        0
+    }
+    fn device_uuid(&self) -> [u8; 16] {
+        [0; 16]
+    }
+    fn export_uuid(&self) -> Option<[u8; 16]> {
+        None
+    }
+    fn accepts(&self, _: &[u8; 16], _: &[u8; 16]) -> Result<(), String> {
+        Err("fake".into())
+    }
+    fn import(
+        &self,
+        _: &origami_display::proto::Region,
+        _: origami_display::Handle,
+    ) -> std::io::Result<Arc<dyn GpuMemory>> {
+        Err(std::io::Error::other("fake"))
+    }
+    fn wrap(
+        &self,
+        _: &origami_display::proto::Region,
+        _: &Arc<dyn Memory>,
+    ) -> Option<Arc<dyn GpuMemory>> {
+        None
+    }
+    fn wrap_shm(&self, _: u64, _: &Arc<dyn Memory>) -> Result<Arc<dyn GpuMemory>, String> {
+        Ok(Arc::new(Mem))
+    }
+    fn draws_red_first(&self) -> bool {
+        false
+    }
+    fn name(&self) -> &'static str {
+        "fake"
+    }
+}
+
 #[test]
 fn an_xb24_head_arrives_as_blue_green_red_with_red_and_blue_swapped() {
-    for push in [false, true] {
-        let rig = Rig::start_as(push, wire::FOURCC_XB24);
+    let blue_first = || Some(Arc::new(BlueFirst) as Arc<dyn Importer>);
+    for (push, importer) in [(false, None), (true, None), (false, blue_first())] {
+        let rig = Rig::start_with(push, wire::FOURCC_XB24, importer);
         let mut picture = vec![0u32; (W * H) as usize];
         rig.first(&mut picture);
         let wakes = rig.wakes.load(Ordering::SeqCst);

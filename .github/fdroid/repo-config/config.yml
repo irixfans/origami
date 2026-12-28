@@ -1,7 +1,7 @@
 repo_url: https://jamesbraid.github.io/origami/fdroid/repo
 repo_name: Origami
 repo_description: >-
-  Release builds of Origami, an SGI MIPS machine emulator, signed by its author.
+  Release builds of Origami, an emulator of SGI computers, signed by its author.
   Full releases only; release candidates are not published here.
 repo_keyalias: fdroid
 keystore: keystore.p12

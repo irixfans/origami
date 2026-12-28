@@ -152,7 +152,8 @@ pub fn ok(root: &Path, args: &[&str]) -> String {
     let output = run(root, args);
     assert!(
         output.status.success(),
-        "{args:?}: {}",
+        "{args:?} ({}): {}",
+        output.status,
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8_lossy(&output.stdout).into_owned()

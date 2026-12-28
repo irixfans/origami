@@ -48,6 +48,10 @@ impl Link {
     /// has not connected yet.
     pub fn new(dir: &Path) -> (Arc<Link>, Vec<u8>) {
         let log = dir.join("logs/serial.log");
+        #[cfg(unix)]
+        if fs::symlink_metadata(&log).is_ok_and(|m| m.file_type().is_symlink()) {
+            let _ = fs::remove_file(&log);
+        }
         Self::new_at(dir, log, true)
     }
 
@@ -59,15 +63,28 @@ impl Link {
         let _ = fs::create_dir_all(&logs);
         let filename = origami_machine::serial::log_name(line);
         let log = logs.join(&filename);
-        #[cfg(unix)]
         if primary {
             let alias = logs.join("serial.log");
             let is_symlink = fs::symlink_metadata(&alias).is_ok_and(|m| m.file_type().is_symlink());
-            if !is_symlink && alias.is_file() && !log.exists() {
-                let _ = fs::rename(&alias, &log);
-            }
-            if is_symlink || !alias.exists() {
+            if !is_symlink && alias.is_file() {
+                if !log.exists() {
+                    let _ = fs::rename(&alias, &log);
+                } else {
+                    // QEMU already has its own log open, so keep the earlier output beside it.
+                    let kept = fs::File::options()
+                        .append(true)
+                        .create(true)
+                        .open(logs.join("serial-old.log"))
+                        .and_then(|mut old| io::copy(&mut fs::File::open(&alias)?, &mut old));
+                    if kept.is_ok() {
+                        let _ = fs::remove_file(&alias);
+                    }
+                }
+            } else if is_symlink {
                 let _ = fs::remove_file(&alias);
+            }
+            #[cfg(unix)]
+            if fs::symlink_metadata(&alias).is_err() {
                 let _ = std::os::unix::fs::symlink(&filename, &alias);
             }
         }
@@ -342,5 +359,68 @@ mod tests {
         link.set_writer(writer);
         link.ensure().unwrap();
         assert!(marker.exists(), "the first connect leaves the marker");
+    }
+
+    #[test]
+    fn a_named_line_does_not_leave_old_output_in_serial_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        fs::write(logs.join("serial.log"), b"old iris output\n").unwrap();
+        fs::write(logs.join("serial-mace_a.log"), b"new qemu output\n").unwrap();
+        let _ = Link::new_for_line(dir.path(), "mace_a", true);
+        assert_eq!(
+            fs::read(logs.join("serial-old.log")).unwrap(),
+            b"old iris output\n"
+        );
+        let serial = fs::read(logs.join("serial.log")).unwrap_or_default();
+        assert_ne!(serial, b"old iris output\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn switching_between_plain_and_named_serial_logs_repoints_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir_all(&logs).unwrap();
+
+        // iris -> QEMU: plain serial.log exists and QEMU already created serial-mace_a.log.
+        fs::write(logs.join("serial.log"), b"old iris output\n").unwrap();
+        fs::write(logs.join("serial-mace_a.log"), b"new qemu output\n").unwrap();
+        let (_link, tail) = Link::new_for_line(dir.path(), "mace_a", true);
+        assert_eq!(tail, b"new qemu output\n");
+        assert_eq!(
+            fs::read_link(logs.join("serial.log")).unwrap(),
+            PathBuf::from("serial-mace_a.log")
+        );
+        assert_eq!(
+            fs::read(logs.join("serial.log")).unwrap(),
+            b"new qemu output\n"
+        );
+        let old = logs.join("serial-old.log");
+        assert_eq!(fs::read(&old).unwrap(), b"old iris output\n");
+
+        // QEMU -> iris: symlink serial.log is unlinked so iris writes a fresh plain log
+        // without overwriting QEMU's per-line log.
+        let (_link, tail) = Link::new(dir.path());
+        assert!(tail.is_empty());
+        assert!(fs::symlink_metadata(logs.join("serial.log")).is_err());
+        assert_eq!(
+            fs::read(logs.join("serial-mace_a.log")).unwrap(),
+            b"new qemu output\n"
+        );
+
+        // A second move adds to what was kept; with no per-line log it moves over.
+        fs::write(logs.join("serial.log"), b"more iris output\n").unwrap();
+        let (_link, _) = Link::new_for_line(dir.path(), "mace_a", true);
+        assert_eq!(
+            fs::read(&old).unwrap(),
+            b"old iris output\nmore iris output\n"
+        );
+        fs::remove_file(logs.join("serial.log")).unwrap();
+        fs::remove_file(logs.join("serial-mace_a.log")).unwrap();
+        fs::write(logs.join("serial.log"), b"only iris output\n").unwrap();
+        let (_link, tail) = Link::new_for_line(dir.path(), "mace_a", true);
+        assert_eq!(tail, b"only iris output\n");
     }
 }

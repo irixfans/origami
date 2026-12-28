@@ -280,6 +280,12 @@ func runSelfTest(library: String, out: String) {
             let said = SettingsModel.say(CoreError.Busy(message: "x", detail: nil, fix: .none))
             check("settings-busy-is-told-in-the-cores-words", said == "x", ["said": said])
         }
+        _ = try? host.core.createMachine(request: OrigamiCreateRequest(
+            name: "offline", offering: "fakeblind.1", memoryPerNodeMib: nil, graphics: nil, bootProm: library + "/prom.bin", ioProm: nil, engine: nil, systemDisk: nil, identity: nil)).wait(timeoutMs: 10_000)
+        app.rescanNow()
+        let offline = app.model(named: "offline").map { SettingsModel(machine: $0) }
+        offline?.load(); _ = waitFor(30) { offline?.settings != nil }
+        check("settings-say-a-machine-has-no-network", offline?.settings?.hasNetwork == false, ["error": offline?.error ?? "none"])
     }
     // The About egg: h-i-n-v, however it is broken up, completes the word once; the core's inventory comes back
     // off the main thread and says what the host is.

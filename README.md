@@ -2,10 +2,12 @@
 
 [![functional tests](https://github.com/jamesbraid/origami/actions/workflows/functional.yml/badge.svg?branch=main)](https://github.com/jamesbraid/origami/actions/workflows/functional.yml)
 
-Nightly, when main has moved: a built archive boots a published IRIX 6.5.30 Origin 200 on Linux, macOS and Windows and checks login, `hinv`, networking, NFS, a CD-ROM and a clean halt ([the systems](tests/data/systems.toml), [the checks](tests/functional/checks.rs)).
+Origami runs emulated Silicon Graphics (SGI) computers on Linux, macOS, Windows
+and Android: IRIX, SGI's Unix, on its MIPS workstations and servers, and Linux
+on the Altix. You don't need SGI hardware.
 
-An experimental SGI emulator. QEMU runs most machines and iris, a second
-emulator, runs the rest. Vibe coded paper silicon.
+It is experimental. QEMU runs most machines and iris, a second emulator, runs
+the rest. Vibe coded paper silicon.
 
 Inspired by [Iris](https://github.com/techomancer/iris), and nostalgia for the
 SGI systems I cut my teeth on. This became an adventure in burning tokens.
@@ -64,18 +66,31 @@ things and frequent changes.
 
 ## Trying it
 
-Preview builds target Linux, Windows and macOS on x86-64 and arm64, and Android
-on arm64. Each release has the [desktop app](docs/app.md), which can also
-install IRIX or download a ready-made disk, and the `origami` command. There is
-also a command-only download. Altix machines can use a ready-made Debian disk.
-On Windows the signed `-setup.exe` installer adds a Start menu entry and puts
-`origami` on your PATH. PROMs and default IRIX installation media are pulled on-demand, or
-you can use local copies. Start with `origami presets` and the
-[user guide](docs/usage.md).
+These are preview builds. Download one file from the
+[latest release](https://github.com/jamesbraid/origami/releases/latest), with
+its version number in place of `VERSION`:
 
-The Android app is an APK on the release page. It runs machines that fit the
-device's memory, from a ready-made disk or one you already have
-([the app guide](docs/app.md#android)).
+| You have | It needs | Download |
+|---|---|---|
+| Windows PC, Intel or AMD | Windows 10 (1809) or 11 | `origami-VERSION-windows-x86_64-setup.exe` |
+| Windows PC, Arm | Windows 11 | `origami-VERSION-windows-arm64-setup.exe` |
+| Mac, Apple silicon or Intel | macOS 15 or newer | `origami-VERSION-macos-universal.zip` |
+| Linux, x86-64 | glibc 2.39 or newer, with GTK 4, libadwaita and the PulseAudio, ALSA and udev libraries | `origami-VERSION-linux-x86_64.tar.gz` |
+| Linux, arm64 | the same | `origami-VERSION-linux-arm64.tar.gz` |
+| Phone or tablet, 64-bit Arm | Android 11 or newer, with Vulkan 1.1 | `origami-VERSION-android-arm64.apk` |
+
+The Windows installer adds a Start menu entry and puts `origami` on your PATH.
+On Linux, unpack the archive and run `bin/origami-gtk`. The `origami-cli-` files
+are the command line alone; you don't need them with the app.
+
+You don't need to bring firmware: Origami downloads it. For many machines it can
+also download a ready-made disk, from about 200 MB to 1.6 GB, so you don't need
+install discs. You can use your own disk image, or install IRIX on a computer.
+[The app guide](docs/app.md) covers the first start, and the
+[user guide](docs/usage.md) the `origami` command.
+
+The Android app runs the machines that fit the device's memory
+([the Android guide](docs/app.md#android)).
 
 On Android, add Origami's F-Droid repository to F-Droid: `https://jamesbraid.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.
 
@@ -84,6 +99,8 @@ On macOS, install with [Homebrew](https://brew.sh): `brew install --cask jamesbr
 ## Developing
 
 Have fun vibing away...
+
+Nightly, when main has moved: a built archive boots a published IRIX 6.5.30 Origin 200 on Linux, macOS and Windows and checks login, `hinv`, networking, NFS, a CD-ROM and a clean halt ([the systems](tests/data/systems.toml), [the checks](tests/functional/checks.rs)).
 
 Build steps, prerequisites and packaging are in
 [Developing Origami](dev/development.md). To drive a guest from scripts or an agent,

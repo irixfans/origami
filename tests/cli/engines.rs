@@ -231,7 +231,7 @@ fn an_external_iris_does_not_start_on_a_disk_with_writes_it_cannot_see() {
     assert!(error.contains(said), "{error}");
 }
 
-/// The O2's preset has a processor that iris lacks, and only one is on both.
+/// An O2 on QEMU may have a processor that iris lacks.
 #[cfg(unix)]
 #[test]
 fn a_machine_iris_has_no_processor_for_is_told_which_one_both_have() {
@@ -244,6 +244,11 @@ fn a_machine_iris_has_no_processor_for_is_told_which_one_both_have() {
     std::fs::write(&iris, "#!/bin/sh\necho '--config --machine --device'\n").unwrap();
     std::fs::set_permissions(&iris, std::fs::Permissions::from_mode(0o755)).unwrap();
     let own = ["--iris", iris.to_str().unwrap()];
+    let fit = |processor| {
+        let set = ["config", "set", "-m", path, "--processor", processor];
+        support::schema_5(root, &set).unwrap();
+    };
+    fit("r5000-200mhz-1mb");
     for iris in [
         &own[..],
         #[cfg(feature = "iris")]
@@ -252,16 +257,15 @@ fn a_machine_iris_has_no_processor_for_is_told_which_one_both_have() {
         let run = [&["run", "-m", path, "--engine", "iris"], iris].concat();
         let error = support::schema_5(root, &run).unwrap_err();
         for said in [
-            "Iris cannot run an O2 with the R10000 195 MHz, 1 MB cache processor. \
-             Both engines have the R12000 400 MHz, 2 MB cache\n",
-            &format!("`origami config set -m '{path}' --processor r12000-400mhz-2mb`"),
+            "Iris cannot run an O2 with the R5000 200 MHz, 1 MB cache processor. \
+             Both engines have the R10000 195 MHz, 1 MB cache and the R12000 400 MHz, 2 MB cache\n",
+            &format!("`origami config set -m '{path}' --processor r10000-195mhz-1mb`"),
         ] {
             assert!(error.contains(said), "{error}");
         }
     }
-    let both = "r12000-400mhz-2mb";
-    support::schema_5(root, &["config", "set", "-m", path, "--processor", both]).unwrap();
+    fit("r10000-195mhz-1mb");
     let run = [&["run", "-m", path, "--engine", "iris"][..], &own].concat();
     let error = support::schema_5(root, &run).unwrap_err();
-    assert!(!error.contains("r12000-400mhz-2mb"), "{error}");
+    assert!(!error.contains("cannot run an O2"), "{error}");
 }

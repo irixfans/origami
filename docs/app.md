@@ -418,9 +418,13 @@ The General page also lists the engines. Pick one to move a stopped
 machine to it. An engine that cannot run the machine is greyed out with the
 reason, and one that would build it differently says how. If the machine's file
 records a part number or revision, **Start with stand-ins…** asks before it
-starts the machine with the engine's own part instead, for that run. Where what
-the guest wrote is kept apart from a disk image, **Copy the disks and move…** puts
-both in a new image first. This is
+starts the machine with the engine's own part instead, for that run.
+
+An engine may not be able to see the changes saved on the other one, as with a
+machine made from a ready-made disk. You can't pick that engine until you press
+**Copy the disks and move…**, which copies the disk and your changes into a new
+image. This can take a few minutes and needs as much free space as the disk; the
+old image isn't changed. From the command line, move a machine with
 [`origami config set --engine`](usage.md#choosing-the-engine).
 
 The Modules page is there for a machine built from modules, such as an Origin

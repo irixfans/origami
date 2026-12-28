@@ -67,6 +67,9 @@ pub struct MachineSettings {
     pub disk_target: Option<crate::ScsiAddress>,
     /// The last free target of a bus, for a CD-ROM, so disks keep the low numbers.
     pub cd_target: Option<crate::ScsiAddress>,
+    /// Whether the machine has a network card. Without one a pane shows only
+    /// [`UiString::MachineHasNoNetwork`](super::UiString::MachineHasNoNetwork).
+    pub has_network: bool,
     pub network: NetworkSetting,
     pub forwards: Vec<PortForward>,
     pub shares: Vec<ShareSetting>,
@@ -410,6 +413,7 @@ pub(crate) fn read_for(loaded: &Loaded, read_disk: bool) -> Result<MachineSettin
         cd_target: free_targets(file, &offer, |b| b.kind != "fc-loop")
             .last()
             .copied(),
+        has_network: !offer.networks.is_empty(),
         network: NetworkSetting::read(file, &offer)?,
         forwards: file.network.forward.clone(),
         shares: file

@@ -108,7 +108,7 @@ path = "/disk1.chd"
 type = "hdd"
 
 [machine]
-cpu = "r5000_180"
+cpu = "r10000_195"
 cpus = 1
 flash = "/m/state/node0-flash.raw"
 profile = "o2_ip32"

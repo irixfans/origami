@@ -192,6 +192,7 @@ ui_strings! {
     UnavailableForSetup => "Unavailable for setup",
     NewMachine => "New machine",
     NewMachineFromThisDisk => "New machine from this disk",
+    MachineHasNoNetwork => "This machine has no network.",
     NoDownloadedDisks => "No downloaded disks",
     Nodes => "Nodes",
     Ok => "OK",

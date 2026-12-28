@@ -297,7 +297,7 @@ public sealed class UniffiCoreClient : ICoreClient
             s.ConsolePort, s.ConsolePorts.Select(c => new ConsoleLine(c.Name, c.Label, c.IsDefault)).ToList(),
             Place(s.DiskTarget), Place(s.CdTarget), s.HostGpu, EngineName(m.View().Engine),
             s.MemoryChoices.Select(c => new MemoryChoice((int)c.Mib, c.Allowed, c.Problem, c.Warning)).ToList(),
-            new SharesPolicy(p.CanAdd, p.Note));
+            new SharesPolicy(p.CanAdd, p.Note), s.HasNetwork);
     });
 
     static string ModeName(OrigamiNetworkMode m) => m switch

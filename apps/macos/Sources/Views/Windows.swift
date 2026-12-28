@@ -474,7 +474,9 @@ struct MachineSettings: View {
         case .drives:
             if let s = edit.settings { drivesPane(s) } else { loadingRow }
         case .network:
-            if let s = edit.settings { network(s) } else { loadingRow }
+            if let s = edit.settings {
+                if s.hasNetwork { network(s) } else { Text(ui(.machineHasNoNetwork)).accessibilityIdentifier("settings.network.none") }
+            } else { loadingRow }
         case .shares:
             if let s = edit.settings { sharesPane(s) } else { loadingRow }
         case .startup:

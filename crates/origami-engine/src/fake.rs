@@ -161,6 +161,7 @@ fn machines() -> Description {
                 {"name": "flash0", "size": 4096, "initial": "boot-prom"},
             ],
             "scsi-buses": [{"bus": "scsi.0", "targets": [1, 2, 3, 4]}],
+            "networks": [{"kind": "fake-ethernet", "default": true}],
             "serial-lines": [
                 {"kind": "console", "node": 0, "chardev": "ttyS0", "serial": 0},
                 {"kind": "second-port", "node": 0, "chardev": "ttyS1", "serial": 1},
@@ -193,6 +194,8 @@ fn machines() -> Description {
     let mut origin200 = one("origin200", 0);
     let bus = json!({"bus": "scsi.1", "targets": [1, 2]});
     origin200["scsi-buses"].as_array_mut().unwrap().push(bus);
+    let mut blind = one("fakeblind", 0);
+    blind["networks"] = json!([]);
     let mut big = one("fakebig", 1);
     big["engine"][ID]["size"] = json!([1280, 1024]);
     let names = ["fake", "fakeview", "fakeblind", "fakeblank", "fakebig"];
@@ -233,7 +236,7 @@ fn machines() -> Description {
             one("fake", 1),
             configuration("fake", "fake-cpu", &[1, 1], 1),
             one("fakeview", 2),
-            one("fakeblind", 0),
+            blind,
             blank,
             big,
             origin200,

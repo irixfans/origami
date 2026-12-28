@@ -34,9 +34,9 @@ jobs:
           - { runner: ubuntu-24.04, platform: linux-x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
           # GitHub drops one Apple silicon job in four for want of a Mac, so Intel Macs package both.
-          - { runner: macos-15-intel, platform: macos-x86_64, part: tests }
-          - { runner: macos-15-intel, platform: macos-x86_64, part: package }
-          - { runner: macos-15-intel, platform: macos-arm64, part: package, target: aarch64-apple-darwin }
+          - { runner: macos-26-intel, platform: macos-x86_64, part: tests }
+          - { runner: macos-26-intel, platform: macos-x86_64, part: package }
+          - { runner: macos-26-intel, platform: macos-arm64, part: package, target: aarch64-apple-darwin }
           # Windows runs its tests slowest, so its tests and package are separate jobs side by side.
           - { runner: windows-latest, platform: windows-x86_64, part: unit }
           - { runner: windows-latest, platform: windows-x86_64, part: runtime }

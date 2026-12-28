@@ -1370,6 +1370,9 @@ def engines():
     """The engine is chosen in Settings, and a machine starts with stand-ins only once they are accepted."""
     create_machine("octane2")
     create_machine("o2", "o2")
+    # QEMU has this processor and iris does not.
+    r = sh(origami, "config", "set", "-m", os.path.join(lib, "o2"), "--processor", "r5000-200mhz-1mb")
+    check("the O2 takes a processor iris lacks", r.returncode == 0, r.stderr)
     a = App()
     engine = lambda: re.search('^engine = "(.*)"', machine_files(os.path.join(lib, "octane2")), re.M).group(1)
     radio = lambda name: a.req("widget settings.engine." + name)
@@ -1383,7 +1386,7 @@ def engines():
         a.wait("the engines", lambda: radio("iris").get("found"), 30, 0.5)
         rows = {r["name"]: r["subtitle"] for r in a.req("rows settings.engine-row").get("rows", [])}
         check("an engine that cannot run the machine is greyed out", radio("iris").get("sensitive") is False, radio("iris"))
-        check("and names the processor it lacks", "R10000" in rows.get("settings.engine-row.iris", ""), rows)
+        check("and names the processor it lacks", "R5000 200 MHz" in rows.get("settings.engine-row.iris", ""), rows)
         check("the machine's own engine is chosen", radio("qemu").get("active") and radio("qemu").get("sensitive"), radio("qemu"))
         shot("engines-o2")
         close()
@@ -1767,6 +1770,7 @@ def empty():
 def forms():
     """New machine, Settings and the shortcuts window as the redesign lays them out, through the real controls."""
     create_machine("octane2")
+    create_machine("altix", "altix330")
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
@@ -1799,6 +1803,13 @@ def forms():
         a.req("activate prefs.page.startup-firmware")
         time.sleep(1)
         check("Settings says Startup messages on", a.req("rows settings.startup-messages").get("rows", [{}])[0].get("title") == "Startup messages on", a.req("rows settings.startup-messages"))
+        a.req("activate settings.dialog")
+        time.sleep(1)
+        a.req("invoke machine.settings altix")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("activate prefs.page.network")
+        time.sleep(1)
+        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
         a.req("activate settings.dialog")
         time.sleep(1)
     finally:

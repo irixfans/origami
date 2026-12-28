@@ -35,8 +35,8 @@ pub enum Msg {
     Wake(Arc<str>),
     Event(Event),
     Auto(automation::Request),
-    /// A GPU copy into a scanout image finished (or failed).
-    CopyDone(Arc<str>, vk::Pending, Result<(), String>),
+    /// Run serial, then a GPU copy into a scanout image finished (or failed).
+    CopyDone(Arc<str>, u64, vk::Pending, Result<(), String>),
 }
 
 struct Forward(async_channel::Sender<Msg>);
@@ -671,9 +671,9 @@ fn handle(app: &Rc<App>, msg: Msg) {
             }
         },
         Msg::Auto(req) => automation::handle(app, req),
-        Msg::CopyDone(key, p, r) => {
+        Msg::CopyDone(key, run, p, r) => {
             if let Some(m) = by_key(app, &key) {
-                display::copy_done(app, &m, p, r);
+                display::copy_done(app, &m, run, p, r);
             }
         }
     }
