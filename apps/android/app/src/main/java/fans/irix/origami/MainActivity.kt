@@ -1078,12 +1078,13 @@ class MainActivity : ComponentActivity() {
         readyCatalogueLoading = true
         readyCatalogueError = null
         val online = setupHasInternet()
-        setupOnline = online
+        if (!online) setupOnline = false
         readyLookup = local.readyCatalogue(online) { result ->
             runOnUiThread {
                 if (!isDestroyed && setup && session === local && readyCatalogueGeneration == generation) {
                     readyCatalogueLoading = false
                     result.fold(onSuccess = { media ->
+                        setupOnline = media.fetched
                         readyCatalogue = media.offerings.associate { entry ->
                             (entry.engine + ":" + entry.offering) to entry.disks
                         }

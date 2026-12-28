@@ -28,6 +28,7 @@ pub struct ReadyDisk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMachineMedia {
     pub offerings: Vec<ReadyOffering>,
+    pub fetched: bool,
 }
 
 pub struct ReadyRefresh<T> {
@@ -426,14 +427,10 @@ impl Core {
     pub fn new_machine_media(&self, online: bool) -> CoreResult<NewMachineMedia> {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
-        let disks = if online {
-            cache.index()
-        } else {
-            cache.cached_index()
-        }
-        .map_err(CoreError::machine)?;
+        let refresh = cache.chooser_index(online).map_err(CoreError::machine)?;
         Ok(NewMachineMedia {
-            offerings: self.ready_catalogue_from(&cache, &disks, !online)?,
+            offerings: self.ready_catalogue_from(&cache, &refresh.disks, !refresh.fetched)?,
+            fetched: refresh.fetched,
         })
     }
 

@@ -176,12 +176,34 @@ impl Cache {
 
     pub fn refresh_index(&self) -> Result<IndexRefresh> {
         let base = manifest()?.base_url;
-        let fetched = https_agent(Some(std::time::Duration::from_secs(20)))
-            .get(&format!("{base}disks/index.json"))
-            .call()
-            .map_err(crate::Error::from)
-            .and_then(|mut r| Ok(r.body_mut().read_to_string()?));
-        self.index_from_fetch(&base, fetched)
+        self.index_from_fetch(&base, fetch_index_text(&base))
+    }
+
+    /// Read the Android chooser index without treating a missing offline cache as an error.
+    pub fn chooser_index(&self, online: bool) -> Result<IndexRefresh> {
+        if !online {
+            return self.chooser_cached_index();
+        }
+        let base = manifest()?.base_url;
+        self.chooser_index_from_fetch(&base, fetch_index_text(&base))
+    }
+
+    fn chooser_cached_index(&self) -> Result<IndexRefresh> {
+        let disks = match self.cached_index() {
+            Err(error) if index_missing(&error) => Vec::new(),
+            result => result?,
+        };
+        Ok(IndexRefresh {
+            disks,
+            fetched: false,
+        })
+    }
+
+    fn chooser_index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<IndexRefresh> {
+        match fetched {
+            Err(error) if index_connection_failed(&error) => self.chooser_cached_index(),
+            result => self.index_from_fetch(base, Ok(result?)),
+        }
     }
 
     fn index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<IndexRefresh> {
@@ -195,10 +217,7 @@ impl Cache {
                         fetched: false,
                     })
                     .map_err(|cache_error| {
-                        if cache_error
-                            .downcast_ref::<std::io::Error>()
-                            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                        {
+                        if index_missing(&cache_error) {
                             fetch_error
                         } else {
                             cache_error
@@ -335,6 +354,42 @@ impl Cache {
     }
     pub fn remove(&self, key: &str) -> Result<()> {
         remove_in(&self.root, key)
+    }
+}
+
+fn fetch_index_text(base: &str) -> Result<String> {
+    Ok(https_agent(Some(std::time::Duration::from_secs(20)))
+        .get(&format!("{base}disks/index.json"))
+        .call()?
+        .body_mut()
+        .read_to_string()?)
+}
+
+fn index_missing(error: &crate::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn index_connection_failed(error: &crate::Error) -> bool {
+    use std::io::ErrorKind;
+    match error.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::HostNotFound | ureq::Error::Timeout(_) | ureq::Error::ConnectionFailed) => {
+            true
+        }
+        Some(ureq::Error::Io(error)) => matches!(
+            error.kind(),
+            ErrorKind::ConnectionAborted
+                | ErrorKind::ConnectionRefused
+                | ErrorKind::ConnectionReset
+                | ErrorKind::HostUnreachable
+                | ErrorKind::NetworkDown
+                | ErrorKind::NetworkUnreachable
+                | ErrorKind::NotConnected
+                | ErrorKind::TimedOut
+                | ErrorKind::UnexpectedEof
+        ),
+        _ => false,
     }
 }
 
@@ -720,6 +775,55 @@ mod tests {
         assert!(cache.cached_index().is_err());
         std::fs::write(root.path().join("disks"), b"not a directory").unwrap();
         assert!(cache.cached_for_check().is_err());
+    }
+
+    #[test]
+    fn bulk_chooser_loads_offline_with_or_without_a_saved_index() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = Cache::new(root.path());
+        for refresh in [
+            cache.chooser_index(false),
+            cache.chooser_index_from_fetch(BASE, Err(ureq::Error::HostNotFound.into())),
+        ] {
+            let refresh = refresh.unwrap();
+            assert!(refresh.disks.is_empty() && !refresh.fetched);
+        }
+
+        let base = manifest().unwrap().base_url;
+        let sha256 = "a".repeat(64);
+        let text = serde_json::json!({"format": 1, "disks": [{
+            "name": "fixture.chd",
+            "url": format!("{base}fixture.chd"),
+            "sha256": sha256,
+            "size": 1,
+            "version": "fixture",
+            "board": "",
+            "machines": ["octane"],
+        }]})
+        .to_string();
+        let recovered = cache.chooser_index_from_fetch(&base, Ok(text)).unwrap();
+        assert!(recovered.fetched);
+        assert_eq!(recovered.disks.len(), 1);
+
+        let disconnected = cache
+            .chooser_index_from_fetch(
+                &base,
+                Err(ureq::Error::Io(std::io::ErrorKind::ConnectionReset.into()).into()),
+            )
+            .unwrap();
+        assert!(!disconnected.fetched);
+        assert_eq!(disconnected.disks[0].name, recovered.disks[0].name);
+
+        let error = cache
+            .chooser_index_from_fetch(&base, Err(ureq::Error::StatusCode(503).into()))
+            .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<ureq::Error>(),
+            Some(ureq::Error::StatusCode(503))
+        ));
+        std::fs::write(cache.root.join("index.json"), "invalid json").unwrap();
+        let error = cache.chooser_index(false).unwrap_err();
+        assert!(error.downcast_ref::<serde_json::Error>().is_some());
     }
 
     #[test]
