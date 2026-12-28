@@ -216,7 +216,6 @@ ui_strings! {
     Protocol => "Protocol",
     QuitAndLeaveRunning => "Quit and leave running",
     Reading => "Reading…",
-    Recommended => "Recommended",
     Remove => "Remove",
     Reset => "Reset",
     Resets => "Resets",

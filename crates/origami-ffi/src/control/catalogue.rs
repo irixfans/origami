@@ -164,7 +164,6 @@ pub struct OrigamiDiskChoiceState {
     pub choice: crate::OrigamiDiskChoice,
     pub title: String,
     pub caption: String,
-    pub recommended: bool,
     pub offered: bool,
     pub reason: Option<String>,
 }
@@ -447,7 +446,6 @@ impl OrigamiCore {
                     choice: d.option.choice.into(),
                     title: d.option.title,
                     caption: d.option.caption,
-                    recommended: d.option.recommended,
                     offered: d.offered,
                     reason: d.reason,
                 })

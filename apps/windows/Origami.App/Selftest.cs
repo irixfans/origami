@@ -515,10 +515,10 @@ public static class Selftest
         Check("disks: an image used in place stays where it is",
             placeDrives.Count == 1 && placeDrives[0].Image.EndsWith("disk-irix-6.5.30.img") && !File.Exists(Path.Combine(core.LibraryRoot, "Disk place", "drives", "disk-irix-6.5.30.img")), string.Join(",", placeDrives.Select(d => d.Image)));
         Check("disks: an image used in place warns that the machine writes into it", placeNote.Contains("The machine will write into this file"), placeNote);
-        // A ready-made disk, when the catalogue has one, is the first choice and carries the Recommended tag; Preferences can list the downloads.
+        // A ready-made disk, when the catalogue has one, is the first choice; Preferences can list the downloads.
         var withReady = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true);
-        Check("disks: the ready-made choice comes first with the core's tag and the downloads can be listed",
-            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && withReady[0].Recommended && core.CachedDisks() is not null, withReady[0].Title);
+        Check("disks: the ready-made choice comes first and the downloads can be listed",
+            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && core.CachedDisks() is not null, withReady[0].Title);
         // The CD: attached in Settings while stopped, then swapped and ejected on the running machine, whose file keeps the first.
         var cdKey = await core.CreateMachineAsync("Disk cd", Octane2(offers).Id);
         var (cdOne, cdTwo) = (Path.Combine(dir, "one.iso"), Path.Combine(dir, "two.iso"));

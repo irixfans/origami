@@ -173,7 +173,6 @@ mirror!(
     Protocol,
     QuitAndLeaveRunning,
     Reading,
-    Recommended,
     Remove,
     Reset,
     Resets,
