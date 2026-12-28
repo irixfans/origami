@@ -1829,6 +1829,13 @@ def forms():
         create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
         name = a.req("widget new.name").get("text") or ""
         check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
+        note = lambda: a.req("widget new.screen-note").get("mapped") and a.req("activate new.screen-note").get("text")
+        check("a machine with a screen has no note under it", not note(), note())
+        for product, want in (("Altix 330", "This machine has no screen. It runs Linux, not IRIX."), ("Origin 200", "This machine has no screen.")):
+            a.req("activate new.all-machines open")
+            row = next((r for r in rows("new.offering").values() if product in r.get("title", "")), None)
+            a.req("activate " + row["name"]) if row else None
+            check("%s says it has no screen" % product, row is not None and note() == want, note())
         disk = rows("new.disk-row")
         check("the disk choices are rows with the core's captions", disk.get("new.disk-row.install", {}).get("subtitle") == "Start with an empty disk and run the install assistant." and disk.get("new.disk-row.none", {}).get("subtitle") == "Add one later in Settings.", disk)
         check("a ready-made disk, when offered, is first", "new.disk-row.ready" not in disk or list(disk)[0] == "new.disk-row.ready", list(disk))

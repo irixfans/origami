@@ -296,6 +296,9 @@ fn the_library_lists_created_machines_and_the_catalogue_lists_offerings() {
     let f = fixture();
     assert!(f.core.list_machines().unwrap().is_empty());
     let offerings = f.core.catalogue().unwrap();
+    assert!(offerings
+        .iter()
+        .all(|o| o.screen_note.is_some() != o.has_display));
     assert_eq!(
         offerings.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(),
         [

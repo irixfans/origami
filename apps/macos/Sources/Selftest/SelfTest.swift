@@ -805,6 +805,18 @@ func runSelfTest(library: String, out: String) {
         check("new-machine-choice-keeps-a-typed-name-and-fills-an-empty-one",
               keptTypedName && nm.selected == octane2 && !nm.name.isEmpty,
               ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none", "name": nm.name])
+        let linux = "This machine has no screen. It runs Linux, not IRIX."
+        check("new-machine-says-why-there-is-no-screen", nm.offerings.filter { !$0.hasDisplay }.allSatisfy {
+            $0.screenNote == ($0.product.hasPrefix("altix") ? linux : "This machine has no screen.")
+        }, ["notes": nm.offerings.map { "\($0.id): \($0.screenNote ?? "-")" }])
+        app.droppedDisk = URL(fileURLWithPath: library + "/dropped.img")
+        let dropped = NewMachineModel(app: app)
+        dropped.load(); _ = waitFor(30) { !dropped.loading }
+        let waiting = !dropped.hasSelection && dropped.name.isEmpty && !dropped.canCreate
+        dropped.choose(octane2)
+        _ = waitFor(30) { !dropped.readyLoading }
+        check("new-machine-a-dropped-image-is-the-disk-once-a-machine-is-picked", waiting && dropped.disk == .image,
+              ["waiting": waiting, "disk": "\(dropped.disk)"])
         // Advanced: the ID is prefilled with the next free one, and a bad one stops Create with the core's sentence.
         let prefilled = waitFor(30) { !nm.idText.isEmpty && nm.identity?.mac.isEmpty == false }
         check("new-machine-advanced-prefills-the-id-and-address", prefilled, ["id": nm.idText, "mac": nm.identity?.mac ?? ""])

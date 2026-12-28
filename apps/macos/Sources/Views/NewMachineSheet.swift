@@ -80,8 +80,8 @@ struct NewMachineSheet: View {
             .keyboardShortcut("f", modifiers: .command)
             .focused($machineFocused)
             .onAppear { machineFocused = true }
-            if model.offerings.indices.contains(model.selected), !model.offerings[model.selected].hasDisplay {
-                under("This machine has no graphics. You use it through the console.")
+            if model.hasSelection, let note = model.offerings[model.selected].screenNote {
+                under(note)
             }
             if model.needsProm {
                 LabeledContent(ui(.bootProm)) {

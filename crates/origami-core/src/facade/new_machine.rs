@@ -3,7 +3,7 @@
 
 use super::core::{FirmwareSource, OfferingSummary};
 use super::disks::{disk_options_for, DiskChoice, DiskOption};
-use super::{Core, CoreResult};
+use super::{Core, CoreResult, UiString};
 
 /// What the person has chosen so far.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +181,15 @@ impl Core {
     }
 }
 
+/// The note for a machine with no screen. Only the Linux machines lack IRIX.
+pub(super) fn screen_note(has_display: bool, runs_irix: bool) -> Option<String> {
+    let mut note = UiString::ThisMachineHasNoScreen.text().to_owned();
+    if !runs_irix {
+        note = format!("{note} {}", UiString::ItRunsLinuxNotIrix.text());
+    }
+    (!has_display).then_some(note)
+}
+
 pub(super) fn machine_family(product: &str) -> &'static str {
     match product {
         "indigo" | "indy" | "indigo2" | "indigo2-ip28" => "Indy and Indigo2",
@@ -190,5 +199,27 @@ pub(super) fn machine_family(product: &str) -> &'static str {
         product if product.starts_with("origin") => "Origin servers",
         product if product.starts_with("onyx") => "Onyx graphics systems",
         _ => "Other machines",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_note;
+
+    #[test]
+    fn a_machine_with_no_screen_says_so_and_a_linux_one_says_why() {
+        let vocabulary = origami_machine::vocabulary::get();
+        let note = |product, has_display| screen_note(has_display, vocabulary.runs_irix(product));
+        for altix in ["altix330", "altix350"] {
+            assert_eq!(
+                note(altix, false).as_deref(),
+                Some("This machine has no screen. It runs Linux, not IRIX.")
+            );
+        }
+        assert_eq!(
+            note("origin200", false).as_deref(),
+            Some("This machine has no screen.")
+        );
+        assert_eq!(note("octane2", true), None);
     }
 }

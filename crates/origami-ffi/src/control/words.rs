@@ -102,6 +102,7 @@ mirror!(
     InstallIrixAfterCreating,
     InternetThroughThisComputer,
     InternetThroughThisDevice,
+    ItRunsLinuxNotIrix,
     KeepRunning,
     KeepWaiting,
     KeyboardShortcuts,

@@ -781,6 +781,12 @@ public static class Selftest
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
             Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
+            foreach (var headless in offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product))
+            {
+                var noScreen = headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
+                if (FindOpen<Button>(w, "new.all") is { } headlessAll) await PickNewModel(headlessAll, headless);
+                Check($"new machine: {headless.Product} says it has no screen", await Until(() => FindOpen<TextBlock>(w, "new.screen-note")?.Text == noScreen, 3000), FindOpen<TextBlock>(w, "new.screen-note")?.Text ?? "none");
+            }
         }
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();

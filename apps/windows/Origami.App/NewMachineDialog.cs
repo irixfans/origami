@@ -81,6 +81,7 @@ public static class NewMachineDialog
         var all = new Button { Content = modelRow, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(all, modelTitle.Text);
         AutomationProperties.SetAccessibilityView(disclosure, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var screenNote = Caption("new.screen-note");
         var back = new Button { Content = Ui.T(OrigamiUiString.BackToMachineChoices) };
         var search = new AutoSuggestBox { Header = Labels.NewMachine.Model, PlaceholderText = Ui.T(OrigamiUiString.SearchMachineCatalogue) };
         var results = new StackPanel { Spacing = 4 };
@@ -232,7 +233,7 @@ public static class NewMachineDialog
         var choices = new StackPanel
         {
             Spacing = 10,
-            Children = { choose, all, promRow, diskHeading,
+            Children = { choose, all, screenNote, promRow, diskHeading,
                 diskSummary, diskDetails, diskSpace, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
         };
         var form = new ContentControl { Content = choices, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -308,7 +309,14 @@ public static class NewMachineDialog
         typed.TextChanged += (_, _) => RefreshIdentity();
         custom.Checked += (_, _) => { typed.IsEnabled = true; RefreshIdentity(); };
         fromId.Checked += (_, _) => { typed.IsEnabled = false; RefreshIdentity(); };
-        void AskProm() { SetProm(null); promRow.Visibility = NeedsProm() ? Visibility.Visible : Visibility.Collapsed; Sync(); }
+        void AskProm()
+        {
+            SetProm(null);
+            promRow.Visibility = NeedsProm() ? Visibility.Visible : Visibility.Collapsed;
+            // Each engine answers for its own offering.
+            Show(screenNote, offerings.FirstOrDefault(o => o.Id == models[modelIndex].Id && o.Engine == engines[engine.SelectedIndex])?.ScreenNote);
+            Sync();
+        }
         promChoose.Click += async (_, _) =>
         {
             if (await PathPicker.PickFileAsync() is not { } path) return;

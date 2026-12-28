@@ -999,6 +999,7 @@
 "Other machines"
 "This machine does not take that memory size."
 "This memory size is not available."
+"{note} {}"
 
 == origami-core/src/facade/operation.rs
 "an operation thread starts"
@@ -1379,6 +1380,7 @@
 "Installed APK SHA-256"
 "Internet through this computer."
 "Internet through this device."
+"It runs Linux, not IRIX."
 "Keep running"
 "Keep waiting"
 "Kernel architecture"

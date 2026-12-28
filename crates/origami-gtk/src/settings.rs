@@ -2122,6 +2122,27 @@ fn new_machine_dialog(
             }
         })
     };
+    let screen_note = gtk::Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .margin_top(8)
+        .margin_start(12)
+        .margin_end(12)
+        .css_classes(["dim-label"])
+        .visible(false)
+        .build();
+    screen_note.set_widget_name("new.screen-note");
+    {
+        let (offerings, screen_note) = (offerings.clone(), screen_note.clone());
+        combo.connect_selected_notify(move |combo| {
+            let offerings = offerings.borrow();
+            let note = offerings
+                .get(combo.selected() as usize)
+                .and_then(|o| o.screen_note.as_deref());
+            screen_note.set_text(note.unwrap_or(""));
+            screen_note.set_visible(note.is_some());
+        });
+    }
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
         .title(UiString::BootProm.text())
@@ -2131,6 +2152,7 @@ fn new_machine_dialog(
     prom_row.set_widget_name("new.prom");
     let prom = Rc::new(RefCell::new(None::<std::path::PathBuf>));
     g.add(&prom_row);
+    g.add(&screen_note);
     page.add(&g);
 
     // The disk: one radio row per way to get one, in the core's order and words.
@@ -2407,7 +2429,17 @@ fn new_machine_dialog(
         release.connect_selected_notify(move |_| update());
     }
     let sync = {
-        let (choice, release, size, choose, form, ready, disk_summary, ready_chosen, machine_chosen) = (
+        let (
+            choice,
+            release,
+            size,
+            choose,
+            form,
+            ready,
+            disk_summary,
+            ready_chosen,
+            machine_chosen,
+        ) = (
             choice.clone(),
             release.clone(),
             size.clone(),
@@ -2423,7 +2455,8 @@ fn new_machine_dialog(
             release.set_visible(c == DiskChoice::Ready && ready_chosen.get());
             size.set_visible(matches!(c, DiskChoice::Install | DiskChoice::Empty));
             choose.set_visible(c == DiskChoice::Image);
-            form.group.set_visible(machine_chosen.get() && c == DiskChoice::Image);
+            form.group
+                .set_visible(machine_chosen.get() && c == DiskChoice::Image);
             disk_summary();
             ready();
         })
@@ -3138,6 +3171,7 @@ mod engine_tests {
             search_terms: String::new(),
             has_display: false,
             runs_irix: true,
+            screen_note: None,
             nodes: 1,
             cpus: 1,
             memory_default_mib: 0,

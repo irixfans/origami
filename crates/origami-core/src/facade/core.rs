@@ -159,6 +159,8 @@ pub struct OfferingSummary {
     pub has_display: bool,
     /// Whether the machine runs IRIX, so Install IRIX applies.
     pub runs_irix: bool,
+    /// What New Machine says under a machine with no screen.
+    pub screen_note: Option<String>,
     pub nodes: u32,
     pub cpus: u32,
     pub memory_default_mib: u32,
@@ -627,6 +629,7 @@ impl Core {
                 } else {
                     preferred
                 };
+                let runs_irix = vocabulary::get().runs_irix(&o.product);
                 out.push(OfferingSummary {
                     id: o.id.to_string(),
                     label: origami_machine::listing::build_label(o),
@@ -639,7 +642,8 @@ impl Core {
                         o.product, o.processor, board, o.target, graphics, o.id
                     ),
                     has_display,
-                    runs_irix: vocabulary::get().runs_irix(&o.product),
+                    runs_irix,
+                    screen_note: super::new_machine::screen_note(has_display, runs_irix),
                     nodes: o.nodes,
                     cpus: o.cpus,
                     memory_default_mib,

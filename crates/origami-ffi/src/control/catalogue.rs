@@ -33,6 +33,9 @@ pub struct OrigamiOffering {
     pub family: String,
     #[uniffi(default = "")]
     pub search_terms: String,
+    /// What New Machine says under a machine with no screen.
+    #[uniffi(default = None)]
+    pub screen_note: Option<String>,
 }
 
 mirror!(
@@ -113,6 +116,7 @@ impl From<f::OfferingSummary> for OrigamiOffering {
             memory_accepted_mib: o.memory_accepted_mib,
             firmware: Some(o.firmware.into()),
             memory_choices: o.memory_choices.into_iter().map(Into::into).collect(),
+            screen_note: o.screen_note,
         }
     }
 }

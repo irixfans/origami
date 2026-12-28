@@ -145,6 +145,7 @@ ui_strings! {
     InstallIrixAfterCreating => "Install IRIX after creating",
     InternetThroughThisComputer => "Internet through this computer.",
     InternetThroughThisDevice => "Internet through this device.",
+    ItRunsLinuxNotIrix => "It runs Linux, not IRIX.",
     KeepRunning => "Keep running",
     KeepWaiting => "Keep waiting",
     KeyboardShortcuts => "Keyboard shortcuts",
