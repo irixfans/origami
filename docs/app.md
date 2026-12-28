@@ -22,7 +22,7 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
-Minimum versions are macOS 14, Windows 10 version 1809, and Android 11. On
+Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. On
 macOS, install with [Homebrew](https://brew.sh):
 `brew install --cask jamesbraid/origami/origami`.
 
