@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+See how to sign in on an Altix machine's own page, and get clearer guidance
+when a ready-made disk can't be downloaded.
+
+Features:
+- Sign-in: a new Altix made from the ready-made Linux disk shows how to sign
+  in under Start.
+
+Changed:
+- Bridged networking: Linux, macOS and Windows now tell you to set a root
+  password first.
+
+Fixes:
+- Ready-made disks: Android names the disk list when an online load fails and
+  can keep cached choices offline. If a selected disk disappears, Origami
+  asks you to choose another disk or disk option.
+- Linux app: Return submits New Machine from the name, machine ID and custom
+  address fields after you open Advanced.
+
 ## 0.10.0 - 2026-12-28
 
 Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
