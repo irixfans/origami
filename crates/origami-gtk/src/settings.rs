@@ -2871,6 +2871,7 @@ impl IdentityForm {
         advanced.set_widget_name("new.advanced");
         let id = adw::EntryRow::builder()
             .title(UiString::MachineId.text())
+            .activates_default(true)
             .build();
         id.set_widget_name("new.id");
         let note = || {
@@ -2900,6 +2901,7 @@ impl IdentityForm {
         address.set_widget_name("new.mac-custom");
         let mac = adw::EntryRow::builder()
             .title("Address (08:00:69:__:__:__)")
+            .activates_default(true)
             .visible(false)
             .build();
         mac.set_widget_name("new.mac-entry");
@@ -2915,22 +2917,6 @@ impl IdentityForm {
             mac_note.upcast_ref(),
         ] {
             advanced.add_row(row);
-        }
-        // Opening Advanced brings its first field into view, so the rows below the fold are seen.
-        {
-            let id = id.clone();
-            advanced.connect_expanded_notify(move |a| {
-                if a.is_expanded() {
-                    let id = id.clone();
-                    // After the rows have revealed, or there is nothing to scroll to yet.
-                    glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(400),
-                        move || {
-                            id.grab_focus();
-                        },
-                    );
-                }
-            });
         }
         let group = adw::PreferencesGroup::new();
         group.add(&advanced);
@@ -2989,6 +2975,8 @@ impl IdentityForm {
         let (core, id, mac) = (app.core.clone(), self.id.text().to_string(), self.mac());
         let round = self.round.get() + 1;
         self.round.set(round);
+        self.ok.set(false);
+        ready();
         let this = self.clone();
         glib::spawn_future_local(async move {
             let asked = id.clone();
@@ -3011,6 +2999,9 @@ impl IdentityForm {
                     }
                     if !p.from_id {
                         this.address.set_selected(1);
+                    }
+                    if this.round.get() != round {
+                        return;
                     }
                     this.address.set_sensitive(p.from_id);
                     let shown = if p.mac.is_empty() {
