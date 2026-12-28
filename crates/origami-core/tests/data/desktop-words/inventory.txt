@@ -1033,7 +1033,7 @@
 "The downloaded disk is gone. Try again."
 "The machine’s copy needs {} and the library folder has {} free"
 "There is no password."
-"no ready-made disk {name}"
+"This disk is no longer available. Choose another disk."
 "the console"
 "the download was cancelled"
 "the sign-in screen"

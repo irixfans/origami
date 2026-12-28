@@ -148,6 +148,10 @@ fn failure(error: DownloadError) -> CoreError {
         DownloadError::Cancelled => {
             CoreError::new(ErrorKind::Cancelled, "the download was cancelled")
         }
+        DownloadError::Missing => CoreError::new(
+            ErrorKind::NotFound,
+            "This disk is no longer available. Choose another disk.",
+        ),
         DownloadError::Failed(text) => CoreError::new(ErrorKind::Io, text),
     }
 }
@@ -285,7 +289,7 @@ pub(crate) fn acquire(
         .map_err(CoreError::machine)?
         .into_iter()
         .find(|d| d.name == name)
-        .ok_or_else(|| CoreError::new(ErrorKind::NotFound, format!("no ready-made disk {name}")))?;
+        .ok_or_else(|| failure(DownloadError::Missing))?;
     if !fits(&disk, machine) {
         return Err(CoreError::new(
             ErrorKind::Invalid,
@@ -566,11 +570,12 @@ impl Core {
             move |control| {
                 let cache =
                     ready::Cache::selected(cache_dir.as_deref()).map_err(CoreError::machine)?;
-                let cached = cache.cached_for_check().map_err(CoreError::machine)?;
+                let mut cached = cache.cached_for_check().map_err(CoreError::machine)?;
                 if cached.is_empty() {
                     return Ok(None);
                 }
                 let index = cache.cached_index().map_err(CoreError::machine)?;
+                cached.retain(|item| index.iter().any(|disk| disk.sha256 == item.key));
                 for (i, item) in cached.iter().enumerate() {
                     if control.is_cancelled() {
                         return Err(CoreError::new(
@@ -904,7 +909,17 @@ mod tests {
     }
 
     #[test]
-    fn check_rejects_an_unknown_file_in_a_known_cache_directory() {
+    fn missing_download_has_a_ready_disk_message() {
+        let error = failure(DownloadError::Missing);
+        assert_eq!(error.kind, ErrorKind::NotFound);
+        assert_eq!(
+            error.message,
+            "This disk is no longer available. Choose another disk."
+        );
+    }
+
+    #[test]
+    fn check_skips_unlisted_disks_but_rejects_an_unknown_file_in_a_listed_directory() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("cache");
         let key = origami_machine::sha256_hex(b"abc");
@@ -912,6 +927,12 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("x.chd"), b"abc").unwrap();
         std::fs::write(folder.join("unexpected.chd"), b"abc").unwrap();
+        let retired = cache
+            .join("disks")
+            .join(origami_machine::sha256_hex(b"retired"));
+        std::fs::create_dir_all(&retired).unwrap();
+        let retired = retired.join("retired.chd");
+        std::fs::write(&retired, b"unlisted").unwrap();
         let index = format!(
             r#"{{"format":1,"disks":[{{"name":"irix/x.chd","url":"https://origami-dist.irix.fans/irix/x.chd","sha256":"{key}","size":3,"version":"6.5.22","board":"ip30","machines":["octane"]}}]}}"#
         );
@@ -932,11 +953,21 @@ mod tests {
             ));
         }
         std::fs::remove_file(folder.join("unexpected.chd")).unwrap();
-        assert_eq!(
+        for thorough in [false, true] {
+            assert_eq!(
+                core.check_cached_disks(thorough)
+                    .wait(Some(std::time::Duration::from_secs(10))),
+                super::super::OperationState::Succeeded
+            );
+        }
+        assert_eq!(std::fs::read(retired).unwrap(), b"unlisted");
+        std::fs::write(folder.join("x.chd"), b"bad").unwrap();
+        assert!(matches!(
             core.check_cached_disks(true)
                 .wait(Some(std::time::Duration::from_secs(10))),
-            super::super::OperationState::Succeeded
-        );
+            super::super::OperationState::Failed(error)
+                if error.message == "The downloaded disk is damaged."
+        ));
     }
 
     #[test]

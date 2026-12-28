@@ -121,6 +121,7 @@ pub enum Event {
 #[derive(Debug)]
 pub enum DownloadError {
     Cancelled,
+    Missing,
     Failed(String),
 }
 
@@ -132,7 +133,10 @@ impl From<std::io::Error> for DownloadError {
 
 impl From<ureq::Error> for DownloadError {
     fn from(e: ureq::Error) -> Self {
-        DownloadError::Failed(e.to_string())
+        match e {
+            ureq::Error::StatusCode(404) => Self::Missing,
+            e => Self::Failed(e.to_string()),
+        }
     }
 }
 
@@ -711,6 +715,20 @@ mod tests {
             r#"{{"name":"{name}","url":"{BASE}{name}","sha256":"{sha}","size":3,"version":"6.5.22",
             "board":"ip30","machines":["octane"],"format":"chd","contents":["anything"]}}"#
         )
+    }
+
+    #[test]
+    fn only_http_not_found_is_a_missing_disk() {
+        assert!(matches!(
+            DownloadError::from(ureq::Error::StatusCode(404)),
+            DownloadError::Missing
+        ));
+        let error = ureq::Error::StatusCode(500);
+        let expected = error.to_string();
+        assert!(matches!(
+            DownloadError::from(error),
+            DownloadError::Failed(message) if message == expected
+        ));
     }
 
     #[test]
