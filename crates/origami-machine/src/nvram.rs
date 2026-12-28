@@ -517,6 +517,59 @@ pub fn prefer_serial_console(
     Ok(Console::Set)
 }
 
+/// The products whose PROM would wait at its menu on a new machine with a disk.
+const WAITS_AT_MENU: &[&str] = &[
+    "origin200",
+    "origin2000-deskside",
+    "origin2000-rack",
+    "onyx2-deskside",
+    "onyx2-rack",
+    "origin300",
+    "origin3200",
+    "origin3400",
+    "origin3900",
+    "onyx3000",
+    "onyx3400",
+    "onyx4",
+    "origin350",
+    "origin3800",
+    "tezro-rack",
+];
+/// What a BASEIO PROM writes into a blank store, but for AutoLoad and, on some
+/// models, the console: a menu and login on the serial line need `d`.
+const AUTOSTART: &[(&str, &str)] = &[
+    ("console", "d"),
+    ("SystemPartition", "dksc(0,1,8)"),
+    ("OSLoader", "sash"),
+    ("OSLoadFilename", "unix"),
+    ("dbaud", "9600"),
+    ("diskless", "0"),
+    ("TimeZone", "PST8PDT"),
+    ("OSLoadPartition", "dksc(0,1,0)"),
+    ("AutoLoad", "Yes"),
+    ("root", "dks0d1s0"),
+    ("netaddr", "192.0.2.1"),
+];
+
+/// Fill `dir`'s blank store so the PROM starts the disk at its first boot. A
+/// store the PROM has written stays as it is. The caller holds the edit lock.
+pub fn prepare_autostart(dir: &Path, build: &Build) -> Result<()> {
+    if !WAITS_AT_MENU.contains(&build.product.as_str()) {
+        return Ok(());
+    }
+    let layout = Layout::for_build(build)?;
+    let mut store = Store::new(layout, fs::read(store_path(dir, build))?)?;
+    if layout.initialised(store.bytes()) {
+        return Ok(());
+    }
+    // Layout revision 4, without which the PROM writes its defaults over this.
+    store.data[0x0e] = 4;
+    for (name, value) in AUTOSTART {
+        store.set(name, value)?;
+    }
+    save(dir, build, &store)
+}
+
 /// Apply the first-boot NVRAM settings in `file` if the PROM has initialised
 /// the store, and drop them from `file`. Returns the settings applied, none
 /// when the PROM has not run yet. The caller holds the edit lock and writes
@@ -759,6 +812,46 @@ mod tests {
         assert_eq!(octane.get("AutoLoad").unwrap().1, "Yes");
         assert_eq!(octane.get("dbaud").unwrap().1, "9600");
         assert_eq!(octane.get("netaddr").unwrap().1, "192.0.2.1");
+    }
+
+    /// A machine directory holding `data` as the store of a `product`.
+    fn machine_with(product: &str, data: &[u8]) -> (tempfile::TempDir, Build) {
+        let machines = crate::test_machines();
+        let mut builds = machines.builds.iter();
+        let build = builds.find(|build| build.product == product).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("state")).unwrap();
+        fs::write(store_path(dir.path(), build), data).unwrap();
+        (dir, build.clone())
+    }
+
+    #[test]
+    fn a_prepared_store_is_the_proms_own_with_autoload_on() {
+        let (dir, build) = machine_with("origin200", &[0; 0x8000]);
+        prepare_autostart(dir.path(), &build).unwrap();
+        let mut expected = store(Layout::BaseIo, ORIGIN200);
+        expected.set("AutoLoad", "Yes").unwrap();
+        assert_eq!(
+            open(dir.path(), &build).unwrap().variables(),
+            expected.variables()
+        );
+    }
+
+    #[test]
+    fn a_store_the_prom_wrote_is_not_prepared() {
+        let (dir, build) = machine_with("origin200", ORIGIN200);
+        prepare_autostart(dir.path(), &build).unwrap();
+        assert_eq!(fs::read(store_path(dir.path(), &build)).unwrap(), ORIGIN200);
+    }
+
+    #[test]
+    fn a_workstation_is_not_prepared() {
+        for (product, size) in [("tezro", 0x8000), ("octane", 0x200)] {
+            let (dir, build) = machine_with(product, &vec![0; size]);
+            prepare_autostart(dir.path(), &build).unwrap();
+            let data = fs::read(store_path(dir.path(), &build)).unwrap();
+            assert!(data.iter().all(|&b| b == 0), "{product}");
+        }
     }
 
     #[test]

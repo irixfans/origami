@@ -1168,6 +1168,11 @@ impl Core {
                                 &crate::Change::AttachDrive(system_disk_request(&copied, *overlay)),
                             )
                             .map_err(CoreError::machine)?;
+                            // Only a ready-made disk is known to hold a system.
+                            if ready_disk.is_some() {
+                                crate::first_boot::start_from_disk(engine.as_ref(), &dir)
+                                    .map_err(CoreError::machine)?;
+                            }
                             Ok(())
                         }
                         _ => Ok(()),

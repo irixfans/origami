@@ -1,4 +1,4 @@
-//! Settings a machine takes once its PROM has run for the first time.
+//! What a machine takes for and after its PROM's first run.
 
 use crate::inspect::open;
 use crate::Report;
@@ -31,4 +31,12 @@ pub fn apply_first_boot(engine: &dyn Engine, dir: &Path) -> Result<Report> {
         report.detail(format!("{name}={value}"));
     }
     Ok(report)
+}
+
+/// Have the new machine in `dir` start the system on its disk with nobody at
+/// the PROM menu.
+pub(crate) fn start_from_disk(engine: &dyn Engine, dir: &Path) -> Result<()> {
+    let _lock = control::lock_for_edit(dir, "preparing its first start")?;
+    let loaded = open(engine, dir)?;
+    nvram::prepare_autostart(dir, &loaded.build()?)
 }

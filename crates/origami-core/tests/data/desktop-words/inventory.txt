@@ -1618,6 +1618,7 @@
 
 == origami-core/src/first_boot.rs
 "applying its first-boot settings"
+"preparing its first start"
 
 == origami-core/src/fold.rs
 "a file in a folder"
@@ -2214,6 +2215,7 @@
 "OSLoadPartition"
 "OSLoader"
 "PROM has not initialised NVRAM yet; boot once"
+"PST8PDT"
 "SystemPartition"
 "TimeZone"
 "Yes"

@@ -3434,6 +3434,68 @@ fn a_cached_ready_disk_is_copied_into_the_machine_and_the_cache_is_left_alone() 
 }
 
 #[test]
+fn only_a_ready_disk_prepares_the_proms_store() {
+    let cache = tempfile::tempdir().unwrap();
+    let image = irix_disk();
+    let sha = origami_machine::sha256_hex(&image);
+    let folder = cache.path().join("disks").join(&sha);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.img"), &image).unwrap();
+    std::fs::write(
+        cache.path().join("disks/index.json"),
+        format!(
+            r#"{{"format":1,"disks":[{{"name":"irix/a.img","url":"https://origami-dist.irix.fans/irix/a.img",
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip27","machines":["origin200"]}}]}}"#,
+            image.len()
+        ),
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    // The fake's Origin 200, with a BASEIO PROM's store.
+    let engine = FakeEngine::second("fake", |machines| {
+        let builds = machines.builds.iter_mut();
+        for build in builds.filter(|build| build.product == "origin200") {
+            build.stores[0].size = 0x8000;
+        }
+    });
+    let mut config = Config::new(root.path().join("library"));
+    config.cache_dir = Some(cache.path().into());
+    let core = Core::new(config, vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let own = root.path().join("own.img");
+    std::fs::write(&own, &image).unwrap();
+    let ready = SystemDisk::Ready {
+        name: "irix/a.img".into(),
+    };
+    let image = SystemDisk::Image {
+        file: own,
+        copy: true,
+        overlay: false,
+    };
+    for (name, system_disk, prepared) in [
+        ("none", None, false),
+        ("empty", Some(SystemDisk::Empty { gb: 1 }), false),
+        ("own", Some(image), false),
+        ("ready", Some(ready), true),
+    ] {
+        let operation = core
+            .create_machine(CreateRequest {
+                name: name.into(),
+                offering: "origin200.1".into(),
+                boot_prom: Some(prom.clone()),
+                system_disk,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        let store = root.path().join("library").join(name);
+        let store = std::fs::read(store.join("state/nvram0.raw")).unwrap();
+        assert_eq!(store.iter().any(|&b| b != 0), prepared, "{name}");
+    }
+}
+
+#[test]
 fn a_games_disk_is_told_from_its_base_disk_in_the_downloaded_list() {
     let cache = tempfile::tempdir().unwrap();
     let (base, games) = ("a".repeat(64), "b".repeat(64));

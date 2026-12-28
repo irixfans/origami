@@ -9,6 +9,9 @@ Changed:
   Existing machines keep theirs.
 - `origami config nvram` reads and changes the PROM settings of an Onyx4, an
   Origin 350, an Origin 3800 and a Tezro rack.
+- New Machine: a new server with a ready-made disk now starts IRIX by itself. An
+  Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
+  menu until you typed `1`. Machines you already have don't change.
 
 ## 0.10.0 - 2026-12-28
 
