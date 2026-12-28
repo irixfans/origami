@@ -166,7 +166,7 @@ pub(crate) fn network_modes(profile: &super::HostProfile) -> Vec<NetworkChoice> 
         ),
     ];
     if let Some(bridged) = profile.bridged_mode {
-        choices.push((bridged, "Bridged", "Its own address on your network. Set a root password first: without one, anyone on that network can sign in."));
+        choices.push((bridged, "Bridged", "Its own address on your network. Set a root password first. Without one, anyone on that network can sign in."));
     }
     choices.push((NetworkMode::None, "Off", "No network."));
     choices

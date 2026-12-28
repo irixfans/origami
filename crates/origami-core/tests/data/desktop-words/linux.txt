@@ -762,7 +762,7 @@ network modes: [
     NetworkChoice {
         mode: Tap,
         label: "Bridged",
-        detail: "Its own address on your network. Set a root password first: without one, anyone on that network can sign in.",
+        detail: "Its own address on your network. Set a root password first. Without one, anyone on that network can sign in.",
     },
     NetworkChoice {
         mode: None,
