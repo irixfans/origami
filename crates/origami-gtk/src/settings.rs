@@ -2069,7 +2069,9 @@ fn new_machine_dialog(
         .sensitive(engines.len() > 1)
         .build();
     engine.set_widget_name("new.engine");
-    let shown_offerings = Rc::new(RefCell::new(Vec::new()));
+    let shown_offerings = Rc::new(RefCell::new(
+        Vec::<origami_core::facade::OfferingSummary>::new(),
+    ));
     let combo = adw::ComboRow::builder()
         .title(UiString::Model.text())
         .enable_search(true)
@@ -2082,9 +2084,11 @@ fn new_machine_dialog(
         move |engine: &adw::ComboRow, combo: &adw::ComboRow| {
             let id = engines.get(engine.selected() as usize).map(String::as_str);
             let list = for_engine(&offerings, id);
-            let at = origami_core::facade::default_offering(
-                list.iter().map(|o| (o.id.as_str(), o.product.as_str())),
-            );
+            // Another engine keeps the chosen machine where it offers it, else takes its first.
+            let at = shown
+                .borrow()
+                .get(combo.selected() as usize)
+                .and_then(|kept| list.iter().position(|o| o.id == kept.id));
             let model =
                 gtk::StringList::new(&list.iter().map(|o| o.label.as_str()).collect::<Vec<_>>());
             *shown.borrow_mut() = list;
