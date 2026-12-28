@@ -87,11 +87,13 @@ model = "origin2000"
 id = "onyx2-deskside"
 name = "Onyx2 deskside"
 model = "onyx2"
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx2-rack"
 name = "Onyx2 rack"
 model = "onyx2"
+prom-starts-on-serial = true
 
 [[product]]
 id = "origin300"
@@ -139,6 +141,7 @@ id = "onyx3000"
 name = "Onyx 3000"
 usb-input-only = true
 default-memory-mib = 512
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx3400"
@@ -146,6 +149,7 @@ name = "Onyx 3400"
 model = "onyx3000"
 usb-input-only = true
 default-memory-mib = 512
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx4"

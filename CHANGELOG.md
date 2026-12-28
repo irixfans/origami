@@ -12,6 +12,8 @@ Changed:
 - New Machine: a new server with a ready-made disk now starts IRIX by itself. An
   Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
   menu until you typed `1`. Machines you already have don't change.
+- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
+  instead of a black screen.
 
 ## 0.10.0 - 2026-12-28
 

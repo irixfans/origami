@@ -3992,6 +3992,37 @@ fn the_boot_console_is_serial_for_a_headless_machine_and_screen_for_one_with_gra
 }
 
 #[test]
+fn a_new_onyx2_starts_on_the_serial_line_though_it_has_graphics() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("onyx2-deskside", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "onyx2-deskside".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "onyx2-deskside".into();
+            b.id.product = "onyx2-deskside".into();
+        }
+    }));
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "m".into(),
+            offering: "onyx2-deskside.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let toml = Path::new(&key).join("machine.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let pipe = "\n[[graphics]]\nslot = \"io4\"\nfamily = \"kona\"\nboard = \"ir2\"\n";
+    std::fs::write(&toml, format!("{text}{pipe}")).unwrap();
+    let machine = core.open_machine(&key).unwrap();
+    assert!(machine.view().has_display);
+    assert_eq!(machine.boot_console().unwrap(), BootConsole::Serial);
+}
+
+#[test]
 fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
     let create = |root: &Path, product: &str| {
         let product_name = product.to_string();

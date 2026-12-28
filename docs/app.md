@@ -294,7 +294,9 @@ has the keyboard focus, you typed in the last five seconds, text is selected,
 it is scrolled back, or it waits for you at the firmware's menu or command
 monitor prompt or at an install step. Instead the app says "The screen is
 ready", with a Show screen button, and does not switch later by itself. A
-machine whose PROM console is graphics starts on its screen. Starting or
+machine whose PROM console is graphics starts on its screen. A new Onyx2,
+Onyx 3000 or Onyx 3400 starts on the console, since its PROM talks on the
+serial line until you change that. Starting or
 resetting the machine starts over on the console, and so does a reboot inside
 IRIX when the emulator reports it. Showing the console releases a captured
 mouse.
