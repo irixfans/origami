@@ -158,9 +158,9 @@ machine.screenshot: (
     "Save a picture of the screen",
     MachineRunning,
     [
-        "⇧⌘3",
+        "⇧⌘S",
     ],
-    "Save a picture of the screen (⇧⌘3)",
+    "Save a picture of the screen (⇧⌘S)",
 )
 machine.rename: (
     "Rename…",
@@ -321,7 +321,7 @@ Machine: [
     },
     ShortcutItem {
         label: "Screenshot",
-        keys: "⇧⌘3",
+        keys: "⇧⌘S",
     },
     ShortcutItem {
         label: "Settings",
