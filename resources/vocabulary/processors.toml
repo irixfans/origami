@@ -466,3 +466,17 @@ mhz = 350
 cache-kib = 256
 products = ["o2plus"]
 source = "SGI price lists, published part-number lists and system inventories"
+
+[[processor]]
+id = "rm5271-300mhz-1mb"
+family = "RM5271"
+mhz = 300
+cache-kib = 1024
+source = "QEMU's SGI machine descriptions"
+
+[[processor]]
+id = "rm7000a-350mhz-1mb"
+family = "RM7000A"
+mhz = 350
+cache-kib = 1024
+source = "QEMU's SGI machine descriptions"
