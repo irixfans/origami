@@ -1819,6 +1819,7 @@ def forms():
               selected and disk_ready and create_ready and a.req("widget new.name").get("text") == "typed-first",
               a.req("widget new.name"))
         a.req("activate new.dialog")
+        a.wait("the dialog to close", lambda: not a.req("widget new.dialog").get("found"), 30, 0.2)
 
         a.req("invoke machine.new")
         a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
