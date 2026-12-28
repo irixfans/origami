@@ -236,9 +236,9 @@ now", choose Power off.
 
 ### Altix
 
-The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
-with one processor and downloads their firmware.
-Choose **Ready-made Linux
+The Altix 330, 350, 450 and 4700 are Itanium computers that run Linux. The app
+offers the 330 and 350 with one processor, the 450 and 4700 with one blade of
+two, and downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and the 350 has none on Android. Both have Power off

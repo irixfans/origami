@@ -3,6 +3,9 @@
 ## Unreleased
 
 Features:
+- Altix 450 and 4700: two more Itanium machines that run Linux, in all four
+  apps. Each has one blade with two processors and no screen. Origami downloads
+  their firmware.
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.
