@@ -395,13 +395,9 @@ origami config set -m my-o2 --processor r12000-400mhz-2mb
 
 The drives sit on the first onboard SCSI controller, which QEMU calls
 `aic0.0`, so `drive attach --type disk --target 1` works as on the other
-machines. A run counts instructions (`-icount shift=3`, with the virtual-time
-clock). With a QEMU whose machine list asks for it, the count is paced to the host
-clock (`align=on,sleep=on`), so IRIX keeps the right time; an older QEMU runs it
-unpaced and the guest clock runs fast. The O2 takes one to two minutes to reach
-the IRIX login.
-`run --icount off` does not count and turns on `timer-cpu-time`, unless you set it;
-`info --command` takes `--icount` too.
+machines. The O2 runs without instruction counting (`-icount` is off and
+`timer-cpu-time` is retired); it takes one to two minutes to reach the IRIX
+login.
 
 A new O2's PROM talks on the graphics head, not the serial line, and
 `origami config nvram` does not know the O2's NVRAM yet. Run with `--display vnc` or

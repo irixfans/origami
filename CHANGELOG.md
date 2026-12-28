@@ -5,6 +5,11 @@
 Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and
 rename or clone a machine from the apps.
 
+Breaking:
+- O2: machines no longer use `timer-cpu-time`. Migration: if you saved
+  `timer-cpu-time` in a machine's settings with the CLI, run
+  `origami config upgrade` before starting.
+
 Features:
 - Altix 330 and 350: new Itanium machines that run Linux, in all four apps.
   Origami downloads their firmware; choose the ready-made Debian 7 disk (sign
@@ -27,8 +32,10 @@ Features:
 - Shared folders: Linux machines get Linux mount commands instead of IRIX ones.
 - Developer tools: `origami presets`, `create` and `drive attach` accept
   `--qemu`, and `guest boot` and `debug status` work with Itanium machines.
+- O2: `rm5271-300mhz-1mb` and `rm7000a-350mhz-1mb` processors are available.
 
 Changed:
+- Runtime: this release uses QEMU sgi-origami 11.1.90-23.
 - Command-line downloads: the `origami-cli-*` archives now include iris, so
   they can run Indy, Indigo2 and octane2-iris.
 - Downloads: the downloads include the Itanium emulator, adding about 13 to
