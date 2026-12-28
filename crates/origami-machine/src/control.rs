@@ -101,7 +101,10 @@ fn exit_path(dir: &Path) -> std::path::PathBuf {
     dir.join("state/exit.json")
 }
 
+/// Call this with the machine's lock held.
 pub fn write_exit(dir: &Path, exit: &Exit) -> Result<()> {
+    // Any reported end outdates interruptions; dropped first, so no viewer sees both.
+    let _ = fs::remove_file(dir.join("state/interrupted.json"));
     Ok(fs::write(exit_path(dir), serde_json::to_vec(exit)?)?)
 }
 
@@ -1245,6 +1248,44 @@ mod tests {
         std::fs::create_dir(root.path().join("state")).unwrap();
         std::fs::write(root.path().join("state/interrupted.json"), vec![b'x'; 4097]).unwrap();
         assert!(read_interruption(root.path()).is_err());
+    }
+
+    #[test]
+    fn a_reported_end_forgets_interruptions() {
+        let root = tempfile::tempdir().unwrap();
+        let lock = lock_for_edit(root.path(), "test").unwrap();
+        let record = Record {
+            name: "old".into(),
+            private: true,
+            ..Default::default()
+        };
+        let interrupt = || {
+            write(root.path(), &record).unwrap();
+            recover_interrupted(root.path(), &lock).unwrap();
+            read_interruption(root.path()).unwrap().unwrap().count
+        };
+        let clean = Exit {
+            code: Some(0),
+            ..Default::default()
+        };
+        let forced = Exit {
+            signal: Some(9),
+            requested: Some("force".into()),
+            ..Default::default()
+        };
+        let crashed = Exit {
+            signal: Some(11),
+            ..Default::default()
+        };
+        for exit in [clean, forced, crashed] {
+            assert_eq!(interrupt(), 1);
+            write_exit(root.path(), &exit).unwrap();
+            assert!(
+                read_interruption(root.path()).unwrap().is_none(),
+                "{exit:?}"
+            );
+        }
+        assert_eq!(interrupt(), 1);
     }
 
     #[test]
