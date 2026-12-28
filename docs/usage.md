@@ -393,6 +393,9 @@ it writes. It reads those files, so it is refused while the machine is running,
 and the machine cannot start until the disposable run has stopped. Several
 disposable runs can run at once.
 
+On Windows, a QEMU machine with a writable disk or tape has no disposable run.
+To try something on it, run a copy made with `origami clone`.
+
 With the built-in iris engine a disposable run copies the saved changes when it
 starts, and nothing stops you from starting the machine meanwhile: do not, if it
 writes to an image in place. Windows refuses a disposable run with this engine.
