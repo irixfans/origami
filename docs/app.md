@@ -22,8 +22,8 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
-Minimum versions are macOS 14, Windows 10 version 1809, and Android 11. On
-macOS, install with [Homebrew](https://brew.sh):
+The Mac app needs macOS 15 or newer. The Android app needs Android 11 or
+newer, a 64-bit Arm processor, and Vulkan 1.1. On macOS, install with [Homebrew](https://brew.sh):
 `brew install --cask jamesbraid/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
@@ -215,7 +215,8 @@ through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and the 350 has none on Android. Both have Power off
 only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
 sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down".
+for "Power down". On a desktop, choose **No disk** to start without a system
+disk.
 
 ## Start it
 
@@ -314,6 +315,11 @@ On a new machine's first boot the PROM warns about the NVRAM checksum, which
 is normal. A machine with no disk also reports failed disk diagnostics until an
 operating system is installed.
 
+## Sound
+
+**Mute** silences a running machine on your computer without changing the
+guest’s audio settings. Choose **Unmute** to hear it again.
+
 ## Pause and resume
 
 ![A paused machine, with the Resume button in the toolbar](images/app/linux-paused.png)
@@ -398,6 +404,9 @@ subnet under Advanced. After a change that moves the machine to a different
 network, the page shows the command that makes the guest forget its old
 address. This is [`origami net set`](usage.md#join-a-real-network).
 
+For QEMU machines that offer **GPU-accelerated graphics** on the Graphics
+page, the change takes effect the next time you start the machine.
+
 The General page also lists the engines. Pick one to move a stopped
 machine to it. An engine that cannot run the machine is greyed out with the
 reason, and one that would build it differently says how. If the machine's file
@@ -413,8 +422,7 @@ cable. You can add, move and remove both, or go back to the standard cables. A
 change the engine refuses is not made, and the reason is on the module or cable
 it is about. This is [`origami config modules`](usage.md#modules). New machine
 does not ask for modules: make the machine first, then change them here. The page
-is absent for a machine in one box, such as an Octane, and where the engine cannot
-change the modules.
+is available on desktop for machines whose engine supports changing modules.
 
 ![Settings at Network, with Bridged chosen and its fields open](images/app/linux-network.png)
 

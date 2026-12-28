@@ -474,7 +474,8 @@ console lines hide the prompt, you can still type `root` and press Return.
 
 Shut Linux down from its console before you stop the machine. On the Altix
 330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine.
+for “Power down” before stopping the machine. On a desktop you can choose
+**No disk** to start without a system disk.
 
 ## Install IRIX
 
