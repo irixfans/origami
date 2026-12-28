@@ -228,7 +228,9 @@ for that disk.
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The
 machine's page shows what the start is doing while the emulator launches: the
 emulator, then the screen, and the newest line from the console. Until the
-machine is up, the button reads Cancel start rather than Power off.
+machine is up, the button reads Cancel start rather than Power off. Cancel start
+ends the machine at once, like pulling the plug, so changes it hasn't saved yet
+can be lost.
 
 On Linux, macOS and Windows, if the computer has less free memory than the
 machine needs, the app asks before starting it.
