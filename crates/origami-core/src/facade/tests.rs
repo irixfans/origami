@@ -3675,14 +3675,27 @@ fn new_machine_offers_and_creates_both_qemu_indigo_boards() {
     let indigos: Vec<_> = offered.iter().filter(|o| o.product == "indigo").collect();
     assert_eq!(indigos.len(), 2);
     assert_ne!(indigos[0].label, indigos[1].label);
-    for (id, processor, prom) in [
-        ("indigo.1", "r4000-100-1m", "ip20-prom"),
-        ("indigo.1.r3000a-33-0m", "r3000a-33-0m", "ip12-prom"),
+    for (id, processor, prom, system_board) in [
+        ("indigo.1", "r4000-100-1m", "ip20-prom", "ip20"),
+        ("indigo.1.r3000a-33-0m", "r3000a-33-0m", "ip12-prom", "ip12"),
     ] {
         let offer = indigos.iter().find(|o| o.id == id).unwrap();
         assert_eq!(offer.engine, "qemu", "{id}");
         assert_eq!(offer.firmware, FirmwareSource::Downloaded, "{id}");
         assert!(offer.has_display, "{id}");
+        let search_terms = [
+            &offer.product_label,
+            &offer.label,
+            &offer.search_terms,
+            &offer.family,
+            &offer.engine,
+        ];
+        for board in ["ip12", "ip20"] {
+            let matches = search_terms
+                .iter()
+                .any(|term| term.to_ascii_lowercase().contains(board));
+            assert_eq!(matches, board == system_board, "{id}: {board}");
+        }
         let created = core
             .create_machine(CreateRequest {
                 name: processor.into(),

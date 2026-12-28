@@ -583,10 +583,8 @@ impl Core {
                     }
                 };
                 let name = vocabulary::get();
-                let board = name
-                    .product(&o.product)
-                    .and_then(|p| p.board.as_deref())
-                    .unwrap_or("");
+                let processor = name.processor_id(&o.processor.id, &o.product);
+                let board = name.system_board(&o.product, processor).unwrap_or("");
                 let graphics = o
                     .graphics
                     .iter()

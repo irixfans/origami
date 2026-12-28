@@ -592,6 +592,13 @@ impl Vocabulary {
         self.topologies.iter().find(on)
     }
 
+    /// The system board for this processor, falling back to the product's board.
+    pub fn system_board(&self, product: &str, processor: &str) -> Option<&str> {
+        self.other_board(product, processor)
+            .and_then(|other| other.board.as_deref())
+            .or_else(|| self.product(product)?.board.as_deref())
+    }
+
     /// Whether a disk listed for `machines` and made on system board `board`
     /// boots `product` with `processor`.
     pub fn takes_disk(
@@ -604,9 +611,7 @@ impl Vocabulary {
         let wider = own.into_iter().flat_map(|p| [&p.model, &p.family]);
         let names = wider.flatten().map(String::as_str).chain([product]);
         let listed = |name: &str| machines.iter().any(|m| m.eq_ignore_ascii_case(name));
-        let other = self.other_board(product, processor);
-        let made_on = other.and_then(|other| other.board.as_deref());
-        let made_on = made_on.or(own.and_then(|p| p.board.as_deref()));
+        let made_on = self.system_board(product, processor);
         names.into_iter().any(listed) && made_on.is_none_or(|own| own == board)
     }
 
