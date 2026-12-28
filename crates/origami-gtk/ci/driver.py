@@ -3335,33 +3335,33 @@ def stop_captured():
         a.stop()
 
 
-def supplied_prom():
-    """An Indigo needs a PROM file nobody can download, so its dialog asks for one."""
+def downloaded_prom():
+    """Both Indigo boards, like Octane2, can be created without picking a PROM file."""
     a = App()
     try:
-        prom = os.path.join(work, "indigo.bin")
-        with open(prom, "wb") as f:
-            f.write(bytes(512 << 10))
         a.req("invoke machine.new")
-        a.wait("the dialog", lambda: a.req("activate new.model Octane2").get("ok"), 60, 0.5)
-        a.req("activate new.name indigo")
-        a.req("activate new.disk.none")
-        create = lambda: a.req("widget new.create").get("sensitive")
-        ready = a.wait("Create", create, 30, 0.5)
-        check("an Octane2 needs no PROM", ready and not a.req("widget new.prom").get("mapped"))
-        r = a.req("activate new.model IRIS Indigo")
-        if not r.get("ok"):
-            return skip("an Indigo waits for its PROM", "New machine does not list the Indigo")
-        shown = a.wait("the PROM row", lambda: a.req("widget new.prom").get("mapped"), 30, 0.5)
-        time.sleep(2)
-        check("an Indigo waits for its PROM", shown and not create(), [r, a.req("widget new.create")])
-        a.req("pick " + prom)
-        a.req("activate new.prom")
-        check("a chosen PROM lets it be created", a.wait("Create", create, 30, 0.5), a.req("widget new.prom"))
-        shot("new-machine-prom")
-        a.req("activate new.create")
-        listed = a.wait("created", lambda: "indigo" in a.state()["library"], 120, 1)
-        check("the Indigo is created", listed, a.state()["library"])
+        opened = a.wait("the dialog", lambda: a.req("widget new.advanced").get("mapped"), 60, 0.5)
+        if not check("New Machine opens", opened):
+            return
+        a.req("activate new.advanced open")
+        selected = a.req("activate new.engine QEMU (Origami)")
+        if not check("Advanced can choose QEMU", selected.get("ok"), selected):
+            return
+        named = a.req("activate new.name prom-check").get("ok")
+        a.req("activate new.disk-details open")
+        for id in ("octane2.1", "indigo.1", "indigo.1.r3000a-33-0m"):
+            selected = a.req("select-new-model " + id)
+            if not check(id + " can be selected exactly", selected.get("ok") and
+                         selected.get("id") == id and selected.get("engine") == "qemu", selected):
+                continue
+            a.req("activate new.disk.none")
+            ready = a.wait("Create", lambda: a.req("widget new.create").get("sensitive"), 30, 0.5)
+            prom = a.req("widget new.prom")
+            disk = a.req("widget new.disk.none")
+            check(id + " enables Create without a PROM chooser", named and ready and
+                  disk.get("active") and prom.get("found") and prom.get("mapped") is False,
+                  {"prom": prom, "disk": disk, "create": a.req("widget new.create")})
+        # Creating would fetch the real PROM with an empty cache; the core fixture tests saved identity.
     finally:
         a.stop()
 
@@ -3557,7 +3557,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:
