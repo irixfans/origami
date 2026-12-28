@@ -757,8 +757,8 @@ private fun MachineDetail(
                             }
                         }
                         readyLoginHint?.let {
-                            Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodyMedium)
+                            Text(it, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                         startProblem?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
