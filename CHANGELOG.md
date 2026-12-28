@@ -13,7 +13,8 @@ Changed:
 - O2 on Linux: one with the R10000 195 MHz processor can now move from QEMU to
   iris. A new one on iris gets that processor instead of the 180 MHz R5000;
   existing machines keep theirs. In the Linux app, shut the machine down, then
-  change its engine in Settings. Origami may first copy the disks into new
+  change its engine in Settings. You can move it back to QEMU the same way.
+  Origami may first copy the disks into new
   images, which can take a few minutes and needs free space. From the command
   line, use `origami config set -m NAME --engine iris`; if Origami refuses, run
   `origami drive fold -m NAME DISK` first. The O2+ can't move.
