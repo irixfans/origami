@@ -176,9 +176,9 @@ disk, such as "IRIX 6.5.30" or "OpenBSD 6.9", or "Unknown", and shows it as the
 System card on the machine's page. This is
 [`origami drive create` and `origami drive attach`](usage.md#add-a-disk).
 
-When the disk server lists a ready-made, boot-checked IRIX disk for the model
-you picked, **Ready-made IRIX disk** is offered, with a list of IRIX
-releases and their sizes. A disk whose index entry lists games reads "with
+Choose **Ready-made IRIX disk** to use an installed IRIX system for the
+selected model. When the catalogue has a boot-checked disk for that model, the
+dialog lists its IRIX release and size. A disk whose index entry lists games reads "with
 games". The dialog says how much free space the disk needs and, where the list
 records it, how to sign in. If the list cannot be fetched, the dialog offers
 **Try again**.
@@ -216,9 +216,14 @@ The 330 has no network, and the 350 has none on Android. Both have Power off
 only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
 sequence. Before you press Power off, type `poweroff` at the console and wait
 for "Power down". On a desktop, choose **No disk** to start without a system
-disk.
+disk. On Linux, the Altix 350 may take about half a minute after the login
+prompt to get a network address.
 
 ## Start it
+
+Before starting a machine made from a ready-made disk, check its page for
+sign-in instructions. The app shows them when the catalogue provides them
+for that disk.
 
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The
 machine's page shows what the start is doing while the emulator launches: the
