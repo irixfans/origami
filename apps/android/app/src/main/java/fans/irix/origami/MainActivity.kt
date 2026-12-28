@@ -1430,14 +1430,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { core ->
-            val (mode, choices) = core.openMachine(key).use {
-                it.settings().network.mode to it.networkChoices()
+            val (settings, choices) = core.openMachine(key).use {
+                it.settings() to it.networkChoices()
             }
             val outboundAvailable = choices.any { it.enabled && it.choice.mode == OrigamiNetworkMode.USER }
             val blocked = choices.filterNot { it.enabled }.associate { it.choice.mode to it.choice.detail }
             runOnUiThread {
                 if (!isDestroyed && local === session) {
-                    networkSettings.complete(request, mode, outboundAvailable, blocked)
+                    networkSettings.complete(request, settings.network.mode, outboundAvailable, blocked, settings.hasNetwork)
                     resumeLocalNetworkStart()
                     if (pendingNetworkStart == key && navigation.selectedKey == key &&
                         networkSettings.forMachine(key)?.pending == false) {
@@ -1463,7 +1463,7 @@ class MainActivity : ComponentActivity() {
                 machine.settings().network.mode
             }
             if (saved != mode) throw IOException(origamiAndroidError(OrigamiAndroidError.COULD_NOT_SAVE_NETWORK_SETTINGS))
-            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable, setting.blockedModes) }
+            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable, setting.blockedModes, setting.hasNetwork) }
         }
     }
 
