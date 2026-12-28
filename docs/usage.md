@@ -8,6 +8,8 @@ Put the version you downloaded in place of `VERSION` in the examples.
 
 ## Install the archive
 
+On macOS, `brew install jamesbraid/origami/origami-cli` installs the command.
+
 Download the command-line archive for your host from the
 [release page](https://github.com/jamesbraid/origami/releases): the one named
 `origami-cli-<version>-<platform>`, with `<platform>` one of `linux-x86_64`,
@@ -423,7 +425,8 @@ The O2 is an IP32 machine: one R10000 at 195 MHz, 1 GiB of memory and CRIME
 graphics, which every O2 has, so there is no `--graphics`. `create` downloads
 its PROM, strips the update header from the published image and pads it with
 0xFF to the board's 512 KiB flash. `origami presets o2` lists the processors for
-`--processor`, and the board inputs `--set` changes.
+`--processor`, including `rm5271-300mhz-1mb` and `rm7000a-350mhz-1mb`, and the
+board inputs `--set` changes.
 
 QEMU and iris both build an O2 with the `r12000-400mhz-2mb` processor, and no
 other. For an O2 that can move between them, name it when you create the machine,
@@ -462,7 +465,8 @@ serial console, which `run` puts in your terminal. Sign in as `root`; there is
 no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network.
 
-Shut Linux down from its console before you stop the machine.
+Shut Linux down from its console before you stop the machine. On the Altix
+330 with the ready-made Debian disk, sign in as root and run `halt -p`.
 
 ## Install IRIX
 

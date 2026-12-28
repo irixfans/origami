@@ -22,6 +22,10 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
+Minimum versions are macOS 14, Windows 10 version 1809, and Android 11. On
+macOS, install with [Homebrew](https://brew.sh):
+`brew install --cask jamesbraid/origami/origami`.
+
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
 `origami-<version>-windows-arm64-setup.exe` from the
 [release page](https://github.com/jamesbraid/origami/releases). It installs
@@ -209,7 +213,9 @@ with one processor and downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and on Android the 350 also runs offline. Their button
-is Power off, so shut Linux down from the console first.
+is Power off, so shut Linux down from the console first. On the Altix 330
+with the ready-made Debian disk, sign in as root and run `halt -p`.
+
 ## Start it
 
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The

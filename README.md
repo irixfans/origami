@@ -67,8 +67,8 @@ things and frequent changes.
 Preview builds target Linux, Windows and macOS on x86-64 and arm64, and Android
 on arm64. Each release has the [desktop app](docs/app.md), which can also
 install IRIX or download a ready-made disk, and the `origami` command. There is
-also a command-only download. On
-Windows the signed `-setup.exe` installer adds a Start menu entry and puts
+also a command-only download. Altix machines can use a ready-made Debian disk.
+On Windows the signed `-setup.exe` installer adds a Start menu entry and puts
 `origami` on your PATH. PROMs and default IRIX installation media are pulled on-demand, or
 you can use local copies. Start with `origami presets` and the
 [user guide](docs/usage.md).
