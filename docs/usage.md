@@ -746,6 +746,8 @@ hand.
 Origami needs no administrator rights, but the host device must be created
 once, as an administrator, beforehand.
 
+Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
+
 ```sh
 origami net set -m my-octane --mode tap --interface tap0                    # Linux
 origami net set -m my-octane --mode tap --interface "OpenVPN TAP-Windows6"  # Windows

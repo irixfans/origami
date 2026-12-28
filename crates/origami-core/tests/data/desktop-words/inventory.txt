@@ -964,7 +964,7 @@
 "Enter the {} to use Bridged."
 "Install a TAP-Windows6 adapter from OpenVPN as an administrator. Type its name from Network Connections, then use Bridge Connections there to join it to your network."
 "Install and start socket_vmnet, once:\n{commands}\nThe default socket gives a shared network. A socket such as socket_vmnet.bridged.en0 joins your network."
-"Its own address on your network."
+"Its own address on your network. Set a root password first: without one, anyone on that network can sign in."
 "Made from this machine's ID, {id}."
 "Make a tap device you own and join it to a bridge that holds your Ethernet interface. Once, as root:\n{commands}\nEach running machine needs its own tap device."
 "Network adapter"
