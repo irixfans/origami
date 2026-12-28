@@ -981,6 +981,9 @@ impl Viewer {
                 "copied: the viewer has no GPU importer".into(),
             ));
         };
+        if lease.fourcc == wire::FOURCC_XB24 && !importer.draws_red_first() {
+            return Ok((Slot { gpu: None }, "copied: red-first pixels".into()));
+        }
         #[cfg(windows)]
         let gpu = {
             use std::os::windows::io::AsRawHandle;

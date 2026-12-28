@@ -432,6 +432,9 @@ impl Importer for VkImporter {
         // NVIDIA refuses to import a read-only mapping.
         self.dev.get().host_align.is_some()
     }
+    fn draws_red_first(&self) -> bool {
+        false
+    }
     fn gpu_kinds(&self) -> Vec<KindOffer> {
         let dev = self.dev.get();
         if !dmabuf_importable(&dev) {
