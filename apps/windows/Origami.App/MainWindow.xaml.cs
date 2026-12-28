@@ -31,7 +31,8 @@ public sealed partial class MainWindow : Window
     string? _attachedKey, _modeKey;
     int _refreshQueued;
     int _libraryRevision;
-    (string Key, int Revision)? _readyLoginRequest;
+    sealed record ReadyLoginRequest(string Key, int Revision);
+    ReadyLoginRequest? _readyLoginRequest;
 
     // ---- upgrading an older machine ----------------------------------------------------------
 
@@ -2117,14 +2118,14 @@ public sealed partial class MainWindow : Window
 
     async void LoadReadyLoginHint(string key)
     {
-        var request = (Key: key, Revision: Volatile.Read(ref _libraryRevision));
+        var request = new ReadyLoginRequest(key, Volatile.Read(ref _libraryRevision));
         if (_readyLoginRequest == request) return;
         _readyLoginRequest = request;
         ShowReadyLoginHint(null);
         string? hint;
         try { hint = await _core.ReadyLoginHintAsync(key); }
         catch (Exception ex) { App.Log("ready disk sign-in: " + ex.Message); return; }
-        if (!_closed && SelectedKey == key && _readyLoginRequest == request &&
+        if (!_closed && SelectedKey == key && ReferenceEquals(_readyLoginRequest, request) &&
             Volatile.Read(ref _libraryRevision) == request.Revision)
             ShowReadyLoginHint(hint);
     }
