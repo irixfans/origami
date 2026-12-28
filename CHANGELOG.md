@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Changed:
+- O2: one with the default `r10000-195mhz-1mb` processor can now move between
+  QEMU and iris. The O2+ still can't, because iris has no O2+.
+- O2: a new one on iris gets that processor instead of the 180 MHz R5000.
+  Existing machines keep theirs.
+
 ## 0.10.0 - 2026-12-28
 
 Run Linux on an SGI Altix 330 or 350, see every screen of a machine, and

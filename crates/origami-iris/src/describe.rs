@@ -129,6 +129,8 @@ pub(crate) struct Names {
     /// has, where not iris's default.
     offered_mib: &'static [u32],
     default_mib: Option<u32>,
+    /// What a new machine has, where not iris's default.
+    default_processor: Option<&'static str>,
     graphics: Graphics,
     buses: &'static [&'static str],
     /// Whether the PROM's console is the system controller's, and not the first
@@ -181,6 +183,7 @@ const INDY: Names = Names {
     bricks: &[],
     offered_mib: &[32, 64, 128, 256],
     default_mib: Some(128),
+    default_processor: None,
     graphics: Graphics::Slot {
         name: "gio-graphics",
         default: Some(("newport", "xl24")),
@@ -274,6 +277,8 @@ const PRODUCTS: &[Names] = &[
     },
     Names {
         product: "o2",
+        // QEMU's too, so that a new O2 can move between the engines.
+        default_processor: Some("r10000-195mhz-1mb"),
         graphics: Graphics::BuiltIn,
         buses: &["aic0.0", "aic1.0"],
         lines: &[("mace_a", "console"), ("mace_b", "second-port")],
@@ -533,11 +538,12 @@ impl Model<'_> {
         &self.profile.name
     }
 
-    /// The processors both iris and the vocabulary have, iris's default first.
+    /// The processors both iris and the vocabulary have, a new machine's first.
     fn processors(&self) -> Vec<(String, &Processor)> {
         let all = self.profile.processors.iter();
         let mut known: Vec<_> = all.filter_map(|p| Some((p.id()?, p))).collect();
-        known.sort_by_key(|(_, p)| !p.default);
+        let named = self.names.default_processor;
+        known.sort_by_key(|(id, p)| (Some(id.as_str()) != named, !p.default));
         known
     }
 
@@ -1434,6 +1440,13 @@ mod tests {
             iris.model(&as_qemu).unwrap().cpu(&as_qemu).unwrap(),
             "r12000_360"
         );
+    }
+
+    #[test]
+    fn a_new_o2_has_an_r10000_and_one_made_with_an_r5000_keeps_it() {
+        let processor = |id: &str| build(id).unwrap().processor.id;
+        assert_eq!(processor("o2.1"), "r10000-195mhz-1mb");
+        assert_eq!(processor("o2.1.r5000-180mhz-0mb"), "r5000-180mhz-0mb");
     }
 
     #[test]

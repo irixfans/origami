@@ -428,11 +428,12 @@ its PROM, strips the update header from the published image and pads it with
 `--processor`, including `rm5271-300mhz-1mb` and `rm7000a-350mhz-1mb`, and the
 board inputs `--set` changes.
 
-QEMU and iris both build an O2 with the `r10000-195mhz-1mb` processor, which the
-preset has, and with the `r12000-400mhz-2mb`. An O2 with either can move between
-them. A disk whose writes the other engine cannot see, such as a CHD that iris
-has written to, needs `drive fold` first; see [Add a disk](#add-a-disk). An O2
-with another processor can have either fitted:
+A new O2 has the `r10000-195mhz-1mb` processor on QEMU and on iris
+(`create --product o2 --engine iris`), so it can move between them, as can one
+with the `r12000-400mhz-2mb`. A disk whose writes the other engine cannot see,
+such as a CHD that iris has written to, needs `drive fold` first; see
+[Add a disk](#add-a-disk). An O2 with another processor, such as the R5000 an
+earlier Origami gave a new O2 on iris, can have either fitted:
 
 ```sh
 origami config set -m my-o2 --processor r12000-400mhz-2mb
