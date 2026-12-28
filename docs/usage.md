@@ -748,6 +748,58 @@ once, as an administrator, beforehand.
 
 Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
 
+To lock an IRIX 6.5 machine down further, run these commands as root.
+They were tested on a Fuel with IRIX 6.5.30.
+
+1. Set a root password. It asks twice.
+
+   ```sh
+   passwd root
+   ```
+
+2. Give guest a password, and lock the other accounts that have none.
+
+   ```sh
+   passwd guest
+   passwd -l lp
+   passwd -l nuucp
+   passwd -l EZsetup
+   passwd -l demos
+   passwd -l OutOfBox
+   ```
+
+   To list accounts that still have no password, run:
+
+   ```sh
+   awk -F: '$2==""{print $1}' /etc/passwd
+   ```
+
+3. Turn telnet off if you don't use it.
+
+   ```sh
+   sed 's/^telnet/#telnet/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   /etc/killall -HUP inetd
+   ```
+
+   For ftp, put `ftp` in place of `telnet`. To turn a service back on,
+   reverse the substitution, for example `s/^#telnet/telnet/`.
+
+4. Turn off rlogin, rsh and rexec if you don't use them. The names in
+   `inetd.conf` are `login`, `shell` and `exec`.
+
+   ```sh
+   sed 's/^login/#login/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   sed 's/^shell/#shell/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   sed 's/^exec/#exec/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   /etc/killall -HUP inetd
+   ```
+
+Locked accounts still show on the login screen.
+
 ```sh
 origami net set -m my-octane --mode tap --interface tap0                    # Linux
 origami net set -m my-octane --mode tap --interface "OpenVPN TAP-Windows6"  # Windows
