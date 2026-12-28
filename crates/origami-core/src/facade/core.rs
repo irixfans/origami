@@ -226,16 +226,30 @@ fn firmware_source(
     }
 }
 
+/// The Altix models New Machine manages: the CPUs of the one size it offers, and the firmware.
+pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
+    match product {
+        "altix330" | "altix350" => Some((1, "snprom")),
+        _ => None,
+    }
+}
+
+/// Whether `product` is an Altix New Machine manages.
+pub fn is_managed_altix(product: &str) -> bool {
+    altix_model(product).is_some()
+}
+
 fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: FirmwareSource) -> bool {
     engine == "qemu"
         && build.target == "ia64"
-        && matches!(build.product.as_str(), "altix330" | "altix350")
+        && altix_model(&build.product).is_some()
         && (build.product != "altix350" || android_machines::altix350_gui_configuration(build))
         && firmware == FirmwareSource::Downloaded
-        && build
-            .firmware
-            .iter()
-            .any(|image| image.name == "boot-prom" && image.kind == "snprom" && image.required)
+        && build.firmware.iter().any(|image| {
+            image.name == "boot-prom"
+                && altix_model(&build.product).is_some_and(|(_, kind)| image.kind == kind)
+                && image.required
+        })
 }
 
 pub(super) fn catalogue_firmware(
@@ -247,7 +261,7 @@ pub(super) fn catalogue_firmware(
     let processor = vocabulary.processor_id(&build.processor.id, &build.product);
     if (build.target != "ia64" && vocabulary.unlisted(&build.product))
         || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
-        || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
+        || altix_model(&build.product).is_some_and(|(cpus, _)| build.cpus != cpus)
     {
         return None;
     }

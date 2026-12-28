@@ -2021,7 +2021,7 @@ public sealed partial class MainWindow : Window
                 case var _ when stage is { Surface: StageSurface.Console } && !panelOn: // the core says console: no card or cube over it
                     Detach();
                     consoleStage = key;
-                    if (st.State == MachineState.Running && (info.Product is "altix330" or "altix350") &&
+                    if (st.State == MachineState.Running && OrigamiFfiMethods.OrigamiIsManagedAltix(info.Product) &&
                         !string.IsNullOrEmpty(st.Note))
                         _runningConsoleNote = st.Note;
                     break;

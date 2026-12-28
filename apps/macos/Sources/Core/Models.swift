@@ -215,7 +215,7 @@ final class MachineModel: ObservableObject, Identifiable {
 
     func apply(_ view: OrigamiMachineView, stage readStage: OrigamiStage? = nil) {
         coreView = view
-        let note = view.state == .running && ["altix330", "altix350"].contains(view.product) ? view.note : nil
+        let note = view.state == .running && origamiIsManagedAltix(product: view.product) ? view.note : nil
         if runningConsoleNote != note { runningConsoleNote = note }
         if muted != view.hostAudioMuted { muted = view.hostAudioMuted }
         session?.setHeads(from: view)

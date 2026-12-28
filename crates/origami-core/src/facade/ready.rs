@@ -62,7 +62,7 @@ pub(super) fn fits(disk: &ready::Disk, machine: (&str, &str)) -> bool {
         .machines
         .iter()
         .any(|name| name.eq_ignore_ascii_case(product));
-    (!matches!(product, "altix330" | "altix350") || exact_model)
+    (!super::core::is_managed_altix(product) || exact_model)
         && origami_machine::vocabulary::get().takes_disk(machine, &disk.machines, &disk.board)
 }
 
