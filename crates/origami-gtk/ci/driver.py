@@ -1370,6 +1370,9 @@ def engines():
     """The engine is chosen in Settings, and a machine starts with stand-ins only once they are accepted."""
     create_machine("octane2")
     create_machine("o2", "o2")
+    # QEMU has this processor and iris does not.
+    r = sh(origami, "config", "set", "-m", os.path.join(lib, "o2"), "--processor", "r5000-200mhz-1mb")
+    check("the O2 takes a processor iris lacks", r.returncode == 0, r.stderr)
     a = App()
     engine = lambda: re.search('^engine = "(.*)"', machine_files(os.path.join(lib, "octane2")), re.M).group(1)
     radio = lambda name: a.req("widget settings.engine." + name)
@@ -1383,7 +1386,7 @@ def engines():
         a.wait("the engines", lambda: radio("iris").get("found"), 30, 0.5)
         rows = {r["name"]: r["subtitle"] for r in a.req("rows settings.engine-row").get("rows", [])}
         check("an engine that cannot run the machine is greyed out", radio("iris").get("sensitive") is False, radio("iris"))
-        check("and names the processor it lacks", "R10000" in rows.get("settings.engine-row.iris", ""), rows)
+        check("and names the processor it lacks", "R5000 200 MHz" in rows.get("settings.engine-row.iris", ""), rows)
         check("the machine's own engine is chosen", radio("qemu").get("active") and radio("qemu").get("sensitive"), radio("qemu"))
         shot("engines-o2")
         close()
