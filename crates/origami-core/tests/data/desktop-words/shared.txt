@@ -658,7 +658,7 @@ disk labels: DiskLabels {
         "Your own image",
     ],
     place: [
-        "Copy it into the machine's folder (recommended)",
+        "Copy it into the machine's folder",
         "Use it where it is",
     ],
     keep: [

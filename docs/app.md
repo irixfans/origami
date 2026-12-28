@@ -159,7 +159,7 @@ This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
 `origami presets` lists the starter machines.
 
 Disk is the machine's system disk. The choices are a ready-made IRIX disk
-(first, and marked Recommended, when one is offered for the model), install
+(first, when one is offered for the model), install
 IRIX from discs, which starts with an empty disk of the size you give (4 GB to
 start with) and opens the install assistant, a disk image you already have
 (CHD, qcow2 or raw), or no disk.

@@ -504,7 +504,7 @@
 "An operating system installed and ready to start."
 "CD001"
 "Change CD"
-"Copy it into the machine's folder (recommended)"
+"Copy it into the machine's folder"
 "Empty disk"
 "IRIX installed and ready to start."
 "IRIX {}"
@@ -986,7 +986,7 @@
 "{name} already uses ID {id}. Choose another."
 
 == origami-core/src/facade/new_machine.rs
-"Altix and Prism (Linux)"
+"Altix (Linux)"
 "Choose a disk."
 "Choose a machine."
 "Choose the firmware file."

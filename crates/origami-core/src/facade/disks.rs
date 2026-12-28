@@ -187,10 +187,7 @@ pub fn disk_labels() -> DiskLabels {
     let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
     DiskLabels {
         choices: list(&["No disk", "Empty disk", "Your own image"]),
-        place: list(&[
-            "Copy it into the machine's folder (recommended)",
-            "Use it where it is",
-        ]),
+        place: list(&["Copy it into the machine's folder", "Use it where it is"]),
         keep: list(&["Keep changes apart", "Save into the image"]),
         same_kind: "Use a disk made for the same kind of machine.".into(),
         ready: "Ready-made disk".into(),
