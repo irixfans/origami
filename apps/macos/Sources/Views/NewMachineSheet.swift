@@ -8,6 +8,7 @@ struct NewMachineSheet: View {
     @State private var browsing = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @FocusState private var machineFocused: Bool
 
     init(app: AppModel) { self.init(model: NewMachineModel(app: app)) }
     init(model: NewMachineModel) { _model = StateObject(wrappedValue: model) }
@@ -77,6 +78,8 @@ struct NewMachineSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("f", modifiers: .command)
+            .focused($machineFocused)
+            .onAppear { machineFocused = true }
             if model.offerings.indices.contains(model.selected), !model.offerings[model.selected].hasDisplay {
                 under("This machine has no graphics. You use it through the console.")
             }
