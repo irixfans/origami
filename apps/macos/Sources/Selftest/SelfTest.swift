@@ -806,7 +806,8 @@ func runSelfTest(library: String, out: String) {
               keptTypedName && nm.selected == octane2 && !nm.name.isEmpty,
               ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none", "name": nm.name])
         let linux = "This machine has no screen. It runs Linux, not IRIX."
-        check("new-machine-says-why-there-is-no-screen", nm.offerings.filter { !$0.hasDisplay }.allSatisfy {
+        let screenless = nm.offerings.filter { !$0.hasDisplay }
+        check("new-machine-says-why-there-is-no-screen", !screenless.isEmpty && screenless.allSatisfy {
             $0.screenNote == ($0.product.hasPrefix("altix") ? linux : "This machine has no screen.")
         }, ["notes": nm.offerings.map { "\($0.id): \($0.screenNote ?? "-")" }])
         app.droppedDisk = URL(fileURLWithPath: library + "/dropped.img")

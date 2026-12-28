@@ -781,7 +781,9 @@ public static class Selftest
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
             Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
-            foreach (var headless in offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product))
+            var screenless = offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product).ToList();
+            Check("new machine: the catalogue has a machine with no screen", screenless.Count > 0);
+            foreach (var headless in screenless)
             {
                 var noScreen = headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
                 if (FindOpen<Button>(w, "new.all") is { } headlessAll) await PickNewModel(headlessAll, headless);
