@@ -210,7 +210,7 @@ impl Cache {
     ) -> Result<IndexRefresh> {
         match fetched {
             Err(error) if index_connection_failed(&error) => self.chooser_cached_index(),
-            result => self.index_from_fetch(base, Ok(result?)),
+            fetched => self.index_from_fetch(base, fetched),
         }
     }
 
@@ -836,8 +836,16 @@ mod tests {
         assert!(!disconnected.fetched);
         assert_eq!(disconnected.disks[0].name, recovered.disks[0].name);
 
-        let error = cache
-            .chooser_index_from_fetch(&base, Err(ureq::Error::StatusCode(503).into()))
+        // A server error keeps the saved list, and is reported only without one.
+        let server_error = || Err(ureq::Error::StatusCode(503).into());
+        let saved = cache
+            .chooser_index_from_fetch(&base, server_error())
+            .unwrap();
+        assert!(!saved.fetched);
+        assert_eq!(saved.disks[0].name, recovered.disks[0].name);
+        let empty = tempfile::tempdir().unwrap();
+        let error = Cache::new(empty.path())
+            .chooser_index_from_fetch(&base, server_error())
             .unwrap_err();
         assert!(matches!(
             error.downcast_ref::<ureq::Error>(),
