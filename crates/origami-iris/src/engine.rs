@@ -165,9 +165,11 @@ impl Engine for IrisEngine {
             );
         }
         let mut held = self.embedded.lock().unwrap();
-        let dir = match &*held {
-            Some(dir) => dir.path().to_path_buf(),
-            None => held.insert(tempfile::tempdir()?).path().to_path_buf(),
+        // An Android app cannot write to the temporary folder; its socket folder is its own.
+        let dir = match (self.options.sockets.private_dir(), &*held) {
+            (Some(root), _) => root.to_path_buf(),
+            (None, Some(dir)) => dir.path().to_path_buf(),
+            (None, None) => held.insert(tempfile::tempdir()?).path().to_path_buf(),
         };
         let marker = dir.join("embedded-prom");
         fs::write(&marker, b"")?;
@@ -319,6 +321,17 @@ mod tests {
         let set = engine.firmware(build, None, None).unwrap();
         assert!(set.boot_prom.is_file() && set.io_prom.is_none());
         assert!(engine.firmware(build, Some(Path::new("p")), None).is_err());
+    }
+
+    #[test]
+    fn a_private_runner_keeps_the_prom_stand_in_in_its_socket_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let options = RunnerOptions::android(root.path());
+        let engine = IrisEngine::with_options("origami", options);
+        let build = &engine.describe().unwrap().builds[0];
+        let set = engine.firmware(build, None, None).unwrap();
+        assert_eq!(set.boot_prom.parent(), Some(root.path()));
+        assert!(set.boot_prom.is_file());
     }
 
     #[test]
