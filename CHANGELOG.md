@@ -14,6 +14,8 @@ Changed:
   menu until you typed `1`. Machines you already have don't change.
 - A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
   instead of a black screen.
+- New Machine on macOS and Android no longer says that a Tezro on iris has no
+  screen.
 
 ## 0.10.0 - 2026-12-28
 
