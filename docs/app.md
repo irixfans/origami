@@ -206,6 +206,14 @@ another number, or give an address of your own for a machine that will sit on
 your network. The sheet says why a number or address cannot be used. It is
 `origami create --emu-id` and `--mac`.
 
+### IRIS Indigo
+
+New machine lists an R4000 and an R3000A Indigo, both with Entry graphics, and
+downloads their PROM. Neither has a ready-made disk. On a computer, install
+IRIX from your own CDs: 5.3, or 6.2 on the R4000. We haven't tried an install
+on an Indigo yet. On Android, which has no install assistant, choose a disk
+image you already have.
+
 ### Altix
 
 The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
@@ -476,7 +484,8 @@ gets everything ready, serves the discs and lists each step with the
 machine's own release and addresses in it.
 
 Choose the release and profile (IRIX 6.5.30 Standard or Minimal, or 6.5.22).
-An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. Those two
+An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. An R4000
+Indigo offers 6.2 and 5.3, and an R3000A Indigo 5.3. Releases 6.2 and 5.3
 have the Standard profile only and take no extra software, so their Software step is
 skipped.
 

@@ -56,6 +56,8 @@ processor modules and settings. `origami presets --all` shows them all.
 |---|---|---|
 | `indy` | Indy, on iris | XL |
 | `indigo2` | Indigo2, on iris | XL |
+| `indigo` | IRIS Indigo (R4000), 1 CPU | Entry |
+| `indigo-r3000` | IRIS Indigo (R3000A), 1 CPU | Entry |
 | `octane2-iris` | Octane2, on iris | VPro V12 |
 | `origin200-1`, `origin200-2` | Origin 200, 1 or 2 CPUs | none |
 | `origin200-dual` | Origin 200, two chassis, 4 CPUs | none |
@@ -451,6 +453,18 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
 
+## The IRIS Indigo
+
+`--preset indigo` makes an R4000 Indigo and `--preset indigo-r3000` an R3000A
+one. `create` downloads the PROM. With no disk, both reach the PROM's System
+Maintenance Menu in the graphics window after you press a key at the failed
+SCSI diagnostic.
+
+There is no ready-made disk. To [install IRIX](#install-irix) from your own
+CDs, pass `--release` to `install init`: `5.3` on either model, or `6.2` on the
+R4000. On the R3000A the disk formatter is `fx.IP12`, not `fx.ARCS`. We haven't
+tried an install on an Indigo yet.
+
 ## Altix 330 and 350 with Linux
 
 New Machine lists the Altix 330 and 350 with one processor. Choose the
@@ -517,8 +531,9 @@ at start.
   `--profile minimal` installs the six overlay, foundation and NFS discs.
 - `--release 6.5.22` installs IRIX 6.5.22 instead, standard profile only. Use
   `6.5.22` where this guide says `6.5.30`, in paths and `--media-root`.
-- `--release 6.2` and `--release 5.3` install on the Indy and Indigo2,
-  standard profile only, with no add-ons. They differ from 6.5 at the steps below.
+- `--release 6.2` and `--release 5.3` install on the Indy, Indigo2 and R4000
+  Indigo, and `--release 5.3` on the R3000A Indigo, standard profile only,
+  with no add-ons. They differ from 6.5 at the steps below.
 - `--media-root DIR` reads local discs from `DIR/6.5.30/` and
   `DIR/6.5-base/`, named `.image`.
 

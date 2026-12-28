@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Features:
+- IRIS Indigo: New Machine offers both the R4000 and the R3000A model, with
+  Entry graphics. Origami downloads the PROM. There is no ready-made disk. An
+  Indigo takes IRIX 5.3, and the R4000 also takes 6.2. We haven't tried an
+  install yet.
+
 Changed:
 - O2: one with the default `r10000-195mhz-1mb` processor can now move between
   QEMU and iris. The O2+ still can't, because iris has no O2+.
