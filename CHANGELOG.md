@@ -15,6 +15,10 @@ Features:
   6.2 with Install IRIX, or choose a disk image you already have.
 
 Changed:
+- Android: the console sends what you type key by key, and Google's keyboard
+  no longer changes it. Glide typing and languages typed by composing
+  characters, such as Japanese and Chinese, don't work in the console. You can
+  paste text instead.
 - `origami config nvram` reads and changes the PROM settings of an Onyx4, an
   Origin 350, an Origin 3800 and a Tezro rack.
 - New Machine: a new server with a ready-made disk now starts IRIX by itself. An
@@ -36,6 +40,8 @@ Changed:
   missing.
 
 Fixes:
+- Android: the console no longer sends a word twice, and Enter, Tab, Esc and
+  Ctrl-C pressed in mid-word arrive after the word.
 - Linux: when Origami can't draw a machine's screen, it now says so and offers
   the console and Power off, instead of staying on "Starting up the system…".
 - O2 and O2+ on QEMU: sound playback drops out less often.

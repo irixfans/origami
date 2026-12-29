@@ -5,14 +5,19 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.text.InputType
+import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
@@ -26,7 +31,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.geometry.Offset
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
@@ -71,7 +77,10 @@ class SerialConsoleInstrumentedTest {
         val consoleKeyed = java.util.concurrent.atomic.AtomicInteger()
         val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        lateinit var hostView: View
         compose.setContent {
+            val view = LocalView.current
+            SideEffect { hostView = view }
             val configuration = Configuration(LocalConfiguration.current).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                     if (dark.value) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
@@ -202,16 +211,35 @@ class SerialConsoleInstrumentedTest {
             val beforePaste = started.consoleRead(0uL, 4096u).next
             val keyedBeforePaste = consoleKeyed.get()
             toolbarAction(context.getString(android.R.string.paste))
-            compose.onNodeWithTag("serial-input", useUnmergedTree = true).performTextInput("x")
+            typeOnKeyboard(hostView, "x")
             compose.waitUntil(10_000) { consoleUse.any { it[0] } && consoleKeyed.get() >= keyedBeforePaste + 2 }
             await("paste before subsequent key") {
                 consoleBytes(started, beforePaste).windowed(4).any { it == listOf(97, 13, 98, 120).map(Int::toByte) }
             }
             val beforeIme = started.consoleRead(0uL, 4096u).next
-            compose.onNodeWithTag("serial-input", useUnmergedTree = true).performTextInput("x")
+            typeOnKeyboard(hostView, "x")
             await("IME text reaching the guest") {
                 consoleBytes(started, beforeIme).contains('x'.code.toByte())
             }
+            val beforeComposed = started.consoleRead(0uL, 4096u).next
+            compose.runOnIdle {
+                val editor = EditorInfo()
+                val keyboard = requireNotNull(hostView.onCreateInputConnection(editor))
+                assertEquals(InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, editor.inputType)
+                keyboard.setComposingText("root", 1)
+                assertEquals("", keyboard.getTextBeforeCursor(100, 0).toString())
+            }
+            compose.onNodeWithText("Enter").performClick()
+            await("composed word and Enter") { consoleBytes(started, beforeComposed).contains('\r'.code.toByte()) }
+            compose.runOnIdle { requireNotNull(hostView.onCreateInputConnection(EditorInfo())).finishComposingText() }
+            assertEquals("root\r".toByteArray().toList(), consoleBytes(started, beforeComposed))
+            val japanese = "日本語 é 😀"
+            clipboard.setPrimaryClip(ClipData.newPlainText("", japanese))
+            selectFirstCells(Offset(120f, 100f))
+            val beforeJapanese = started.consoleRead(0uL, 4096u).next
+            toolbarAction(context.getString(android.R.string.paste))
+            await("pasted Japanese") { consoleBytes(started, beforeJapanese).size >= japanese.toByteArray().size }
+            assertEquals(japanese.toByteArray().toList(), consoleBytes(started, beforeJapanese))
             val beforeEnter = started.consoleRead(0uL, 4096u).next
             compose.onNodeWithText("Enter").performClick()
             await("Enter reaching the guest") { consoleBytes(started, beforeEnter).contains('\r'.code.toByte()) }
@@ -238,6 +266,12 @@ class SerialConsoleInstrumentedTest {
             core.shutdown()
             core.close()
         }
+    }
+
+    private fun typeOnKeyboard(view: View, text: String) {
+        compose.onNodeWithTag("serial-input", useUnmergedTree = true).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitUntil(10_000) { compose.runOnUiThread { view.onCheckIsTextEditor() } }
+        compose.runOnIdle { requireNotNull(view.onCreateInputConnection(EditorInfo())).commitText(text, 1) }
     }
 
     private fun toolbarAction(label: String) {

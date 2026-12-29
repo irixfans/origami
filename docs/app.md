@@ -672,6 +672,7 @@ direct touch, where the pointer goes where you touch. Choose in Preferences or
 the toolbar. Extra keys, Type text and a hardware keyboard and mouse cover the
 keys a touchscreen lacks, and the picture zooms and pans. The **Show console** button
 switches to the serial console, which has its own scrollback, Copy and Paste.
+Glide typing doesn't work in that console; copy the text and paste it instead.
 A machine with several monitors shows one at a time, and the monitor button
 switches between them.
 
