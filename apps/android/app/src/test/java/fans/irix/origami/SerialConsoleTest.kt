@@ -281,14 +281,17 @@ class SerialConsoleTest {
         assertEquals("xxx", wire.received)
     }
 
-    @Test fun aWordMarkedAgainAfterEnterIsNotResent() {
+    @Test fun aWordMarkedAgainAfterEnterIsNotErasedByTheNext() {
         val wire = ConsoleWire()
         wire.change("ro", composing = true)
         wire.input.composed()
         wire.change("root", composing = true)
         assertEquals(true, wire.input.finish(wire::send))
         wire.change("root", composing = true)
-        assertEquals("root", wire.received)
+        wire.input.composed()
+        wire.input.composed()
+        wire.change("ls", composing = true)
+        assertEquals("rootls", wire.received)
     }
 
     private class ConsoleWire {
