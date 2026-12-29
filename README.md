@@ -1,6 +1,6 @@
 # Origami
 
-[![functional tests](https://github.com/jamesbraid/origami/actions/workflows/functional.yml/badge.svg?branch=main)](https://github.com/jamesbraid/origami/actions/workflows/functional.yml)
+[![functional tests](https://github.com/irixfans/origami/actions/workflows/functional.yml/badge.svg?branch=main)](https://github.com/irixfans/origami/actions/workflows/functional.yml)
 
 Origami runs emulated Silicon Graphics (SGI) computers on Linux, macOS, Windows
 and Android: IRIX, SGI's Unix, on its MIPS workstations and servers, and Linux
@@ -60,7 +60,7 @@ serves the installation media.
 
 The CLI has fewer presets than QEMU has configurations. The
 [user guide](docs/usage.md) covers the built in options, and the
-[QEMU machine reference](https://github.com/jamesbraid/qemu-sgi-origami/blob/sgi-origami/docs/system/mips/sgi/index.rst) covers the rest.
+[QEMU machine reference](https://github.com/irixfans/qemu-sgi-origami/blob/sgi-origami/docs/system/mips/sgi/index.rst) covers the rest.
 
 Some combinations boot to a desktop.  Others are an opportunity to stare at a
 serial console. This is a vibe coded experimental playground. Expect broken
@@ -69,7 +69,7 @@ things and frequent changes.
 ## Download
 
 These are preview builds. Download one file from the
-[latest release](https://github.com/jamesbraid/origami/releases/latest), with
+[latest release](https://github.com/irixfans/origami/releases/latest), with
 its version number in place of `VERSION`:
 
 | You have | It needs | Download |
@@ -123,9 +123,9 @@ The Android app runs the machines that fit the device's memory, except those
 built from modules, such as an Origin 3400, which need a computer ([the Android
 guide](docs/app.md#android)).
 
-On Android, add Origami's F-Droid repository to F-Droid: `https://jamesbraid.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.
+On Android, add Origami's F-Droid repository to F-Droid: `https://irixfans.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.
 
-On macOS, install with [Homebrew](https://brew.sh): `brew install --cask jamesbraid/origami/origami` for the app, or `brew install jamesbraid/origami/origami-cli` for the command-line tool ([the tap](https://github.com/jamesbraid/homebrew-origami)).
+On macOS, install with [Homebrew](https://brew.sh): `brew install --cask irixfans/origami/origami` for the app, or `brew install irixfans/origami/origami-cli` for the command-line tool ([the tap](https://github.com/irixfans/homebrew-origami)).
 
 ## Developing
 

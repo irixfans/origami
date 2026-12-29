@@ -32,7 +32,7 @@ jobs:
           v=${TAG#v}
           mkdir dist
           for f in SHA256SUMS "origami-$v-macos-universal.zip" "origami-cli-$v-macos-universal.tar.gz"; do
-            curl -fsSL --retry 5 -o "dist/$f" "https://github.com/jamesbraid/origami/releases/download/$TAG/$f"
+            curl -fsSL --retry 5 -o "dist/$f" "https://github.com/irixfans/origami/releases/download/$TAG/$f"
           done
           cd dist
           grep -- '-macos-universal\.' SHA256SUMS > want

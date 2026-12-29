@@ -15,7 +15,7 @@ OUT = ROOT / "docs" / "images" / "app"
 BASELINES = ROOT / "tests" / "screenshots"
 CACHE = ROOT / ".cache"  # ignored by git: downloads land here, never in /tmp
 XVFB_SCREEN = "1440x960"
-GITHUB_REPO = "jamesbraid/origami"
+GITHUB_REPO = "irixfans/origami"
 
 # The names docs/app.md and CHANGELOG.md use. Add a picture here and in the page that shows it.
 SETS = {

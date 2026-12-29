@@ -12,7 +12,7 @@ const SCENES: &str = include_str!("../../../resources/identity/scenes/scenes.jso
 const RUNTIME_LOCK: &str = include_str!("../../../runtime.lock");
 const NOTICES: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.txt"));
 const ORIGAMI_LICENCE: &str = include_str!("../../../LICENSE");
-const QEMU_REPO: &str = "https://github.com/jamesbraid/qemu-sgi-origami";
+const QEMU_REPO: &str = "https://github.com/irixfans/qemu-sgi-origami";
 
 /// Licence texts kept beside `credits.toml`, by the `file` it names.
 const TEXTS: &[(&str, &str)] = &[
