@@ -685,6 +685,12 @@ impl InputExecutor {
                 "move" if step.get("dx").is_some() => {
                     let dx = req_i32(step, "dx", idx)?;
                     let dy = req_i32(step, "dy", idx)?;
+                    if source.takes_positions(head) {
+                        return Err(format!(
+                            "step {idx}: this guest has a tablet, which has no relative motion; \
+                             move to a position instead"
+                        ));
+                    }
                     source.send_input(&[InputEvent::PointerMove { dx, dy }])?;
                     events_sent += 1;
                     cursor = source.cursor_pos(head);
@@ -1392,6 +1398,11 @@ mod tests {
             events,
             [at(10, 20), at(30, 40), button(true), button(false)]
         );
+        drop(log);
+        let step = json!({"action": "move", "dx": 5, "dy": 0});
+        let refused = exec.execute(&screen, 0, &[step]).unwrap_err();
+        assert!(refused.contains("tablet"), "{refused}");
+        assert_eq!(screen.0.events.lock().unwrap().len(), 4);
     }
 
     #[test]
