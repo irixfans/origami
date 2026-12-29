@@ -493,7 +493,7 @@ public static class Selftest
         {
             var withHint = DiskKey("Disk empty");
             var withoutHint = core.Machines().First(m => m.Key != withHint).Key;
-            const string expected = "At the console, sign in as root. There is no password.";
+            const string expected = "At the console, sign in as root. The disk came with no password.";
             core.Open(withHint).SeedReadyLoginForSelftest();
             w.SelectForTest(withoutHint);
             w.SelectForTest(withHint);

@@ -110,7 +110,7 @@ fn format_login_hint(login: &ready::DiskLogin) -> Option<String> {
         ready::LoginScreen::Console => "the console",
     });
     let password = match login.password {
-        ready::LoginPassword::None => "There is no password.",
+        ready::LoginPassword::None => "The disk came with no password.",
         ready::LoginPassword::Required => "A password is required.",
     };
     Some(match screen {
@@ -747,7 +747,10 @@ mod tests {
             (ready::LoginScreen::Console, "the console"),
         ] {
             for (password, status) in [
-                (ready::LoginPassword::None, "There is no password."),
+                (
+                    ready::LoginPassword::None,
+                    "The disk came with no password.",
+                ),
                 (ready::LoginPassword::Required, "A password is required."),
             ] {
                 item.login = Some(ready::DiskLogin {
@@ -784,7 +787,7 @@ mod tests {
         let mut login = json!({"user": "root", "password": "none", "verified": "fixture"});
         assert_eq!(
             hint(login.clone()).as_deref(),
-            Some("Sign in as root. There is no password.")
+            Some("Sign in as root. The disk came with no password.")
         );
         login["user"] = json!("operator");
         login["password"] = json!("required");
@@ -845,7 +848,7 @@ mod tests {
             assert!(view.label.starts_with("Linux fixture, "));
             assert_eq!(
                 view.login_hint.as_deref(),
-                Some("At the console, sign in as root. There is no password.")
+                Some("At the console, sign in as root. The disk came with no password.")
             );
         }
     }

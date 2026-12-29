@@ -2419,8 +2419,10 @@ mod altix_tests {
                 assert_eq!(
                     disk.login_hint.as_deref(),
                     Some(
-                        format!("At the console, sign in as {user}. There is no password.")
-                            .as_str()
+                        format!(
+                            "At the console, sign in as {user}. The disk came with no password."
+                        )
+                        .as_str()
                     )
                 );
             }

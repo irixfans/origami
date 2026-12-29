@@ -193,7 +193,7 @@ class LibraryDesignTest {
     }
 
     @Test fun machinePageShowsReadyDiskSignInBesideStartWhenAvailable() {
-        val hint = "At the console, sign in as root. There is no password."
+        val hint = "At the console, sign in as root. The disk came with no password."
         val loginHint = mutableStateOf<String?>(hint)
         var started: String? = null
         val navigation = LibraryNavigation().apply { select(machine.key) }

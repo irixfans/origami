@@ -3554,7 +3554,7 @@ fn saved_ready_login_for_old_machines_requires_a_current_receipt_and_catalogue()
         .unwrap();
     assert_eq!(
         machine.ready_login_hint().as_deref(),
-        Some("Sign in as demo. There is no password.")
+        Some("Sign in as demo. The disk came with no password.")
     );
 
     let mut ambiguous = row.clone();
@@ -5287,7 +5287,7 @@ fn android_ready_disk_is_copied_into_a_private_machine() {
     let opened = f.core.open_machine(machine.to_str().unwrap()).unwrap();
     assert_eq!(
         opened.ready_login_hint().as_deref(),
-        Some("At the console, sign in as root. There is no password.")
+        Some("At the console, sign in as root. The disk came with no password.")
     );
     assert_eq!(
         origami_machine::read_machine(&machine)
