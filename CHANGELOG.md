@@ -6,33 +6,31 @@
 
 **Before you update on Windows or Android, shut down your machines and power them off.**
 
-Fixes for Linux, Windows, macOS and Android. Creating an Indy or an Indigo2
-on Android works again.
+Fixes for Linux, Windows, macOS and Android. On Android you can now create an
+Indy or an Indigo2.
 
 Breaking:
-- Mac: the app needs macOS 15 and won't open on macOS 14. Migration: update
+- macOS: the app needs macOS 15 and won't open on macOS 14. Migration: update
   macOS first, or stay on 0.11.0.
 
 Features:
 - Sign-in: a new machine made from a ready-made disk shows how to sign in
-  under Start while it is stopped, for most disks. It doesn't yet if your
-  machines are on a network folder. Machines made before this release don't.
+  under Start while it is stopped, for most disks. It may not if your machines
+  are on a network folder, or if the machine was made before this release.
 
 Changed:
 - Bridged networking: Linux, macOS and Windows now tell you to set a root
   password first.
-- Linux: the app opens on Ubuntu 24.04 (x86-64 and arm64). Install the
-  `librsvg2-common` package, or some icons are broken.
 
 Fixes:
 - Android: creating an Indy or an Indigo2 no longer fails with "Permission
   denied" after the disk has downloaded.
-- Mac: Origami no longer shows a running machine as stopped when QEMU is
+- macOS: Origami no longer shows a running machine as stopped when QEMU is
   briefly too busy to answer.
 - Android: with the phone upright, fixed a way an O2's sign-in screen could
   come up stretched.
-- Exporting a running machine now says "NAME is running. Power off to export
-  it."
+- Android: exporting a running machine now says "NAME is running. Power off to
+  export it."
 - Android: an Altix 330's network settings now say "This machine has no
   network."
 - macOS: the shortcuts list shows the right key for a screenshot.
@@ -41,8 +39,8 @@ Fixes:
 - Android: if the disk server returns an error, you can still choose from
   the saved list of ready-made disks. With no saved list, the message says
   the list couldn't be loaded.
-- Preferences: checking downloaded disks no longer fails because a disk has
-  left the list.
+- Android: checking downloaded disks no longer fails because a disk has left
+  the list.
 - Linux app: after Create fails or you cancel it, the progress bar and second
   Cancel button go away.
 - Linux app: Return creates the machine from the name, machine ID and custom
