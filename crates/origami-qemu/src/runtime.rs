@@ -1034,6 +1034,10 @@ fn origin300_bios_hint(stderr: &str) -> Option<&'static str> {
     ))
 }
 
+/// The `-M` piece that gets a Visual Workstation's firmware past its failed
+/// self-test without a key.
+const AUTO_CONTINUE: &str = ",auto-continue=on";
+
 /// The `-M` piece that parks an idle guest CPU.
 const IDLE_PARK: &str = ",idle-detect=on";
 
@@ -1298,6 +1302,9 @@ fn launch_arguments(
         && !file.machine.inputs.contains_key("idle-detect")
     {
         machine.push_str(IDLE_PARK);
+    }
+    if origami_machine::vocabulary::get().runs_windows(&build.product) {
+        machine.push_str(AUTO_CONTINUE);
     }
     let mut args = vec![
         // Default devices create a second, empty SDL window beside RAD4.
