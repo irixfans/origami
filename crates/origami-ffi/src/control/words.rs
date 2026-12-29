@@ -319,6 +319,7 @@ mirror!(
     NotEnoughFreeSpace,
     OpenOneFileAtATime,
     OrigamiCouldntCheckTheMemoryAvailable,
+    OrigamiCouldntLoadTheListOfReadyMadeDisks,
     OrigamiDoesntHavePermissionToRead,
     OutboundNetworkingIsUnavailableForThisMachine,
     PowerOffTheMachineToChange,

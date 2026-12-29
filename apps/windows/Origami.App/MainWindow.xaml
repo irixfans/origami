@@ -162,6 +162,9 @@
                             <StackPanel x:Name="CardHost" Spacing="8" HorizontalAlignment="Center" AutomationProperties.AutomationId="hero.card"/>
                             <Button x:Name="HeroStart" HorizontalAlignment="Center" Style="{ThemeResource AccentButtonStyle}"
                                     AutomationProperties.AutomationId="hero.start" MinWidth="120"/>
+                            <TextBlock x:Name="ReadyLoginHint" Visibility="Collapsed" TextWrapping="Wrap"
+                                       TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       AutomationProperties.AutomationId="hero.ready-login-hint"/>
                             <StackPanel x:Name="Cards" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center"/>
                         </StackPanel>
                     </ScrollViewer>

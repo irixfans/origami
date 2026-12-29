@@ -30,6 +30,9 @@ public sealed partial class MainWindow : Window
     bool _prefsOpen, _closeApproved, _installQuitApproved, _closed, _syncingList, _restored;
     string? _attachedKey, _modeKey;
     int _refreshQueued;
+    int _libraryRevision;
+    sealed record ReadyLoginRequest(string Key, int Revision);
+    ReadyLoginRequest? _readyLoginRequest;
 
     // ---- upgrading an older machine ----------------------------------------------------------
 
@@ -159,6 +162,7 @@ public sealed partial class MainWindow : Window
         // One refresh per burst; console output and pictures of an attached screen change nothing it shows.
         _onEvent = e =>
         {
+            if (e.Kind == MachineEventKind.LibraryChanged) Interlocked.Increment(ref _libraryRevision);
             if (e.Kind == MachineEventKind.ConsoleOutput && _guideShown && e.Key == SelectedKey) _ui.TryEnqueue(RefreshGuide);
             if (e.Kind == MachineEventKind.ConsoleOutput || (e.Kind == MachineEventKind.DisplayChanged && Display.Attached)) return;
             if (Interlocked.Exchange(ref _refreshQueued, 1) == 0 && !_ui.TryEnqueue(() =>
@@ -1928,6 +1932,8 @@ public sealed partial class MainWindow : Window
         var key = SelectedKey is { } picked && _core.Machines().Any(m => m.Key == picked) ? picked : null;
         // The library window's selection may be in a window of its own: its page says so, and this window draws nothing of it.
         var elsewhere = IsLibrary && key is not null ? Ws.WindowOf(key) : null;
+        if (_readyLoginRequest is { } previous && (key != previous.Key || elsewhere is not null))
+            _readyLoginRequest = null;
         OwnWindowPanel.Visibility = Visibility.Collapsed;
         EmptyPanel.Visibility = Visibility.Collapsed;
         // The cube holds a child window and a GPU surface, so it lives only while the starting pane shows.
@@ -1953,6 +1959,7 @@ public sealed partial class MainWindow : Window
 
         var info = _core.Machines().First(m => m.Key == key);
         var st = _core.Status(key);
+        if (st.State is not (MachineState.Stopped or MachineState.Exited)) _readyLoginRequest = null;
         var row = _core.Row(key);
         var shown = row.State;
         HeaderName.Text = info.Name;
@@ -2099,8 +2106,39 @@ public sealed partial class MainWindow : Window
         FillCard(key, info.Name, card, _upgrading.Contains(key) || shown == ShownState.Saving, shown == ShownState.NeedsUpgrade ? info.UpgradeWarning : null);
         HeroStart.Visibility = shown is ShownState.Stopped or ShownState.Exited ? Visibility.Visible : Visibility.Collapsed;
         HeroStart.IsEnabled = CommandOn("machine.start", st.State, key);
+        if (HeroStart.Visibility == Visibility.Visible)
+            LoadReadyLoginHint(key);
+        else
+        {
+            _readyLoginRequest = null;
+            ShowReadyLoginHint(null);
+        }
         Cards.Visibility = shown is ShownState.Stopped or ShownState.Exited or ShownState.LeftRunning ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    async void LoadReadyLoginHint(string key)
+    {
+        var request = new ReadyLoginRequest(key, Volatile.Read(ref _libraryRevision));
+        if (_readyLoginRequest == request) return;
+        _readyLoginRequest = request;
+        ShowReadyLoginHint(null);
+        string? hint;
+        try { hint = await _core.ReadyLoginHintAsync(key); }
+        catch (Exception ex) { App.Log("ready disk sign-in: " + ex.Message); return; }
+        if (!_closed && SelectedKey == key && ReferenceEquals(_readyLoginRequest, request) &&
+            Volatile.Read(ref _libraryRevision) == request.Revision)
+            ShowReadyLoginHint(hint);
+    }
+
+    void ShowReadyLoginHint(string? hint)
+    {
+        ReadyLoginHint.Text = hint ?? "";
+        ReadyLoginHint.Visibility = hint is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    public string? ReadyLoginHintForTest =>
+        HeroScroll.Visibility == Visibility.Visible && HeroStart.Visibility == Visibility.Visible &&
+        ReadyLoginHint.Visibility == Visibility.Visible ? ReadyLoginHint.Text : null;
 
     /// <summary>The window's background as 0xRRGGBB; the cube's child window has no alpha, so it is filled with this.</summary>
     uint WindowBackground()
@@ -2180,6 +2218,8 @@ public sealed partial class MainWindow : Window
         HeroScroll.Visibility = Visibility.Visible;
         HeroImage.Visibility = Visibility.Collapsed;
         HeroStart.Visibility = Cards.Visibility = Visibility.Collapsed;
+        ShowReadyLoginHint(null);
+        _readyLoginRequest = null;
         _cardSig = "";
         FillCard(key, info.Name, _core.Card(key, info.Name, state), state == ShownState.Saving, state == ShownState.NeedsUpgrade ? info.UpgradeWarning : null);
     }

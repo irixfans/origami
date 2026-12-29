@@ -63,6 +63,42 @@ class MediaSetupDialogTest {
         compose.runOnIdle { assertEquals(1, retries) }
     }
 
+    @Test fun offlineReadyCatalogueOffersRetryAndKeepsCachedDisksUsable() {
+        val offering = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
+            true, true, 1u, 1u, 128u, listOf(128u), firmware = OrigamiFirmwareSource.BUNDLED)
+        val ready = ReadyDiskSelection()
+        val disk = OrigamiReadyDisk("fixture", "6.5", 123uL, true, "IRIX 6.5, downloaded")
+        var offline by mutableStateOf(true)
+        var choice by mutableStateOf(OrigamiDiskChoice.IMAGE)
+        var retries = 0
+        compose.setContent {
+            MediaSetup(
+                listOf(offering), offering, "Indy", null, null, false, null,
+                onSelect = {}, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {},
+                ready = ready, diskChoice = choice, onDiskChoice = { choice = it },
+                readyDiskKeys = if (ready.disks.isEmpty()) emptySet() else setOf(offering.setupKey()),
+                chooser = AndroidChooser(false, "", {}, {}, {}, {}, offline, firmwareOffline = true),
+                onReadyRetry = {
+                    retries++
+                    ready.complete(ready.load(offering.setupKey()), listOf(disk))
+                    choice = OrigamiDiskChoice.READY
+                    if (retries == 2) offline = false
+                },
+            )
+        }
+        val notice = origamiUiString(OrigamiUiString.CONNECT_TO_REFRESH_READY_MADE_DISKS)
+        val retry = origamiUiString(OrigamiUiString.CHECK_AGAIN)
+        compose.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("setup-create").assertIsNotEnabled()
+        compose.onNodeWithText(retry).performScrollTo().performClick()
+        compose.onNodeWithText(disk.label).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("setup-create").assertIsEnabled()
+        compose.onNodeWithText(retry).performScrollTo().performClick()
+        compose.onNodeWithText(notice).assertDoesNotExist()
+        compose.onNodeWithText(retry).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(2, retries) }
+    }
+
     @Test fun coreIdentityProblemIsShownAndBlocksCreation() {
         val offering = OrigamiOffering("indy.1", "Indy", "iris", "indy", "indy", "Indy",
             true, true, 1u, 1u, 128u, listOf(128u))

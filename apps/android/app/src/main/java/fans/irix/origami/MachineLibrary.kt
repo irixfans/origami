@@ -251,6 +251,7 @@ internal fun MachineLibrary(
     onForceQuit: (String, StopFailure) -> Unit = { _, _ -> },
     onLiveForceQuit: ((String) -> Unit)? = null,
     machineView: OrigamiMachineView? = null,
+    readyLoginHint: String? = null,
     onFailureFix: (String, OrigamiActionKind) -> Unit = { key, _ -> onSettings(key) },
     supportedFailureFixes: Set<OrigamiActionKind> = setOf(OrigamiActionKind.OPEN_SETTINGS),
     onUpgradeMachine: ((String) -> Unit)? = null,
@@ -324,6 +325,7 @@ internal fun MachineLibrary(
                             onForceQuit = onForceQuit,
                             onLiveForceQuit = onLiveForceQuit,
                             machineView = machineView?.takeIf { it.key == selected.key },
+                            readyLoginHint = readyLoginHint,
                             onFailureFix = onFailureFix,
                             supportedFailureFixes = supportedFailureFixes,
                             onUpgradeMachine = onUpgradeMachine,
@@ -628,7 +630,7 @@ private fun MachineDetail(
     removableMedia: @Composable (OrigamiMachineSummary) -> Unit, onAction: (String, String) -> Unit,
     stopFailure: StopFailure?, onForceQuit: (String, StopFailure) -> Unit,
     onLiveForceQuit: ((String) -> Unit)?,
-    machineView: OrigamiMachineView?, onFailureFix: (String, OrigamiActionKind) -> Unit,
+    machineView: OrigamiMachineView?, readyLoginHint: String?, onFailureFix: (String, OrigamiActionKind) -> Unit,
     supportedFailureFixes: Set<OrigamiActionKind>,
     onUpgradeMachine: ((String) -> Unit)?, onReconnectMachine: ((String) -> Unit)?,
     startProblems: Map<String, OrigamiStartProblem>?,
@@ -755,6 +757,10 @@ private fun MachineDetail(
                                 if (action == OrigamiActionKind.TRY_AGAIN) onStart(machine.key)
                                 else onFailureFix(machine.key, action)
                             }
+                        }
+                        readyLoginHint?.let {
+                            Text(it, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                         startProblem?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,

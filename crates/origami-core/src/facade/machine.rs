@@ -400,6 +400,8 @@ struct Hook {
 }
 
 pub(crate) struct Shared {
+    #[cfg(unix)]
+    pub(crate) cache_dir: Option<std::path::PathBuf>,
     /// Every engine of the core, in its order of preference.
     pub(crate) engines: Vec<Arc<dyn Engine>>,
     pub(crate) slot: Arc<Slot>,
@@ -794,6 +796,39 @@ impl Machine {
 
     pub fn view(&self) -> MachineView {
         self.inner.view()
+    }
+
+    /// The system disk's published sign-in defaults. Reads the machine's files.
+    pub fn ready_login_hint(&self) -> Option<String> {
+        super::ready::saved_login_hint(
+            self.inner.dir.path(),
+            #[cfg(unix)]
+            self.inner.shared.cache_dir.as_deref(),
+        )
+    }
+
+    #[cfg(feature = "selftest")]
+    pub fn seed_ready_login_for_selftest(&self) -> CoreResult<()> {
+        let dir = self.inner.dir.path();
+        let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
+        let drive = file
+            .system_drive()
+            .filter(|drive| !drive.image.is_empty())
+            .ok_or(std::io::ErrorKind::NotFound)
+            .map_err(std::io::Error::from)?;
+        let image = origami_machine::resolve(dir, &drive.image);
+        super::saved_sign_in::record(
+            dir,
+            &image,
+            drive.bus,
+            drive.target,
+            &origami_machine::ready::DiskLogin {
+                user: "root".into(),
+                password: origami_machine::ready::LoginPassword::None,
+                screen: Some(origami_machine::ready::LoginScreen::Console),
+            },
+        )?;
+        Ok(())
     }
 
     pub fn can_shut_down(&self) -> bool {
