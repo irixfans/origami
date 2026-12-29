@@ -183,8 +183,11 @@ pub fn test_draw_once(m: &crate::machine::MachineUi) {
 
 /// Drawing gives up on a machine whose picture had been showing.
 #[cfg(feature = "selftest")]
-pub fn test_give_up(m: &crate::machine::MachineUi) {
+pub fn test_give_up(m: &Rc<crate::machine::MachineUi>) {
     give_up(m, "test: drawing gave up");
+    // A machine event builds the card before the next refresh can.
+    m.apply_state();
+    crate::window::rebuild_hero(m);
 }
 
 /// Show `tex` as the picture, before the machine sends another.

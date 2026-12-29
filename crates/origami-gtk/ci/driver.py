@@ -2153,9 +2153,9 @@ def no_drawing():
         try:
             check("a key is held in the machine", a.wait("sent", lambda: a.machine("octane2")["inputs"] > sent, 5, 0.2), a.machine("octane2")["inputs"] - sent)
             a.req("give-up octane2")
-            check("the card comes back", a.wait("the card", lambda: card(a), 10, 0.5))
             left = a.req("release-keys octane2").get("released")
             check("and the machine gets the release", left == 0, left)
+            check("the card comes back", a.wait("the card", lambda: card(a), 10, 0.5))
         finally:
             sh("xdotool", "keyup", "shift")
 
