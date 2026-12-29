@@ -389,7 +389,10 @@ fn a_burst_of_frames_reaches_the_observer_once_per_machine() {
     }
     impl Observer for Gate {
         fn on_event(&self, event: Event) {
-            if event.machine.is_some() && self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            // The start can raise other kinds late, and those are not the burst.
+            if event.kinds.contains(&EventKind::Display)
+                && self.calls.fetch_add(1, Ordering::SeqCst) == 0
+            {
                 self.entered.send(()).unwrap();
                 self.release.lock().unwrap().recv().unwrap();
             }
