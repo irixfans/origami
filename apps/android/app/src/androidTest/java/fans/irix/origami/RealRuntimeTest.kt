@@ -14,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiCore
+import uniffi.origami_ffi.OrigamiFirmwareSource
 import uniffi.origami_ffi.OrigamiOperationState
 
 class RealRuntimeTest {
@@ -124,6 +125,11 @@ class RealRuntimeTest {
             sgi.map { it.engine to it.product }.toSet()
                 .containsAll(setOf("iris" to "indy", "qemu" to "octane2")),
         )
+        val indigos = sgi.filter { it.engine == "qemu" && it.product == "indigo" }
+        assertEquals(listOf("indigo.1"), indigos.map { it.id })
+        for (offering in indigos) {
+            assertEquals(offering.id, OrigamiFirmwareSource.DOWNLOADED, offering.firmware)
+        }
         for (offering in altix) {
             assertEquals("qemu", offering.engine)
             if (offering.product == "altix350") {

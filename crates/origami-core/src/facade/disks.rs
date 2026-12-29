@@ -101,8 +101,6 @@ pub struct DiskOption {
     pub choice: DiskChoice,
     pub title: String,
     pub caption: String,
-    /// Tagged "Recommended".
-    pub recommended: bool,
 }
 
 /// The disk choices in the order to list them; the first is the default. A
@@ -113,25 +111,22 @@ pub fn disk_options(ready_available: bool) -> Vec<DiskOption> {
 
 /// The disk choices for an IRIX or non-IRIX machine, in listing order.
 pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOption> {
-    let option = |choice, title: &str, caption: &str, recommended| DiskOption {
+    let option = |choice, title: &str, caption: &str| DiskOption {
         choice,
         title: title.into(),
         caption: caption.into(),
-        recommended,
     };
     let ready = if runs_irix {
         option(
             DiskChoice::Ready,
             "Ready-made IRIX disk",
             "IRIX installed and ready to start.",
-            true,
         )
     } else {
         option(
             DiskChoice::Ready,
             "Ready-made disk",
             "An operating system installed and ready to start.",
-            true,
         )
     };
     let second = if runs_irix {
@@ -139,14 +134,12 @@ pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOptio
             DiskChoice::Install,
             "Install IRIX from discs",
             "Start with an empty disk and run the install assistant.",
-            false,
         )
     } else {
         option(
             DiskChoice::Empty,
             "Empty disk",
             "Start with an empty disk to install an operating system from a CD or image.",
-            false,
         )
     };
     let all = [
@@ -156,14 +149,8 @@ pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOptio
             DiskChoice::Image,
             "Use a disk image I already have",
             "A .chd, .qcow2, .img or .raw file.",
-            false,
         ),
-        option(
-            DiskChoice::NoDisk,
-            "No disk",
-            "Add one later in Settings.",
-            false,
-        ),
+        option(DiskChoice::NoDisk, "No disk", "Add one later in Settings."),
     ];
     all.into_iter()
         .filter(|o| ready_available || o.choice != DiskChoice::Ready)
@@ -200,10 +187,7 @@ pub fn disk_labels() -> DiskLabels {
     let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
     DiskLabels {
         choices: list(&["No disk", "Empty disk", "Your own image"]),
-        place: list(&[
-            "Copy it into the machine's folder (recommended)",
-            "Use it where it is",
-        ]),
+        place: list(&["Copy it into the machine's folder", "Use it where it is"]),
         keep: list(&["Keep changes apart", "Save into the image"]),
         same_kind: "Use a disk made for the same kind of machine.".into(),
         ready: "Ready-made disk".into(),
@@ -792,10 +776,8 @@ mod tests {
     fn a_ready_made_disk_leads_only_when_one_is_offered() {
         let with = disk_options(true);
         assert_eq!(with[0].choice, DiskChoice::Ready);
-        assert!(with[0].recommended && with.iter().filter(|o| o.recommended).count() == 1);
         let without = disk_options(false);
         assert_eq!(without[0].choice, DiskChoice::Install);
-        assert!(without.iter().all(|o| !o.recommended));
         let non_irix = disk_options_for(true, false);
         assert_eq!(
             non_irix.iter().map(|o| o.choice).collect::<Vec<_>>(),

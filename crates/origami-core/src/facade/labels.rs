@@ -810,7 +810,6 @@ mod tests {
                 UiString::NeedsAnInternetConnection,
                 UiString::NewMachineFromThisDisk,
                 UiString::PowerOffToChangeHardwareSettings,
-                UiString::Recommended,
                 UiString::Screen,
                 UiString::Seen,
                 UiString::ShowDetails,

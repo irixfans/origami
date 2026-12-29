@@ -28,7 +28,7 @@ final class NewMachineModel: ObservableObject {
     @Published private(set) var offerings: [OrigamiOffering] = []
     private var suggestedName = ""
     private var selecting = false
-    @Published var selected = 0 {
+    @Published var selected = -1 {
         didSet {
             guard selected != oldValue, !selecting else { return }
             // A PROM fits one model, so another choice asks again.
@@ -104,6 +104,8 @@ final class NewMachineModel: ObservableObject {
 
     /// The engines the catalogue offers machines on, in the catalogue's order.
     var engines: [String] { offerings.reduce(into: [String]()) { if !$0.contains($1.engine) { $0.append($1.engine) } } }
+
+    var hasSelection: Bool { offerings.indices.contains(selected) }
 
     /// The offerings the picked engine can run, as indexes into `offerings`.
     var visible: [Int] { offerings.indices.filter { engine == nil || offerings[$0].engine == engine } }
@@ -289,7 +291,7 @@ final class NewMachineModel: ObservableObject {
     }
 
     var machinePickerTitle: String {
-        offerings.indices.contains(selected) ? label(offerings[selected]) : Labels.NewMachine.all
+        hasSelection ? label(offerings[selected]) : Labels.NewMachine.choose
     }
 
     func label(_ o: OrigamiOffering) -> String { o.label }
@@ -309,8 +311,8 @@ final class NewMachineModel: ObservableObject {
                     case .success(let o):
                         self.offerings = o
                         self.selecting = true
-                        self.selected = Int(origamiDefaultOffering(offerings: o.map { OrigamiOfferingKey(id: $0.id, product: $0.product) }) ?? 0)
-                        self.engine = o.indices.contains(self.selected) ? o[self.selected].engine : nil
+                        self.selected = -1
+                        self.engine = nil
                         self.selecting = false
                         // A dropped image stays chosen when the catalogue returns.
                         if let url = self.app.droppedDisk {

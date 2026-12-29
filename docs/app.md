@@ -225,6 +225,15 @@ another number, or give an address of your own for a machine that will sit on
 your network. The sheet says why a number or address cannot be used. It is
 `origami create --emu-id` and `--mac`.
 
+### IRIS Indigo
+
+New machine lists the R4000 Indigo, with Entry graphics, and downloads its
+PROM. It has no ready-made disk. On a computer, choose Install IRIX from discs
+for IRIX 5.3 or 6.2. We've installed both in the Linux app; allow about an hour.
+On Android, which has no install assistant, choose a disk image you already
+have. IRIX can't turn an Indigo off: after it says "Okay to power off the system
+now", choose Power off.
+
 ### Altix
 
 The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
@@ -332,7 +341,9 @@ has the keyboard focus, you typed in the last five seconds, text is selected,
 it is scrolled back, or it waits for you at the firmware's menu or command
 monitor prompt or at an install step. Instead the app says "The screen is
 ready", with a Show screen button, and does not switch later by itself. A
-machine whose PROM console is graphics starts on its screen. Starting or
+machine whose PROM console is graphics starts on its screen. A new Onyx2,
+Onyx 3000 or Onyx 3400 starts on the console, since its PROM talks on the
+serial line until you change that. Starting or
 resetting the machine starts over on the console, and so does a reboot inside
 IRIX when the emulator reports it. Showing the console releases a captured
 mouse.
@@ -528,7 +539,8 @@ gets everything ready, serves the discs and lists each step with the
 machine's own release and addresses in it.
 
 Choose the release and profile (IRIX 6.5.30 Standard or Minimal, or 6.5.22).
-An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. Those two
+An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. An R4000
+Indigo offers 6.2 and 5.3, and an R3000A Indigo 5.3. Releases 6.2 and 5.3
 have the Standard profile only and take no extra software, so their Software step is
 skipped.
 
@@ -854,11 +866,12 @@ From now on the sign-in screen appears whenever IRIX starts. If the machine stop
 at the System Maintenance Menu when you start it, type `1` and press Enter in
 the console, as in step 2.
 
-### A new machine stops at the System Maintenance Menu
+### A machine stops at the System Maintenance Menu
 
-A new Onyx2 rack, Origin 2000 deskside or Origin 2000 rack can stop at the
-System Maintenance Menu (`Option?`) in the console instead of starting IRIX on
-its own. Click in the console, type `1` and press Enter to start IRIX.
+A machine made with your own disk image, or by an older version of Origami, can
+stop at the System Maintenance Menu (`Option?`) in the console instead of
+starting IRIX on its own. Click in the console, type `1` and press Enter to
+start IRIX.
 
 ## The same from the command line
 

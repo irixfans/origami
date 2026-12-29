@@ -2,14 +2,18 @@
   "topologies": {},
   "products": {
     "fuel": "fuel",
+    "indigo": "indigo-r4000",
     "indigo2": "indigo2-impact",
+    "indigo2-ip28": "indigo2-impact",
     "indy": "indy",
     "o2": "o2",
+    "o2plus": "o2plus",
     "octane": "octane",
     "octane2": "octane2",
     "onyx2-deskside": "onyx2-deskside",
     "onyx2-rack": "onyx2-rack",
     "onyx3000": "onyx3000",
+    "onyx3400": "origin3000-rack-39u",
     "onyx350": "onyx350",
     "onyx4": "onyx4",
     "origin200": "origin200-tower",
@@ -19,8 +23,12 @@
     "origin3200": "origin3200",
     "origin3400": "origin3000",
     "origin350": "origin350",
+    "origin3800": "origin3800",
     "origin3900": "origin3900",
-    "tezro": "tezro-tower"
+    "tezro": "tezro-tower",
+    "tezro-rack": "tezro-rack",
+    "altix330": "altix330",
+    "altix350": "altix350"
   },
   "stills": {
     "fuel": {
@@ -42,6 +50,10 @@
     "indy": {
       "name": "Indy (R4000, R4600, R5000)",
       "colour": "#5e7d93"
+    },
+    "indigo-r4000": {
+      "name": "IRIS Indigo (R4000)",
+      "colour": "#384883"
     },
     "indigo2-impact": {
       "name": "Indigo2 IMPACT (R10000, purple)",
@@ -101,6 +113,30 @@
     },
     "onyx4": {
       "name": "Onyx4 UltimateVision (G2 and G2N bricks)",
+      "colour": "#a2a4a6"
+    },
+    "origin3000-rack-39u": {
+      "name": "Origin 3000 tall rack (39U)",
+      "colour": "#2f3032"
+    },
+    "altix330": {
+      "name": "Altix 330 1U compute module",
+      "colour": "#b4b5b6"
+    },
+    "altix350": {
+      "name": "Altix 350 2U compute module",
+      "colour": "#a2a4a6"
+    },
+    "o2plus": {
+      "name": "O2+ (R12000A, RM7000)",
+      "colour": "#4d4575"
+    },
+    "origin3800": {
+      "name": "Origin 3800 (compute rack)",
+      "colour": "#303134"
+    },
+    "tezro-rack": {
+      "name": "Tezro (rackmount)",
       "colour": "#a2a4a6"
     }
   }

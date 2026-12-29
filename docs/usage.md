@@ -56,6 +56,7 @@ processor modules and settings. `origami presets --all` shows them all.
 |---|---|---|
 | `indy` | Indy, on iris | XL |
 | `indigo2` | Indigo2, on iris | XL |
+| `indigo` | IRIS Indigo (R4000), 1 CPU | Entry |
 | `octane2-iris` | Octane2, on iris | VPro V12 |
 | `origin200-1`, `origin200-2` | Origin 200, 1 or 2 CPUs | none |
 | `origin200-dual` | Origin 200, two chassis, 4 CPUs | none |
@@ -223,9 +224,11 @@ prepared for the same kind of machine. The guest writes to it, so keep the
 original safe.
 
 An Origin 3000 disk installed on one Origin 3000 preset boots on the others.
-A new machine stops at the PROM menu. Choose Start System there, or let
-`origami guest boot -m DIR --to shell` answer it. After that first run, shut
-down IRIX from inside the guest before stopping the emulator. Then run
+A machine made in New Machine with a ready-made disk starts it by itself. On
+most servers, one made with `origami create` stops at the PROM menu. Choose
+Start System there, or let `origami guest boot -m DIR --to shell` answer it.
+After that first run, shut down IRIX from inside the guest before stopping the
+emulator. Then run
 `origami config nvram -m DIR set AutoLoad=Yes` to start the disk without a
 keypress.
 
@@ -461,6 +464,19 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
 
+## The IRIS Indigo
+
+`--preset indigo` makes an R4000 Indigo, and `create` downloads its PROM. For
+an R3000A one, add `--processor r3000a-33-0m`; the apps don't offer it, because
+its pointer drifts away from your mouse. With no disk, both reach the PROM's
+System Maintenance Menu in the graphics window after you press a key at the
+failed SCSI diagnostic.
+
+There is no ready-made disk. To [install IRIX](#install-irix), pass `--release`
+to `install init`: `5.3` on either model, or `6.2` on the R4000. On the R3000A
+the disk formatter is `fx.IP12`, not `fx.ARCS`. We've installed both releases on
+the R4000, and haven't tried an install on the R3000A.
+
 ## Altix 330 and 350 with Linux
 
 New Machine lists the Altix 330 and 350 with one processor. Choose the
@@ -529,8 +545,9 @@ at start.
   `--profile minimal` installs the six overlay, foundation and NFS discs.
 - `--release 6.5.22` installs IRIX 6.5.22 instead, standard profile only. Use
   `6.5.22` where this guide says `6.5.30`, in paths and `--media-root`.
-- `--release 6.2` and `--release 5.3` install on the Indy and Indigo2,
-  standard profile only, with no add-ons. They differ from 6.5 at the steps below.
+- `--release 6.2` and `--release 5.3` install on the Indy, Indigo2 and R4000
+  Indigo, and `--release 5.3` on the R3000A Indigo, standard profile only,
+  with no add-ons. They differ from 6.5 at the steps below.
 - `--media-root DIR` reads local discs from `DIR/6.5.30/` and
   `DIR/6.5-base/`, named `.image`.
 
@@ -633,7 +650,7 @@ window manager gives keyboard focus to the window under the pointer.
 
 ### IRIX 5.3 and 6.2
 
-On an Indy or Indigo2 the steps differ from the ones above:
+On an Indy, Indigo2 or R4000 Indigo the steps differ from the ones above:
 
 - The formatter is `boot -f bootp():/5.3/stand/fx.ARCS` (`/6.2/` for 6.2), and
   Remote Directory is menu entry `2`.
@@ -650,7 +667,7 @@ On an Indy or Indigo2 the steps differ from the ones above:
   were successful.`, then `quit` and `y`. `install apply` types all of this.
 - The first boot reaches a serial or graphics login as `root`, with no password.
 
-These steps have installed both releases on an Indy.
+These steps have installed both releases on an Indy and an R4000 Indigo.
 
 ### 7. After installation
 

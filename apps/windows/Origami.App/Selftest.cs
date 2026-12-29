@@ -112,6 +112,9 @@ public static class Selftest
     /// <summary>The open dialog's button with this label, such as the primary "Create".</summary>
     static Button? FindButton(MainWindow w, string label) => FindWhere<Button>(w, b => b.Content as string == label);
 
+    /// <summary>The machine most checks are about; New Machine opens with none.</summary>
+    static Offering Octane2(IReadOnlyList<Offering> offers) => offers.FirstOrDefault(o => o.Id == "octane2.1") ?? offers[0];
+
     /// <summary>A click, as the automation tree would give it.</summary>
     static void Press(Button? b) { if (b != null) new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(b).Invoke(); }
 
@@ -276,8 +279,8 @@ public static class Selftest
 
         // --- new machine: the catalogue, a create, and the core's refusal of a bad name ---
         var offers = core.Catalogue();
-        Check("new machine: the catalogue offers machines", offers.Count > 0 && core.DefaultOffering(offers) < offers.Count, string.Join(",", offers.Select(NewMachine.Label)));
-        var made = await core.CreateMachineAsync("Selftest created", offers[core.DefaultOffering(offers)].Id);
+        Check("new machine: the catalogue offers machines", offers.Count > 0, string.Join(",", offers.Select(NewMachine.Label)));
+        var made = await core.CreateMachineAsync("Selftest created", Octane2(offers).Id);
         w.Reload();
         Check("new machine: create returns a key and the library lists the machine", made.Length > 0 && w.LibraryCount == 3 && core.Machines().Any(m => m.Key == made && m.Name == "Selftest created"), $"key={made} count={w.LibraryCount}");
         string refused = "";
@@ -434,6 +437,13 @@ public static class Selftest
         var irix = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("disks: the IRIX fixture is found", File.Exists(irix), irix);
         string DiskKey(string n) => core.Machines().FirstOrDefault(m => m.Name == n)?.Key ?? "";
+        async Task PickNewModel(Button all, Offering? offering = null)
+        {
+            Press(all);
+            var model = "new.model." + (offering ?? Octane2(offers)).Id;
+            await Until(() => FindOpen<Button>(w, model) != null, 2000);
+            Press(FindOpen<Button>(w, model));
+        }
         async Task<TextBox?> OpenNewWithModel()
         {
             Button? all = null;
@@ -443,14 +453,13 @@ public static class Selftest
                 await Until(() => (all = FindOpen<Button>(w, "new.all")) != null, 2000);
             }
             if (all is null) return null;
-            Press(all);
-            var offering = offers[core.DefaultOffering(offers)];
-            var model = "new.model." + offering.Id;
-            if (FindOpen<AutoSuggestBox>(w, "new.search") is { } search) search.Text = offering.Product;
-            await Until(() => FindOpen<Button>(w, model) != null, 2000);
-            var result = FindOpen<Button>(w, model);
-            if (result is null) return null;
-            Press(result);
+            Check("new machine: no model is selected and Create is disabled",
+                FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+                FindOpen<TextBox>(w, "new.name") is { Text.Length: 0 } &&
+                FindButton(w, "Create") is { IsEnabled: false });
+            // An erased name counts as untouched, so the pick still fills it.
+            if (FindOpen<TextBox>(w, "new.name") is { } erased) { erased.Text = "erased"; erased.Text = ""; }
+            await PickNewModel(all);
             await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }
                 && FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000);
             return FindOpen<TextBox>(w, "new.name");
@@ -521,12 +530,12 @@ public static class Selftest
         Check("disks: an image used in place stays where it is",
             placeDrives.Count == 1 && placeDrives[0].Image.EndsWith("disk-irix-6.5.30.img") && !File.Exists(Path.Combine(core.LibraryRoot, "Disk place", "drives", "disk-irix-6.5.30.img")), string.Join(",", placeDrives.Select(d => d.Image)));
         Check("disks: an image used in place warns that the machine writes into it", placeNote.Contains("The machine will write into this file"), placeNote);
-        // A ready-made disk, when the catalogue has one, is the first choice and carries the Recommended tag; Preferences can list the downloads.
+        // A ready-made disk, when the catalogue has one, is the first choice; Preferences can list the downloads.
         var withReady = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true);
-        Check("disks: the ready-made choice comes first with the core's tag and the downloads can be listed",
-            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && withReady[0].Recommended && core.CachedDisks() is not null, withReady[0].Title);
+        Check("disks: the ready-made choice comes first and the downloads can be listed",
+            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && core.CachedDisks() is not null, withReady[0].Title);
         // The CD: attached in Settings while stopped, then swapped and ejected on the running machine, whose file keeps the first.
-        var cdKey = await core.CreateMachineAsync("Disk cd", offers[core.DefaultOffering(offers)].Id);
+        var cdKey = await core.CreateMachineAsync("Disk cd", Octane2(offers).Id);
         var (cdOne, cdTwo) = (Path.Combine(dir, "one.iso"), Path.Combine(dir, "two.iso"));
         foreach (var cdFile in new[] { cdOne, cdTwo }) File.WriteAllBytes(cdFile, new byte[2048]);
         w.Reload();
@@ -787,11 +796,19 @@ public static class Selftest
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
             Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
+            var screenless = offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product).ToList();
+            Check("new machine: the catalogue has a machine with no screen", screenless.Count > 0);
+            foreach (var headless in screenless)
+            {
+                var noScreen = headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
+                if (FindOpen<Button>(w, "new.all") is { } headlessAll) await PickNewModel(headlessAll, headless);
+                Check($"new machine: {headless.Product} says it has no screen", await Until(() => FindOpen<TextBlock>(w, "new.screen-note")?.Text == noScreen, 3000), FindOpen<TextBlock>(w, "new.screen-note")?.Text ?? "none");
+            }
         }
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
-        // Drop: a disk image on the library opens New machine with it chosen; the core names each kind and its caption.
+        // A dropped disk waits for an explicit machine choice.
         var irixDisk = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("drop: the core tells a CD image from a disk image and words what each does",
             uniffi.origami_ffi.OrigamiFfiMethods.OrigamiClassifyDrop(Path.Combine(dir, "one.iso")) == uniffi.origami_ffi.OrigamiDropKind.CdImage
@@ -799,8 +816,22 @@ public static class Selftest
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.CdImage) == "Change CD"
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.DiskImage) == "New machine from this disk");
         _ = w.DropFileAsync(irixDisk, uniffi.origami_ffi.OrigamiDropKind.DiskImage);
-        Check("drop: a disk image dropped on the library opens New machine with it chosen",
-            await Until(() => FindOpen<TextBlock>(w, "disk.file")?.Text.StartsWith("disk-irix-6.5.30.img") == true, 10_000), FindOpen<TextBlock>(w, "disk.file")?.Text ?? "none");
+        await Until(() => FindOpen<Button>(w, "new.all") != null, 10_000);
+        var dropName = FindOpen<TextBox>(w, "new.name");
+        Check("drop: no model is selected and Create is disabled",
+            FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+            dropName is { Text.Length: 0 } && FindButton(w, "Create") is { IsEnabled: false });
+        if (dropName != null && FindOpen<Button>(w, "new.all") is { } dropAll)
+        {
+            dropName.Text = "From my disk";
+            await PickNewModel(dropAll);
+            Check("drop: choosing a machine retains the image and typed name",
+                await Until(() => FindOpen<TextBlock>(w, "disk.file") is { Text: var text } &&
+                    text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
+                    && dropName.Text == "From my disk", dropName.Text);
+            var imageTitle = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Image).Title;
+            Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
+        }
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
         if (selected != null) w.SelectForTest(selected);
@@ -1502,7 +1533,7 @@ public static class Selftest
         Check("stop: Power off and Force quit on an ended machine do not fail", again == "ok", again);
         Check("quit: no machine is up, so quitting would not prompt", w.UpNames.Count == 0, string.Join(",", w.UpNames));
         // A machine made for the purpose, once everything that needs the others has run.
-        var doomed = await core.CreateMachineAsync("Delete me", offers[core.DefaultOffering(offers)].Id);
+        var doomed = await core.CreateMachineAsync("Delete me", Octane2(offers).Id);
         w.Reload();
         var doomedName = "Delete me";
         await w.RemoveAsync(doomed, confirmed: true);

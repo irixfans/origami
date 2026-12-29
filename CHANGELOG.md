@@ -2,9 +2,45 @@
 
 ## Unreleased
 
+Features:
+- IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
+  Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
+  6.2 with Install IRIX, or choose a disk image you already have.
+
+Changed:
+- `origami config nvram` reads and changes the PROM settings of an Onyx4, an
+  Origin 350, an Origin 3800 and a Tezro rack.
+- New Machine: a new server with a ready-made disk now starts IRIX by itself. An
+  Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
+  menu until you typed `1`. Machines you already have don't change.
+- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
+  instead of a black screen.
+- New Machine on macOS and Android no longer says that a Tezro on iris has no
+  screen.
+- New Machine opens with no machine chosen, and Create waits until you pick one.
+  No machine is recommended any more.
+- New Machine says when a machine has no screen, and that an Altix runs Linux,
+  not IRIX.
+- O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
+  ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters
+  use it.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port.
+  Long pastes can lose characters at 38400 baud. The ready-made O2 disk uses
+  9600.
+
 Fixes:
-- Android: machines no longer stop starting, or lose their controls and DNS,
-  after the phone runs low on storage.
+- O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
+  the network port during a large copy.
+- Origin 3900: it no longer sometimes starts with only one of its node boards.
+- Every machine now has a picture. Seven had none, among them the O2+, the Altix
+  330 and the Altix 350.
+- Android: when the phone runs low on storage, machines still start, and running
+  ones keep their controls and network names.
+- Android: letters reach the console as you type them, not only when the keyboard
+  finishes a word.
+- Android: the Hide keyboard button now hides the keyboard.
+- Android: an old red "Stopped" card goes away once a later run of the machine
+  has ended.
 
 ## 0.11.1 - 2026-12-29
 

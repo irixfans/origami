@@ -330,6 +330,8 @@ family = "R3000A"
 mhz = 33
 cache-kib = 0
 products = ["indigo-r3000"]
+# The Indigo's pointer drifts from the host mouse with this processor.
+unlisted = true
 source = "SGI price lists, published part-number lists and system inventories"
 
 [[processor]]
