@@ -154,7 +154,8 @@ internal fun GuestScreen(
     }
     // A mode switch drops the head for a moment; resizing the view there and back can leave it stretched.
     var heldSize by remember(guestKey) { mutableStateOf(0 to 0) }
-    val pictureSize = heldGuestSize(heldSize, guestWidth, guestHeight)
+    // The No picture card needs the full height.
+    val pictureSize = heldGuestSize(if (waitingForPicture) 0 to 0 else heldSize, guestWidth, guestHeight)
     SideEffect { heldSize = pictureSize }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }
