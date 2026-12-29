@@ -250,7 +250,9 @@ Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 and may print "BUG: soft lockup". Your disk is safe by then.
 On an Altix 450 or 4700, `reboot` doesn't bring the machine back: it stops
 partway through its start-up messages. To restart one, shut Linux down as above,
-then press Start. A Prism sometimes stops there too. If nothing new appears for
+then press Start. If you have
+already typed `reboot`, press Power off, then Start. A Prism sometimes stops
+there too. If nothing new appears for
 ten minutes after `reboot`, press Power off, then Start.
 Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login

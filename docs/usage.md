@@ -523,7 +523,9 @@ the machine.
 
 On an Altix 450 or 4700, `reboot` doesn't bring the machine back: it stops
 partway through its start-up messages. To restart one, shut Linux down as above,
-then start the machine again. A Prism sometimes stops there too. If nothing new
+then start the machine again. If you
+have already typed `reboot`, stop the machine and start it again. A Prism
+sometimes stops there too. If nothing new
 appears for ten minutes after `reboot`, stop the machine and start it again.
 
 On a desktop you can choose **No disk** to start without a system disk.
