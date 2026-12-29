@@ -141,7 +141,7 @@ public sealed class UniffiCoreClient : ICoreClient
         if (_core.ListMachines().Length > 0) return;
         foreach (var name in new[] { "Octane2 (fake)", "O2 (fake)" })
         {
-            var op = _core.CreateMachine(new OrigamiCreateRequest(name, "fake.1", null, null, prom, null, null, null, null));
+            var op = _core.CreateMachine(new OrigamiCreateRequest(name, "fake.1", null, null, prom, null, null, null, null, null));
             if (op.Wait(30_000) is not OrigamiOperationState.Succeeded) throw new InvalidOperationException("could not create " + name);
         }
         ReadCore(true);
@@ -163,7 +163,7 @@ public sealed class UniffiCoreClient : ICoreClient
     public string CreateFrom(string name, string product, string? graphics = null)
     {
         var o = _core.Catalogue().First(x => x.Product.Contains(product, StringComparison.OrdinalIgnoreCase));
-        var op = _core.CreateMachine(new OrigamiCreateRequest(name, o.Id, null, graphics, null, null, null, null, null));
+        var op = _core.CreateMachine(new OrigamiCreateRequest(name, o.Id, null, graphics, null, null, null, null, null, null));
         if (op.Wait(300_000) is not OrigamiOperationState.Succeeded) throw new InvalidOperationException("create failed: " + op.State());
         var made = op.ResultMachine() ?? "";
         ReadCore(true);
@@ -192,7 +192,13 @@ public sealed class UniffiCoreClient : ICoreClient
             SystemDisk.Ready r => new OrigamiSystemDisk.Ready(r.Name),
             _ => null,
         };
-        var op = _core.CreateMachine(new OrigamiCreateRequest(name, offeringId, null, null, prom, null, engine, system, identity is null ? null : new OrigamiIdentityRequest(identity.EmuId, identity.Mac)));
+        var op = _core.CreateMachine(new OrigamiCreateRequest(name, offeringId, null, null, prom, null, engine, system, identity is null ? null : new OrigamiIdentityRequest(identity.EmuId, identity.Mac),
+            (disk as SystemDisk.Image)?.Windows switch
+            {
+                WindowsRelease.Nt40 => OrigamiWindowsRelease.Nt40,
+                WindowsRelease.Windows2000 => OrigamiWindowsRelease.Windows2000,
+                _ => null,
+            }));
         var reg = ct.Register(() => op.Cancel());
         try
         {
@@ -233,6 +239,7 @@ public sealed class UniffiCoreClient : ICoreClient
         return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, c.Windows switch
         {
             OrigamiWindowsOnDisk.Found => WindowsOnDisk.Found,
+            OrigamiWindowsOnDisk.Unnamed => WindowsOnDisk.Unnamed,
             _ => WindowsOnDisk.NotFound,
         });
     });
@@ -266,13 +273,14 @@ public sealed class UniffiCoreClient : ICoreClient
     static OrigamiWindowsOnDisk ToFfi(WindowsOnDisk windows) => windows switch
     {
         WindowsOnDisk.Found => OrigamiWindowsOnDisk.Found,
+        WindowsOnDisk.Unnamed => OrigamiWindowsOnDisk.Unnamed,
         _ => OrigamiWindowsOnDisk.NotFound,
     };
 
     public WindowsQuestion AskWindows(string product, WindowsOnDisk windows)
     {
         var q = OrigamiFfiMethods.OrigamiWindowsQuestion(product, ToFfi(windows));
-        return new WindowsQuestion(q.Warning);
+        return new WindowsQuestion(q.Warning, q.Ask);
     }
 
     public DiskLabels Labels()

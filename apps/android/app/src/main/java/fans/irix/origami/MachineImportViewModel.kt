@@ -39,6 +39,7 @@ import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiTransferLabel
 import uniffi.origami_ffi.origamiAndroidError
 import uniffi.origami_ffi.OrigamiWindowsOnDisk
+import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.origamiWindowsOnDescriptor
 
@@ -183,9 +184,9 @@ internal class MachineImportState {
 }
 
 internal sealed interface MachineImportSource {
-    data class Local(val prom: Uri?, val disk: Uri?) : MachineImportSource
+    data class Local(val prom: Uri?, val disk: Uri?, val windows: OrigamiWindowsRelease? = null) : MachineImportSource
     data class ExternalStage(val reference: ExternalMediaReference) : MachineImportSource
-    data class ExternalMachine(val prom: Uri?, val file: File) : MachineImportSource
+    data class ExternalMachine(val prom: Uri?, val file: File, val windows: OrigamiWindowsRelease? = null) : MachineImportSource
     data class ExternalCd(val key: String, val drive: String?, val file: File) : MachineImportSource
     data class ExternalDisk(val key: String, val target: OrigamiScsiAddress, val file: File) : MachineImportSource
     data class Ready(val name: String, val prom: Uri?) : MachineImportSource
@@ -216,8 +217,8 @@ internal fun MachineImportSource.kind(): MachineTransferKind = when (this) {
 internal fun readyMachineRequest(name: String, offering: String, engine: String, disk: String, prom: String?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
     OrigamiCreateRequest(name, offering, memoryPerNodeMib, null, prom, null, engine, OrigamiSystemDisk.Ready(disk), identity)
 
-internal fun localMachineRequest(name: String, offering: String, engine: String, prom: String?, disk: String?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
-    OrigamiCreateRequest(name, offering, memoryPerNodeMib, null, prom, null, engine, disk?.let { OrigamiSystemDisk.Image(it, true, true) }, identity)
+internal fun localMachineRequest(name: String, offering: String, engine: String, prom: String?, disk: String?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null, windows: OrigamiWindowsRelease? = null) =
+    OrigamiCreateRequest(name, offering, memoryPerNodeMib, null, prom, null, engine, disk?.let { OrigamiSystemDisk.Image(it, true, true) }, identity, windows)
 
 // A newer run can start only after the queued earlier import has finished.
 internal fun importCancellationWorker() = ThreadPoolExecutor(
@@ -278,8 +279,8 @@ internal class MachineImportViewModel private constructor(private val app: Appli
     private val externalCleanup = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(1), ThreadPoolExecutor.AbortPolicy())
     @Volatile private var active: Import? = null
 
-    fun start(name: String, offering: String, engine: String, prom: Uri?, disk: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
-        start(name, offering, engine, MachineImportSource.Local(prom, disk), identity, memoryPerNodeMib)
+    fun start(name: String, offering: String, engine: String, prom: Uri?, disk: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null, windows: OrigamiWindowsRelease? = null) =
+        start(name, offering, engine, MachineImportSource.Local(prom, disk, windows), identity, memoryPerNodeMib)
 
     fun startReady(name: String, offering: String, engine: String, disk: String, prom: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
         start(name, offering, engine, MachineImportSource.Ready(disk, prom), identity, memoryPerNodeMib)
@@ -309,8 +310,8 @@ internal class MachineImportViewModel private constructor(private val app: Appli
         }
     }
 
-    fun startExternalMachine(name: String, offering: String, engine: String, prom: Uri?, selectionId: String, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null): Boolean =
-        startClaimed(selectionId) { file -> start(name, offering, engine, MachineImportSource.ExternalMachine(prom, file), identity, memoryPerNodeMib) }
+    fun startExternalMachine(name: String, offering: String, engine: String, prom: Uri?, selectionId: String, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null, windows: OrigamiWindowsRelease? = null): Boolean =
+        startClaimed(selectionId) { file -> start(name, offering, engine, MachineImportSource.ExternalMachine(prom, file, windows), identity, memoryPerNodeMib) }
 
     fun startExternalCdImport(key: String, selectionId: String): Boolean =
         startClaimed(selectionId) { file -> start("", "", "", MachineImportSource.ExternalCd(key, null, file)) }
@@ -618,7 +619,7 @@ internal class MachineImportViewModel private constructor(private val app: Appli
                                 knownDiskProgress = fraction * 0.5f
                             }
                         } }
-                        localMachineRequest(name, offering, engine, prom, creationDisk?.absolutePath, identity, memoryPerNodeMib)
+                        localMachineRequest(name, offering, engine, prom, creationDisk?.absolutePath, identity, memoryPerNodeMib, input.windows)
                     }
                     is MachineImportSource.ExternalMachine -> {
                         val prom = input.prom?.let { uri ->
@@ -628,7 +629,7 @@ internal class MachineImportViewModel private constructor(private val app: Appli
                             }
                         }
                         creationDisk = input.file
-                        localMachineRequest(name, offering, engine, prom, input.file.absolutePath, identity, memoryPerNodeMib)
+                        localMachineRequest(name, offering, engine, prom, input.file.absolutePath, identity, memoryPerNodeMib, input.windows)
                     }
                     is MachineImportSource.ExternalStage -> {
                         if (external.pending() != null) throw IOException(origamiAndroidError(OrigamiAndroidError.FINISH_OR_DISCARD_THE_COPIED_FILE))

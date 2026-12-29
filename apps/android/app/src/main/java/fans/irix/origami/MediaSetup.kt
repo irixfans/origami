@@ -93,6 +93,7 @@ import uniffi.origami_ffi.origamiDiskOptionsForMachine
 import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.origamiNewMachineNetworkNotice
 import uniffi.origami_ffi.OrigamiWindowsQuestion
+import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiLibraryLabel
@@ -180,6 +181,26 @@ internal fun setupDiskImageNote(offering: OrigamiOffering, readyDiskKeys: Set<St
         origamiUiString(OrigamiUiString.CHOOSE_A_DISK_IMAGE_FOR_THIS_CONFIGURATION)
     else null
 
+@Composable
+private fun WindowsChoice(question: OrigamiWindowsQuestion, chosen: OrigamiWindowsRelease?, enabled: Boolean, onChoose: (OrigamiWindowsRelease) -> Unit) {
+    question.warning?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-windows-warning"))
+    }
+    if (!question.ask) return
+    Text(origamiUiString(OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK))
+    Column(Modifier.selectableGroup().testTag("setup-windows")) {
+        for ((release, label) in listOf(OrigamiWindowsRelease.NT40 to OrigamiUiString.WINDOWS_NT40,
+            OrigamiWindowsRelease.WINDOWS2000 to OrigamiUiString.WINDOWS2000)) {
+            OrigamiListItem(
+                modifier = Modifier.selectable(selected = chosen == release, enabled = enabled, role = Role.RadioButton,
+                    onClick = { onChoose(release) }),
+                leadingContent = { RadioButton(selected = chosen == release, onClick = null, enabled = enabled) },
+                headlineContent = { Text(origamiUiString(label)) },
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MediaSetup(
@@ -220,6 +241,8 @@ internal fun MediaSetup(
     chooser: AndroidChooser? = null,
     windowsQuestion: OrigamiWindowsQuestion? = null,
     windowsRead: Boolean = false,
+    windows: OrigamiWindowsRelease? = null,
+    onWindows: (OrigamiWindowsRelease) -> Unit = {},
 ) {
     var localIdentityDraft by rememberSaveable { mutableStateOf(AndroidIdentityDraft()) }
     var localMemoryPerNodeMib by rememberSaveable { mutableStateOf<UInt?>(null) }
@@ -284,7 +307,8 @@ internal fun MediaSetup(
     val offeredDisks = if (chooser == null) origamiDiskOptions(readyAvailable) else selected.setupDiskOptions(readyAvailable)
     val diskReady = when (selectedDiskChoice) {
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
-        OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null
+        OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null &&
+            (windowsQuestion?.ask != true || windowsRead && windows != null)
         OrigamiDiskChoice.NO_DISK -> onDiskChoice != null && offeredDisks.any { it.choice == OrigamiDiskChoice.NO_DISK }
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
@@ -526,9 +550,7 @@ internal fun MediaSetup(
                                     origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
                                     onDisk)
                                 Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (windowsRead) windowsQuestion?.warning?.let {
-                                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-windows-warning"))
-                                }
+                                if (windowsRead && windowsQuestion != null) WindowsChoice(windowsQuestion, windows, !busy, onWindows)
                             }
                         }
                         if (selectedDiskChoice == OrigamiDiskChoice.READY) {

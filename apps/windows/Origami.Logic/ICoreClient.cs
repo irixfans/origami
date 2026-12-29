@@ -53,7 +53,7 @@ public interface ICoreClient : IDisposable
     Task<string> StartupValueAsync(string key);
     /// <summary>What to say about a checked image and whether it can be added, given whether it is copied in.</summary>
     ImageVerdict Verdict(DiskImageCheck check, bool copy);
-    /// <summary>What to say about the Windows on an image for a new <paramref name="product"/>.</summary>
+    /// <summary>What to say and ask about the Windows on an image for a new <paramref name="product"/>.</summary>
     WindowsQuestion AskWindows(string product, WindowsOnDisk windows);
     /// <summary>The disk choices and how an image is kept, in the core's words.</summary>
     DiskLabels Labels();

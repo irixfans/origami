@@ -2866,6 +2866,9 @@ fn new_machine_dialog(
                             }),
                         DiskChoice::NoDisk => None,
                     },
+                    windows: (choice.get() == DiskChoice::Image)
+                        .then(|| form.windows())
+                        .flatten(),
                     boot_prom: prom.borrow().clone(),
                     ..Default::default()
                 };

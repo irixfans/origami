@@ -47,6 +47,7 @@ public sealed class ImagePanel
     readonly ComboBox _keep = new() { Header = Ui.T(OrigamiUiString.HowShouldChangesBeKept), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _windowsNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
+    readonly ComboBox _windows = new() { Header = Ui.T(OrigamiUiString.WhichWindowsIsOnThisDisk), SelectedIndex = -1, HorizontalAlignment = HorizontalAlignment.Stretch };
     string _product = "";
 
     /// <param name="machineKey">The machine the image is for, once it exists.</param>
@@ -60,17 +61,24 @@ public sealed class ImagePanel
         AutomationProperties.SetAutomationId(_place, "disk.place");
         AutomationProperties.SetAutomationId(_keep, "disk.keep");
         AutomationProperties.SetAutomationId(_note, "disk.note");
+        AutomationProperties.SetAutomationId(_windows, "disk.windows");
         AutomationProperties.SetAutomationId(_windowsNote, "disk.windows-note");
+        _windows.ItemsSource = new List<string> { Ui.T(OrigamiUiString.WindowsNt40), Ui.T(OrigamiUiString.Windows2000) };
         var labels = core.Labels();
         _place.ItemsSource = labels.Place.ToList();
         _place.SelectedIndex = 0;
         _keep.ItemsSource = labels.Keep.ToList();
         _keep.SelectedIndex = 0;
         var help = new TextBlock { Text = labels.SameKind, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
-        Root = new StackPanel { Spacing = 8, Children = { _choose, _file, _badge, _place, _keep, _windowsNote, _note, help } };
+        Root = new StackPanel { Spacing = 8, Children = { _choose, _file, _badge, _place, _keep, _windowsNote, _windows, _note, help } };
         _choose.Click += async (_, _) => await ChooseAsync();
         _place.SelectionChanged += (_, _) => { Choice.Copy = _place.SelectedIndex == 0; Sync(); };
         _keep.SelectionChanged += (_, _) => { Choice.Apart = _keep.SelectedIndex == 0; Sync(); };
+        _windows.SelectionChanged += (_, _) =>
+        {
+            Choice.Windows = _windows.SelectedIndex switch { 0 => WindowsRelease.Nt40, 1 => WindowsRelease.Windows2000, _ => null };
+            Sync();
+        };
         Sync();
     }
 
@@ -85,6 +93,7 @@ public sealed class ImagePanel
     public async Task SetAsync(string path)
     {
         Choice.Path = path; Choice.Check = null; Choice.Error = null; Choice.Badge = Ui.T(OrigamiUiString.Reading);
+        _windows.SelectedIndex = -1; // the answer was about the last file
         Sync();
         try
         {
@@ -101,9 +110,10 @@ public sealed class ImagePanel
     void Sync()
     {
         Choice.Verdict = Choice.Check is { } checkd ? _core.Verdict(checkd, Choice.Copy) : null;
-        var question = Choice.Check is { } found ? _core.AskWindows(_product, found.Windows) : null;
-        _windowsNote.Text = question?.Warning ?? "";
-        _windowsNote.Visibility = question?.Warning is null ? Visibility.Collapsed : Visibility.Visible;
+        Choice.Question = Choice.Check is { } found ? _core.AskWindows(_product, found.Windows) : null;
+        _windows.Visibility = Choice.Question?.Ask == true ? Visibility.Visible : Visibility.Collapsed;
+        _windowsNote.Text = Choice.Question?.Warning ?? "";
+        _windowsNote.Visibility = Choice.Question?.Warning is null ? Visibility.Collapsed : Visibility.Visible;
         var shown = Choice.Path is not null;
         var read = Choice.Check is not null;
         _file.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;

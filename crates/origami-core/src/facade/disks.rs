@@ -28,6 +28,8 @@ pub struct DiskImageCheck {
 pub enum WindowsOnDisk {
     #[default]
     NotFound,
+    /// It has, and does not say which.
+    Unnamed,
     Found,
 }
 
@@ -40,15 +42,18 @@ impl WindowsOnDisk {
     pub(super) fn of(disk: std::io::Result<Option<disk_detect::ArcWindows>>) -> Self {
         match disk.ok().flatten() {
             None => Self::NotFound,
+            Some(disk) if crate::start_up::release_on(&disk).is_none() => Self::Unnamed,
             Some(_) => Self::Found,
         }
     }
 }
 
-/// What New Machine says about the Windows on a chosen image.
+/// What New Machine says and asks about the Windows on a chosen image.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WindowsQuestion {
     pub warning: Option<&'static str>,
+    /// Ask which Windows it is, and wait with Create for the answer.
+    pub ask: bool,
 }
 
 pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestion {
@@ -59,6 +64,7 @@ pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestio
         warning: (windows == WindowsOnDisk::NotFound).then_some(
             "Origami didn't find Visual Workstation Windows on this disk. It may not start.",
         ),
+        ask: windows != WindowsOnDisk::Found,
     }
 }
 
@@ -898,16 +904,17 @@ mod tests {
     }
 
     #[test]
-    fn new_machine_warns_when_a_visual_workstations_disk_has_no_windows_for_it() {
+    fn new_machine_asks_which_windows_only_when_a_visual_workstations_disk_does_not_say() {
         let missing =
             "Origami didn't find Visual Workstation Windows on this disk. It may not start.";
-        for (windows, warning) in [
-            (WindowsOnDisk::NotFound, Some(missing)),
-            (WindowsOnDisk::Found, None),
+        for (windows, warning, ask) in [
+            (WindowsOnDisk::NotFound, Some(missing), true),
+            (WindowsOnDisk::Unnamed, None, true),
+            (WindowsOnDisk::Found, None, false),
         ] {
             assert_eq!(
                 windows_question("visws540", windows),
-                WindowsQuestion { warning }
+                WindowsQuestion { warning, ask }
             );
             assert_eq!(windows_question("octane", windows), Default::default());
         }

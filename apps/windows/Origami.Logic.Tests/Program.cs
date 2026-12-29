@@ -490,5 +490,17 @@ Test("input readiness: with several problems the desktop refusing input comes fi
     Eq(true, InputReadiness.Problem(all with { Accepted = true, CursorMoved = true, PointsAreOurs = true }, true)!.Contains("foreground"), "foreground");
 });
 
+Test("an image waits for the Windows on it only when the core asks", () =>
+{
+    var image = new ImageChoice { Path = "disk.img", Verdict = new ImageVerdict(null, false, true) };
+    Eq(true, image.Ready, "not asked");
+    image.Question = new WindowsQuestion(null, true);
+    Eq(false, image.Ready, "asked");
+    image.Windows = WindowsRelease.Nt40;
+    Eq(new SystemDisk.Image("disk.img", true, false, WindowsRelease.Nt40), image.System as SystemDisk.Image, "answered");
+    image.Question = new WindowsQuestion(null, false);
+    Eq(new SystemDisk.Image("disk.img", true, false), image.System as SystemDisk.Image, "an old answer");
+});
+
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");
 return failures;

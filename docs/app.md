@@ -264,8 +264,11 @@ to look at the firmware.
 
 Origami sets the firmware to start the Windows on the disk, and does so again when
 you change the system disk in Settings, which clears the firmware's other saved
-settings. If it finds no Visual Workstation Windows it says so, and you can still
-create the machine.
+settings. If it can't tell which Windows that is, New machine asks. If it finds no
+Visual Workstation Windows it says so, and you can still create the machine.
+
+Make a new machine to change from one Windows to the other, or to add a Windows disk
+to a machine made with **No disk**. Settings doesn't ask which Windows a disk has.
 
 They can use **Shared (NAT)** networking or none, and have no shared folders. On
 Android they have no network yet.

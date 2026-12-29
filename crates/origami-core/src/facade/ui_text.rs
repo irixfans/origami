@@ -276,6 +276,9 @@ ui_strings! {
     WatchFor => "Watch for",
     WhereShouldTheDiscsComeFrom => "Where should the discs come from?",
     WhereShouldTheDiskLive => "Where should the disk live?",
+    WhichWindowsIsOnThisDisk => "Which Windows is on this disk?",
+    WindowsNt40 => "Windows NT 4.0",
+    Windows2000 => "Windows 2000",
 }
 
 // Keys on the on-screen keyboard and the console's key row: the cap, and the name a screen reader says.

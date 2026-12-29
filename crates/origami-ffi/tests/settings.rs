@@ -289,6 +289,7 @@ fn copying_a_chd_with_a_diff_through_ffi_keeps_the_diff() {
                 overlay: true,
             }),
             identity: None,
+            windows: None,
         })
         .unwrap();
     assert_eq!(

@@ -262,6 +262,15 @@ pub struct OrigamiCreateRequest {
     pub system_disk: Option<OrigamiSystemDisk>,
     /// The ID and Ethernet address to give the machine instead of the next free ones.
     pub identity: Option<OrigamiIdentityRequest>,
+    /// The Windows on the image, when the person was asked.
+    #[uniffi(default = None)]
+    pub windows: Option<OrigamiWindowsRelease>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OrigamiWindowsRelease {
+    Nt40,
+    Windows2000,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -325,7 +334,10 @@ impl OrigamiCore {
             engine: request.engine,
             emu_id: request.identity.as_ref().and_then(|i| i.emu_id.clone()),
             mac: request.identity.and_then(|i| i.mac),
-            windows: None,
+            windows: request.windows.map(|windows| match windows {
+                OrigamiWindowsRelease::Nt40 => origami_core::WindowsRelease::Nt40,
+                OrigamiWindowsRelease::Windows2000 => origami_core::WindowsRelease::Windows2000,
+            }),
             system_disk: request.system_disk.map(|d| match d {
                 OrigamiSystemDisk::Empty { gb } => f::SystemDisk::Empty { gb },
                 OrigamiSystemDisk::Image {

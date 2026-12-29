@@ -124,6 +124,8 @@ pub struct OrigamiDiskImageCheck {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum OrigamiWindowsOnDisk {
     NotFound,
+    /// It has, and does not say which.
+    Unnamed,
     Found,
 }
 
@@ -131,6 +133,7 @@ impl From<f::WindowsOnDisk> for OrigamiWindowsOnDisk {
     fn from(windows: f::WindowsOnDisk) -> Self {
         match windows {
             f::WindowsOnDisk::NotFound => Self::NotFound,
+            f::WindowsOnDisk::Unnamed => Self::Unnamed,
             f::WindowsOnDisk::Found => Self::Found,
         }
     }
@@ -140,15 +143,18 @@ impl From<OrigamiWindowsOnDisk> for f::WindowsOnDisk {
     fn from(windows: OrigamiWindowsOnDisk) -> Self {
         match windows {
             OrigamiWindowsOnDisk::NotFound => Self::NotFound,
+            OrigamiWindowsOnDisk::Unnamed => Self::Unnamed,
             OrigamiWindowsOnDisk::Found => Self::Found,
         }
     }
 }
 
-/// What New Machine says about the Windows on a chosen image.
+/// What New Machine says and asks about the Windows on a chosen image.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiWindowsQuestion {
     pub warning: Option<String>,
+    /// Ask which Windows it is, and wait with Create for the answer.
+    pub ask: bool,
 }
 
 /// The Windows on the image behind an open descriptor, which stays the caller's.
@@ -174,6 +180,7 @@ pub fn origami_windows_question(
     let question = f::windows_question(&product, windows.into());
     OrigamiWindowsQuestion {
         warning: question.warning.map(Into::into),
+        ask: question.ask,
     }
 }
 

@@ -9,6 +9,7 @@ use origami_core::facade::{
     disk_labels, image_verdict, size_label, windows_question, DiskImageCheck, Operation,
     OperationState, WindowsQuestion,
 };
+use origami_core::WindowsRelease;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -111,6 +112,7 @@ pub struct ImageForm {
     file: adw::ActionRow,
     badge: gtk::Label,
     keep: adw::ComboRow,
+    windows: adw::ComboRow,
     windows_note: gtk::Label,
     product: RefCell<String>,
     note: gtk::Label,
@@ -160,6 +162,16 @@ impl ImageForm {
             .visible(false)
             .build();
         note.set_widget_name("disk.note");
+        let windows = adw::ComboRow::builder()
+            .title(UiString::WhichWindowsIsOnThisDisk.text())
+            .model(&gtk::StringList::new(&[
+                UiString::WindowsNt40.text(),
+                UiString::Windows2000.text(),
+            ]))
+            .visible(false)
+            .build();
+        windows.set_selected(gtk::INVALID_LIST_POSITION);
+        windows.set_widget_name("disk.windows");
         let windows_note = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
@@ -172,6 +184,7 @@ impl ImageForm {
             place.upcast_ref(),
             keep.upcast_ref(),
             windows_note.upcast_ref(),
+            windows.upcast_ref(),
             note.upcast_ref(),
         ] {
             group.add(w);
@@ -181,6 +194,7 @@ impl ImageForm {
             file,
             badge,
             keep,
+            windows,
             windows_note,
             product: RefCell::default(),
             note,
@@ -202,6 +216,8 @@ impl ImageForm {
         form.keep.connect_selected_notify(move |k| {
             f.picked.borrow_mut().apart = k.selected() == 0;
         });
+        let f = form.clone();
+        form.windows.connect_selected_notify(move |_| f.explain());
         form
     }
 
@@ -213,6 +229,19 @@ impl ImageForm {
 
     fn question(&self, check: &DiskImageCheck) -> WindowsQuestion {
         windows_question(&self.product.borrow(), check.windows)
+    }
+
+    /// The Windows on the image, once the person was asked and has answered.
+    pub fn windows(&self) -> Option<WindowsRelease> {
+        let picked = self.picked.borrow();
+        if !self.question(picked.check.as_ref()?).ask {
+            return None;
+        }
+        match self.windows.selected() {
+            0 => Some(WindowsRelease::Nt40),
+            1 => Some(WindowsRelease::Windows2000),
+            _ => None,
+        }
     }
 
     /// Choose a file, then read it.
@@ -234,7 +263,10 @@ impl ImageForm {
             let mut picked = self.picked.borrow_mut();
             (picked.path, picked.check) = (Some(path.clone()), None);
         }
+        self.windows.set_visible(false);
         self.windows_note.set_visible(false);
+        // The answer was about the last file.
+        self.windows.set_selected(gtk::INVALID_LIST_POSITION);
         let (core, machine, p) = (self.app.core.clone(), self.machine.clone(), path);
         let chosen = p.clone();
         let f = self.clone();
@@ -287,6 +319,7 @@ impl ImageForm {
         self.note.set_css_classes(&[class]);
         self.note.set_visible(!text.is_empty());
         let question = self.question(c);
+        self.windows.set_visible(question.ask);
         self.windows_note
             .set_label(question.warning.unwrap_or_default());
         self.windows_note.set_visible(question.warning.is_some());
@@ -299,6 +332,9 @@ impl ImageForm {
     pub fn request(&self) -> Option<(PathBuf, bool, bool)> {
         let p = self.picked.borrow();
         let c = p.check.as_ref()?;
+        if self.question(c).ask && self.windows().is_none() {
+            return None;
+        }
         image_verdict(c, p.copy)
             .ready
             .then(|| (p.path.clone().unwrap(), p.copy, p.apart && c.is_chd))

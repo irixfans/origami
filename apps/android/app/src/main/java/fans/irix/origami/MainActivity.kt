@@ -115,6 +115,7 @@ import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiShowInLabel
 import uniffi.origami_ffi.OrigamiWindowsOnDisk
+import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.origamiWindowsQuestion
 import uniffi.origami_ffi.origamiDiskLabels
@@ -314,6 +315,7 @@ class MainActivity : ComponentActivity() {
     private var promUri: Uri? by mutableStateOf(null)
     private var diskUri: Uri? by mutableStateOf(null)
     private var windowsOnDisk by mutableStateOf<OrigamiWindowsOnDisk?>(null)
+    private var setupWindows by mutableStateOf<OrigamiWindowsRelease?>(null)
     private val readyDisks = ReadyDiskSelection()
     private var readyLookup: LookupCancellation? = null
     private var readyCatalogue by mutableStateOf<Map<String, List<OrigamiReadyDisk>>?>(null)
@@ -376,6 +378,7 @@ class MainActivity : ComponentActivity() {
     private val chooseDisk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             diskUri = uri
+            setupWindows = null
             diskProblem = null
         }
     }
@@ -1199,6 +1202,9 @@ class MainActivity : ComponentActivity() {
         val key = offering.engine + ":" + offering.id
         val staged = externalSelection?.takeIf { externalForSetup }
         val noDisk = setupDiskChoice == OrigamiDiskChoice.NO_DISK
+        val asksWindows = setupDiskChoice == OrigamiDiskChoice.IMAGE && windowsQuestion(offering).ask
+        if (asksWindows && setupWindows == null) return
+        val windows = setupWindows.takeIf { asksWindows }
         if (noDisk && !offering.canCreateWithoutDisk()) return
         if (!noDisk && readyCatalogue?.containsKey(key) == false &&
             !hasSetupDiskImage(diskUri, staged?.id, diskProblem, setupDiskChoice == OrigamiDiskChoice.IMAGE)) return
@@ -1207,7 +1213,7 @@ class MainActivity : ComponentActivity() {
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val started = try {
                 machineImport.startExternalMachine(newName, offering.id, offering.engine, prom, staged.id,
-                    identityRequest(), setupMemoryMib)
+                    identityRequest(), setupMemoryMib, windows)
             } catch (failure: Exception) {
                 error = failureText(failure, OrigamiAndroidError.COULD_NOT_TRANSFER_THE_MACHINE)
                 false
@@ -1232,7 +1238,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val rom = if (offering.needsLocalProm()) promUri ?: return else null
             val disk = if (noDisk) null else diskUri ?: return
-            importing = machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib)
+            importing = machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib, windows)
             if (importing) {
                 setupProgress = null
                 setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
@@ -1437,6 +1443,7 @@ class MainActivity : ComponentActivity() {
         setupMemoryMib = null
         promUri = null
         diskUri = null
+        setupWindows = null
         setupMessage = null
     }
 
@@ -2249,6 +2256,7 @@ class MainActivity : ComponentActivity() {
         }
         MediaSetup(offerings, selectedOffering, newName, promUri, diskUri, importing, setupMessage,
             windowsQuestion = selectedOffering?.let(::windowsQuestion), windowsRead = windowsOnDisk != null,
+            windows = setupWindows, onWindows = { setupWindows = it },
             onSelect = ::selectSetupOffering, onName = { setupNameEdited = true; newName = it },
             nameProblem = nameProblem, nameValidationPending = nameValidationPending,
             diskProblem = diskProblem, firmwareProblem = firmwareProblem,
@@ -2957,6 +2965,7 @@ class MainActivity : ComponentActivity() {
                         externalDestinationOpen = false
                         openSetup()
                         externalForSetup = true
+                        setupWindows = null
                         setupDiskChoice = OrigamiDiskChoice.IMAGE
                         diskChoiceTouched = true
                         diskUri = null
@@ -3509,6 +3518,7 @@ class MainActivity : ComponentActivity() {
         )
         promUri = savedInstanceState?.getString("setup-prom")?.let(Uri::parse)
         diskUri = savedInstanceState?.getString("setup-disk")?.let(Uri::parse)
+        setupWindows = savedInstanceState?.getString("setup-windows")?.let(OrigamiWindowsRelease::valueOf)
         setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
         setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
@@ -3798,6 +3808,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("identity-address", identityDraft.address)
         outState.putString("setup-prom", promUri?.toString())
         outState.putString("setup-disk", diskUri?.toString())
+        outState.putString("setup-windows", setupWindows?.name)
         outState.putBoolean("setup-browse", setupBrowse)
         outState.putString("setup-search", setupSearch)
         outState.putBoolean("setup-name-edited", setupNameEdited)

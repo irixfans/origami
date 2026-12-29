@@ -26,6 +26,7 @@ fn snapshot_round_trip_through_control_plane() {
             engine: None,
             system_disk: None,
             identity: None,
+            windows: None,
         })
         .unwrap();
     assert_eq!(create.wait(None), OrigamiOperationState::Succeeded);

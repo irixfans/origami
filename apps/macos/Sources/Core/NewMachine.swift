@@ -123,7 +123,7 @@ final class NewMachineModel: ObservableObject {
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }
-            if disk == .image { height += image.question?.warning != nil ? 190 : 150 }
+            if disk == .image { height += image.question?.ask == true ? 250 : 150 }
         }
         if advancedOpen { height += canPickEngine ? 360 : 316 }
         return height
@@ -348,7 +348,7 @@ final class NewMachineModel: ObservableObject {
         }
         let request = OrigamiCreateRequest(name: trimmedName, offering: offerings[selected].id, memoryPerNodeMib: nil,
                                            graphics: nil, bootProm: bootProm, ioProm: nil, engine: engine ?? offerings[selected].engine,
-                                           systemDisk: systemDisk, identity: identityRequest)
+                                           systemDisk: systemDisk, identity: identityRequest, windows: disk == .image ? image.answer : nil)
         creating = true; error = nil
         DispatchQueue.global(qos: .userInitiated).async {
             var key: String?

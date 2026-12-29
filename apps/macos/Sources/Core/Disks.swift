@@ -40,8 +40,9 @@ final class ImageChoice: ObservableObject {
     @Published var copy = true
     /// A CHD keeps changes apart from the image unless told to save into it.
     @Published var apart = true
-    /// The new machine the image is for.
+    /// The new machine the image is for, and the Windows the person says is on it.
     @Published var product = ""
+    @Published var windows: OrigamiWindowsRelease?
     private let core: @MainActor () -> OrigamiCore?
     private let machine: String?
     private var generation = 0
@@ -56,7 +57,7 @@ final class ImageChoice: ObservableObject {
 
     func set(_ url: URL) {
         guard let core = core() else { return }
-        path = url; check = nil; problem = nil; badge = ui(.reading)
+        path = url; check = nil; problem = nil; windows = nil; badge = ui(.reading)
         generation += 1
         let mine = generation, machine = machine
         DispatchQueue.global(qos: .userInitiated).async {
@@ -83,11 +84,14 @@ final class ImageChoice: ObservableObject {
         return (n, v.warning)
     }
 
-    /// The core's warning about the Windows on the image.
+    /// The core's warning and question about the Windows on the image.
     var question: OrigamiWindowsQuestion? { check.map { origamiWindowsQuestion(product: product, windows: $0.windows) } }
 
+    /// The person's answer, when the core asks.
+    var answer: OrigamiWindowsRelease? { question?.ask == true ? windows : nil }
+
     /// Whether the image can be added as chosen.
-    var ready: Bool { verdict?.ready ?? false }
+    var ready: Bool { (verdict?.ready ?? false) && (question?.ask != true || windows != nil) }
 
     var overlay: Bool { apart && (check?.isChd ?? false) }
 
@@ -127,6 +131,12 @@ struct ImageChoiceView: View {
             }
             if let warning = choice.question?.warning {
                 Text(warning).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
+            if choice.question?.ask == true {
+                Picker(ui(.whichWindowsIsOnThisDisk), selection: $choice.windows) {
+                    Text(ui(.windowsNt40)).tag(OrigamiWindowsRelease?.some(.nt40))
+                    Text(ui(.windows2000)).tag(OrigamiWindowsRelease?.some(.windows2000))
+                }.pickerStyle(.radioGroup)
             }
             if let n = choice.note {
                 Text(n.text).font(.caption).foregroundStyle(n.bad ? Color.red : Color.secondary)
