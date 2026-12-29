@@ -232,8 +232,7 @@ pub fn run(mut cfg: Config) -> glib::ExitCode {
                 .iter()
                 .filter(|m| {
                     // A late GPU copy clears the card's cause without a wake.
-                    matches!(m.state.get(), State::Starting | State::NotDrawn)
-                        || m.undrawn_since.get().is_some()
+                    matches!(m.state.get(), State::Starting | State::NotDrawn) || m.not_drawn()
                 })
                 .cloned()
                 .collect();

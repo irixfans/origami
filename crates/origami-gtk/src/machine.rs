@@ -381,7 +381,7 @@ impl HeadView {
         self.draw_error.take();
     }
 
-    fn not_drawn(&self) -> bool {
+    pub(crate) fn not_drawn(&self) -> bool {
         self.gave_up.get()
             || self
                 .undrawn_since
