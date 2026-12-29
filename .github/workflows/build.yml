@@ -45,7 +45,8 @@ jobs:
           - { runner: windows-11-arm, platform: windows-arm64, part: runtime }
           - { runner: windows-11-arm, platform: windows-arm64, part: package }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    # The Intel Mac package usually takes 33 minutes, and over 40 on a slow Mac.
+    timeout-minutes: 60
     # Host crates (proc macros) get no debuginfo by default, target crates full: the same crate is
     # built twice, and the runtime tests' second cargo run rebuilds 57. One level shares them.
     env:
@@ -64,6 +65,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Rust
+        timeout-minutes: 10
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
@@ -236,6 +238,7 @@ jobs:
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
       - name: Install Rust
+        timeout-minutes: 10
         run: |
           rustup toolchain install stable --profile minimal ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
@@ -248,6 +251,7 @@ jobs:
       # The Macs' connection sometimes drops for a minute, longer than the action's own retries.
       - uses: actions/download-artifact@v4
         id: stills
+        timeout-minutes: 5
         continue-on-error: true
         with:
           name: stills
@@ -256,6 +260,7 @@ jobs:
         run: sleep 60
       - uses: actions/download-artifact@v4
         if: steps.stills.outcome == 'failure'
+        timeout-minutes: 5
         with:
           name: stills
           path: resources/identity/stills
