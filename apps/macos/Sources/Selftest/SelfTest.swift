@@ -1825,9 +1825,10 @@ func runSelfTest(library: String, out: String) {
             app.rescanNow()
         } catch { check("create-quit-test-machine", false, ["error": "\(error)"]) }
         let beta = app.model(named: "delta")
-        func plan() -> AppModel.QuitPlan {
+        func plan(meanwhile: () -> Void = {}) -> AppModel.QuitPlan {
             var r: AppModel.QuitPlan?
             app.quitPlan { r = $0 }
+            meanwhile()
             _ = waitFor(30) { r != nil }
             return r ?? .ask(["no answer"])
         }
@@ -1835,6 +1836,12 @@ func runSelfTest(library: String, out: String) {
         let one = plan()                            // one running (alpha) plus a stale beta
         check("quit-one-running-ignores-a-stale-entry", one == .ask([model.name]) && beta?.state == .stopped,
               ["plan": "\(one)", "stale_state_after": beta?.state.word ?? "none"])
+        app.rescanNow()                             // so the next rescanNow finds nothing new
+        beta?.injectStaleState(.running)
+        // Asked for after the quit check's listing and applied before it: its answer waits for the main queue.
+        let late = plan { app.rescanNow() }
+        check("quit-overtaken-by-a-later-listing-ignores-a-stale-entry", late == .ask([model.name]) && beta?.state == .stopped,
+              ["plan": "\(late)", "stale_state_after": beta?.state.word ?? "none"])
         if let beta {
             beta.start()
             _ = waitFor(60) { beta.state == .running }

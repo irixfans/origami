@@ -732,7 +732,11 @@ final class AppModel: ObservableObject {
     /// Listings are numbered when asked for; one that was asked for before the newest applied one is dropped.
     private var scanIssued = 0, scanApplied = 0
     private func applyListing(_ summaries: [OrigamiMachineSummary], issued: Int, force: Bool = false) {
-        guard issued > scanApplied else { return }
+        guard issued > scanApplied else {
+            // A forced listing overtaken by a newer one still has to correct the models: from the newer one.
+            if force, let lastSummaries { apply(lastSummaries, force: true) }
+            return
+        }
         scanApplied = issued
         apply(summaries, force: force)
     }
