@@ -2,23 +2,49 @@
 
 ## Unreleased
 
-See how to sign in on an Altix machine's own page, and get clearer guidance
-when a ready-made disk can't be downloaded.
+## 0.11.1 - 2026-12-29
+
+**Before you update on Windows or Android, shut down your machines and power them off.**
+
+Fixes for Linux, Windows, macOS and Android. On Android you can now create an
+Indy or an Indigo2.
+
+Breaking:
+- macOS: the app needs macOS 15 and won't open on macOS 14. Migration: update
+  macOS first, or stay on 0.11.0.
 
 Features:
-- Sign-in: a new Altix made from the ready-made Linux disk shows how to sign
-  in under Start.
+- Sign-in: a new machine made from a ready-made disk shows how to sign in
+  under Start while it is stopped, for most disks. It may not if your machines
+  are on a network folder, or if the machine was made before this release.
 
 Changed:
 - Bridged networking: Linux, macOS and Windows now tell you to set a root
   password first.
 
 Fixes:
-- Ready-made disks: Android names the disk list when an online load fails and
-  can keep cached choices offline. If a selected disk disappears, Origami
-  asks you to choose another disk or disk option.
-- Linux app: Return submits New Machine from the name, machine ID and custom
-  address fields after you open Advanced.
+- Android: creating an Indy or an Indigo2 no longer fails with "Permission
+  denied" after the disk has downloaded.
+- macOS: Origami no longer shows a running machine as stopped when QEMU is
+  briefly too busy to answer.
+- Android: with the phone upright, fixed a way an O2's sign-in screen could
+  come up stretched.
+- Android: exporting a running machine now says "NAME is running. Power off to
+  export it."
+- Android: an Altix 330's network settings now say "This machine has no
+  network."
+- macOS: the shortcuts list shows the right key for a screenshot.
+- Ready-made disks: if the disk you chose is no longer available, Origami
+  says so and asks you to choose another.
+- Android: if the disk server returns an error, you can still choose from
+  the saved list of ready-made disks. With no saved list, the message says
+  the list couldn't be loaded.
+- Android: checking downloaded disks no longer fails because a disk has left
+  the list.
+- Linux app: after Create fails or you cancel it, the progress bar and second
+  Cancel button go away.
+- Linux app: Return creates the machine from the name, machine ID and custom
+  Ethernet address fields, also after you open Advanced.
 
 ## 0.11.0 - 2026-12-28
 
