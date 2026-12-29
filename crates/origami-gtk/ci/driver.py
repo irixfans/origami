@@ -1810,6 +1810,7 @@ def forms():
     """New machine, Settings and the shortcuts window as the redesign lays them out, through the real controls."""
     create_machine("octane2")
     create_machine("altix", "altix330")
+    create_machine("visws", "visws320")
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
@@ -1925,6 +1926,16 @@ def forms():
         check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
         a.req("activate settings.dialog")
         time.sleep(1)
+        a.req("invoke machine.settings visws")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("pick " + os.path.join(work, "one.img"))
+        a.wait("Add a disk image", lambda: a.req("activate drive.add-image").get("ok"), 30, 0.5)
+        asked = a.wait("the question", lambda: a.req("widget disk.windows").get("mapped"), 30, 0.5)
+        add = lambda: a.req("widget disk.add").get("sensitive")
+        check("Settings: no Windows is picked and Add disk is off", asked and picked() == [False, False] and add() is False, [picked(), add()])
+        a.req("activate disk.windows.nt40")
+        check("Settings: picking a Windows turns Add disk on", a.wait("Add disk", add, 10, 0.2) and picked() == [True, False], [picked(), add()])
+        shot("forms-settings-windows")
     finally:
         a.stop()
 

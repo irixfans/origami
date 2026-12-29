@@ -1605,6 +1605,7 @@ fn add_image(
     };
     let (dialog, go, bar, line, stop, err) =
         edit_dialog("Add a disk image", "Add disk", &[&form.group]);
+    go.set_widget_name("disk.add");
     *go_ok.borrow_mut() = Some(go.clone());
     let summary = m.entry.borrow().summary.clone();
     form.set_place(&summary.map_or_else(String::new, |m| m.product), target);
