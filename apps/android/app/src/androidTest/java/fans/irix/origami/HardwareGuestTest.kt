@@ -45,7 +45,7 @@ class HardwareGuestTest {
 
         openAndroidCore(
             root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            data.absolutePath, digest, context.cacheDir.absolutePath, null,
+            data.absolutePath, digest, context.noBackupFilesDir, null,
         ).use { core ->
             try {
                 core.setAndroidMemoryInfo(androidHostMemory(context))

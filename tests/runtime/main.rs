@@ -187,6 +187,59 @@ fn writable_disk(machine: &Path) -> (String, String, String) {
     disks.remove(0)
 }
 
+/// Windows cannot keep a raw image as it is, so it refuses these starts.
+/// Elsewhere the guest's write must land outside the image.
+#[test]
+#[ignore = "needs the QEMU runtime: set ORIGAMI_RUNTIME_DIR"]
+fn a_start_leaves_an_image_that_is_to_be_kept_as_it_was() {
+    let _turn = one_at_a_time();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machines = machines();
+    let build = &origami_machine::preset(&machines, "origin200-1").unwrap();
+    let cases: [(&str, &[&str], &[&str], &str); 2] = [
+        ("overlay", &["--overlay"], &[], "keep its changes apart"),
+        (
+            "ephemeral",
+            &[],
+            &["--ephemeral"],
+            "discard a run's changes",
+        ),
+    ];
+    for (name, attach_with, run_with, refusal) in cases {
+        let machine = create(root, name, "origin200-1", build, &[]).unwrap();
+        let image = root.join(format!("{name}.raw"));
+        fs::write(&image, vec![0; 1 << 20]).unwrap();
+        let hash = || origami_machine::sha256_hex(&fs::read(&image).unwrap());
+        let before = hash();
+        let mut attach = vec!["--type", "disk", "--target", "1"];
+        attach.extend(attach_with);
+        attach.push(image.to_str().unwrap());
+        run(root, "drive attach", &machine, &attach).unwrap();
+
+        let mut start = vec!["-d", "--display", "none", "--engine-arg=-S"];
+        start.extend(run_with);
+        let started = run(root, "run", &machine, &start);
+        // A start that should have been refused writes too, to show in the hash.
+        if let Ok(output) = &started {
+            let said = String::from_utf8_lossy(&output.stdout);
+            let disposable = said.lines().find_map(|l| l.strip_prefix("ephemeral: "));
+            let running = disposable.map_or(machine.clone(), PathBuf::from);
+            let _guard = KillOnDrop(root, &running);
+            let (device, _, _) = writable_disk(&running);
+            assert_eq!(qemu_io(&running, &device, "write -P 0x5a 0 64k"), "");
+            run(root, "stop", &running, &["-f"]).unwrap();
+        }
+        assert_eq!(hash(), before, "{name}: the image changed");
+        if cfg!(unix) {
+            started.unwrap();
+        } else {
+            let error = started.unwrap_err();
+            assert!(error.contains(refusal), "{name}: {error}");
+        }
+    }
+}
+
 /// A force stop kills QEMU, and what it had told the guest was written must
 /// still be on the disk.
 #[test]

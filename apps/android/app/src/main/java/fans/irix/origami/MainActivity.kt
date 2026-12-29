@@ -2595,13 +2595,7 @@ class MainActivity : ComponentActivity() {
                     onResume = if (paused) ({ dispatchSessionAction(active.key, SessionService.ACTION_RESUME) }) else null,
                     onScreenshot = if (screenReady && !capturingScreenshot) ({ captureGuest(active, monitor?.title) }) else null,
                     cpuLoadSample = cpuLoadSample,
-                    onKeyboard = {
-                        screenView?.let { view ->
-                            view.requestFocus()
-                            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                                .showSoftInput(view, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                        }
-                    },
+                    onKeyboard = { screenView?.let(::toggleSoftKeyboard) },
                 ) { modifier ->
                     // A view draws one head for its whole life.
                     key(head?.index ?: 0u) {

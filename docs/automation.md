@@ -27,7 +27,8 @@ them on exit. On Linux they are kept in `ephemeral/` under
 `$XDG_CACHE_HOME/origami` (usually `~/.cache/origami`), or under
 `$ORIGAMI_CACHE_DIR` when that is set; on macOS and Windows, in `ephemeral/`
 under the runtime directory above. `ORIGAMI_EPHEMERAL_DIR` names another
-directory.
+directory. Windows refuses a disposable run of a QEMU machine with a writable
+disk or tape; see [Run it](usage.md#run-it).
 
 For a renamed qcow2 backing file, record a `.qcow2` symbolic link as the
 drive's image in `host.toml`. The link's suffix declares the backing format

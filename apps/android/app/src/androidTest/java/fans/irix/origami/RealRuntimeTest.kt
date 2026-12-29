@@ -33,7 +33,7 @@ class RealRuntimeTest {
         }
         val (data, digest) = copyAndCheckQemuRuntime(context)
         openAndroidCore(File(context.filesDir, "machines").absolutePath, native.absolutePath,
-            data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            data.absolutePath, digest, context.noBackupFilesDir, null).use { core ->
             try {
                 assertEquals(setOf("qemu", "iris"), core.engines().map { it.id }.toSet())
                 assertSupportedOfferings(core)
@@ -56,7 +56,7 @@ class RealRuntimeTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val (data, digest) = copyAndCheckQemuRuntime(context)
         openAndroidCore(File(context.filesDir, "machines").absolutePath,
-            context.applicationInfo.nativeLibraryDir, data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            context.applicationInfo.nativeLibraryDir, data.absolutePath, digest, context.noBackupFilesDir, null).use { core ->
             try {
                 assertSupportedOfferings(core)
             } finally {
@@ -71,7 +71,7 @@ class RealRuntimeTest {
         val (data, digest) = copyAndCheckQemuRuntime(context)
         val root = File(context.filesDir, "indy-create-${System.nanoTime()}")
         openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            data.absolutePath, digest, context.noBackupFilesDir, null).use { core ->
             try {
                 core.setAndroidMemoryInfo(androidHostMemory(context))
                 val offering = core.catalogue().first { it.engine == "iris" && it.product == "indy" }

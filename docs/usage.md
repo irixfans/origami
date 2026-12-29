@@ -270,8 +270,11 @@ machine directory and are never folded back, so the image may be read-only and
 several machines may share it. The first start reads the whole image to record
 its checksum, which takes a while for a large one. Afterwards the machine
 refuses to start if the image's contents have changed; if only its timestamps or
-device number have, it reads it all again to check. On Windows, `--overlay` on a CHD
-instead keeps the `.diff.chd`.
+device number have, it reads it all again to check.
+
+On Windows, QEMU machines keep `--overlay` writes apart only for a CHD, in its
+`.diff.chd`, and refuse to start with `--overlay` on a writable qcow2 or raw
+image. Attach a copy of that image without `--overlay` instead.
 
 A machine on iris never folds the diff back, because that recompresses the whole
 image. It keeps the guest's writes in `.diff.chd` and attaches it again at the
@@ -405,6 +408,9 @@ with the changes kept in `state/overlays/` or a `.diff.chd`, and discards what
 it writes. It reads those files, so it is refused while the machine is running,
 and the machine cannot start until the disposable run has stopped. Several
 disposable runs can run at once.
+
+On Windows, a QEMU machine with a writable disk or tape has no disposable run.
+To try something on it, run a copy made with `origami clone`.
 
 With the built-in iris engine a disposable run copies the saved changes when it
 starts, and nothing stops you from starting the machine meanwhile: do not, if it
