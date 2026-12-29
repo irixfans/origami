@@ -22,8 +22,9 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
-Minimum versions are macOS 14, Windows 10 version 1809, and Android 11. On
-macOS, install with [Homebrew](https://brew.sh):
+Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
+Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
+install with [Homebrew](https://brew.sh):
 `brew install --cask jamesbraid/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
@@ -176,9 +177,9 @@ disk, such as "IRIX 6.5.30" or "OpenBSD 6.9", or "Unknown", and shows it as the
 System card on the machine's page. This is
 [`origami drive create` and `origami drive attach`](usage.md#add-a-disk).
 
-When the disk server lists a ready-made, boot-checked IRIX disk for the model
-you picked, **Ready-made IRIX disk** is offered, with a list of IRIX
-releases and their sizes. A disk whose index entry lists games reads "with
+Choose **Ready-made IRIX disk** to use an installed IRIX system for the
+selected model. When the catalogue has a boot-checked disk for that model, the
+dialog lists its IRIX release and size. A disk whose index entry lists games reads "with
 games". The dialog says how much free space the disk needs and, where the list
 records it, how to sign in. If the list cannot be fetched, the dialog offers
 **Try again**.
@@ -215,14 +216,22 @@ through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and the 350 has none on Android. Both have Power off
 only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
 sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down".
+for "Power down". On a desktop, choose **No disk** to start without a system
+disk. On Linux, the Altix 350 may take about half a minute after the login
+prompt to get a network address.
 
 ## Start it
+
+Before starting a machine made from a ready-made disk, check its page for
+sign-in instructions. The app shows them when the catalogue provides them
+for that disk.
 
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The
 machine's page shows what the start is doing while the emulator launches: the
 emulator, then the screen, and the newest line from the console. Until the
-machine is up, the button reads Cancel start rather than Power off.
+machine is up, the button reads Cancel start rather than Power off. Cancel start
+ends the machine at once, like pulling the plug, so changes it hasn't saved yet
+can be lost.
 
 On Linux, macOS and Windows, if the computer has less free memory than the
 machine needs, the app asks before starting it.
@@ -316,6 +325,11 @@ On a new machine's first boot the PROM warns about the NVRAM checksum, which
 is normal. A machine with no disk also reports failed disk diagnostics until an
 operating system is installed.
 
+## Sound
+
+**Mute** silences a running machine on your computer without changing the
+guest’s audio settings. Choose **Unmute** to hear it again.
+
 ## Pause and resume
 
 ![A paused machine, with the Resume button in the toolbar](images/app/linux-paused.png)
@@ -388,14 +402,20 @@ Settings (Ctrl+Shift+I, Cmd+I on macOS) edits the selected machine's file:
 its name, processor and memory, graphics, drives, network, shared folders, startup and firmware, and input.
 The Network page picks how the machine connects: Shared (NAT), Private,
 Bridged or Off. Bridged gives the machine its own address on your network
-through a tap device on Linux and Windows, or socket_vmnet on macOS. Its two
-fields are named in plain words, Network adapter (Network connection on macOS)
-and Address for shared folders, each with a line saying what it takes. How to set
-this up gives the steps and the commands to copy. It also shows the
+through a tap device on Linux and Windows, or socket_vmnet on macOS.
+
+Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
+
+Its two fields are named in plain words, Network adapter (Network connection on
+macOS) and Address for shared folders, each with a line saying what it takes.
+How to set this up gives the steps and the commands to copy. It also shows the
 machine's Ethernet address, which you can copy but not change, and the private
 subnet under Advanced. After a change that moves the machine to a different
 network, the page shows the command that makes the guest forget its old
 address. This is [`origami net set`](usage.md#join-a-real-network).
+
+For QEMU machines that offer **GPU-accelerated graphics** on the Graphics
+page, the change takes effect the next time you start the machine.
 
 The General page also lists the engines. Pick one to move a stopped
 machine to it. An engine that cannot run the machine is greyed out with the
@@ -416,8 +436,7 @@ cable. You can add, move and remove both, or go back to the standard cables. A
 change the engine refuses is not made, and the reason is on the module or cable
 it is about. This is [`origami config modules`](usage.md#modules). New machine
 does not ask for modules: make the machine first, then change them here. The page
-is absent for a machine in one box, such as an Octane, and where the engine cannot
-change the modules.
+is available on desktop for machines whose engine supports changing modules.
 
 ![Settings at Network, with Bridged chosen and its fields open](images/app/linux-network.png)
 

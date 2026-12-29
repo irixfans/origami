@@ -225,7 +225,8 @@ An Origin 3000 disk installed on one Origin 3000 preset boots on the others.
 A machine made in New Machine with a ready-made disk starts it by itself. On
 most servers, one made with `origami create` stops at the PROM menu. Choose
 Start System there, or let `origami guest boot -m DIR --to shell` answer it.
-After that first run, stop the machine and run
+After that first run, shut down IRIX from inside the guest before stopping the
+emulator. Then run
 `origami config nvram -m DIR set AutoLoad=Yes` to start the disk without a
 keypress.
 
@@ -474,12 +475,13 @@ An Altix can print bursts of `timer tick before it's due` lines on its
 console. In the starts we've seen, Linux kept working. On Windows, press
 Return to get the prompt back.
 
-On Android an Altix can take about half an hour to reach its login. If the
-console lines hide the prompt, you can still type `root` and press Return.
+On Android an Altix can take about half an hour to reach its login. If
+console lines hide the prompt, press Return to show it again.
 
 Shut Linux down from its console before you stop the machine. On the Altix
 330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine.
+for “Power down” before stopping the machine. On a desktop you can choose
+**No disk** to start without a system disk.
 
 ## Install IRIX
 
@@ -750,6 +752,51 @@ guest then gets its own address from that network's DHCP server or by
 hand.
 Origami needs no administrator rights, but the host device must be created
 once, as an administrator, beforehand.
+
+Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
+
+To lock an IRIX 6.5 machine down further, run these commands as root.
+They were tested on a Fuel with IRIX 6.5.30.
+
+1. Set a root password. It asks twice.
+
+   ```sh
+   passwd root
+   ```
+
+2. Give guest a password, and lock the other accounts that have none.
+
+   ```sh
+   passwd guest
+   passwd -l lp
+   passwd -l nuucp
+   passwd -l EZsetup
+   passwd -l demos
+   passwd -l OutOfBox
+   ```
+
+   To list accounts that still have no password, run:
+
+   ```sh
+   awk -F: '$2==""{print $1}' /etc/passwd
+   ```
+
+3. Turn telnet off if you don't use it.
+
+   ```sh
+   sed 's/^telnet/#telnet/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   /etc/killall -HUP inetd
+   ```
+
+   For ftp, put `ftp` in place of `telnet`. To turn a service back on,
+   reverse the substitution, for example `s/^#telnet/telnet/`.
+
+4. Turn off rlogin, rsh and rexec if you don't use them. The names in
+   `inetd.conf` are `login`, `shell` and `exec`. Do step 3 again with
+   `login` in place of `telnet`, then `shell`, then `exec`.
+
+Locked accounts still show on the login screen.
 
 ```sh
 origami net set -m my-octane --mode tap --interface tap0                    # Linux

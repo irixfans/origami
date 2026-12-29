@@ -36,6 +36,7 @@ AndroidError NoSupportedMachinesAreAvailable: "No supported machines are availab
 AndroidError NotEnoughFreeSpace: "Not enough free space."
 AndroidError OpenOneFileAtATime: "Open one file at a time."
 AndroidError OrigamiCouldntCheckTheMemoryAvailable: "Origami couldn't check the memory available on this device. Try again."
+AndroidError OrigamiCouldntLoadTheListOfReadyMadeDisks: "Origami couldn't load the list of ready-made disks."
 AndroidError OrigamiDoesntHavePermissionToRead: "Origami doesn't have permission to read this file. Open it again from Files."
 AndroidError OutboundNetworkingIsUnavailableForThisMachine: "Outbound networking is unavailable for this machine."
 AndroidError PowerOffTheMachineToChange: "Power off the machine to change its CD."

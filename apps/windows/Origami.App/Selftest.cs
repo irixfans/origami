@@ -489,6 +489,19 @@ public static class Selftest
         var (emptyMade, _, _) = await NewWithDisk("Disk empty", uniffi.origami_ffi.OrigamiDiskChoice.Install, null, true);
         var emptyDrives = emptyMade ? (await core.SettingsAsync(DiskKey("Disk empty"))).Drives : new List<Drive>();
         Check("disks: an empty disk is made with the machine at target 1", emptyDrives.Count == 1 && emptyDrives[0].Target == 1, string.Join(",", emptyDrives.Select(d => d.Image)));
+        if (emptyMade)
+        {
+            var withHint = DiskKey("Disk empty");
+            var withoutHint = core.Machines().First(m => m.Key != withHint).Key;
+            const string expected = "At the console, sign in as root. The disk came with no password.";
+            core.Open(withHint).SeedReadyLoginForSelftest();
+            w.SelectForTest(withoutHint);
+            w.SelectForTest(withHint);
+            Check("ready disk: machine page shows the sign-in", await Until(() => w.ReadyLoginHintForTest == expected, 4000),
+                w.ReadyLoginHintForTest ?? "absent");
+            w.SelectForTest(withoutHint);
+            Check("ready disk: another machine has no sign-in", w.ReadyLoginHintForTest is null);
+        }
         var (copyMade, copyNote, copyBadge) = await NewWithDisk("Disk copy", uniffi.origami_ffi.OrigamiDiskChoice.Image, irix, true);
         var copyDrives = copyMade ? (await core.SettingsAsync(DiskKey("Disk copy"))).Drives : new List<Drive>();
         Check("disks: a copied image is kept in the machine's folder",

@@ -213,6 +213,8 @@ pub struct MachineUi {
     pub shut_down_slow_told: Cell<bool>,
     /// The state the hero card was last built for.
     pub hero_state: Cell<Option<ShownState>>,
+    ready_login_hint: RefCell<Option<gtk::Label>>,
+    ready_login_hint_request: Cell<u64>,
 
     /// A control call is in flight on a worker; no second one starts until it ends.
     pub busy: Cell<bool>,
@@ -574,6 +576,35 @@ impl HeadView {
 }
 
 impl MachineUi {
+    pub fn set_ready_login_hint(&self, label: Option<gtk::Label>) {
+        self.ready_login_hint_request
+            .set(self.ready_login_hint_request.get().wrapping_add(1));
+        *self.ready_login_hint.borrow_mut() = label;
+    }
+
+    pub fn refresh_ready_login_hint(self: &Rc<Self>) {
+        let Some(label) = self.ready_login_hint.borrow().clone() else {
+            return;
+        };
+        let request = self.ready_login_hint_request.get().wrapping_add(1);
+        self.ready_login_hint_request.set(request);
+        label.set_label("");
+        label.set_visible(false);
+        let weak = label.downgrade();
+        let machine = self.machine.clone();
+        let m = self.clone();
+        glib::spawn_future_local(async move {
+            let result = gtk::gio::spawn_blocking(move || machine.ready_login_hint()).await;
+            if m.ready_login_hint_request.get() != request {
+                return;
+            }
+            let Some(label) = weak.upgrade() else { return };
+            let hint = result.ok().flatten().filter(|hint| !hint.trim().is_empty());
+            label.set_label(hint.as_deref().unwrap_or_default());
+            label.set_visible(hint.is_some());
+        });
+    }
+
     pub fn new(app: &Rc<App>, entry: Entry, machine: Machine) -> Rc<MachineUi> {
         let (pointer, panel) = {
             let prefs = app.prefs.borrow();
@@ -761,6 +792,8 @@ impl MachineUi {
             disk_full_told: Cell::new(false),
             shut_down_slow_told: Cell::new(false),
             hero_state: Cell::new(None),
+            ready_login_hint: RefCell::new(None),
+            ready_login_hint_request: Cell::new(0),
             busy: Cell::new(false),
             console: RefCell::new(None),
         })

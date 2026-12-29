@@ -1144,6 +1144,14 @@ pub struct OrigamiShipped {
 #[derive(uniffi::Object)]
 pub struct OrigamiMachine(pub(crate) f::Machine);
 
+#[cfg(feature = "fake")]
+#[uniffi::export]
+impl OrigamiMachine {
+    pub fn seed_ready_login_for_selftest(&self) -> Res<()> {
+        Ok(self.0.seed_ready_login_for_selftest()?)
+    }
+}
+
 #[cfg(target_os = "android")]
 #[derive(uniffi::Record)]
 pub struct OrigamiInterruption {
@@ -1225,6 +1233,11 @@ impl OrigamiMachine {
     /// the engine keeps current, so a timer on the UI thread may call it.
     pub fn view(&self) -> OrigamiMachineView {
         self.0.view().into()
+    }
+
+    /// The system disk's published sign-in defaults. Reads the machine's files.
+    pub fn ready_login_hint(&self) -> Option<String> {
+        self.0.ready_login_hint()
     }
 
     pub fn can_shut_down(&self) -> bool {

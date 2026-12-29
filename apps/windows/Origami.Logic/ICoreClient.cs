@@ -23,6 +23,7 @@ public interface ICoreClient : IDisposable
     /// <summary>Lists another folder now. Running machines keep running from their own folders.</summary>
     void SetLibraryRoot(string root);
     MachineStatus Status(string key);
+    Task<string?> ReadyLoginHintAsync(string key);
 
     /// <summary>What can be created. The first call may start an engine's program: call it off the UI thread.</summary>
     IReadOnlyList<Offering> Catalogue();

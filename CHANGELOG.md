@@ -2,11 +2,14 @@
 
 ## Unreleased
 
+See how to sign in on an Altix machine's own page, and get clearer guidance
+when a ready-made disk can't be downloaded.
+
+Features:
+- Sign-in: a new Altix made from the ready-made Linux disk shows how to sign
+  in under Start.
+
 Changed:
-- O2: one with the default `r10000-195mhz-1mb` processor can now move between
-  QEMU and iris. The O2+ still can't, because iris has no O2+.
-- O2: a new one on iris gets that processor instead of the 180 MHz R5000.
-  Existing machines keep theirs.
 - `origami config nvram` reads and changes the PROM settings of an Onyx4, an
   Origin 350, an Origin 3800 and a Tezro rack.
 - New Machine: a new server with a ready-made disk now starts IRIX by itself. An
@@ -16,6 +19,51 @@ Changed:
   instead of a black screen.
 - New Machine on macOS and Android no longer says that a Tezro on iris has no
   screen.
+- Bridged networking: Linux, macOS and Windows now tell you to set a root
+  password first.
+
+Fixes:
+- Ready-made disks: Android names the disk list when an online load fails and
+  can keep cached choices offline. If a selected disk disappears, Origami
+  asks you to choose another disk or disk option.
+- Linux app: Return submits New Machine from the name, machine ID and custom
+  address fields after you open Advanced.
+
+## 0.11.0 - 2026-12-28
+
+**Before you update on Windows or Android, shut down your machines and power them off.**
+
+An O2 can move from QEMU to iris on Linux, with fixes for
+Linux, macOS, Windows and the command line.
+
+Changed:
+- New O2 on iris: it gets the R10000 195 MHz processor instead of the 180 MHz
+  R5000. Existing machines keep theirs.
+- O2 on Linux: one with the R10000 195 MHz processor can now move from QEMU to
+  iris. In the Linux app, shut the machine down, then
+  change its engine in Settings. You can move it back to QEMU the same way.
+  Origami may first copy the disks into new
+  images, which can take a few minutes and needs free space. From the command
+  line, use `origami config set -m NAME --engine iris`; if Origami refuses, run
+  `origami drive fold -m NAME DISK` first. The O2+ can't move.
+
+Fixes:
+- Linux app: on computers with an NVIDIA graphics card, a machine running on
+  iris, such as an Indy or an O2, now shows its picture. Before, it didn't, and
+  it could stop other machines' pictures until you restarted Origami. Tried on an
+  RTX 4090; AMD and Intel cards haven't been tried.
+- Linux app: the picture comes back after you power a machine off and start it
+  again.
+- macOS: a command no longer ends with no message when a machine's connection
+  closes while it is writing.
+- Altix 330 on Linux, macOS and Windows: Settings now says the machine has
+  no network instead of offering network settings.
+- Onyx2 rack: creating one with `--graphics-pipes 2` no longer fails;
+  Origami adds the second node board.
+- Command line: `run -d --gdb` reports the port it listens on, and the
+  built-in iris engine refuses `--gdb` instead of ignoring it.
+- Moving a machine between iris and QEMU: `logs/serial.log` follows the
+  engine in use. Earlier iris output is kept in `logs/serial-old.log`.
 
 ## 0.10.0 - 2026-12-28
 
