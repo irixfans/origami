@@ -1,6 +1,8 @@
 package fans.irix.origami
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -246,8 +248,62 @@ class SerialConsoleTest {
     }
 
     @Test fun rejectedImeTextIsRetainedForRetry() {
-        assertEquals("ifconfig", consoleInputAfterSend("ifconfig", false))
-        assertEquals("", consoleInputAfterSend("ifconfig", true))
+        val wire = ConsoleWire().apply { full = true }
+        wire.change("ifconfig")
+        assertEquals(true, wire.input.blocked)
+        assertEquals("ifconfig", wire.input.value.text)
+        wire.full = false
+        assertEquals(true, wire.input.retry(wire::send))
+        assertEquals("ifconfig", wire.received)
+    }
+
+    @Test fun aSentLetterMarkedAgainBeforeTheFieldClearsIsNotResent() {
+        val wire = ConsoleWire()
+        wire.change("x")
+        wire.change("x", composing = true)
+        wire.input.composed()
+        // The clear is written but not composed yet.
+        wire.change("x", composing = true)
+        wire.input.composed()
+        wire.change("ro", composing = true)
+        wire.change("root", composing = true)
+        assertEquals("xroot", wire.received)
+    }
+
+    @Test fun aSecondLetterIsSentWhetherTheFieldClearedOrNot() {
+        val wire = ConsoleWire()
+        wire.change("x")
+        wire.change("xx")
+        assertEquals("xx", wire.received)
+        wire.input.composed()
+        wire.input.composed()
+        wire.change("x", composing = true)
+        assertEquals("xxx", wire.received)
+    }
+
+    @Test fun aWordMarkedAgainAfterEnterIsNotResent() {
+        val wire = ConsoleWire()
+        wire.change("ro", composing = true)
+        wire.input.composed()
+        wire.change("root", composing = true)
+        assertEquals(true, wire.input.finish(wire::send))
+        wire.change("root", composing = true)
+        assertEquals("root", wire.received)
+    }
+
+    private class ConsoleWire {
+        val input = ConsoleInput()
+        var received = ""
+        var full = false
+        fun send(stroke: SerialKeyStroke): Boolean {
+            if (full) return false
+            received += (stroke.key as? OrigamiTerminalKey.Text)?.text ?: "\b"
+            return true
+        }
+        fun change(text: String, composing: Boolean = false) = input.change(
+            TextFieldValue(text, TextRange(text.length), if (composing) TextRange(0, text.length) else null),
+            ::send,
+        )
     }
 
     @Test fun composedLettersReachTheMachineAsTheyAreTyped() {
