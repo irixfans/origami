@@ -33,8 +33,13 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 SetupIconFile=..\..\apps\windows\Origami.App\Origami.ico
 WizardStyle=modern
+#ifdef Stale
+; The upgrade test's older build is never published, so build it quickly.
+Compression=zip/1
+#else
 Compression=lzma2
 SolidCompression=yes
+#endif
 ChangesEnvironment=yes
 CloseApplications=yes
 RestartApplications=no
