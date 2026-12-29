@@ -6,13 +6,11 @@ on:
     branches: [main]
     paths:
       - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
+      - 'resources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'
@@ -39,13 +37,11 @@ on:
     branches: [main]
     paths:
       - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
+      - 'resources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'
@@ -81,6 +77,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request merged unchanged puts a commit on main whose device tests have passed.
+  passed:
+    if: github.server_url != 'https://github.com' && github.event_name == 'push'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      checks: ${{ steps.passed.outputs.checks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: passed
+        uses: ./.github/actions/already-passed
+        with:
+          token: ${{ github.token }}
+
   check:
     if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
@@ -158,8 +170,10 @@ jobs:
 
   # Instrumented tests on the podman-kvm runner (the only one with /dev/kvm, one job at a time).
   # Not a required check until the suite has passed on main twice running.
+  # The nightly run saves its caches.
   instrumented:
-    if: github.server_url != 'https://github.com'
+    needs: passed
+    if: ${{ !cancelled() && github.server_url != 'https://github.com' && !contains(fromJSON(needs.passed.outputs.checks || '[]'), 'app-android / instrumented (pull_request)') }}
     runs-on: podman-kvm
     container:
       image: docker.io/library/node:22-trixie
