@@ -1258,6 +1258,8 @@ public static class Selftest
             {
                 Directory.Delete(renamed.Key, true);
                 w.Reload();
+                // The digit shortcuts below count rows, so the deleted machine must be gone first.
+                await Until(() => core.Machines().All(m => m.Key != renamed.Key), 5000);
             }
         }
         w.SelectForTest(key);
