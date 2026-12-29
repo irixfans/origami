@@ -50,6 +50,9 @@ in the extracted folder and run `./bin/origami-gtk`. On macOS, open
 `Origami.app`; on Windows, the executable in the `app` folder.
 The first time a machine needs
 firmware, the app downloads and checks it, as `origami create` does.
+The Linux app opens on Ubuntu 24.04, on x86-64 and arm64; install the
+`librsvg2-common` package, or some icons are broken.
+
 On Android, install `origami-<version>-android-arm64.apk` from the same page.
 See [Android](#android).
 
@@ -329,7 +332,9 @@ has the keyboard focus, you typed in the last five seconds, text is selected,
 it is scrolled back, or it waits for you at the firmware's menu or command
 monitor prompt or at an install step. Instead the app says "The screen is
 ready", with a Show screen button, and does not switch later by itself. A
-machine whose PROM console is graphics starts on its screen. Starting or
+machine whose PROM console is graphics starts on its screen. A new Onyx2,
+Onyx 3000 or Onyx 3400 starts on the console, since its PROM talks on the
+serial line until you change that. Starting or
 resetting the machine starts over on the console, and so does a reboot inside
 IRIX when the emulator reports it. Showing the console releases a captured
 mouse.
@@ -851,11 +856,12 @@ From now on the sign-in screen appears whenever IRIX starts. If the machine stop
 at the System Maintenance Menu when you start it, type `1` and press Enter in
 the console, as in step 2.
 
-### A new machine stops at the System Maintenance Menu
+### A machine stops at the System Maintenance Menu
 
-A new Onyx2 rack, Origin 2000 deskside or Origin 2000 rack can stop at the
-System Maintenance Menu (`Option?`) in the console instead of starting IRIX on
-its own. Click in the console, type `1` and press Enter to start IRIX.
+A machine made with your own disk image, or by an older version of Origami, can
+stop at the System Maintenance Menu (`Option?`) in the console instead of
+starting IRIX on its own. Click in the console, type `1` and press Enter to
+start IRIX.
 
 ## The same from the command line
 
