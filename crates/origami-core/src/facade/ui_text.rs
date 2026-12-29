@@ -104,6 +104,7 @@ ui_strings! {
     CpuLoad => "CPU load",
     CpuUse => "CPU use",
     Create => "Create",
+    CtrlAltDel => "Ctrl+Alt+Del",
     Custom => "Custom",
     Delete => "Delete",
     Detach => "Detach",
@@ -623,6 +624,30 @@ pub fn capture_hint(platform: super::Platform) -> String {
     format!("Mouse captured. Press {keys} to release.")
 }
 
+/// The help above a starting Windows machine's picture; `name` is the product's.
+pub fn start_help(platform: super::Platform, name: &str) -> String {
+    use super::Platform::*;
+    let (start_up, sign_in) = match platform {
+        Android => (
+            "tap Esc, then type 1 and press Enter",
+            "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again",
+        ),
+        Macos => (
+            "click the picture and press Esc, 1, Return",
+            "click Ctrl+Alt+Del. If nothing happens, click it again",
+        ),
+        Windows | Linux => (
+            "click the picture and press Esc, 1, Enter",
+            "click Ctrl+Alt+Del. If nothing happens, click it again",
+        ),
+    };
+    format!(
+        "If a start-up screen waits, {start_up}.\n\
+         If Windows never appears, this disk may not be for a {name}.\n\
+         To sign in, {sign_in}."
+    )
+}
+
 /// The line shown while a machine powers off; `force` is a force quit.
 pub fn power_off_progress(name: &str, force: bool) -> String {
     if force {
@@ -695,6 +720,27 @@ mod tests {
         );
         assert_eq!(power_off_progress("Fuel", false), "Powering off Fuel…");
         assert_eq!(power_off_progress("Fuel", true), "Force quitting Fuel…");
+    }
+
+    #[test]
+    fn the_start_help_names_each_platforms_keys() {
+        use super::super::Platform;
+        let desktop = |enter: &str| {
+            format!(
+                "If a start-up screen waits, click the picture and press Esc, 1, {enter}.\n\
+                 If Windows never appears, this disk may not be for a Fuel.\n\
+                 To sign in, click Ctrl+Alt+Del. If nothing happens, click it again."
+            )
+        };
+        assert_eq!(start_help(Platform::Linux, "Fuel"), desktop("Enter"));
+        assert_eq!(start_help(Platform::Windows, "Fuel"), desktop("Enter"));
+        assert_eq!(start_help(Platform::Macos, "Fuel"), desktop("Return"));
+        assert_eq!(
+            start_help(Platform::Android, "Fuel"),
+            "If a start-up screen waits, tap Esc, then type 1 and press Enter.\n\
+             If Windows never appears, this disk may not be for a Fuel.\n\
+             To sign in, choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again."
+        );
     }
 
     #[test]

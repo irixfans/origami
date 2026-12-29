@@ -6,6 +6,8 @@ Features:
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.
+- A machine that runs Windows NT or 2000 gets Send Ctrl+Alt+Del, which signing
+  in needs, and help above the picture while it starts.
 
 Changed:
 - `origami config nvram` reads and changes the PROM settings of an Onyx4, an

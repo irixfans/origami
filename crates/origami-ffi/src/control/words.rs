@@ -61,6 +61,7 @@ mirror!(
     CpuLoad,
     CpuUse,
     Create,
+    CtrlAltDel,
     Custom,
     Delete,
     Detach,

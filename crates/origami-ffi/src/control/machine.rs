@@ -554,6 +554,10 @@ pub struct OrigamiMachineView {
     pub can_shut_down: bool,
     #[uniffi(default = false)]
     pub shut_down_slow: bool,
+    #[uniffi(default = false)]
+    pub can_send_ctrl_alt_del: bool,
+    #[uniffi(default = None)]
+    pub start_help: Option<String>,
 }
 
 /// One screen of a machine that has several.
@@ -625,6 +629,8 @@ impl From<f::MachineView> for OrigamiMachineView {
             operation: v.operation,
             can_shut_down: v.can_shut_down,
             shut_down_slow: v.shut_down_slow,
+            can_send_ctrl_alt_del: v.can_send_ctrl_alt_del,
+            start_help: v.start_help,
         }
     }
 }
@@ -1244,6 +1250,14 @@ impl OrigamiMachine {
         self.0.can_shut_down()
     }
 
+    pub fn send_ctrl_alt_del(&self) -> Res<()> {
+        Ok(self.0.send_ctrl_alt_del()?)
+    }
+
+    pub fn hide_start_help(&self) {
+        self.0.hide_start_help();
+    }
+
     /// The machine's Diagnostics group; see the core's `diagnostics_report` for the
     /// arguments. Reads the machine's folder, never waits on the engine.
     pub fn diagnostics_report(
@@ -1534,6 +1548,8 @@ mod machine_view_tests {
             },
             host_audio_muted: false,
             can_shut_down: false,
+            can_send_ctrl_alt_del: false,
+            start_help: None,
             shut_down_slow: false,
             operation: None,
         }

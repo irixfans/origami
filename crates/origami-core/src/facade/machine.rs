@@ -240,6 +240,10 @@ pub struct MachineView {
     pub host_audio_muted: bool,
     /// Whether this machine can be asked to shut down via an ACPI power button.
     pub can_shut_down: bool,
+    /// Whether this machine's guest takes Ctrl+Alt+Del.
+    pub can_send_ctrl_alt_del: bool,
+    /// The help above the picture, lines joined by newlines; None for no bar.
+    pub start_help: Option<String>,
     /// Whether an ACPI shut down outlasted `stop_patience` without exiting.
     pub shut_down_slow: bool,
     /// The long call in flight on this machine.
@@ -433,6 +437,10 @@ pub(crate) struct MachineInner {
     can_shut_down: AtomicBool,
     #[cfg(test)]
     acpi_power_button_override: AtomicBool,
+    #[cfg(test)]
+    ctrl_alt_del_override: AtomicBool,
+    /// The person closed the help bar; the next start shows it again.
+    start_help_hidden: AtomicBool,
     pub(crate) console: Arc<Console>,
     held: Mutex<Held>,
     hooks: Mutex<Arc<Vec<Hook>>>,
@@ -549,6 +557,9 @@ impl Machine {
                 can_shut_down: AtomicBool::new(false),
                 #[cfg(test)]
                 acpi_power_button_override: AtomicBool::new(false),
+                #[cfg(test)]
+                ctrl_alt_del_override: AtomicBool::new(false),
+                start_help_hidden: AtomicBool::new(false),
                 held: Mutex::default(),
                 hooks: Mutex::new(Arc::new(Vec::new())),
                 next_hook: AtomicU64::new(1),
@@ -847,6 +858,13 @@ impl Machine {
         self.inner.refresh_can_shut_down();
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_ctrl_alt_del_for_test(&self, on: bool) {
+        self.inner
+            .ctrl_alt_del_override
+            .store(on, Ordering::Release);
+    }
+
     /// The machine's Diagnostics group for the window and its copy button; see
     /// [`diagnostics_report`](super::diagnostics_report). Reads the machine's folder
     /// but never waits on the engine, so a timer on the UI thread may call it.
@@ -1003,6 +1021,7 @@ impl Machine {
         run.power_button = None;
         run.shut_down_slow = false;
         run.exit_note = None;
+        inner.start_help_hidden.store(false, Ordering::Release);
         let machine = self.inner.clone();
         let engine = engine.map(str::to_owned);
         let stand_ins = stand_ins.to_vec();
@@ -1630,6 +1649,20 @@ impl Machine {
 
     pub fn send_key(&self, key: Key, down: bool) -> CoreResult<()> {
         self.send_input(&[InputEvent::Key { key, down }])
+    }
+
+    /// Press Ctrl, Alt and Delete, then lift them in reverse order.
+    pub fn send_ctrl_alt_del(&self) -> CoreResult<()> {
+        let keys = [Key::ControlLeft, Key::AltLeft, Key::Delete];
+        let down = keys.map(|key| InputEvent::Key { key, down: true });
+        let up = keys.map(|key| InputEvent::Key { key, down: false });
+        self.send_input(&[down, [up[2], up[1], up[0]]].concat())
+    }
+
+    /// Hide [`MachineView::start_help`] until the next start.
+    pub fn hide_start_help(&self) {
+        self.inner.start_help_hidden.store(true, Ordering::Release);
+        self.inner.shared.slot.raise(&[EventKind::State]);
     }
 
     /// Lift every key and button the guest believes is down, for a window
@@ -2329,6 +2362,14 @@ impl MachineInner {
         }
     }
 
+    fn has_ctrl_alt_del(&self, product: &str) -> bool {
+        #[cfg(test)]
+        if self.ctrl_alt_del_override.load(Ordering::Acquire) {
+            return true;
+        }
+        vocabulary::get().ctrl_alt_del(product)
+    }
+
     fn view(&self) -> MachineView {
         let (phase, session, operation, frames, start_error, serial, run_shut_down_slow) = {
             let run = self.run.lock().unwrap();
@@ -2450,6 +2491,19 @@ impl MachineInner {
         let can_shut_down = self.can_shut_down.load(Ordering::Acquire);
         let shut_down_slow =
             run_shut_down_slow && matches!(facts, Some(RunState::Running)) && phase == Phase::Idle;
+        let can_send_ctrl_alt_del = self.has_ctrl_alt_del(&product);
+        let start_help = (can_send_ctrl_alt_del
+            && matches!(
+                state,
+                MachineState::Starting | MachineState::Running | MachineState::Paused
+            )
+            && !self.start_help_hidden.load(Ordering::Acquire))
+        .then(|| {
+            super::ui_text::start_help(
+                super::Platform::host(),
+                vocabulary::get().product_label(&product),
+            )
+        });
         MachineView {
             key: self.key.clone(),
             name: self.name.clone(),
@@ -2480,6 +2534,8 @@ impl MachineInner {
                         | MachineState::Stopping
                 ),
             can_shut_down,
+            can_send_ctrl_alt_del,
+            start_help,
             shut_down_slow,
             operation: operation
                 .filter(|_| matches!(state, MachineState::Starting | MachineState::Stopping)),
