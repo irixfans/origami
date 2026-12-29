@@ -29,7 +29,7 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 - **SN1:** Origin 300, Origin 3200, 3400 and 3900, Onyx 3000 and 3400, Onyx 350, Fuel, Tezro.
 - **Other:** Octane / Octane2, O2, IRIS Indigo.
 - **On iris only:** Indy, Indigo2.
-- **Itanium, running Linux:** Altix 330, Altix 350, Altix 450, Altix 4700.
+- **Itanium, running Linux:** Altix 330, Altix 350, Altix 450, Altix 4700, Altix 3300.
 
 | Hardware | Emulated bits |
 |---|---|

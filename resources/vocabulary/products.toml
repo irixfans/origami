@@ -185,9 +185,10 @@ default-nodes = 1
 
 [[product]]
 id = "altix3000"
-name = "Altix 3000"
-unlisted = true
+name = "Altix 3300"
 irix = false
+# The id is QEMU's; the ready-made disk list uses the SGI name.
+family = "altix3300"
 
 [[product]]
 id = "prism"

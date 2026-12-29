@@ -236,14 +236,15 @@ now", choose Power off.
 
 ### Altix
 
-The Altix 330, 350, 450 and 4700 are Itanium computers that run Linux. The app
-offers the 330 and 350 with one processor, the 450 and 4700 with one blade of
-two, and downloads their firmware. Choose **Ready-made Linux
+The Altix 330, 350, 450, 4700 and 3300 are Itanium computers that run Linux.
+The app offers the 330 and 350 with one processor, the 450 and 4700 with one
+blade of two, the 3300 with two nodes of two processors and 2 GB each, and
+downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-The 330 has no network, and the 350 has none on Android. Both have Power off
-only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
-sequence. Before you press Power off, type `poweroff` at the console and wait
+The 330 has no network, and on Android none of them has. All have
+Power off only. For the Altix 330 with the ready-made Debian disk, follow this
+shutdown sequence. Before you press Power off, type `poweroff` at the console and wait
 for "Power down". Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
@@ -738,7 +739,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- The Altix 330 has no network. Neither does the Altix 350 on Android.
+- The Altix 330 has no network. On Android, no Altix has.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console

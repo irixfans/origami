@@ -67,6 +67,12 @@ pub struct NewMachineCheck {
 impl Core {
     /// A starting name for a selection. Create reserves the chosen name independently.
     pub fn suggested_machine_name(&self, model: &str) -> String {
+        // QEMU's id for the Altix 3300; the apps show the SGI name.
+        let model = if model == "altix3000" {
+            "altix3300"
+        } else {
+            model
+        };
         if self.machine_name_problem(model).is_none() {
             return model.to_owned();
         }
@@ -210,7 +216,7 @@ mod tests {
     fn a_machine_with_no_screen_says_so_and_a_linux_one_says_why() {
         let vocabulary = origami_machine::vocabulary::get();
         let note = |product, has_display| screen_note(has_display, vocabulary.runs_irix(product));
-        for altix in ["altix330", "altix350"] {
+        for altix in ["altix330", "altix350", "altix3000"] {
             assert_eq!(
                 note(altix, false).as_deref(),
                 Some("This machine has no screen. It runs Linux, not IRIX.")

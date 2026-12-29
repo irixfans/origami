@@ -83,6 +83,7 @@ processor modules and settings. `origami presets --all` shows them all.
 | `altix350` | Altix 350, 1 CPU | none |
 | `altix4700` | Altix 4700, 2 CPUs | none |
 | `altix450` | Altix 450, one blade, 2 CPUs | none |
+| `altix3300` | Altix 3300, 4 CPUs | none |
 | `prism` | Prism, 4 CPUs | FireGL |
 
 The Altix machines and Prism are Itanium computers that run
@@ -481,8 +482,8 @@ the R4000, and haven't tried an install on the R3000A.
 
 ## Altix with Linux
 
-New Machine lists the Altix 330 and 350 with one processor, and the Altix 450
-and 4700 with one blade of two processors. Choose the
+New Machine lists the Altix 330 and 350 with one processor, the Altix 450 and
+4700 with one blade of two processors, and the Altix 3300 with four. Choose the
 ready-made Linux disk, your own image, or No disk. On the command line:
 
 ```sh
@@ -497,6 +498,8 @@ serial console, which `run` puts in your terminal. Sign in as `root`; there is
 no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network. `--preset altix450` and `--preset altix4700` make the
 other two; `origami create --product altix450` also gives one blade.
+`--preset altix3300` makes an Altix 3300; its product name on the command
+line is `altix3000`.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
 console. They're harmless. They mean the computer is busy: the machine is
@@ -937,7 +940,7 @@ graphics head as the console instead, and the serial line stays quiet.
 On a machine of several modules, `l1` is that of the module QEMU says the PROM
 uses, which need not be the first one listed.
 
-An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
+An Altix 3300's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
 connects `l1` to a socket of yours: then you have to send it.
 

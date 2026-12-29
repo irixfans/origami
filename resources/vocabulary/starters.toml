@@ -207,6 +207,13 @@ processor = "madison-1600-3m"
 engine = "qemu"
 
 [[starter]]
+id = "altix3300"
+product = "altix3000"
+processors = [2, 2]
+processor = "madison-1600-3m"
+engine = "qemu"
+
+[[starter]]
 id = "prism"
 product = "prism"
 processors = [2, 2]

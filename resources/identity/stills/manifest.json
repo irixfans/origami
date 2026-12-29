@@ -30,7 +30,8 @@
     "altix330": "altix330",
     "altix350": "altix350",
     "altix450": "altix450",
-    "altix4700": "altix4700"
+    "altix4700": "altix4700",
+    "altix3000": "altix3300"
   },
   "stills": {
     "fuel": {
@@ -136,6 +137,10 @@
     "altix4700": {
       "name": "Altix 4700 (42U rack with four 10U IRUs)",
       "colour": "#67686a"
+    },
+    "altix3300": {
+      "name": "Altix 3300 (short rack)",
+      "colour": "#5e5e5a"
     },
     "o2plus": {
       "name": "O2+ (R12000A, RM7000)",

@@ -193,6 +193,7 @@ mod tests {
                 "altix350",
                 "altix4700",
                 "altix450",
+                "altix3300",
                 "prism"
             ]
         );

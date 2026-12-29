@@ -231,6 +231,7 @@ pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
     match product {
         "altix330" | "altix350" => Some((1, "snprom")),
         "altix4700" | "altix450" => Some((2, "snprom-shub2")),
+        "altix3000" => Some((4, "snprom")),
         _ => None,
     }
 }
@@ -2217,7 +2218,7 @@ mod altix_tests {
             disk.machines = vec![model.to_ascii_uppercase()];
             assert!(fits(&disk));
 
-            build.product = "altix3000".into();
+            build.product = "altix3700bx2".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
             build.product = model.into();
             build.target = "mips64".into();
@@ -2575,6 +2576,81 @@ mod altix_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "altix3000".into();
+            machine.target = "ia64".into();
+            machines.machines.push(machine);
+            let mut build = machines.builds[0].clone();
+            (build.nodes, build.cpus) = (2, 4);
+            build.id = "altix3000.2-2".parse().unwrap();
+            build.product = "altix3000".into();
+            build.target = "ia64".into();
+            build.memory.accepted = vec![2048];
+            build.memory.default = 2048;
+            build.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            machines.builds.push(build);
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        // The disk list uses the SGI name, not the machine's id.
+        let disk = serde_json::json!({
+            "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
+            "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
+            "machines": ["altix3300"],
+            "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
+        });
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({"format": 1, "disks": [disk]}).to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![engine], None).unwrap();
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 3 << 30,
+            available_bytes: 3 << 30,
+            low_memory: false,
+        });
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "altix3000");
+        let [offer] = &offered[..] else {
+            panic!("expected one Altix 3300");
+        };
+        assert_eq!(offer.product_label, "Altix 3300");
+        assert_eq!(core.suggested_machine_name(&offer.product), "altix3300");
+        assert_eq!((offer.nodes, offer.cpus), (2, 4));
+        assert_eq!(offer.memory_accepted_mib, [2048]);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix && !offer.has_display);
+        assert_eq!(
+            offer.memory_choices[0].problem.as_deref(),
+            Some("Needs more memory than this device has")
+        );
+        let media = core.new_machine_media(false).unwrap();
+        let ready = media
+            .offerings
+            .iter()
+            .find(|entry| entry.offering == "altix3000.2-2")
+            .unwrap();
+        assert_eq!(
+            ready.disks[0].login_hint.as_deref(),
+            Some("At the console, sign in as root. The disk came with no password.")
+        );
     }
 
     #[test]
