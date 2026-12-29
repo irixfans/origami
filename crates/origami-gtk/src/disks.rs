@@ -112,7 +112,8 @@ pub struct ImageForm {
     file: adw::ActionRow,
     badge: gtk::Label,
     keep: adw::ComboRow,
-    windows: adw::ComboRow,
+    windows_row: adw::ActionRow,
+    windows: [gtk::CheckButton; 2],
     windows_note: gtk::Label,
     product: RefCell<String>,
     place: Cell<Option<origami_core::ScsiAddress>>,
@@ -163,16 +164,28 @@ impl ImageForm {
             .visible(false)
             .build();
         note.set_widget_name("disk.note");
-        let windows = adw::ComboRow::builder()
+        let windows_row = adw::ActionRow::builder()
             .title(UiString::WhichWindowsIsOnThisDisk.text())
-            .model(&gtk::StringList::new(&[
-                UiString::WindowsNt40.text(),
-                UiString::Windows2000.text(),
-            ]))
             .visible(false)
             .build();
-        windows.set_selected(gtk::INVALID_LIST_POSITION);
-        windows.set_widget_name("disk.windows");
+        windows_row.set_widget_name("disk.windows");
+        // Not a ComboRow, which always has an item selected.
+        let windows = [
+            ("disk.windows.nt40", UiString::WindowsNt40),
+            ("disk.windows.2000", UiString::Windows2000),
+        ]
+        .map(|(name, label)| {
+            let radio = gtk::CheckButton::with_label(label.text());
+            radio.set_widget_name(name);
+            radio
+        });
+        windows[1].set_group(Some(&windows[0]));
+        let answers = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .valign(gtk::Align::Center)
+            .build();
+        windows.iter().for_each(|radio| answers.append(radio));
+        windows_row.add_suffix(&answers);
         let windows_note = gtk::Label::builder()
             .wrap(true)
             .xalign(0.0)
@@ -185,7 +198,7 @@ impl ImageForm {
             place.upcast_ref(),
             keep.upcast_ref(),
             windows_note.upcast_ref(),
-            windows.upcast_ref(),
+            windows_row.upcast_ref(),
             note.upcast_ref(),
         ] {
             group.add(w);
@@ -195,6 +208,7 @@ impl ImageForm {
             file,
             badge,
             keep,
+            windows_row,
             windows,
             windows_note,
             product: RefCell::default(),
@@ -218,8 +232,10 @@ impl ImageForm {
         form.keep.connect_selected_notify(move |k| {
             f.picked.borrow_mut().apart = k.selected() == 0;
         });
-        let f = form.clone();
-        form.windows.connect_selected_notify(move |_| f.explain());
+        for radio in &form.windows {
+            let f = form.clone();
+            radio.connect_toggled(move |_| f.explain());
+        }
         form
     }
 
@@ -249,10 +265,10 @@ impl ImageForm {
         if !self.question(picked.check.as_ref()?).ask {
             return None;
         }
-        match self.windows.selected() {
-            0 => Some(WindowsRelease::Nt40),
-            1 => Some(WindowsRelease::Windows2000),
-            _ => None,
+        match self.windows.iter().position(|radio| radio.is_active()) {
+            Some(0) => Some(WindowsRelease::Nt40),
+            Some(_) => Some(WindowsRelease::Windows2000),
+            None => None,
         }
     }
 
@@ -275,10 +291,12 @@ impl ImageForm {
             let mut picked = self.picked.borrow_mut();
             (picked.path, picked.check) = (Some(path.clone()), None);
         }
-        self.windows.set_visible(false);
+        self.windows_row.set_visible(false);
         self.windows_note.set_visible(false);
         // The answer was about the last file.
-        self.windows.set_selected(gtk::INVALID_LIST_POSITION);
+        self.windows
+            .iter()
+            .for_each(|radio| radio.set_active(false));
         let (core, machine, p) = (self.app.core.clone(), self.machine.clone(), path);
         let chosen = p.clone();
         let f = self.clone();
@@ -331,7 +349,7 @@ impl ImageForm {
         self.note.set_css_classes(&[class]);
         self.note.set_visible(!text.is_empty());
         let question = self.question(c);
-        self.windows.set_visible(question.ask);
+        self.windows_row.set_visible(question.ask);
         self.windows_note
             .set_label(question.warning.unwrap_or_default());
         self.windows_note.set_visible(question.warning.is_some());
