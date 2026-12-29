@@ -472,8 +472,8 @@ failed SCSI diagnostic.
 
 There is no ready-made disk. To [install IRIX](#install-irix), pass `--release`
 to `install init`: `5.3` on either model, or `6.2` on the R4000. On the R3000A
-the disk formatter is `fx.IP12`, not `fx.ARCS`. We haven't tried an install on
-an Indigo yet.
+the disk formatter is `fx.IP12`, not `fx.ARCS`. We've installed both releases on
+the R4000, and haven't tried an install on the R3000A.
 
 ## Altix 330 and 350 with Linux
 
@@ -648,7 +648,7 @@ window manager gives keyboard focus to the window under the pointer.
 
 ### IRIX 5.3 and 6.2
 
-On an Indy or Indigo2 the steps differ from the ones above:
+On an Indy, Indigo2 or Indigo the steps differ from the ones above:
 
 - The formatter is `boot -f bootp():/5.3/stand/fx.ARCS` (`/6.2/` for 6.2), and
   Remote Directory is menu entry `2`.
@@ -665,7 +665,7 @@ On an Indy or Indigo2 the steps differ from the ones above:
   were successful.`, then `quit` and `y`. `install apply` types all of this.
 - The first boot reaches a serial or graphics login as `root`, with no password.
 
-These steps have installed both releases on an Indy.
+These steps have installed both releases on an Indy and an R4000 Indigo.
 
 ### 7. After installation
 
