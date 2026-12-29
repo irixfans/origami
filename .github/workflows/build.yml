@@ -68,6 +68,8 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
           rustc -Vv
+          # Cargo tries a git dependency's download once, and GitHub sometimes cuts it off.
+          for try in 1 2 3; do cargo fetch --locked && break; sleep 10; done
       - uses: ./.github/actions/qapi-schema-copies
         if: startsWith(matrix.platform, 'windows')
       # No Instigator release has a Windows arm64 archive, so xtask builds the pinned source
