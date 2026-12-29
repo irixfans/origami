@@ -1267,6 +1267,19 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     assert_eq!(settings(), w2k);
     std::fs::remove_dir(&saved).unwrap();
     set_overlay(false);
+    // A firmware file that cannot be written leaves the disk to repair again.
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        use std::os::unix::fs::PermissionsExt;
+        let state = Path::new(&key).join("state");
+        let mode =
+            |mode| std::fs::set_permissions(&state, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o500);
+        assert!(matches!(repair(), OperationState::Failed(_)));
+        mode(0o700);
+        assert_eq!(settings(), w2k);
+        assert!(machine.missing_disk_for_repair().unwrap().is_some());
+    }
     assert_eq!(repair(), OperationState::Succeeded);
     let loader = b"OSLoader=\\arcldr.exe;\0";
     let found = settings();

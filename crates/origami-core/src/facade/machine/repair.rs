@@ -409,15 +409,22 @@ impl Machine {
                             "Repairing saved disk changes is unavailable on this platform.",
                         ));
                     }
-                    if !overlay_done {
+                    let write_start_up = || match &start_up {
+                        Some((path, firmware)) => {
+                            origami_machine::nvram::write_store(path, firmware)
+                                .map_err(CoreError::machine)
+                        }
+                        None => Ok(()),
+                    };
+                    if overlay_done {
+                        write_start_up()?;
+                    } else {
+                        // Before the machine file, so that after a failure the disk is
+                        // still missing and can be repaired again.
                         control.publish(|| {
+                            write_start_up()?;
                             origami_machine::write_machine(dir, &file).map_err(CoreError::machine)
                         })?;
-                    }
-                    // Last, so that a failed repair keeps the old disk's entry.
-                    if let Some((path, firmware)) = start_up {
-                        origami_machine::nvram::write_store(&path, &firmware)
-                            .map_err(CoreError::machine)?;
                     }
                     if remaining_missing {
                         machine.shared.slot.raise(&[EventKind::Library]);
