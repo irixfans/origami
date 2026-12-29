@@ -707,12 +707,20 @@ impl Viewer {
         let view = session.state.clone();
         let count = self.steered.clone();
         let sink = handle.clone();
+        let heads = handle.clone();
         let link = Arc::new(Link::new(
             Box::new(move |head| {
                 let on = |h: u32| {
                     let (seq, kind, x, y) = view.steer(block + h as usize * stride)?;
                     (kind != 0).then_some(Cursor { seq, x, y })
                 };
+                // A tablet ignores relative steps.
+                let placed = heads
+                    .head(head)
+                    .is_some_and(|i| i.pointer_mode == wire::POINTER_ABSOLUTE);
+                if placed {
+                    return on(head).map(Seen::Placed);
+                }
                 let count = count.load(Ordering::Relaxed);
                 let left = || (0..head).rev().find_map(on).map(Seen::Left);
                 let right = || (head + 1..count).find_map(on).map(Seen::Right);
@@ -1311,8 +1319,13 @@ impl Viewer {
         Ok(())
     }
 
+    /// Whether `head` takes a position and ignores relative steps.
+    pub fn takes_positions(&self, head: u32) -> bool {
+        self.pointer_mode(head) == Some(wire::POINTER_ABSOLUTE)
+    }
+
     /// Where the guest last drew its cursor, as (seq, x, y), when the
-    /// pointer follows the host's here.
+    /// producer publishes it for steering.
     pub fn followed_cursor(&self) -> Option<(u32, i32, i32)> {
         let c = lock(&self.follow).as_ref()?.cursor()?;
         Some((c.seq, c.x, c.y))

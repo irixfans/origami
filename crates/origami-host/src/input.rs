@@ -318,6 +318,10 @@ pub trait ScreenSource: Send + Sync + 'static {
     fn cursor_pos(&self, _head: u32) -> Option<(i32, i32)> {
         None
     }
+    /// Whether `head` takes a position and ignores relative steps, as a tablet does.
+    fn takes_positions(&self, _head: u32) -> bool {
+        false
+    }
     fn send_input(&self, _events: &[InputEvent]) -> Result<(), String> {
         Err("display input is not connected".into())
     }
@@ -625,6 +629,13 @@ impl InputExecutor {
         measure: bool,
     ) -> Result<(usize, Option<(i32, i32)>), String> {
         let mut known = self.pointer.lock().unwrap_or_else(|e| e.into_inner());
+        // A tablet ignores relative steps and needs no hot spot.
+        if source.takes_positions(head) {
+            source.send_input(&[InputEvent::PointerAt { head, x, y }])?;
+            *known = None;
+            std::thread::sleep(self.steer.settle);
+            return Ok((1, None));
+        }
         let at = source.cursor_pos(head);
         let mut sent = 0;
         let mut hot = known.map_or((0, 0), |p| p.hot);
@@ -1336,6 +1347,51 @@ mod tests {
             .unwrap();
         assert_eq!(*screen.0.lock().unwrap(), (462, 931));
         assert_eq!(out["cursor"], json!({ "x": 462, "y": 931 }));
+    }
+
+    /// A guest with a tablet, which also reports where its cursor is.
+    struct Tablet(MockScreen);
+
+    impl ScreenSource for Tablet {
+        fn capture_frame(&self, head: u32) -> Result<RgbFrame, String> {
+            self.0.capture_frame(head)
+        }
+        fn cursor_pos(&self, head: u32) -> Option<(i32, i32)> {
+            self.0.cursor_pos(head)
+        }
+        fn takes_positions(&self, _head: u32) -> bool {
+            true
+        }
+        fn send_input(&self, events: &[InputEvent]) -> Result<(), String> {
+            self.0.send_input(events)
+        }
+    }
+
+    #[test]
+    fn a_tablet_is_sent_positions_and_no_steps() {
+        let screen = Tablet(MockScreen::new(vec![], Some((640, 512))));
+        let mut exec = InputExecutor::default();
+        exec.steer.settle = Duration::ZERO;
+        exec.execute(
+            &screen,
+            0,
+            &[
+                json!({"action": "move", "x": 10, "y": 20}),
+                json!({"action": "click", "x": 30, "y": 40}),
+            ],
+        )
+        .unwrap();
+        let log = screen.0.events.lock().unwrap();
+        let events: Vec<_> = log.iter().map(|(_, ev)| *ev).collect();
+        let at = |x, y| InputEvent::PointerAt { head: 0, x, y };
+        let button = |down| InputEvent::Button {
+            button: PointerButton::Left,
+            down,
+        };
+        assert_eq!(
+            events,
+            [at(10, 20), at(30, 40), button(true), button(false)]
+        );
     }
 
     #[test]
