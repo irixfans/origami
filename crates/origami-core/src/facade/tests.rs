@@ -296,6 +296,9 @@ fn the_library_lists_created_machines_and_the_catalogue_lists_offerings() {
     let f = fixture();
     assert!(f.core.list_machines().unwrap().is_empty());
     let offerings = f.core.catalogue().unwrap();
+    assert!(offerings
+        .iter()
+        .all(|o| o.screen_note.is_some() != o.has_display));
     assert_eq!(
         offerings.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(),
         [
@@ -3572,6 +3575,68 @@ fn saved_ready_login_for_old_machines_requires_a_current_receipt_and_catalogue()
 }
 
 #[test]
+fn only_a_ready_disk_prepares_the_proms_store() {
+    let cache = tempfile::tempdir().unwrap();
+    let image = irix_disk();
+    let sha = origami_machine::sha256_hex(&image);
+    let folder = cache.path().join("disks").join(&sha);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.img"), &image).unwrap();
+    std::fs::write(
+        cache.path().join("disks/index.json"),
+        format!(
+            r#"{{"format":1,"disks":[{{"name":"irix/a.img","url":"https://origami-dist.irix.fans/irix/a.img",
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip27","machines":["origin200"]}}]}}"#,
+            image.len()
+        ),
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    // The fake's Origin 200, with a BASEIO PROM's store.
+    let engine = FakeEngine::second("fake", |machines| {
+        let builds = machines.builds.iter_mut();
+        for build in builds.filter(|build| build.product == "origin200") {
+            build.stores[0].size = 0x8000;
+        }
+    });
+    let mut config = Config::new(root.path().join("library"));
+    config.cache_dir = Some(cache.path().into());
+    let core = Core::new(config, vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let own = root.path().join("own.img");
+    std::fs::write(&own, &image).unwrap();
+    let ready = SystemDisk::Ready {
+        name: "irix/a.img".into(),
+    };
+    let image = SystemDisk::Image {
+        file: own,
+        copy: true,
+        overlay: false,
+    };
+    for (name, system_disk, prepared) in [
+        ("none", None, false),
+        ("empty", Some(SystemDisk::Empty { gb: 1 }), false),
+        ("own", Some(image), false),
+        ("ready", Some(ready), true),
+    ] {
+        let operation = core
+            .create_machine(CreateRequest {
+                name: name.into(),
+                offering: "origin200.1".into(),
+                boot_prom: Some(prom.clone()),
+                system_disk,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        let store = root.path().join("library").join(name);
+        let store = std::fs::read(store.join("state/nvram0.raw")).unwrap();
+        assert_eq!(store.iter().any(|&b| b != 0), prepared, "{name}");
+    }
+}
+
+#[test]
 fn a_games_disk_is_told_from_its_base_disk_in_the_downloaded_list() {
     let cache = tempfile::tempdir().unwrap();
     let (base, games) = ("a".repeat(64), "b".repeat(64));
@@ -3800,13 +3865,112 @@ fn r3000_indigo(root: &Path) -> (Core, String) {
 }
 
 #[test]
-fn an_indigo_is_not_offered_and_an_existing_one_still_runs() {
+fn new_machine_offers_the_r4000_indigo_and_not_the_r3000a() {
+    let root = tempfile::tempdir().unwrap();
+    let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+    let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+    }));
+    let machines = engine.describe().unwrap();
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let offered = core.catalogue().unwrap();
+    let indigos: Vec<_> = offered.iter().filter(|o| o.product == "indigo").collect();
+    let [offer] = indigos[..] else {
+        panic!("{} Indigos offered", indigos.len());
+    };
+    assert_eq!(offer.id, "indigo.1");
+    assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+    assert!(offer.has_display);
+    assert!(offer.search_terms.to_ascii_lowercase().contains("ip20"));
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: offer.id.clone(),
+            engine: Some(offer.engine.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+    let build = machines.build(&file.machine).unwrap();
+    assert_eq!(build.id, "indigo.1");
+    let boot_prom = build
+        .firmware
+        .iter()
+        .find(|input| input.name == "boot-prom" && input.required)
+        .unwrap();
+    assert_eq!(boot_prom.kind, "ip20-prom");
+    assert_eq!(file.pipe.len(), 1);
+    assert_eq!(file.pipe[0].product, "entry");
+}
+
+#[test]
+fn upgrade_asks_for_a_missing_user_supplied_indigo_prom() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = FakeEngine::second("qemu", |machines| {
+        let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+        let build = machines
+            .builds
+            .iter_mut()
+            .find(|b| b.id == "indigo.1")
+            .unwrap();
+        // The QEMU adapter adds the kept PROM store to the raw description.
+        let mut prom = origami_machine::describe::Store::new("boot-prom", 524288, "boot-prom");
+        prom.read_only = true;
+        build.stores.push(prom);
+    });
+    let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("indigo-prom.bin");
+    let bytes = vec![7; 524288];
+    std::fs::write(&prom, &bytes).unwrap();
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: "indigo.1".into(),
+            engine: Some("qemu".into()),
+            boot_prom: Some(prom),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let dir = Path::new(&key);
+    let saved = origami_machine::read_machine(dir).unwrap();
+    let record = saved.firmware.unwrap().boot_prom.unwrap();
+    assert_eq!(record.kind, "ip20-prom");
+    assert_eq!(record.sha256, origami_machine::sha256_hex(&bytes));
+    let config = dir.join("machine.toml");
+    let before = std::fs::read(&config).unwrap();
+    let kept = dir.join("state/boot-prom.raw");
+    std::fs::remove_file(&kept).unwrap();
+
+    let error = core.upgrade_machine(&key).unwrap_err();
+    assert_eq!(error.fix, ErrorFix::ChooseFirmware);
+    assert_eq!(
+        error.message,
+        "indigo can't be upgraded: it has no firmware files."
+    );
+    let detail = error.detail.unwrap();
+    assert!(
+        detail.contains("indigo was made with its own ip20-prom; supply --prom FILE"),
+        "{detail}"
+    );
+    assert!(
+        detail.ends_with("its machine.toml is unchanged"),
+        "{detail}"
+    );
+    assert_eq!(std::fs::read(&config).unwrap(), before);
+    assert!(!kept.exists());
+}
+
+#[test]
+fn an_existing_indigo_can_be_changed_and_started() {
     let root = tempfile::tempdir().unwrap();
     let (core, key) = r3000_indigo(root.path());
-    let offered = core.catalogue().unwrap();
-    assert!(!offered.is_empty());
-    assert!(offered.iter().all(|o| o.product != "indigo"));
-
     assert_eq!(core.list_machines().unwrap().len(), 1);
     let machine = core.open_machine(&key).unwrap();
     let change = Change::CreateDisk { size_mib: 64 };
@@ -4065,6 +4229,37 @@ fn the_boot_console_is_serial_for_a_headless_machine_and_screen_for_one_with_gra
     std::fs::write(&toml, format!("{text}{}", pipe("psitech", "rad4"))).unwrap();
     let rad4 = fixture_in(f.root.path()).core.open_machine(&key).unwrap();
     assert_eq!(rad4.boot_console().unwrap(), BootConsole::Serial);
+}
+
+#[test]
+fn a_new_onyx2_starts_on_the_serial_line_though_it_has_graphics() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("onyx2-deskside", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "onyx2-deskside".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "onyx2-deskside".into();
+            b.id.product = "onyx2-deskside".into();
+        }
+    }));
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "m".into(),
+            offering: "onyx2-deskside.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let toml = Path::new(&key).join("machine.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let pipe = "\n[[graphics]]\nslot = \"io4\"\nfamily = \"kona\"\nboard = \"ir2\"\n";
+    std::fs::write(&toml, format!("{text}{pipe}")).unwrap();
+    let machine = core.open_machine(&key).unwrap();
+    assert!(machine.view().has_display);
+    assert_eq!(machine.boot_console().unwrap(), BootConsole::Serial);
 }
 
 #[test]

@@ -199,7 +199,8 @@ class MediaSetupDialogTest {
 
     @Test fun altixSetupOffersLinuxAndCanCreateWithoutADisk() {
         val offering = OrigamiOffering("altix350.1", "Altix 350", "qemu", "altix350", "altix350", "Altix 350",
-            false, false, 1u, 1u, 2048u, listOf(2048u), firmware = OrigamiFirmwareSource.DOWNLOADED)
+            false, false, 1u, 1u, 2048u, listOf(2048u), firmware = OrigamiFirmwareSource.DOWNLOADED,
+            screenNote = "This machine has no screen. It runs Linux, not IRIX.")
         val ready = ReadyDiskSelection()
         val request = ready.load(offering.setupKey())
         var choice by mutableStateOf(OrigamiDiskChoice.IMAGE)
@@ -213,6 +214,7 @@ class MediaSetupDialogTest {
             )
         }
 
+        compose.onNodeWithText(offering.screenNote!!).assertExists()
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
         compose.runOnIdle { ready.complete(request, listOf(OrigamiReadyDisk("altix", "Debian", 123uL, true, "Linux Debian"))) }
         val options = offering.setupDiskOptions(true)

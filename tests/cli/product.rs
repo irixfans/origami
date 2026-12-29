@@ -564,8 +564,24 @@ fn origin300_bios_size_error_points_to_a_compatible_qemu() {
     assert!(!unrelated.contains("origami run --qemu DIR"));
 }
 
+/// The apps don't offer this one, so only the command line makes it.
+#[test]
+fn the_r3000a_indigo_can_be_created_by_name() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join("r3000a");
+    let prom = root.join("ip12prom.bin");
+    std::fs::write(&prom, [7; 262144]).unwrap();
+    let choice = ["--preset", "indigo", "--processor", "r3000a-33-0m"];
+    let (path, prom) = (dir.to_str().unwrap(), prom.to_str().unwrap());
+    ok(root, &create(path, prom, &choice));
+    let file = read_machine(&dir).unwrap();
+    assert_eq!(file.machine.processor.as_deref(), Some("r3000a-33-0m"));
+    assert_eq!(file.firmware.unwrap().boot_prom.unwrap().kind, "ip12-prom");
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
-/// it, and nobody can download one. The list of products leaves it out.
+/// it. A missing user-supplied PROM must not be replaced with a download.
 #[test]
 fn a_machine_that_reads_its_prom_at_each_start_keeps_it() {
     let root = tempfile::tempdir().unwrap();
@@ -573,10 +589,7 @@ fn a_machine_that_reads_its_prom_at_each_start_keeps_it() {
     let dir = root.join("indigo");
     let path = dir.to_str().unwrap();
     let listed = fail(root, &["create", path, "--product", "cray"]);
-    assert!(!listed.contains("indigo (needs"), "{listed}");
-    let without = ["create", path, "--product", "indigo"];
-    let error = fail(root, &without);
-    assert!(error.contains("supply --prom FILE"), "{error}");
+    assert!(listed.contains(", indigo, "), "{listed}");
     assert!(!dir.exists());
 
     let prom = root.join("ip20prom.bin");
@@ -611,7 +624,12 @@ fn a_machine_that_reads_its_prom_at_each_start_keeps_it() {
     let error = fail(root, &["config", "validate", "-m", copy_path]);
     assert!(error.contains("--prom FILE"), "{error}");
     let error = fail(root, &["config", "upgrade", "-m", copy_path]);
-    assert!(error.contains("supply --prom FILE"), "{error}");
+    assert!(
+        error.contains("indigo was made with its own ip20-prom; supply --prom FILE"),
+        "{error}"
+    );
+    assert!(!kept.exists());
+    assert_eq!(record(&copy), made);
     std::fs::write(root.join("other.bin"), [9; 524288]).unwrap();
     let other = root.join("other.bin");
     let other = other.to_str().unwrap();

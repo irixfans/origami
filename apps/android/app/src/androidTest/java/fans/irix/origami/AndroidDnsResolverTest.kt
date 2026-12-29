@@ -180,6 +180,7 @@ class AndroidDnsResolverTest {
         val cache = Files.createTempDirectory(app.cacheDir.toPath(), "dns-").toFile()
         val context = object : ContextWrapper(app) {
             override fun getCacheDir(): File = cache
+            override fun getNoBackupFilesDir(): File = File(cache, "files").apply { mkdirs() }
         }
         try {
             block(context)
@@ -189,7 +190,7 @@ class AndroidDnsResolverTest {
     }
 
     @Test fun sessionResolverCreatesMissingPrivateSocketDirectory() = withIsolatedCache { context ->
-        val root = File(context.cacheDir, "s")
+        val root = androidSocketRoot(context.noBackupFilesDir)
         val socket = File(root, "dns")
         assertFalse(root.exists())
         SessionDns.open(context).use {
@@ -206,7 +207,7 @@ class AndroidDnsResolverTest {
     @Test fun sessionResolverRejectsRedirectedSocketDirectory() = withIsolatedCache { context ->
         val actual = File(context.cacheDir, "actual")
         Os.mkdir(actual.path, OsConstants.S_IRWXU)
-        val redirected = File(context.cacheDir, "s")
+        val redirected = androidSocketRoot(context.noBackupFilesDir)
         Os.symlink(actual.path, redirected.path)
         try {
             assertThrows(IOException::class.java) { SessionDns.open(context).close() }
@@ -217,7 +218,7 @@ class AndroidDnsResolverTest {
     }
 
     @Test fun sessionResolverReplacesAStaleSocketAndPreservesTheLiveOwner() = withIsolatedCache { context ->
-        val root = File(context.cacheDir, "s")
+        val root = androidSocketRoot(context.noBackupFilesDir)
         Os.mkdir(root.path, OsConstants.S_IRWXU)
         val socket = File(root, "dns")
         LocalSocket().use {

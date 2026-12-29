@@ -159,6 +159,12 @@ mod tests {
     use crate::{preset, Machine};
 
     #[test]
+    fn the_indigo_preset_has_the_r4000_board() {
+        let machines = crate::test_machines();
+        assert_eq!(preset(&machines, "indigo").unwrap().id, "indigo.1");
+    }
+
+    #[test]
     fn presets_name_the_ip53_boards_where_a_product_has_two() {
         let machines = crate::test_machines();
         for (name, id) in [

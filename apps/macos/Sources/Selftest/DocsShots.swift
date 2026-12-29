@@ -126,8 +126,10 @@ private func runDocsShots(out: String) {
             _ = waitFor(60) { !m.loading }
             #if !FAKE
             m.engine = "qemu"
-            if let pick = m.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) { m.selected = pick }
             #endif
+            if let pick = m.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) ?? m.offerings.indices.first {
+                m.choose(pick)
+            }
             return m
         }
         let sys = fresh()
@@ -191,8 +193,10 @@ private func runDocsShots(out: String) {
             _ = waitFor(60) { !adv.loading }
             #if !FAKE
             adv.engine = "qemu"
-            if let pick = adv.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) { adv.selected = pick }
             #endif
+            if let pick = adv.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) ?? adv.offerings.indices.first {
+                adv.choose(pick)
+            }
             adv.name = "octane2"
             adv.advancedOpen = true
             adv.idText = "0"
@@ -221,7 +225,9 @@ private func runDocsShots(out: String) {
         guard let pick = nm.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) else {
             fail("the catalogue has no Octane2 on qemu: \(nm.offerings.map(\.id)) (loading \(nm.loading), error \(nm.error ?? "none"))")
         }
-        nm.selected = pick
+        nm.choose(pick)
+        #else
+        if let pick = nm.offerings.indices.first { nm.choose(pick) }
         #endif
         nm.name = "octane2"
     }

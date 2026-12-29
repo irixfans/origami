@@ -412,8 +412,7 @@ internal fun MediaSetup(
                         else selected?.let {
                             if (split) MachineArtwork(it.product, it.topology, hero = true,
                                 modifier = Modifier.fillMaxWidth().height(90.dp))
-                            if (!it.hasDisplay) Text(origamiUiString(OrigamiUiString.THIS_MACHINE_HAS_NO_SCREEN),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            it.screenNote?.let { note -> Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         val engines = offerings.map { it.engine }.distinct()
                         if (chooser == null && catalogueError == null && !loading && engines.size > 1) {

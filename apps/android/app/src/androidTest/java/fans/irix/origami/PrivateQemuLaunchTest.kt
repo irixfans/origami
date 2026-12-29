@@ -26,7 +26,7 @@ class PrivateQemuLaunchTest {
         val data = File(context.filesDir, "qemu")
         val digest = copyQemuRuntimeData(context.assets, data)
         val core = openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            data.absolutePath, digest, context.cacheDir.absolutePath, null)
+            data.absolutePath, digest, context.noBackupFilesDir, null)
         try {
             core.setAndroidMemoryInfo(androidHostMemory(context))
             val offering = core.catalogue().first { it.engine == "qemu" && it.product == "octane2" }

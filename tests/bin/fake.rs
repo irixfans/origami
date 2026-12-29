@@ -38,6 +38,7 @@
 //!   once the test creates PATH;
 //! - `fold=MS`: after `quit`, QEMU lingers MS milliseconds before it exits,
 //!   as it does while it folds a CHD disk's changes into the image;
+//! - `fold-until=PATH`: the same, until the test creates PATH;
 //! - `audio-drivers=a+b`: the backends `-audiodev help` lists;
 //! - `guest=NAME` or `guest-file=PATH`: the guest script, one of the
 //!   built-in ones (`login`, `install-6.5.30-minimal`) or a file;
@@ -462,7 +463,14 @@ fn qemu(args: &[String]) -> Result<(), String> {
     log.line("ready");
     let name = parsed.name.unwrap_or_default();
     let hang = switches.has("hang");
-    let fold = Duration::from_millis(switches.number("fold").unwrap_or(0));
+    let fold = || {
+        thread::sleep(Duration::from_millis(switches.number("fold").unwrap_or(0)));
+        if let Some(path) = switches.text("fold-until") {
+            while !Path::new(path).exists() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+    };
     // One client at a time, as QEMU's QMP serves: the next connection
     // completes in the backlog and hears nothing until this one leaves.
     serve_sequentially(listener, |stream| {
@@ -472,7 +480,7 @@ fn qemu(args: &[String]) -> Result<(), String> {
             let mut stream = stream;
             while stream.read(&mut sink).is_ok_and(|count| count > 0) {}
         } else {
-            qmp_session(stream, &state, &name, fold, &log, &events);
+            qmp_session(stream, &state, &name, &fold, &log, &events);
         }
     });
     Ok(())
@@ -696,7 +704,7 @@ fn qmp_session(
     stream: Sock,
     state: &Mutex<Run>,
     name: &str,
-    fold: Duration,
+    fold: &dyn Fn(),
     log: &Log,
     events: &Events,
 ) {
@@ -780,7 +788,7 @@ fn qmp_session(
                 send(json!({"return": {}}));
                 // Like QEMU folding a CHD disk: the process outlives the
                 // reply, and QMP stops answering.
-                thread::sleep(fold);
+                fold();
                 log.line("exit");
                 std::process::exit(0);
             }

@@ -13,7 +13,6 @@ internal object PreferenceKeys {
     const val TOUCH_MODE = "touch-mode"
     const val MOUSE_MODE = "mouse-mode"
     const val EXTRA_KEYS = "extra-keys"
-    const val NEW_MACHINE_BROWSE = "new-machine-browse"
     const val THOROUGH_CHECK = "thorough-check"
 
     fun touchOverride(machine: String) = "touch:$machine"

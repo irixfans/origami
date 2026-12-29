@@ -35,6 +35,14 @@ def test_apps_that_name_things_alike_pass_and_windows_may_show_fewer_tabs():
     assert tool.differences(names(windows={"settings_tabs": ["Network"]})) == []
 
 
+def test_windows_may_word_the_new_machine_heading_and_order_its_fields_differently():
+    fields = lambda heading, *rest: {"new_machine_fields": [heading, *rest]}
+    linux = fields("Machine", "All machines", "Name", "Disk")
+    assert tool.differences(names(linux=linux, macos=linux, windows=fields("Choose a machine", "All machines", "Disk", "Name"))) == []
+    assert tool.differences(names(linux=linux, macos=linux, windows=fields("Choose a machine", "All machines", "Disk")))
+    assert tool.differences(names(linux=linux, macos=fields("Machine", "All machines", "Disk", "Name"), windows=linux))
+
+
 def test_a_different_heading_field_order_tab_or_step_is_reported():
     assert tool.differences(names(macos={"sidebar_heading": "Library"}))
     assert tool.differences(names(windows={"new_machine_fields": ["Model", "Engine"]}))

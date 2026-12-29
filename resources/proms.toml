@@ -42,3 +42,17 @@ version = "10.54"
 path = "prom/snprom-10.54.bin"
 size = 6291456
 sha256 = "51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617"
+
+[[proms]]
+kind = "ip20-prom"
+version = "4.0.5D"
+path = "prom/ip20prom-4.0.5dreva.bin"
+size = 524288
+sha256 = "e6e1f1ed90d5979ef5829f823c2a4ff65ea24c3273a2b065a8b71abeba97f82f"
+
+[[proms]]
+kind = "ip12-prom"
+version = "4.0.1C"
+path = "prom/ip12prom-4.0.1revc-19920709.bin"
+size = 262144
+sha256 = "00b9565112db09e5d5d8a9592152bdf5bd9207dcc1986dc807e0d3b802754c01"

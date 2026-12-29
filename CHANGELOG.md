@@ -2,23 +2,89 @@
 
 ## Unreleased
 
-See how to sign in on an Altix machine's own page, and get clearer guidance
-when a ready-made disk can't be downloaded.
+Features:
+- IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
+  Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
+  6.2 with Install IRIX, or choose a disk image you already have.
+
+Changed:
+- `origami config nvram` reads and changes the PROM settings of an Onyx4, an
+  Origin 350, an Origin 3800 and a Tezro rack.
+- New Machine: a new server with a ready-made disk now starts IRIX by itself. An
+  Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
+  menu until you typed `1`. Machines you already have don't change.
+- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
+  instead of a black screen.
+- New Machine on macOS and Android no longer says that a Tezro on iris has no
+  screen.
+- New Machine opens with no machine chosen, and Create waits until you pick one.
+  No machine is recommended any more.
+- New Machine says when a machine has no screen, and that an Altix runs Linux,
+  not IRIX.
+- O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
+  ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters
+  use it.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port.
+  Long pastes can lose characters at 38400 baud. The ready-made O2 disk uses
+  9600.
+
+Fixes:
+- O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
+  the network port during a large copy.
+- Origin 3900: it no longer sometimes starts with only one of its node boards.
+- Every machine now has a picture. Seven had none, among them the O2+, the Altix
+  330 and the Altix 350.
+- Android: when the phone runs low on storage, machines still start, and running
+  ones keep their controls and network names.
+- Android: letters reach the console as you type them, not only when the keyboard
+  finishes a word.
+- Android: the Hide keyboard button now hides the keyboard.
+- Android: an old red "Stopped" card goes away once a later run of the machine
+  has ended.
+
+## 0.11.1 - 2026-12-29
+
+**Before you update on Windows or Android, shut down your machines and power them off.**
+
+Fixes for Linux, Windows, macOS and Android. On Android you can now create an
+Indy or an Indigo2.
+
+Breaking:
+- macOS: the app needs macOS 15 and won't open on macOS 14. Migration: update
+  macOS first, or stay on 0.11.0.
 
 Features:
-- Sign-in: a new Altix made from the ready-made Linux disk shows how to sign
-  in under Start.
+- Sign-in: a new machine made from a ready-made disk shows how to sign in
+  under Start while it is stopped, for most disks. It may not if your machines
+  are on a network folder, or if the machine was made before this release.
 
 Changed:
 - Bridged networking: Linux, macOS and Windows now tell you to set a root
   password first.
 
 Fixes:
-- Ready-made disks: Android names the disk list when an online load fails and
-  can keep cached choices offline. If a selected disk disappears, Origami
-  asks you to choose another disk or disk option.
-- Linux app: Return submits New Machine from the name, machine ID and custom
-  address fields after you open Advanced.
+- Android: creating an Indy or an Indigo2 no longer fails with "Permission
+  denied" after the disk has downloaded.
+- macOS: Origami no longer shows a running machine as stopped when QEMU is
+  briefly too busy to answer.
+- Android: with the phone upright, fixed a way an O2's sign-in screen could
+  come up stretched.
+- Android: exporting a running machine now says "NAME is running. Power off to
+  export it."
+- Android: an Altix 330's network settings now say "This machine has no
+  network."
+- macOS: the shortcuts list shows the right key for a screenshot.
+- Ready-made disks: if the disk you chose is no longer available, Origami
+  says so and asks you to choose another.
+- Android: if the disk server returns an error, you can still choose from
+  the saved list of ready-made disks. With no saved list, the message says
+  the list couldn't be loaded.
+- Android: checking downloaded disks no longer fails because a disk has left
+  the list.
+- Linux app: after Create fails or you cancel it, the progress bar and second
+  Cancel button go away.
+- Linux app: Return creates the machine from the name, machine ID and custom
+  Ethernet address fields, also after you open Advanced.
 
 ## 0.11.0 - 2026-12-28
 

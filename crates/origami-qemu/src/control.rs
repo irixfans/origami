@@ -63,10 +63,30 @@ fn listener_is(stream: &std::os::unix::net::UnixStream, pid: u32) -> Result<()> 
     Ok(())
 }
 
+/// macOS refuses a connection when the listener's queue is full; Linux makes it wait.
+/// QEMU serves one client at a time, so a refusal from a live QEMU only means that it is busy.
+fn connect_queued(path: &Path, qemu_pid: u32) -> io::Result<Stream> {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        match Stream::connect_unix(path, Duration::from_secs(2)) {
+            Err(error)
+                if cfg!(target_os = "macos")
+                    && error.kind() == io::ErrorKind::ConnectionRefused
+                    && qemu_pid != 0
+                    && process_alive(qemu_pid)
+                    && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => return result,
+        }
+    }
+}
+
 fn connect(record: &Record, read_timeout: Duration) -> Result<Stream> {
     let stream = if let Some(path) = &record.qmp_socket {
         crate::runtime::check_socket_path(path)?;
-        let stream = Stream::connect_unix(path, Duration::from_secs(2))?;
+        let stream = connect_queued(path, record.qemu_pid)?;
         #[cfg(any(target_os = "linux", target_os = "android"))]
         if let (Stream::Unix(socket), true) = (&stream, record.qemu_pid != 0) {
             listener_is(socket, record.qemu_pid)?;
@@ -1901,6 +1921,44 @@ pub(crate) mod private_qmp_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_full_qmp_queue_is_waited_for_while_qemu_lives() {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::net::{UnixListener, UnixStream};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("qmp");
+        let listener = UnixListener::bind(&path).unwrap();
+        // SAFETY: listen(2) on an open socket only changes its queue length, here to QEMU's.
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 1) }, 0);
+        let mut queued = Vec::new();
+        let refused = loop {
+            assert!(queued.len() < 16, "the queue never filled");
+            match UnixStream::connect(&path) {
+                Ok(stream) => queued.push(stream),
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(refused.kind(), io::ErrorKind::ConnectionRefused);
+        let server = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            listener.accept().unwrap();
+            listener
+        });
+        let mut record = Record {
+            qmp_socket: Some(path),
+            qemu_pid: std::process::id(),
+            ..Default::default()
+        };
+        connect(&record, Duration::from_secs(1)).unwrap();
+        drop(server.join().unwrap());
+        // Nobody listens now, and with no QEMU to wait for the refusal is final.
+        record.qemu_pid = 0;
+        let started = Instant::now();
+        assert!(connect(&record, Duration::from_secs(1)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 
     /// A QMP endpoint that answers one connection from a script.
     #[cfg(unix)]

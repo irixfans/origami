@@ -33,6 +33,9 @@ pub struct OrigamiOffering {
     pub family: String,
     #[uniffi(default = "")]
     pub search_terms: String,
+    /// What New Machine says under a machine with no screen.
+    #[uniffi(default = None)]
+    pub screen_note: Option<String>,
 }
 
 mirror!(
@@ -113,6 +116,7 @@ impl From<f::OfferingSummary> for OrigamiOffering {
             memory_accepted_mib: o.memory_accepted_mib,
             firmware: Some(o.firmware.into()),
             memory_choices: o.memory_choices.into_iter().map(Into::into).collect(),
+            screen_note: o.screen_note,
         }
     }
 }
@@ -160,7 +164,6 @@ pub struct OrigamiDiskChoiceState {
     pub choice: crate::OrigamiDiskChoice,
     pub title: String,
     pub caption: String,
-    pub recommended: bool,
     pub offered: bool,
     pub reason: Option<String>,
 }
@@ -303,24 +306,6 @@ pub enum OrigamiSystemDisk {
     },
 }
 
-/// What picking the default model needs of an offering.
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct OrigamiOfferingKey {
-    pub id: String,
-    pub product: String,
-}
-
-/// The index of the model New Machine selects among `offerings`, or none when empty.
-#[uniffi::export]
-pub fn origami_default_offering(offerings: Vec<OrigamiOfferingKey>) -> Option<u32> {
-    f::default_offering(
-        offerings
-            .iter()
-            .map(|o| (o.id.as_str(), o.product.as_str())),
-    )
-    .map(|i| i as u32)
-}
-
 #[cfg(target_os = "android")]
 /// Whether a machine of `engine` needs a PROM image the person supplies.
 #[uniffi::export]
@@ -461,7 +446,6 @@ impl OrigamiCore {
                     choice: d.option.choice.into(),
                     title: d.option.title,
                     caption: d.option.caption,
-                    recommended: d.option.recommended,
                     offered: d.offered,
                     reason: d.reason,
                 })

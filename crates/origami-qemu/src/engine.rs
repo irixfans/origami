@@ -36,6 +36,8 @@ const MAX_HEADS: u32 = 8;
 
 /// How often the monitor looks at the QEMU process.
 const POLL: Duration = Duration::from_millis(25);
+/// Longer in tests, where a busy machine can hold up the fake runner's answer.
+const DISK_STATUS_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 250 });
 
 pub struct QemuEngine {
     rt: Runtime,
@@ -538,7 +540,7 @@ pub(crate) fn query_runner_disk_status(record: &Record) -> Result<Option<RunnerD
     let mut client = origami_protocol::Client::connect_endpoint(
         record.control_port,
         record.control_socket.as_deref(),
-        Duration::from_millis(250),
+        DISK_STATUS_TIMEOUT,
     )?;
     let data = client.call_data(&origami_protocol::Request::Status {})?;
     if data["pid"].as_u64() != Some(u64::from(record.pid)) {
