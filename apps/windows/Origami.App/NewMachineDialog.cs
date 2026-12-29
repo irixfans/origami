@@ -371,23 +371,21 @@ public static class NewMachineDialog
         release.SelectionChanged += (_, _) => ShowDiskParts();
         diskDetails.Expanding += (_, _) => { if (!switching && !readyLoaded) SyncReady(); };
 
-        var nameEdited = false;
-        var settingSuggestedName = false;
-        name.TextChanging += (_, _) => { if (!settingSuggestedName) nameEdited = true; };
+        string? suggested = null;
         int nameTurn = 0;
         async void SuggestName(string product)
         {
             var turn = ++nameTurn;
-            namePending = !nameEdited;
+            var before = name.Text;
+            namePending = before.Length == 0 || before == suggested;
             Sync();
             if (!namePending) return;
             try
             {
                 var candidate = await core.SuggestedMachineNameAsync(product.ToLowerInvariant());
-                if (turn != nameTurn || nameEdited) return;
-                settingSuggestedName = true;
-                try { name.Text = candidate; }
-                finally { settingSuggestedName = false; }
+                if (turn != nameTurn || name.Text != before) return;
+                suggested = candidate;
+                name.Text = candidate;
             }
             catch (Exception ex) { if (turn == nameTurn) Show(nameError, core.ProblemOf(ex).Message); }
             finally { if (turn == nameTurn) { namePending = false; Sync(); } }

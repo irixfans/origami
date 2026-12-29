@@ -457,6 +457,8 @@ public static class Selftest
                 FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
                 FindOpen<TextBox>(w, "new.name") is { Text.Length: 0 } &&
                 FindButton(w, "Create") is { IsEnabled: false });
+            // An erased name counts as untouched, so the pick still fills it.
+            if (FindOpen<TextBox>(w, "new.name") is { } erased) { erased.Text = "erased"; erased.Text = ""; }
             await PickNewModel(all);
             await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }
                 && FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000);
