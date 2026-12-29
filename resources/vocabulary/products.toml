@@ -193,8 +193,8 @@ family = "altix3300"
 [[product]]
 id = "prism"
 name = "Prism"
-unlisted = true
 irix = false
+screen-not-yet = true
 
 [[product]]
 id = "magnum"

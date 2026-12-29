@@ -29,7 +29,8 @@ extern "C" fn crashed(signal: c_int) {
     unsafe {
         // Where Yama lets only a parent trace, the driver's gdb is a sibling.
         libc::prctl(libc::PR_SET_PTRACER, libc::PR_SET_PTRACER_ANY);
-        libc::kill(libc::getpid(), libc::SIGSTOP);
+        // Not kill: another thread could take the stop, and this one die first.
+        libc::raise(libc::SIGSTOP);
         libc::signal(signal, libc::SIG_DFL);
         libc::raise(signal);
     }

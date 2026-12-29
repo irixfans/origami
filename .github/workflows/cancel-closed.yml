@@ -20,11 +20,12 @@ jobs:
           JOB_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         # A run with one failed job counts as failed while its others still run.
+        # Runs newer than this one belong to a pull request that was reopened.
         run: |
           set -eu
           query="ref=refs/pull/$PR/head&status=waiting&status=blocked&status=running&status=failure"
           ids=$(curl -sSf --retry 3 -H "Authorization: token $JOB_TOKEN" "$RUNS?$query" |
-            python3 -c 'import json, sys; print(*(r["id"] for r in json.load(sys.stdin)["workflow_runs"] or [] if r["id"] != int(sys.argv[1])))' "$GITHUB_RUN_ID")
+            python3 -c 'import json, sys; print(*(r["id"] for r in json.load(sys.stdin)["workflow_runs"] or [] if r["id"] < int(sys.argv[1])))' "$GITHUB_RUN_ID")
           for id in $ids; do
             echo "cancelling run $id"
             curl -sSf --retry 3 -X POST -H "Authorization: token $JOB_TOKEN" "$RUNS/$id/cancel"

@@ -6,13 +6,13 @@ on:
     branches: [main, app/windows]
     paths:
       - 'apps/windows/**'
-      - 'resources/identity/**'
+      - 'resources/**'
+      - 'tests/fixtures/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'LICENSE'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'
@@ -40,13 +40,13 @@ on:
     branches: [main]
     paths:
       - 'apps/windows/**'
-      - 'resources/identity/**'
+      - 'resources/**'
+      - 'tests/fixtures/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'LICENSE'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'

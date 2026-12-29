@@ -136,7 +136,14 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         }
     }
 
-    for product in ["altix330", "altix350", "altix450", "altix4700", "altix3000"] {
+    for product in [
+        "altix330",
+        "altix350",
+        "altix450",
+        "altix4700",
+        "altix3000",
+        "prism",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
             machines.machines.truncate(1);
@@ -382,7 +389,10 @@ fn a_burst_of_frames_reaches_the_observer_once_per_machine() {
     }
     impl Observer for Gate {
         fn on_event(&self, event: Event) {
-            if event.machine.is_some() && self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            // The start can raise other kinds late, and those are not the burst.
+            if event.kinds.contains(&EventKind::Display)
+                && self.calls.fetch_add(1, Ordering::SeqCst) == 0
+            {
                 self.entered.send(()).unwrap();
                 self.release.lock().unwrap().recv().unwrap();
             }

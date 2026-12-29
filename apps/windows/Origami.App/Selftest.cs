@@ -800,7 +800,8 @@ public static class Selftest
             Check("new machine: the catalogue has a machine with no screen", screenless.Count > 0);
             foreach (var headless in screenless)
             {
-                var noScreen = headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
+                var noScreen = headless.Product == "prism" ? "This machine has no screen in Origami yet. It runs Linux, not IRIX."
+                    : headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
                 if (FindOpen<Button>(w, "new.all") is { } headlessAll) await PickNewModel(headlessAll, headless);
                 Check($"new machine: {headless.Product} says it has no screen", await Until(() => FindOpen<TextBlock>(w, "new.screen-note")?.Text == noScreen, 3000), FindOpen<TextBlock>(w, "new.screen-note")?.Text ?? "none");
             }
@@ -1257,6 +1258,8 @@ public static class Selftest
             {
                 Directory.Delete(renamed.Key, true);
                 w.Reload();
+                // The digit shortcuts below count rows, so the deleted machine must be gone first.
+                await Until(() => core.Machines().All(m => m.Key != renamed.Key), 5000);
             }
         }
         w.SelectForTest(key);

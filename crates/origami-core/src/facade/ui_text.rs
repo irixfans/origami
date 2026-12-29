@@ -263,6 +263,7 @@ ui_strings! {
     ThisComputer => "This computer",
     ThisMachineHasNoCdDrive => "This machine has no CD drive.",
     ThisMachineHasNoScreen => "This machine has no screen.",
+    ThisMachineHasNoScreenInOrigamiYet => "This machine has no screen in Origami yet.",
     ThisMachineIsRunningHardware => "This machine is running. Hardware settings are locked until it is powered off.",
     TwoTimes => "2×",
     TypeIt => "Type it",

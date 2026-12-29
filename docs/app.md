@@ -239,15 +239,21 @@ now", choose Power off.
 The Altix 330, 350, 450, 4700 and 3300 are Itanium computers that run Linux.
 The app offers the 330 and 350 with one processor, the 450 and 4700 with one
 blade of two, the 3300 with two nodes of two processors and 2 GB each, and
-downloads their firmware. Choose **Ready-made Linux
+downloads their firmware. It also offers the Prism, with two such nodes; the
+Prism has no screen in Origami yet, and what this section says about the Altix
+machines goes for it too. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and on Android none of them has. All have
 Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 "Power down", then press Power off. An Altix can stay on after that message,
 and may print "BUG: soft lockup". Your disk is safe by then.
-After `reboot`, an Altix can stop partway through its start-up messages. If
-nothing new appears for ten minutes, press Power off, then Start.
+On an Altix 450 or 4700, `reboot` doesn't bring the machine back: it stops
+partway through its start-up messages. To restart one, shut Linux down as above,
+then press Start. If you have
+already typed `reboot`, press Power off, then Start. A Prism sometimes stops
+there too. If nothing new appears for
+ten minutes after `reboot`, press Power off, then Start.
 Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.

@@ -39,6 +39,9 @@ pub struct Product {
     /// The flash holds no record of the processor, so another can go in.
     #[serde(default)]
     pub replaceable_processor: bool,
+    /// New Machine makes it with no graphics pipe until Origami can show one.
+    #[serde(default)]
+    pub screen_not_yet: bool,
     /// Nodes a new machine gets instead of the engine's default.
     pub default_nodes: Option<u32>,
     /// Memory per node a new machine gets instead of the engine's default.
@@ -689,6 +692,10 @@ impl Vocabulary {
 
     pub fn default_board(&self, product: &str) -> Option<&str> {
         self.product(product)?.default_board.as_deref()
+    }
+
+    pub fn screen_not_yet(&self, product: &str) -> bool {
+        self.product(product).is_some_and(|p| p.screen_not_yet)
     }
 
     pub fn onboard_display(&self, product: &str) -> bool {
