@@ -114,7 +114,9 @@ import uniffi.origami_ffi.OrigamiBootConsole
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiShowInLabel
+import uniffi.origami_ffi.OrigamiWindowsOnDisk
 import uniffi.origami_ffi.origamiUiString
+import uniffi.origami_ffi.origamiWindowsQuestion
 import uniffi.origami_ffi.origamiDiskLabels
 import uniffi.origami_ffi.origamiStateLabel
 import uniffi.origami_ffi.origamiShortcutGroups
@@ -311,6 +313,7 @@ class MainActivity : ComponentActivity() {
     private var identityGeneration = 0L
     private var promUri: Uri? by mutableStateOf(null)
     private var diskUri: Uri? by mutableStateOf(null)
+    private var windowsOnDisk by mutableStateOf<OrigamiWindowsOnDisk?>(null)
     private val readyDisks = ReadyDiskSelection()
     private var readyLookup: LookupCancellation? = null
     private var readyCatalogue by mutableStateOf<Map<String, List<OrigamiReadyDisk>>?>(null)
@@ -1183,6 +1186,9 @@ class MainActivity : ComponentActivity() {
         val selected = setupMemoryMib ?: offering.memoryDefaultMib
         return offering.memoryChoices.firstOrNull { it.mib == selected }?.allowed == true
     }
+
+    private fun windowsQuestion(offering: OrigamiOffering) =
+        origamiWindowsQuestion(offering.product, windowsOnDisk ?: OrigamiWindowsOnDisk.NOT_FOUND)
 
     private fun createMachine() {
         val offering = selectedOffering ?: return
@@ -2235,7 +2241,14 @@ class MainActivity : ComponentActivity() {
                 delay(250)
             }
         }
+        val setupExternal = externalSelection?.id?.takeIf { externalForSetup }
+        LaunchedEffect(diskUri, setupExternal) {
+            windowsOnDisk = null
+            if (diskUri != null || setupExternal != null)
+                windowsOnDisk = withContext(Dispatchers.IO) { machineImport.windowsOn(diskUri.takeIf { setupExternal == null }) }
+        }
         MediaSetup(offerings, selectedOffering, newName, promUri, diskUri, importing, setupMessage,
+            windowsQuestion = selectedOffering?.let(::windowsQuestion), windowsRead = windowsOnDisk != null,
             onSelect = ::selectSetupOffering, onName = { setupNameEdited = true; newName = it },
             nameProblem = nameProblem, nameValidationPending = nameValidationPending,
             diskProblem = diskProblem, firmwareProblem = firmwareProblem,

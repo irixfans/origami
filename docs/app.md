@@ -262,6 +262,9 @@ model. Windows from an ordinary PC won't start, because these machines have SGI'
 chipset and firmware instead of a PC BIOS. On a computer you can choose **No disk**
 to look at the firmware.
 
+If Origami finds no Visual Workstation Windows on the disk it says so, and you can
+still create the machine.
+
 They can use **Shared (NAT)** networking or none, and have no shared folders. On
 Android they have no network yet.
 

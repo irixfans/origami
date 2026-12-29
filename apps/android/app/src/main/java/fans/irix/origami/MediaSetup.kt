@@ -92,6 +92,7 @@ import uniffi.origami_ffi.origamiDiskOptions
 import uniffi.origami_ffi.origamiDiskOptionsForMachine
 import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.origamiNewMachineNetworkNotice
+import uniffi.origami_ffi.OrigamiWindowsQuestion
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiLibraryLabel
@@ -217,6 +218,8 @@ internal fun MediaSetup(
     readyCatalogueLoading: Boolean = false,
     readyCatalogueError: String? = null,
     chooser: AndroidChooser? = null,
+    windowsQuestion: OrigamiWindowsQuestion? = null,
+    windowsRead: Boolean = false,
 ) {
     var localIdentityDraft by rememberSaveable { mutableStateOf(AndroidIdentityDraft()) }
     var localMemoryPerNodeMib by rememberSaveable { mutableStateOf<UInt?>(null) }
@@ -523,6 +526,9 @@ internal fun MediaSetup(
                                     origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
                                     onDisk)
                                 Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (windowsRead) windowsQuestion?.warning?.let {
+                                    Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-windows-warning"))
+                                }
                             }
                         }
                         if (selectedDiskChoice == OrigamiDiskChoice.READY) {

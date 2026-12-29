@@ -323,6 +323,7 @@ fn shared() -> String {
         free_bytes: 1_000,
         used_by: used_by.map(Into::into),
         problem: problem.map(Into::into),
+        windows: Default::default(),
     };
     for (what, c) in [
         ("fits", check(500, None, None)),

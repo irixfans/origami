@@ -3282,6 +3282,7 @@ fn an_image_verdict_says_the_same_words_for_every_app() {
         free_bytes: 1_200_000_000,
         used_by: used_by.map(Into::into),
         problem: problem.map(Into::into),
+        windows: Default::default(),
     };
     let v = image_verdict(&check(None, None), true);
     assert!(!v.ready && v.warning);

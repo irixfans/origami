@@ -6,7 +6,8 @@ use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::UiString;
 use origami_core::facade::{
-    disk_labels, image_verdict, size_label, DiskImageCheck, Operation, OperationState,
+    disk_labels, image_verdict, size_label, windows_question, DiskImageCheck, Operation,
+    OperationState, WindowsQuestion,
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -110,6 +111,8 @@ pub struct ImageForm {
     file: adw::ActionRow,
     badge: gtk::Label,
     keep: adw::ComboRow,
+    windows_note: gtk::Label,
+    product: RefCell<String>,
     note: gtk::Label,
     picked: Rc<RefCell<Picked>>,
     app: Rc<App>,
@@ -157,10 +160,18 @@ impl ImageForm {
             .visible(false)
             .build();
         note.set_widget_name("disk.note");
+        let windows_note = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["warning"])
+            .build();
+        windows_note.set_widget_name("disk.windows-note");
         for w in [
             file.upcast_ref::<gtk::Widget>(),
             place.upcast_ref(),
             keep.upcast_ref(),
+            windows_note.upcast_ref(),
             note.upcast_ref(),
         ] {
             group.add(w);
@@ -170,6 +181,8 @@ impl ImageForm {
             file,
             badge,
             keep,
+            windows_note,
+            product: RefCell::default(),
             note,
             picked: Rc::new(RefCell::new(Picked {
                 copy: true,
@@ -192,6 +205,16 @@ impl ImageForm {
         form
     }
 
+    /// Ask about the image as the system disk of a new `product`.
+    pub fn set_product(&self, product: &str) {
+        self.product.replace(product.into());
+        self.explain();
+    }
+
+    fn question(&self, check: &DiskImageCheck) -> WindowsQuestion {
+        windows_question(&self.product.borrow(), check.windows)
+    }
+
     /// Choose a file, then read it.
     pub fn choose(self: &Rc<Self>, parent: &impl IsA<gtk::Window>) {
         let f = self.clone();
@@ -211,6 +234,7 @@ impl ImageForm {
             let mut picked = self.picked.borrow_mut();
             (picked.path, picked.check) = (Some(path.clone()), None);
         }
+        self.windows_note.set_visible(false);
         let (core, machine, p) = (self.app.core.clone(), self.machine.clone(), path);
         let chosen = p.clone();
         let f = self.clone();
@@ -262,6 +286,10 @@ impl ImageForm {
         self.note.set_label(&text);
         self.note.set_css_classes(&[class]);
         self.note.set_visible(!text.is_empty());
+        let question = self.question(c);
+        self.windows_note
+            .set_label(question.warning.unwrap_or_default());
+        self.windows_note.set_visible(question.warning.is_some());
         drop(p);
         (self.changed)(self.request().is_some());
     }

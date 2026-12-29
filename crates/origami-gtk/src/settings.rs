@@ -2576,7 +2576,7 @@ fn new_machine_dialog(
         })
     };
     let apply_disk_options = {
-        let (radios, disk_words) = (radios.clone(), disk_words.clone());
+        let (radios, disk_words, form) = (radios.clone(), disk_words.clone(), form.clone());
         Rc::new(
             move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
                 let options = origami_core::facade::disk_options_for_machine(
@@ -2595,6 +2595,7 @@ fn new_machine_dialog(
                     }
                 }
                 *disk_words.borrow_mut() = options;
+                form.set_product(&offering.product);
             },
         )
     };

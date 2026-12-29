@@ -123,7 +123,7 @@ final class NewMachineModel: ObservableObject {
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }
-            if disk == .image { height += 150 }
+            if disk == .image { height += image.question?.warning != nil ? 190 : 150 }
         }
         if advancedOpen { height += canPickEngine ? 360 : 316 }
         return height
@@ -189,6 +189,7 @@ final class NewMachineModel: ObservableObject {
         asked += 1
         let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
         let preferred = preservingSelection ? readyDisk?.name : nil
+        image.product = offering.product
         readyDisks = []
         readyPick = 0
         readyProblem = nil

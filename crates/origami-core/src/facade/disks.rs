@@ -20,6 +20,46 @@ pub struct DiskImageCheck {
     pub used_by: Option<String>,
     /// Why the file cannot be attached, in the core's words.
     pub problem: Option<String>,
+    pub windows: WindowsOnDisk,
+}
+
+/// Whether a disk has Windows for a Visual Workstation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowsOnDisk {
+    #[default]
+    NotFound,
+    Found,
+}
+
+impl WindowsOnDisk {
+    /// For an image that is open and has no path, as a document on Android.
+    pub fn in_file(file: std::fs::File) -> Self {
+        Self::of(disk_detect::arc_windows_in(file, Path::new("")))
+    }
+
+    pub(super) fn of(disk: std::io::Result<Option<disk_detect::ArcWindows>>) -> Self {
+        match disk.ok().flatten() {
+            None => Self::NotFound,
+            Some(_) => Self::Found,
+        }
+    }
+}
+
+/// What New Machine says about the Windows on a chosen image.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowsQuestion {
+    pub warning: Option<&'static str>,
+}
+
+pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestion {
+    if !origami_machine::vocabulary::get().runs_windows(product) {
+        return WindowsQuestion::default();
+    }
+    WindowsQuestion {
+        warning: (windows == WindowsOnDisk::NotFound).then_some(
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.",
+        ),
+    }
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -854,6 +894,22 @@ mod tests {
                 disk_options_for_machine(false, product, false, Platform::Android),
                 &desktop[..1]
             );
+        }
+    }
+
+    #[test]
+    fn new_machine_warns_when_a_visual_workstations_disk_has_no_windows_for_it() {
+        let missing =
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.";
+        for (windows, warning) in [
+            (WindowsOnDisk::NotFound, Some(missing)),
+            (WindowsOnDisk::Found, None),
+        ] {
+            assert_eq!(
+                windows_question("visws540", windows),
+                WindowsQuestion { warning }
+            );
+            assert_eq!(windows_question("octane", windows), Default::default());
         }
     }
 

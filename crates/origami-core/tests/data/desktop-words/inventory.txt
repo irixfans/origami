@@ -520,6 +520,7 @@
 "New machine from this disk"
 "No disk"
 "OpenBSD {version}"
+"Origami didn't find Visual Workstation Windows on this disk. It may not start."
 "QFIxfb"
 "Ready-made IRIX disk"
 "Ready-made Linux disk"

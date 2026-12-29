@@ -1,7 +1,13 @@
 namespace Origami.Logic;
 
 /// <summary>What the core says about a disk image file.</summary>
-public sealed record DiskImageCheck(ulong Bytes, bool IsChd, ulong FreeBytes, string? UsedBy, string? Problem);
+public sealed record DiskImageCheck(ulong Bytes, bool IsChd, ulong FreeBytes, string? UsedBy, string? Problem, WindowsOnDisk Windows = WindowsOnDisk.NotFound);
+
+/// <summary>Whether a disk has Windows for a Visual Workstation.</summary>
+public enum WindowsOnDisk { NotFound, Found }
+
+/// <summary>What New Machine says about the Windows on a chosen image; the core words it.</summary>
+public sealed record WindowsQuestion(string? Warning);
 
 /// <summary>What to say under the choices for an image, and whether it can be added; the core words it.</summary>
 public sealed record ImageVerdict(string? Note, bool Warning, bool Ready);

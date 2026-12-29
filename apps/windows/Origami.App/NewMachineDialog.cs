@@ -396,6 +396,7 @@ public static class NewMachineDialog
             switching = true;
             modelIndex = index;
             var offering = models[index];
+            picture.SetProduct(offering.Product);
             engines = NewMachine.EnginesFor(offerings, offering.Id);
             engine.ItemsSource = engines.Select(core.EngineName).ToList();
             engine.SelectedIndex = 0;

@@ -40,6 +40,8 @@ final class ImageChoice: ObservableObject {
     @Published var copy = true
     /// A CHD keeps changes apart from the image unless told to save into it.
     @Published var apart = true
+    /// The new machine the image is for.
+    @Published var product = ""
     private let core: @MainActor () -> OrigamiCore?
     private let machine: String?
     private var generation = 0
@@ -81,6 +83,9 @@ final class ImageChoice: ObservableObject {
         return (n, v.warning)
     }
 
+    /// The core's warning about the Windows on the image.
+    var question: OrigamiWindowsQuestion? { check.map { origamiWindowsQuestion(product: product, windows: $0.windows) } }
+
     /// Whether the image can be added as chosen.
     var ready: Bool { verdict?.ready ?? false }
 
@@ -119,6 +124,9 @@ struct ImageChoiceView: View {
                         Text(labels.keep[1]).tag(false)
                     }.pickerStyle(.radioGroup)
                 }
+            }
+            if let warning = choice.question?.warning {
+                Text(warning).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             if let n = choice.note {
                 Text(n.text).font(.caption).foregroundStyle(n.bad ? Color.red : Color.secondary)

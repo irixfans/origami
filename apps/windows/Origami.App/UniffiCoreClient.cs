@@ -230,7 +230,11 @@ public sealed class UniffiCoreClient : ICoreClient
     public Task<DiskImageCheck> CheckDiskImageAsync(string path, string? machineKey) => Task.Run(() =>
     {
         var c = _core.CheckDiskImage(path, machineKey);
-        return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem);
+        return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, c.Windows switch
+        {
+            OrigamiWindowsOnDisk.Found => WindowsOnDisk.Found,
+            _ => WindowsOnDisk.NotFound,
+        });
     });
 
     static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label, d.LoginHint, d.SpaceRequired);
@@ -255,8 +259,20 @@ public sealed class UniffiCoreClient : ICoreClient
     public Task<IReadOnlyList<DriveRow>> DriveRowsAsync(string key) => Task.Run<IReadOnlyList<DriveRow>>(() => M(key).DriveRows().Select(r => new DriveRow(r.Name, r.Title, r.Caption)).ToList());
     public ImageVerdict Verdict(DiskImageCheck c, bool copy)
     {
-        var v = OrigamiFfiMethods.OrigamiImageVerdict(new OrigamiDiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem), copy);
+        var v = OrigamiFfiMethods.OrigamiImageVerdict(new OrigamiDiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, ToFfi(c.Windows)), copy);
         return new ImageVerdict(v.Note, v.Warning, v.Ready);
+    }
+
+    static OrigamiWindowsOnDisk ToFfi(WindowsOnDisk windows) => windows switch
+    {
+        WindowsOnDisk.Found => OrigamiWindowsOnDisk.Found,
+        _ => OrigamiWindowsOnDisk.NotFound,
+    };
+
+    public WindowsQuestion AskWindows(string product, WindowsOnDisk windows)
+    {
+        var q = OrigamiFfiMethods.OrigamiWindowsQuestion(product, ToFfi(windows));
+        return new WindowsQuestion(q.Warning);
     }
 
     public DiskLabels Labels()

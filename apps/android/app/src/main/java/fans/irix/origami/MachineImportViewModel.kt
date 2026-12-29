@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -37,7 +38,9 @@ import uniffi.origami_ffi.OrigamiSystemDisk
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiTransferLabel
 import uniffi.origami_ffi.origamiAndroidError
+import uniffi.origami_ffi.OrigamiWindowsOnDisk
 import uniffi.origami_ffi.origamiTransferLabel
+import uniffi.origami_ffi.origamiWindowsOnDescriptor
 
 internal enum class CreateFailureField { NAME, DISK, FIRMWARE }
 
@@ -285,6 +288,14 @@ internal class MachineImportViewModel private constructor(private val app: Appli
         start("", "", "", MachineImportSource.ExternalStage(reference))
 
     fun pendingExternal(): ExternalMediaSelection? = external.pending()
+
+    // Whether the chosen document, or the file another app sent, has Windows for a Visual Workstation.
+    fun windowsOn(disk: Uri?): OrigamiWindowsOnDisk = try {
+        val descriptor = if (disk != null) app.contentResolver.openFileDescriptor(disk, "r")
+            else external.pendingFile()?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+        descriptor?.use { origamiWindowsOnDescriptor(it.fd) }
+    } catch (_: Exception) { null } ?: OrigamiWindowsOnDisk.NOT_FOUND
+
     fun discardExternal(id: String): Boolean = external.discard(id)
 
     fun discardExternalAsync(id: String, callback: (Result<Boolean>) -> Unit) {

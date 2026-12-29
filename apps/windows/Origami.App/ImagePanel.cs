@@ -46,6 +46,8 @@ public sealed class ImagePanel
     readonly ComboBox _place = new() { Header = Ui.T(OrigamiUiString.WhereShouldTheDiskLive), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly ComboBox _keep = new() { Header = Ui.T(OrigamiUiString.HowShouldChangesBeKept), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock _windowsNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
+    string _product = "";
 
     /// <param name="machineKey">The machine the image is for, once it exists.</param>
     public ImagePanel(ICoreClient core, string? machineKey)
@@ -58,18 +60,22 @@ public sealed class ImagePanel
         AutomationProperties.SetAutomationId(_place, "disk.place");
         AutomationProperties.SetAutomationId(_keep, "disk.keep");
         AutomationProperties.SetAutomationId(_note, "disk.note");
+        AutomationProperties.SetAutomationId(_windowsNote, "disk.windows-note");
         var labels = core.Labels();
         _place.ItemsSource = labels.Place.ToList();
         _place.SelectedIndex = 0;
         _keep.ItemsSource = labels.Keep.ToList();
         _keep.SelectedIndex = 0;
         var help = new TextBlock { Text = labels.SameKind, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
-        Root = new StackPanel { Spacing = 8, Children = { _choose, _file, _badge, _place, _keep, _note, help } };
+        Root = new StackPanel { Spacing = 8, Children = { _choose, _file, _badge, _place, _keep, _windowsNote, _note, help } };
         _choose.Click += async (_, _) => await ChooseAsync();
         _place.SelectionChanged += (_, _) => { Choice.Copy = _place.SelectedIndex == 0; Sync(); };
         _keep.SelectionChanged += (_, _) => { Choice.Apart = _keep.SelectedIndex == 0; Sync(); };
         Sync();
     }
+
+    /// <summary>Ask about the image as the system disk of a new <paramref name="product"/>.</summary>
+    public void SetProduct(string product) { _product = product; Sync(); }
 
     public async Task ChooseAsync()
     {
@@ -95,6 +101,9 @@ public sealed class ImagePanel
     void Sync()
     {
         Choice.Verdict = Choice.Check is { } checkd ? _core.Verdict(checkd, Choice.Copy) : null;
+        var question = Choice.Check is { } found ? _core.AskWindows(_product, found.Windows) : null;
+        _windowsNote.Text = question?.Warning ?? "";
+        _windowsNote.Visibility = question?.Warning is null ? Visibility.Collapsed : Visibility.Visible;
         var shown = Choice.Path is not null;
         var read = Choice.Check is not null;
         _file.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;

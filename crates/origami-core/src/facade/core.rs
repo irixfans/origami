@@ -892,6 +892,7 @@ impl Core {
             free_bytes,
             used_by,
             problem,
+            windows: super::disks::WindowsOnDisk::of(disk_detect::arc_windows(path)),
         })
     }
 
