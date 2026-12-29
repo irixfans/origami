@@ -130,6 +130,10 @@ class RealRuntimeTest {
         for (offering in indigos) {
             assertEquals(offering.id, OrigamiFirmwareSource.DOWNLOADED, offering.firmware)
         }
+        assertEquals(
+            setOf("altix330", "altix350", "altix3000", "altix450", "altix4700"),
+            altix.map { it.product }.toSet(),
+        )
         for (offering in altix) {
             assertEquals("qemu", offering.engine)
             if (offering.product == "altix350") {
