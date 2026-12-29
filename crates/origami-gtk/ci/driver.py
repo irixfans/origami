@@ -1141,20 +1141,23 @@ def disks(a):
     gone = os.path.join(work, "gone.img")
     shutil.copy(fixture, gone)
     a.req("invoke machine.new")
-    a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
-    a.wait("the ready-made disk", lambda: a.req("widget new.disk.ready").get("mapped"), 20, 0.5)
-    a.wait("the choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+    a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+    chosen = choose_new_machine(a, "Octane2")
+    a.wait("disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5)
+    a.req("activate new.disk-details open")
+    picked = a.wait("the choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
     a.req("pick " + gone)
     a.req("activate new.image")
     a.req("activate new.name gonebox")
     create = lambda: a.req("widget new.create").get("sensitive")
-    a.wait("Create", create, 30, 0.5)
+    ready = a.wait("Create", create, 30, 0.5)
+    check("Create is enabled before the image is removed", chosen and picked and ready, a.req("widget new.create"))
     os.remove(gone)
     a.req("activate new.create")
     time.sleep(3)
-    a.wait("the failure", create, 60, 0.5)
+    failed = a.wait("the failure", create, 60, 0.5)
     left = [n for n in ("new.progress", "new.stop") if a.req("widget " + n).get("mapped")]
-    check("a failed Create leaves no progress bar or second Cancel", "gonebox" not in a.state()["library"] and not left, left)
+    check("a failed Create leaves no progress bar or second Cancel", failed and "gonebox" not in a.state()["library"] and not left, left)
     shot("new-machine-failed")
     a.req("activate new.dialog")
     time.sleep(1)
@@ -1863,7 +1866,12 @@ def forms():
         check("a ready-made disk, when offered, is first", "new.disk-row.ready" not in disk or list(disk)[0] == "new.disk-row.ready", list(disk))
         time.sleep(3)
         shot("forms-new-machine")
-        a.req("focus new.name")
+        a.req("activate new.name octane2")
+        a.req("activate new.disk.none")
+        a.wait("Create", lambda: a.req("activate new.create").get("ok"), 20, 0.5)
+        labels = lambda: a.req("audit new.dialog").get("labels", [])
+        refused = a.wait("the error", lambda: any(l.startswith("A machine named") for l in labels()), 20, 0.5)
+        check("a name already in use is refused in the dialog", refused, labels())
         shot("forms-new-machine-name")
         a.req("activate new.dialog")
         time.sleep(1)
@@ -1906,8 +1914,11 @@ def new_machine_return():
             a.req("invoke machine.new")
             if not a.wait("dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5):
                 return False
-            if not a.wait("disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5):
+            if not choose_new_machine(a, "Octane2"):
                 return False
+            if not a.wait("disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5):
+                return False
+            a.req("activate new.disk-details open")
             if not a.wait("no disk row", lambda: a.req("widget new.disk.none").get("mapped"), 30, 0.5):
                 return False
             return (
@@ -3521,7 +3532,6 @@ def supplied_prom():
         create = lambda: a.req("widget new.create").get("sensitive")
         ready = a.wait("Create", create, 30, 0.5)
         check("an Octane2 needs no PROM", ready and not a.req("widget new.prom").get("mapped"))
-        a.req("activate new.advanced open")
         r = a.req("activate new.model IRIS Indigo")
         if not r.get("ok"):
             return skip("an Indigo waits for its PROM", "New machine does not list the Indigo")
