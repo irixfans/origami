@@ -834,8 +834,8 @@ candidate. The signing receipt is printed in the job's log.
 
 ### F-Droid repository
 
-After `publish`, the `fdroid` job in `release.yml` rebuilds Origami's F-Droid repository from scratch
-and `fdroid-deploy` publishes it with GitHub Pages at `https://irixfans.github.io/origami/fdroid/repo`.
+After `publish`, `release.yml` runs `fdroid.yml`. Its `fdroid` job rebuilds Origami's F-Droid
+repository from scratch and `fdroid-deploy` publishes it with GitHub Pages at `https://irixfans.github.io/origami/fdroid/repo`.
 No APK is kept in git. Like `tap` the job runs in the `release` environment and only for an
 unsuffixed `v*` tag, so a release candidate leaves the repository alone.
 `.github/scripts/update-fdroid.sh` (tested by `build/tests/test_update_fdroid.py`) takes the newest
@@ -873,6 +873,15 @@ keystore with alias `fdroid`) and `FDROID_KEYSTORE_PASSWORD` (its store and key 
 repository variable `FDROID_INDEX_CERT_SHA256` pins the index certificate. The keystore is written to
 the checkout with mode 600 and removed by a step that runs even on failure. No step that runs Cargo
 or the image build sees it.
+
+To correct the repository without a release, push the fix to a `release-X.Y.Z` branch on GitHub, which
+only an admin may do, and run the workflow from there with the newest release's tag:
+
+```sh
+gh workflow run fdroid.yml --ref release-X.Y.Z -f tag=vX.Y.Z
+```
+
+The `github-pages` environment must allow `release-*.*.*` branches as well as `v*` tags for this.
 
 ## Machine window behaviour
 
