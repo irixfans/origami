@@ -65,6 +65,13 @@ impl QemuTestEngine {
             build.memory.accepted = vec![64, 128];
             let fake_data = build.engine.remove("fake").unwrap();
             build.engine = [(engine_id.into(), fake_data)].into();
+            if product == "visws320" {
+                build.scsi_buses[0].targets = vec![0, 1];
+                let mut flash = build.stores[1].clone();
+                flash.name = "boot-prom".into();
+                flash.size = 512 * 1024;
+                build.stores.push(flash);
+            }
             build
         };
         machines.builds = products.into_iter().map(build).collect();
@@ -81,6 +88,9 @@ impl QemuTestEngine {
         let mut model = model.clone();
         model.engine.id = "fake".into();
         model.product = "fake".into();
+        for drive in &mut model.drives {
+            drive.target = drive.target.max(1);
+        }
         model
     }
 }
@@ -1165,6 +1175,78 @@ fn a_machine_lists_the_network_modes_its_host_offers_and_starts() {
     let modes: Vec<_> = rows(&machine).into_iter().map(|r| r.0).collect();
     assert_eq!(modes, [M::User, M::Private, M::Vmnet, M::None]);
     assert!(rows(&machine).iter().all(|r| r.2));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking() {
+    use crate::NetworkMode as M;
+    let root = tempfile::tempdir().unwrap();
+    let open = |profile| {
+        let mut config = Config::new(root.path());
+        config.profile = profile;
+        let engine = Arc::new(QemuTestEngine::with_engine("qemu", "visws320"));
+        Core::new(config, vec![engine], None).unwrap()
+    };
+    let desktop = open(HostProfile::for_platform(crate::facade::Platform::Macos));
+    let image = root.path().join("disk.img");
+    std::fs::write(&image, vec![0u8; 1 << 16]).unwrap();
+    let op = desktop
+        .create_machine(CreateRequest {
+            name: "m".into(),
+            offering: "visws320.1".into(),
+            system_disk: Some(super::super::SystemDisk::Image {
+                file: image,
+                copy: true,
+                overlay: false,
+            }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let machine = desktop.open_machine(&key).unwrap();
+    let drives = machine.settings().unwrap().drives;
+    assert_eq!((drives[0].bus, drives[0].target), (0, 0));
+    let flash = std::fs::read(Path::new(&key).join("state/boot-prom.raw")).unwrap();
+    assert!(flash[0x7a000..].starts_with(b"console=g\0\0\xff"));
+    assert!(!machine.shares_policy().unwrap().can_add);
+
+    let usable = |machine: &super::super::Machine| {
+        let mut choices = machine.network_choices().unwrap();
+        choices.retain(|choice| choice.enabled);
+        choices.iter().map(|c| c.choice.mode).collect::<Vec<_>>()
+    };
+    assert_eq!(usable(&machine), [M::User, M::None]);
+    let refused = machine.set_network(M::Vmnet, "", None, None).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "This machine can't use Private or Bridged networking."
+    );
+    // The command line makes the change itself.
+    let refused = machine
+        .apply_change(&crate::Change::SetNetwork(crate::NetworkChange {
+            mode: M::Private,
+            endpoint: None,
+            interface: None,
+            share_address: None,
+            subnet: None,
+            mac: None,
+        }))
+        .unwrap_err();
+    assert!(refused
+        .message
+        .contains("can't use Private or Bridged networking"));
+
+    let android = open(HostProfile::android());
+    android.set_android_memory_info(host_memory());
+    let machine = android.open_machine(&key).unwrap();
+    assert_eq!(usable(&machine), [M::None]);
+    let refused = machine.set_network(M::User, "", None, None).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "This machine has no network on Android yet."
+    );
 }
 
 #[test]

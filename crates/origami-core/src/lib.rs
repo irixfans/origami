@@ -23,6 +23,7 @@ mod install;
 mod modules;
 mod report;
 mod spec;
+mod start_up;
 mod status;
 mod upgrade;
 

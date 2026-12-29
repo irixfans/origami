@@ -154,12 +154,13 @@ final class NewMachineModel: ObservableObject {
         if selected != index { bootProm = nil }
         selected = index
         selecting = false
-        if !offering.hasDisplay { diskExpanded = true }
         if name.isEmpty || name == suggestedName {
             suggestedName = core.suggestedMachineName(model: offering.product)
             name = suggestedName
         }
         loadReady()
+        // With no ready-made disk the person has to choose one.
+        if !offering.hasDisplay || !options.contains(where: { $0.choice == .ready }) { diskExpanded = true }
         refreshIdentity()
     }
 

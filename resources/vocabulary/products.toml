@@ -203,6 +203,26 @@ onboard-display = true
 irix = false
 qemu-program = "qemu-system-mips64el"
 
+[[product]]
+id = "visws320"
+name = "Visual Workstation 320"
+irix = false
+windows = true
+onboard-display = true
+# The firmware reads no PS/2 keyboard.
+usb-input-only = true
+default-memory-mib = 256
+memory-mib = [256, 512, 1024]
+
+[[product]]
+id = "visws540"
+name = "Visual Workstation 540"
+irix = false
+windows = true
+onboard-display = true
+usb-input-only = true
+default-memory-mib = 256
+
 [[module]]
 id = "c-brick"
 name = "C-brick"

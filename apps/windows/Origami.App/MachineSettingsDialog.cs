@@ -451,7 +451,7 @@ public static class MachineSettingsDialog
                 body.Children.Add(none);
                 return;
             }
-            var choices = core.NetworkModes();
+            var choices = core.NetworkModes(core.Machines().FirstOrDefault(m => m.Key == key)?.Product ?? "");
             var setup = core.HostBridgedSetup();
             static bool IsHost(string mode) => mode is "tap" or "vmnet";
             var at = choices.ToList().FindIndex(c => c.Mode == s.Network.Mode);

@@ -1395,12 +1395,15 @@ fn launch_arguments(
     // present from power-on on every run. A relative mouse: IRIX reads a
     // tablet's absolute coordinates as signed relative motion.
     if build.usb_input {
-        args.extend([
-            "-device".into(),
-            "usb-kbd,bus=usb-bus.0".into(),
-            "-device".into(),
-            "usb-mouse,bus=usb-bus.0".into(),
-        ]);
+        // A Visual Workstation has two ports, and QEMU puts the second device
+        // behind a hub, which NT 4.0 cannot use, unless told the port.
+        let ports = match build.target.as_str() {
+            "i386" => [",port=1", ",port=2"],
+            _ => ["", ""],
+        };
+        for (device, port) in ["usb-kbd", "usb-mouse"].into_iter().zip(ports) {
+            args.extend(["-device".into(), format!("{device},bus=usb-bus.0{port}")]);
+        }
     }
     for (index, drive) in file.drive.iter().enumerate() {
         add_drive(
@@ -1500,15 +1503,21 @@ fn bound_store(bind: &serde_json::Value, item: &Store, path: &Path) -> Result<[S
     enum Bind {
         /// The PROM image itself.
         Bios,
+        /// The PROM image in flash that the guest writes.
+        Pflash,
         Global {
             device: String,
             property: String,
         },
     }
-    let path = path.display();
     match serde::Deserialize::deserialize(bind) {
-        Ok(Bind::Bios) => Ok(["-bios".into(), path.to_string()]),
+        Ok(Bind::Bios) => Ok(["-bios".into(), path.display().to_string()]),
+        Ok(Bind::Pflash) => {
+            let file = qemu_path_option(path);
+            Ok(["-drive".into(), format!("if=pflash,format=raw,file={file}")])
+        }
         Ok(Bind::Global { device, property }) => {
+            let path = path.display();
             Ok(["-global".into(), format!("{device}.{property}={path}")])
         }
         Err(error) => Err(format!("cannot attach the machine's {}: {error}", item.name).into()),
@@ -1678,11 +1687,23 @@ fn add_drive(
             if drive.read_only { "on" } else { "off" }
         ),
     ]);
+    let ide = build.scsi_bus(drive.bus).is_some_and(|bus| bus.is_ide());
     let mut device = match drive.kind.as_str() {
+        "cdrom" if ide => "ide-cd",
+        "disk" if ide => "ide-hd",
+        kind if ide => return Err(format!("an IDE bus takes no {kind} drive").into()),
         "cdrom" => "scsi-cd",
         "tape" => "scsi-tape",
         _ => "scsi-hd",
     };
+    let scsi_only = [&drive.vendor, &drive.product, &drive.vendor_specific];
+    if ide && scsi_only.into_iter().flatten().any(|s| !s.is_empty()) {
+        return Err(format!(
+            "drive '{}' sets a vendor, product or vendor-specific INQUIRY string, which an IDE drive does not have",
+            drive.name
+        )
+        .into());
+    }
     let bus = build.scsi_bus_name(drive.bus);
     let bus_kind = build
         .scsi_bus(drive.bus)
@@ -1735,12 +1756,13 @@ fn add_drive(
             }
         }
     }
+    let at = match ide {
+        true => format!("unit={}", drive.target),
+        false => format!("scsi-id={},lun=0", drive.target),
+    };
     args.extend([
         "-device".into(),
-        format!(
-            "{device},bus={bus},scsi-id={},lun=0,drive={id}{loop_names}{block_size}{inquiry}",
-            drive.target
-        ),
+        format!("{device},bus={bus},{at},drive={id}{loop_names}{block_size}{inquiry}"),
     ]);
     Ok(())
 }
@@ -4090,6 +4112,13 @@ mod tests {
             devices("origin3200"),
             ["usb-kbd,bus=usb-bus.0", "usb-mouse,bus=usb-bus.0"]
         );
+        assert_eq!(
+            devices("visws320"),
+            [
+                "usb-kbd,bus=usb-bus.0,port=1",
+                "usb-mouse,bus=usb-bus.0,port=2"
+            ]
+        );
         // Fuel, Octane and Origin 200 keep their PS/2 ports.
         for name in ["fuel-1", "octane-impact", "origin200-1"] {
             assert!(devices(name).is_empty(), "{name}");
@@ -4993,6 +5022,44 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("vendor-specific"), "{err}");
+    }
+
+    #[test]
+    fn an_ide_drive_takes_a_serial_and_no_scsi_inquiry_names() {
+        let machines = test_machines();
+        let build = &preset(&machines, "visws320").unwrap();
+        let launch = |edit: fn(&mut origami_machine::Drive)| {
+            let mut file = machine(build);
+            let mut drive = origami_machine::Drive {
+                name: "disk0".into(),
+                kind: "disk".into(),
+                bus: 0,
+                target: 0,
+                image: "nt.raw".into(),
+                read_only: false,
+                overlay: false,
+                vendor: None,
+                product: None,
+                serial: Some("S1".into()),
+                vendor_specific: None,
+            };
+            edit(&mut drive);
+            file.drive = vec![drive];
+            arguments(&machines, Path::new("/m"), &file, build, Display::None)
+        };
+        let args = launch(|_| ()).unwrap();
+        assert!(args
+            .iter()
+            .any(|a| a == "ide-hd,bus=ide.0,unit=0,drive=drive0,serial=S1"));
+        let edits: [fn(&mut origami_machine::Drive); 3] = [
+            |drive| drive.vendor = Some("SGI".into()),
+            |drive| drive.product = Some("ST373453FC".into()),
+            |drive| drive.vendor_specific = Some("REV".into()),
+        ];
+        for edit in edits {
+            let error = launch(edit).unwrap_err().to_string();
+            assert!(error.contains("an IDE drive does not have"), "{error}");
+        }
     }
 
     #[test]

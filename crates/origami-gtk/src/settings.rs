@@ -791,7 +791,7 @@ fn build_machine_dialog(
             if !notes.is_empty() {
                 net.add(&notes_group(&notes, dialog.dialog.upcast_ref()));
             }
-            network_groups(app, parent, m, &dialog, &net, &l.network, running);
+            network_groups(app, parent, m, &dialog, &net, l, running);
             let fg = adw::PreferencesGroup::builder()
                 .title(UiString::PortForwards.text())
                 .build();
@@ -1245,10 +1245,11 @@ fn network_groups(
     m: &Rc<MachineUi>,
     dialog: &Prefs,
     page: &adw::PreferencesPage,
-    n: &NetworkSetting,
+    l: &Loaded,
     running: bool,
 ) {
-    let choices = origami_core::facade::host_network_modes();
+    let n = &l.network;
+    let choices = origami_core::facade::network_modes_for(&l.file.machine.product);
     let setup = origami_core::facade::bridged_setup();
     let is_bridged = |mode: NetworkMode| matches!(mode, NetworkMode::Tap | NetworkMode::Vmnet);
     let current = choices.iter().position(|c| c.mode == n.mode);

@@ -608,10 +608,15 @@ pub fn machine_id_caption(next: u32) -> String {
     format!("Sets the machine's serial number, host ID and Ethernet address. {next} is the next free ID.")
 }
 
-pub fn new_machine_network_notice(platform: super::Platform) -> Option<&'static str> {
-    super::HostProfile::for_platform(platform)
-        .offline_by_default
-        .then_some("This machine starts with networking off.")
+pub fn new_machine_network_notice(
+    platform: super::Platform,
+    product: &str,
+) -> Option<&'static str> {
+    let profile = super::HostProfile::for_platform(platform);
+    profile.offline_by_default.then(|| {
+        super::network::mode_problem(&profile, product, crate::NetworkMode::User)
+            .unwrap_or("This machine starts with networking off.")
+    })
 }
 
 /// The pointer hint over the picture while the mouse is captured.
@@ -689,11 +694,15 @@ mod tests {
     fn new_machine_network_notice_matches_the_host_default() {
         use super::super::Platform;
         assert_eq!(
-            new_machine_network_notice(Platform::Android),
+            new_machine_network_notice(Platform::Android, "octane"),
             Some("This machine starts with networking off.")
         );
+        assert_eq!(
+            new_machine_network_notice(Platform::Android, "visws320"),
+            Some("This machine has no network on Android yet.")
+        );
         for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
-            assert_eq!(new_machine_network_notice(platform), None);
+            assert_eq!(new_machine_network_notice(platform, "visws320"), None);
         }
     }
 

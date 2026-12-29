@@ -266,6 +266,7 @@ pub(super) fn catalogue_firmware(
     if (build.target != "ia64" && vocabulary.unlisted(&build.product))
         || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
         || altix_model(&build.product).is_some_and(|(cpus, _)| build.cpus != cpus)
+        || (vocabulary.runs_windows(&build.product) && build.cpus != 1)
     {
         return None;
     }
@@ -365,8 +366,9 @@ fn altix_accepts_system_disk(disk: Option<&SystemDisk>, copy_required: bool) -> 
     }
 }
 
-fn system_disk_request(file: &Path, overlay: bool) -> crate::DriveRequest {
-    let at = crate::ScsiAddress { bus: 0, target: 1 };
+fn system_disk_request(product: &str, file: &Path, overlay: bool) -> crate::DriveRequest {
+    let target = vocabulary::get().system_target(product);
+    let at = crate::ScsiAddress { bus: 0, target };
     crate::DriveRequest {
         overlay: overlay && origami_machine::is_chd(file),
         ..crate::DriveRequest::new(file, crate::DriveKind::Disk, at)
@@ -1103,7 +1105,7 @@ impl Core {
                     overlay,
                 }) = &system_disk
                 {
-                    spec.drives.push(system_disk_request(file, *overlay));
+                    spec.drives.push(system_disk_request(&offering.product, file, *overlay));
                 }
                 let mut stage = if atomic {
                     let stage = CreationStage::reserve(&dir)?;
@@ -1181,7 +1183,8 @@ impl Core {
                                     ));
                                 }
                             }
-                            let request = system_disk_request(&copied, *overlay);
+                            let request =
+                                system_disk_request(&offering.product, &copied, *overlay);
                             if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
                                 super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
                             }
@@ -1654,7 +1657,7 @@ fn is_legacy(dir: &Path) -> bool {
         == Some(i64::from(origami_machine::FORMAT_WITH_QEMU_TABLE))
 }
 
-/// The disk a machine boots from: the one on target 1, else the first disk.
+/// The disk a machine boots from: the one at the system target, else the first disk.
 pub(crate) fn system_drive(file: &origami_machine::MachineFile) -> Option<&origami_machine::Drive> {
     file.system_drive()
 }
@@ -2576,6 +2579,45 @@ mod altix_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn new_machine_offers_a_visual_workstation_with_one_processor() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "visws320".into();
+            machine.target = "i386".into();
+            machines.machines.push(machine);
+            for cpus in [1, 2] {
+                let mut build = machines.builds[0].clone();
+                build.cpus = cpus;
+                build.id = format!("visws320.{cpus}").parse().unwrap();
+                build.product = "visws320".into();
+                build.target = "i386".into();
+                build.firmware = vec![origami_machine::describe::Firmware {
+                    name: "boot-prom".into(),
+                    kind: "visws-prom".into(),
+                    size: Some(512 * 1024),
+                    required: true,
+                    property: None,
+                }];
+                machines.builds.push(build);
+            }
+        }));
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::new(temp.path().join("library"));
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "visws320");
+        let [offer] = &offered[..] else {
+            panic!("expected one Visual Workstation 320");
+        };
+        assert_eq!(offer.product_label, "Visual Workstation 320");
+        assert_eq!(offer.cpus, 1);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix && offer.has_display);
+        let ready = core.chooser_disks(&offer.id, "qemu", None).unwrap();
+        assert!(ready.entries.is_empty() && ready.fetched);
     }
 
     #[test]

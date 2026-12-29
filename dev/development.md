@@ -516,8 +516,9 @@ needs new machine list data needs the matching QEMU pin.
 The CLI reads schema 5, in which QEMU lists its products and modules and
 answers `check-sgi-machine` for one whole machine, and version 3, which
 releases up to 11.1.90-19 report. It refuses any other. The Rust tests read
-`tests/fixtures/describe-mips64.json` and `describe-mips64el.json`, a schema 5
-QEMU's own replies with its answers for the machines the tests use:
+`tests/fixtures/describe-mips64.json`, `describe-mips64el.json` and
+`describe-i386.json`, a schema 5 QEMU's own replies with its answers for the
+machines the tests use:
 
 ```sh
 tests/fixtures/generate-machines.py QEMU-SYSTEM-MIPS64 > tests/fixtures/describe-mips64.json

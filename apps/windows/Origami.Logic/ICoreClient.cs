@@ -80,8 +80,8 @@ public interface ICoreClient : IDisposable
     Task<ModulePane?> ChangeModulesAsync(string key, ModuleAction action);
     /// <summary>Whether <paramref name="entry"/> says all that a module of <paramref name="kind"/> needs.</summary>
     bool ModuleComplete(ModuleKind kind, ModuleEntry entry);
-    /// <summary>The modes this computer can run, in picker order.</summary>
-    IReadOnlyList<NetworkChoice> NetworkModes();
+    /// <summary>The modes this computer can run <paramref name="product"/> in, in picker order.</summary>
+    IReadOnlyList<NetworkChoice> NetworkModes(string product = "");
     BridgedSetup HostBridgedSetup();
     /// <summary>The share name to offer for a host folder: its own name, made valid.</summary>
     string SuggestShareName(string dir);

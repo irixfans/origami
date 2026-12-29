@@ -349,7 +349,7 @@ public sealed class UniffiCoreClient : ICoreClient
         p.Cables.Select(c => new CableRow(c.One, c.Other, c.Title, c.Detail, c.Refused, c.Remove)).ToList(),
         p.Kinds.Select(k => new ModuleKind(k.Id, k.Name, k.HasBoards)).ToList(), p.FreePorts.ToList(), p.StandardCables, p.CanAddCable, p.Problem, p.Notes.ToList());
 
-    public IReadOnlyList<NetworkChoice> NetworkModes() => OrigamiFfiMethods.OrigamiHostNetworkModes().Select(c => new NetworkChoice(ModeName(c.Mode), c.Label, c.Detail)).ToList();
+    public IReadOnlyList<NetworkChoice> NetworkModes(string product = "") => OrigamiFfiMethods.OrigamiNetworkModesFor(product).Select(c => new NetworkChoice(ModeName(c.Mode), c.Label, c.Detail)).ToList();
 
     public BridgedSetup HostBridgedSetup()
     {

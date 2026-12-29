@@ -163,6 +163,20 @@ pub fn disk_options_for_machine(
     runs_irix: bool,
     platform: super::Platform,
 ) -> Vec<DiskOption> {
+    let vocabulary = origami_machine::vocabulary::get();
+    if vocabulary.runs_windows(product) {
+        let mut options = disk_options_for(false, false);
+        options.retain(|option| match option.choice {
+            DiskChoice::NoDisk => platform != super::Platform::Android,
+            choice => choice == DiskChoice::Image,
+        });
+        options[0].caption = format!(
+            "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a {}. \
+             Windows from an ordinary PC won't start on this machine.",
+            vocabulary.product_label(product)
+        );
+        return options;
+    }
     let altix = super::core::is_managed_altix(product);
     let mut options = disk_options_for(ready_available, runs_irix && !altix);
     if altix {
@@ -815,6 +829,31 @@ mod tests {
                     &options[1..]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_visual_workstation_takes_a_disk_image_that_has_its_windows() {
+        use crate::facade::Platform;
+        for (product, name) in [
+            ("visws320", "Visual Workstation 320"),
+            ("visws540", "Visual Workstation 540"),
+        ] {
+            let desktop = disk_options_for_machine(false, product, false, Platform::Windows);
+            let choices: Vec<_> = desktop.iter().map(|option| option.choice).collect();
+            assert_eq!(choices, [DiskChoice::Image, DiskChoice::NoDisk]);
+            assert_eq!(desktop[0].title, "Use a disk image I already have");
+            assert_eq!(
+                desktop[0].caption,
+                format!(
+                    "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a \
+                     {name}. Windows from an ordinary PC won't start on this machine."
+                )
+            );
+            assert_eq!(
+                disk_options_for_machine(false, product, false, Platform::Android),
+                &desktop[..1]
+            );
         }
     }
 

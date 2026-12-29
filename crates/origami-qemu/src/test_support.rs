@@ -24,7 +24,10 @@ pub fn fake_runtime(root: &Path) -> PathBuf {
         String::from("printf '%s\\n' \"$@\" > \"$0.args\"\nfor dir; do :; done\ncase \"$2\" in\n");
     for build in crate::test_machines().builds {
         let arguments = crate::launch_data(&build).unwrap().init_arguments;
-        let stores = build.stores.iter().filter(|store| !store.is_prom());
+        let stores = build
+            .stores
+            .iter()
+            .filter(|store| !crate::init::is_prom_image(store));
         let items: Vec<_> = stores.map(|s| format!("{}:{}", s.name, s.size)).collect();
         writeln!(tool, "'{}') items='{}' ;;", arguments[1], items.join(" ")).unwrap();
     }

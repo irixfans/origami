@@ -26,7 +26,7 @@ mod labels;
 mod lease;
 mod machine;
 mod modules;
-mod network;
+pub(crate) mod network;
 mod new_machine;
 mod operation;
 mod osview;
@@ -94,8 +94,8 @@ pub use machine::{
 };
 pub use modules::{CableRow, ModuleAction, ModuleEntry, ModuleKind, ModulePane, ModuleRow};
 pub use network::{
-    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for, BridgedSetup,
-    IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
+    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for,
+    network_modes_for, BridgedSetup, IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
 };
 pub use new_machine::{
     DiskChoiceState, FormField, FormProblem, FormProblemKind, NewMachineCheck, NewMachineForm,

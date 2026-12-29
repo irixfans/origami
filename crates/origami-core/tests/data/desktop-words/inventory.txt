@@ -69,7 +69,7 @@
 "store just opened"
 "subnet: {}"
 "system disk already attached"
-"system disk target 1 is occupied"
+"system disk target {target} is occupied"
 "this machine has no system disk target"
 "this machine no longer uses {}"
 "this machine was made with {}, and its node flash records the processor module, so {module} needs a new machine"
@@ -537,6 +537,7 @@
 "Unknown"
 "Use a disk image I already have"
 "Use a disk made for the same kind of machine."
+"Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a {}. Windows from an ordinary PC won't start on this machine."
 "Use it where it is"
 "Windows"
 "Windows {v}"
@@ -982,6 +983,8 @@
 "Set when the machine was made."
 "Shared (NAT)"
 "The socket_vmnet socket. The usual one is {example}."
+"This machine can't use Private or Bridged networking."
+"This machine has no network on Android yet."
 "This machine's network mode, {:?}, is not one Origami knows."
 "Write the address as six pairs of hex digits, such as 08:00:69:e1:00:30."
 "brew install socket_vmnet && sudo brew services start socket_vmnet"
@@ -1002,6 +1005,7 @@
 "Other machines"
 "This machine does not take that memory size."
 "This memory size is not available."
+"Visual Workstation (Windows)"
 "{note} {}"
 
 == origami-core/src/facade/operation.rs
@@ -1766,6 +1770,9 @@
 
 == origami-core/src/spec.rs
 "Option::is_none"
+
+== origami-core/src/start_up.rs
+"the machine's firmware is too short to hold its settings"
 
 == origami-core/src/status.rs
 "running: foreground or starting"

@@ -141,6 +141,32 @@ pub fn host_network_modes() -> Vec<NetworkChoice> {
     network_modes(&super::HostProfile::host())
 }
 
+/// The modes of [`host_network_modes`] that `product` can use.
+pub fn network_modes_for(product: &str) -> Vec<NetworkChoice> {
+    let profile = super::HostProfile::host();
+    let mut choices = network_modes(&profile);
+    choices.retain(|choice| mode_problem(&profile, product, choice.mode).is_none());
+    choices
+}
+
+/// Why `product` cannot use `mode`, whatever its engine can do.
+pub(crate) fn mode_problem(
+    profile: &super::HostProfile,
+    product: &str,
+    mode: NetworkMode,
+) -> Option<&'static str> {
+    if mode == NetworkMode::None || !origami_machine::vocabulary::get().runs_windows(product) {
+        None
+    } else if profile.offline_by_default {
+        Some(NO_NETWORK_ON_ANDROID)
+    } else {
+        (mode != NetworkMode::User)
+            .then_some("This machine can't use Private or Bridged networking.")
+    }
+}
+
+pub(crate) const NO_NETWORK_ON_ANDROID: &str = "This machine has no network on Android yet.";
+
 /// The modes `platform` offers, for a caller that is not running on it.
 pub fn host_network_modes_for(platform: Platform) -> Vec<NetworkChoice> {
     network_modes(&super::HostProfile::for_platform(platform))

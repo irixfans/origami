@@ -264,6 +264,18 @@ mod tests {
     }
 
     #[test]
+    fn manifest_lists_the_visual_workstation_firmware() {
+        let manifest = manifest().unwrap();
+        let prom = manifest.get("visws-prom").unwrap();
+        assert_eq!(prom.path, "prom/viswsprom-1.1005.bin");
+        assert_eq!(prom.size, 524_288);
+        assert_eq!(
+            prom.sha256,
+            "9367dc0b496b78283acee7201405c7871f2ec24e957917f6affbbc927a1b2ec3"
+        );
+    }
+
+    #[test]
     fn manifest_lists_the_shub2_snprom_download() {
         let manifest = manifest().unwrap();
         let prom = manifest.get("snprom-shub2").unwrap();

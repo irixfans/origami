@@ -15,6 +15,9 @@ pub struct Product {
     pub name: String,
     #[serde(default = "yes")]
     pub irix: bool,
+    /// Runs Windows NT 4.0 and 2000.
+    #[serde(default)]
+    pub windows: bool,
     pub installer: Option<Installer>,
     /// Left out of the machines to create, though one can be made by its name.
     #[serde(default)]
@@ -44,6 +47,9 @@ pub struct Product {
     /// Memory per node a new machine gets instead of the engine's default.
     /// IRIX 6.5 has little left for a user in an Origin 200's smallest fit.
     pub default_memory_mib: Option<u32>,
+    /// The memory sizes to offer, where not all that the engine takes.
+    #[serde(default)]
+    pub memory_mib: Vec<u32>,
     /// The IRIX releases that install; empty for the ones every machine takes.
     #[serde(default)]
     pub irix_releases: Vec<String>,
@@ -668,6 +674,16 @@ impl Vocabulary {
         self.product(product).is_none_or(|p| p.irix)
     }
 
+    pub fn runs_windows(&self, product: &str) -> bool {
+        self.product(product).is_some_and(|p| p.windows)
+    }
+
+    /// The target the system disk has on the first bus. A Visual Workstation's
+    /// is IDE, which has only 0 and 1.
+    pub fn system_target(&self, product: &str) -> u32 {
+        u32::from(!self.runs_windows(product))
+    }
+
     /// The disk formatter and the PROM's "Remote Directory" choice.
     pub fn installer_for(&self, product: &str, processor: &str) -> (&'static str, &'static str) {
         let other = self.other_board(product, processor);
@@ -915,8 +931,10 @@ mod tests {
         let v = get();
         for product in &v.products {
             let id = product.id.as_str();
-            let other = ["prism", "magnum"].contains(&id) || id.starts_with("altix");
+            let windows = ["visws320", "visws540"].contains(&id);
+            let other = windows || ["prism", "magnum"].contains(&id) || id.starts_with("altix");
             assert_eq!(v.runs_irix(id), !other, "{id}");
+            assert_eq!(v.runs_windows(id), windows, "{id}");
             let old = ["indy", "indigo", "indigo2", "indigo2-ip28"].contains(&id);
             let arcs = old || ["o2", "o2plus"].contains(&id);
             let want = if arcs {
@@ -927,9 +945,9 @@ mod tests {
             assert_eq!(v.installer_for(id, ""), want, "{id}");
             let sn1 = ["origin3", "onyx3"].iter().any(|name| id.starts_with(name));
             let bricks = sn1 && !["origin300", "origin350", "onyx350"].contains(&id);
-            assert_eq!(v.usb_input_only(id), bricks, "{id}");
+            assert_eq!(v.usb_input_only(id), bricks || windows, "{id}");
             let memory = match id {
-                "origin200" => Some(256),
+                "origin200" | "visws320" | "visws540" => Some(256),
                 "origin3200" | "origin3400" | "origin3800" | "onyx3000" | "onyx3400" => Some(512),
                 "origin3900" => Some(1024),
                 _ => None,
@@ -1225,7 +1243,7 @@ mod tests {
 
     #[test]
     fn a_product_with_a_display_on_its_main_board_needs_no_graphics() {
-        for product in ["o2", "o2plus", "magnum"] {
+        for product in ["o2", "o2plus", "magnum", "visws320", "visws540"] {
             assert!(get().onboard_display(product), "{product}");
         }
         for product in ["origin200", "octane2", ""] {
@@ -1243,6 +1261,8 @@ mod tests {
             "altix3000",
             "prism",
             "magnum",
+            "visws320",
+            "visws540",
             "origin200",
             "octane2",
             "o2",

@@ -37,13 +37,16 @@ final class SettingsModel: ObservableObject {
     /// A folder picked to share, waiting for the name the guest will call it.
     struct ShareDraft: Identifiable { let dir: URL; var name: String; var id: String { dir.path } }
     @Published var draft: ShareDraft?
-    let networkChoices = origamiHostNetworkModes()
+    let networkChoices: [OrigamiNetworkChoice]
     private var operation: OrigamiOperation?
     private var ticker: Timer?
     /// The newest read of the rows; an older one that lands later is dropped.
     private var reading = 0
 
-    init(machine: MachineModel) { self.machine = machine }
+    init(machine: MachineModel) {
+        self.machine = machine
+        networkChoices = origamiNetworkModesFor(product: machine.record.productName)
+    }
 
     /// Whether edits are allowed: the machine file changes only while it is stopped.
     var locked: Bool { machine.isRunning }

@@ -560,8 +560,11 @@ pub struct OrigamiDiskOption {
 }
 
 #[uniffi::export]
-pub fn origami_new_machine_network_notice(platform: OrigamiPlatform) -> Option<String> {
-    f::new_machine_network_notice(platform.into()).map(str::to_owned)
+pub fn origami_new_machine_network_notice(
+    platform: OrigamiPlatform,
+    product: String,
+) -> Option<String> {
+    f::new_machine_network_notice(platform.into(), &product).map(str::to_owned)
 }
 
 /// The New machine disk choices in listing order; the first is the default.

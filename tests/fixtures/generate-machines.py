@@ -27,7 +27,7 @@ origin300.4.2 origin3200.8.2 origin3200.4.2 origin3200.8.2.r14000-600mhz-8mb
 origin3400.16.4 origin350.4.1 origin350.4.1.r16000-1000mhz-16mb
 origin3900.16.4 origin3900.192.48 origin3900.512.128 tezro.4.1 tezro.2.1 tezro.1.1
 tezro.4.1.r16000-800mhz-8mb-rev22 tezro.4.1.r16000-1000mhz-16mb
-tezro-rack.4.1 magnum.1.1
+tezro-rack.4.1 magnum.1.1 visws320.1.1 visws320.2.1 visws540.1.1
 """.split()
 
 C_BRICKS = [{"type": "c-brick", "at": at, "nodes": [4]} for at in ("001c04", "001c07")]

@@ -452,7 +452,7 @@ internal fun MediaSetup(
                             }
                         }
                         if (selected != null) {
-                            origamiNewMachineNetworkNotice(OrigamiPlatform.ANDROID)?.let {
+                            origamiNewMachineNetworkNotice(OrigamiPlatform.ANDROID, selected.product)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

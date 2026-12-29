@@ -48,11 +48,8 @@ pub fn machines(runtime: &Runtime) -> Result<Description> {
         if let Some(release) = describe::load_android_archive(data, runtime.release_digest())? {
             release.check_executable(&qemu)?;
             release.check_helpers(runtime)?;
-            let ia64 = runtime.qemu_for_arch("ia64");
-            let verified =
-                ia64 != qemu && ia64.is_file() && release.check_executable(&ia64).is_ok();
             return describe::load(&qemu, |program| {
-                program == qemu || (verified && program == ia64)
+                program == qemu || (program.is_file() && release.check_executable(program).is_ok())
             });
         }
     }
@@ -87,6 +84,8 @@ pub fn validate(machines: &Description, dir: &Path, file: &MachineFile) -> Resul
 pub(crate) fn test_machines() -> Description {
     let mut machines = test_reply(include_str!("../../../tests/fixtures/describe-mips64.json"));
     let other = include_str!("../../../tests/fixtures/describe-mips64el.json");
+    machines.merge(test_reply(other));
+    let other = include_str!("../../../tests/fixtures/describe-i386.json");
     machines.merge(test_reply(other));
     machines
 }

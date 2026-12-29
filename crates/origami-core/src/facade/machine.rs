@@ -685,6 +685,12 @@ impl Machine {
         file: &origami_machine::MachineFile,
         mode: &str,
     ) -> CoreResult<Option<String>> {
+        let profile = &self.inner.shared.profile;
+        let refused = crate::NetworkMode::parse(mode)
+            .and_then(|mode| super::network::mode_problem(profile, &file.machine.product, mode));
+        if refused.is_some() {
+            return Ok(refused.map(Into::into));
+        }
         let engine = self.inner.engine();
         if !self.inner.shared.android_memory.enforces(&engine.info().id) {
             return Ok(None);

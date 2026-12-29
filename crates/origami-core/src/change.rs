@@ -110,8 +110,10 @@ pub(crate) fn cpu_counts(machines: &Description, offer: &Build) -> Vec<u32> {
     let mut options = options.into_iter().flatten();
     let option = options.find(|option| option.id == offer.processor.id);
     let mut counts = option.map_or_else(Vec::new, |option| option.cpus_per_node.clone());
+    // Windows has only been tried with one on a Visual Workstation.
+    let one = vocabulary::get().runs_windows(&offer.product);
     // A board without processors is a choice for a module, not for them all.
-    counts.retain(|count| *count > 0);
+    counts.retain(|count| *count > 0 && (!one || *count == 1));
     counts.sort_unstable();
     counts
 }
@@ -763,6 +765,11 @@ impl Staged<'_> {
     fn set_network(&mut self, change: &NetworkChange) -> Result<()> {
         use NetworkMode::{Private, Tap, User, Vmnet};
         let mode = change.mode;
+        let profile = crate::facade::HostProfile::host();
+        let product = &self.file.machine.product;
+        if let Some(problem) = crate::facade::network::mode_problem(&profile, product, mode) {
+            return Err(problem.into());
+        }
         let old_subnet = addressing::Addresses::of(&self.file)?;
         let old_mode = std::mem::take(&mut self.file.network.mode);
         self.file.network = Network {
@@ -951,15 +958,19 @@ impl Staged<'_> {
         if self.file.drive.iter().any(|d| d.name == "system") {
             return Err("system disk already attached".into());
         }
+        let target = origami_machine::vocabulary::get().system_target(&offer.product);
         if self
             .file
             .drive
             .iter()
-            .any(|drive| drive.bus == 0 && drive.target == 1)
+            .any(|drive| drive.bus == 0 && drive.target == target)
         {
-            return Err("system disk target 1 is occupied".into());
+            return Err(format!("system disk target {target} is occupied").into());
         }
-        if !offer.scsi_bus(0).is_some_and(|s| s.targets.contains(&1)) {
+        if !offer
+            .scsi_bus(0)
+            .is_some_and(|s| s.targets.contains(&target))
+        {
             return Err("this machine has no system disk target".into());
         }
         let path = self
@@ -970,7 +981,7 @@ impl Staged<'_> {
             name: "system".into(),
             kind: "disk".into(),
             bus: 0,
-            target: 1,
+            target,
             image: format!("drives/{}", path.file_name().unwrap().to_string_lossy()),
             read_only: false,
             overlay: false,
@@ -1011,6 +1022,16 @@ impl Staged<'_> {
 mod tests {
     use super::*;
     use origami_machine::model::EngineChoice;
+
+    #[test]
+    fn a_visual_workstation_takes_one_processor() {
+        let reply = include_str!("../../../tests/fixtures/describe-i386.json");
+        let machines = Description::read("qemu", serde_json::from_str(reply).unwrap()).unwrap();
+        for preset in ["visws320", "visws540"] {
+            let offer = origami_machine::preset(&machines, preset).unwrap();
+            assert_eq!(cpu_counts(&machines, &offer), [1], "{preset}");
+        }
+    }
 
     /// The fixture machine list and the file of a new `preset` with its
     /// default pipes, run by `engine`.

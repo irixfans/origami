@@ -194,7 +194,9 @@ mod tests {
                 "altix4700",
                 "altix450",
                 "altix3300",
-                "prism"
+                "prism",
+                "visws320",
+                "visws540"
             ]
         );
         // A machine finds its configuration by what it stores.

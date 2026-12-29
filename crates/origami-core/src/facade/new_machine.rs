@@ -202,6 +202,7 @@ pub(super) fn machine_family(product: &str) -> &'static str {
         "o2" | "o2plus" | "octane" | "octane2" => "O2 and Octane",
         "fuel" | "tezro" | "tezro-rack" => "Fuel and Tezro",
         product if product.starts_with("altix") || product == "prism" => "Altix (Linux)",
+        "visws320" | "visws540" => "Visual Workstation (Windows)",
         product if product.starts_with("origin") => "Origin servers",
         product if product.starts_with("onyx") => "Onyx graphics systems",
         _ => "Other machines",

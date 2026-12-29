@@ -372,6 +372,10 @@ fn create_from_inner(
         },
     )?;
     drop(emu_ids);
+    // Without this a Visual Workstation's screen stays black.
+    if let Some((path, firmware)) = crate::start_up::prepare(&spec.dir, &offer)? {
+        origami_machine::nvram::write_store(&path, &firmware)?;
+    }
     // A machine that can have graphics but has none shows nothing on the
     // PROM's default console.
     let headless = pipe_count == 0 && offer.graphics.is_some();
