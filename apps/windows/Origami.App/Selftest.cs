@@ -1346,6 +1346,13 @@ public static class Selftest
         bool near = await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.PointerAt && Math.Abs(e.A - wantX) <= 2 && Math.Abs(e.B - wantY) <= 2); }, 2000);
         string last; lock (log) last = log.LastOrDefault(e => e.Kind == InputKind.PointerAt).ToString();
         Check("follow-mouse: the host pointer maps to the right head pixel (+-2)", near, $"want ({wantX},{wantY}) last {last}");
+        lock (log) log.Clear();
+        Win.MouseButton(true); Win.MouseButton(false);
+        await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.Button && !e.Down); }, 2000);
+        InputEvent[] pressed; lock (log) pressed = log.ToArray();
+        var press = Array.FindIndex(pressed, e => e.Kind == InputKind.Button);
+        Check("follow-mouse: a click says where it is right before the press",
+            press > 0 && pressed[press].Down && pressed[press - 1].Kind == InputKind.PointerAt, string.Join(" ", pressed));
 
         // --- capture ---
         w.Invoke("machine.pointer-mode");
