@@ -989,7 +989,7 @@
 "{name} already uses ID {id}. Choose another."
 
 == origami-core/src/facade/new_machine.rs
-"Altix (Linux)"
+"Altix and Prism (Linux)"
 "Choose a disk."
 "Choose a machine."
 "Choose the firmware file."
