@@ -588,7 +588,14 @@ impl InputExecutor {
         }
     }
 
-    fn maybe_wake(&self, source: &dyn ScreenSource, for_pointer: bool) -> Result<bool, String> {
+    /// `at` is where the pointer is about to go, when the step says.
+    fn maybe_wake(
+        &self,
+        source: &dyn ScreenSource,
+        head: u32,
+        for_pointer: bool,
+        at: Option<(i32, i32)>,
+    ) -> Result<bool, String> {
         let now = Instant::now();
         let should_wake = {
             let mut last = self.last_input.lock().unwrap_or_else(|e| e.into_inner());
@@ -599,7 +606,15 @@ impl InputExecutor {
         if !should_wake {
             return Ok(false);
         }
-        if for_pointer {
+        if for_pointer && source.takes_positions(head) {
+            // With no place to come back to, the press itself has to wake the guest.
+            let Some((x, y)) = at else { return Ok(false) };
+            let aside = if x > 0 { x - 1 } else { x + 1 };
+            source.send_input(&[InputEvent::PointerAt { head, x: aside, y }])?;
+            // QEMU joins positions that the guest has not read yet.
+            std::thread::sleep(self.steer.settle);
+            source.send_input(&[InputEvent::PointerAt { head, x, y }])?;
+        } else if for_pointer {
             source.send_input(&[
                 InputEvent::PointerMove { dx: 1, dy: 0 },
                 InputEvent::PointerMove { dx: -1, dy: 0 },
@@ -708,7 +723,7 @@ impl InputExecutor {
                         .map(|b| parse_button(b).ok_or_else(|| format!("unknown button '{b}'")))
                         .transpose()?
                         .unwrap_or(PointerButton::Left);
-                    if down && self.maybe_wake(source, true)? {
+                    if down && self.maybe_wake(source, head, true, None)? {
                         woken = true;
                         events_sent += 2;
                     }
@@ -728,15 +743,15 @@ impl InputExecutor {
                         Some(Instant::now());
                 }
                 "click" => {
-                    if self.maybe_wake(source, true)? {
+                    let coordinate = |name| step.get(name).and_then(|v| v.as_i64());
+                    let at = coordinate("x").zip(coordinate("y"));
+                    let at = at.map(|(x, y)| (x as i32, y as i32));
+                    if self.maybe_wake(source, head, true, at)? {
                         woken = true;
                         events_sent += 2;
                     }
-                    if let (Some(x), Some(y)) = (
-                        step.get("x").and_then(|v| v.as_i64()),
-                        step.get("y").and_then(|v| v.as_i64()),
-                    ) {
-                        let (n, c) = self.point(source, head, (x as i32, y as i32), true)?;
+                    if let Some(at) = at {
+                        let (n, c) = self.point(source, head, at, true)?;
                         events_sent += n;
                         cursor = c;
                     }
@@ -756,12 +771,12 @@ impl InputExecutor {
                     events_sent += 2;
                 }
                 "drag" => {
-                    if self.maybe_wake(source, true)? {
+                    let fx = req_i32(step, "from_x", idx)?;
+                    let fy = req_i32(step, "from_y", idx)?;
+                    if self.maybe_wake(source, head, true, Some((fx, fy)))? {
                         woken = true;
                         events_sent += 2;
                     }
-                    let fx = req_i32(step, "from_x", idx)?;
-                    let fy = req_i32(step, "from_y", idx)?;
                     let tx = req_i32(step, "to_x", idx)?;
                     let ty = req_i32(step, "to_y", idx)?;
                     let segs = step
@@ -824,7 +839,7 @@ impl InputExecutor {
                         .get("text")
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| format!("step {idx}: missing 'text'"))?;
-                    if self.maybe_wake(source, false)? {
+                    if self.maybe_wake(source, head, false, None)? {
                         woken = true;
                         events_sent += 2;
                     }
@@ -1403,6 +1418,30 @@ mod tests {
         let refused = exec.execute(&screen, 0, &[step]).unwrap_err();
         assert!(refused.contains("tablet"), "{refused}");
         assert_eq!(screen.0.events.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_tablet_is_woken_by_a_change_of_position() {
+        let at = |x, y| InputEvent::PointerAt { head: 0, x, y };
+        let first = |step| {
+            let screen = Tablet(MockScreen::new(vec![], None));
+            let mut exec = InputExecutor::default();
+            exec.steer.settle = Duration::ZERO;
+            exec.pacing.press_hold = Duration::ZERO;
+            let out = exec.execute(&screen, 0, &[step]).unwrap();
+            (out["woken"] == true, sent(&screen.0))
+        };
+        let (woken, events) = first(json!({"action": "click", "x": 30, "y": 40}));
+        assert!(woken);
+        assert_eq!(events[..3], [at(29, 40), at(30, 40), at(30, 40)]);
+        let drag = json!({"action": "drag", "from_x": 0, "from_y": 5, "to_x": 9, "to_y": 9});
+        assert_eq!(first(drag).1[..2], [at(1, 5), at(0, 5)]);
+        // A click where the pointer already is must not move it.
+        let (woken, events) = first(json!({"action": "click"}));
+        assert!(!woken);
+        assert!(events
+            .iter()
+            .all(|e| matches!(e, InputEvent::Button { .. })));
     }
 
     #[test]
