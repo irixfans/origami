@@ -8,10 +8,10 @@ Put the version you downloaded in place of `VERSION` in the examples.
 
 ## Install the archive
 
-On macOS, `brew install jamesbraid/origami/origami-cli` installs the command.
+On macOS, `brew install irixfans/origami/origami-cli` installs the command.
 
 Download the command-line archive for your host from the
-[release page](https://github.com/jamesbraid/origami/releases): the one named
+[release page](https://github.com/irixfans/origami/releases): the one named
 `origami-cli-<version>-<platform>`, with `<platform>` one of `linux-x86_64`,
 `linux-arm64`, `macos-universal` (Apple silicon and Intel), `windows-x86_64`
 or `windows-arm64`.
@@ -81,10 +81,13 @@ processor modules and settings. `origami presets --all` shows them all.
 | `tezro` | Tezro tower, 4 CPUs | VPro V12 |
 | `altix330` | Altix 330, 1 CPU | none |
 | `altix350` | Altix 350, 1 CPU | none |
+| `altix4700` | Altix 4700, 2 CPUs | none |
+| `altix450` | Altix 450, one blade, 2 CPUs | none |
+| `altix3300` | Altix 3300, 4 CPUs | none |
 | `prism` | Prism, 4 CPUs | FireGL |
 
 The Altix machines and Prism are Itanium computers that run
-[Linux](#altix-330-and-350-with-linux), not IRIX. The apps don't offer Prism yet,
+[Linux](#altix-with-linux), not IRIX. The apps don't offer Prism yet,
 and its screen doesn't work yet.
 
 ## Create a machine
@@ -483,9 +486,10 @@ to `install init`: `5.3` on either model, or `6.2` on the R4000. On the R3000A
 the disk formatter is `fx.IP12`, not `fx.ARCS`. We've installed both releases on
 the R4000, and haven't tried an install on the R3000A.
 
-## Altix 330 and 350 with Linux
+## Altix with Linux
 
-New Machine lists the Altix 330 and 350 with one processor. Choose the
+New Machine lists the Altix 330 and 350 with one processor, the Altix 450 and
+4700 with one blade of two processors, and the Altix 3300 with four. Choose the
 ready-made Linux disk, your own image, or No disk. On the command line:
 
 ```sh
@@ -498,7 +502,10 @@ origami run -m my-altix
 `create` downloads the firmware. The disk holds Debian 7.11 and uses the
 serial console, which `run` puts in your terminal. Sign in as `root`; there is
 no password. `--preset altix330` makes an Altix 330, which boots the same disk
-and has no network.
+and has no network. `--preset altix450` and `--preset altix4700` make the
+other two; `origami create --product altix450` also gives one blade.
+`--preset altix3300` makes an Altix 3300; its product name on the command
+line is `altix3000`.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
 console. They're harmless. They mean the computer is busy: the machine is
@@ -508,10 +515,12 @@ the prompt again.
 On Android an Altix can take about half an hour to reach its login. If
 console lines hide the prompt, press Return to show it again.
 
-Shut Linux down from its console before you stop the machine. On the Altix
-330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine. On a desktop you can choose
-**No disk** to start without a system disk.
+Shut Linux down from its console before you stop the machine: sign in as root,
+run `poweroff` and wait for “Power down”. An Altix can stay on after that
+message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
+the machine. After `reboot`, an Altix can stop partway through its start-up
+messages. If nothing new appears for ten minutes, stop the machine and start it
+again. On a desktop you can choose **No disk** to start without a system disk.
 
 ## Install IRIX
 
@@ -939,7 +948,7 @@ graphics head as the console instead, and the serial line stays quiet.
 On a machine of several modules, `l1` is that of the module QEMU says the PROM
 uses, which need not be the first one listed.
 
-An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
+An Altix 3300's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
 connects `l1` to a socket of yours: then you have to send it.
 

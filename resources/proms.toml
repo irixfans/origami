@@ -37,6 +37,13 @@ size = 365328
 sha256 = "024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9"
 
 [[proms]]
+kind = "snprom-shub2"
+version = "10.54"
+path = "prom/shub2snprom-10.54.bin"
+size = 12582912
+sha256 = "3ea833181fda8968a5297043f2260d2fc255983ecca1d418292ee008b5e2c793"
+
+[[proms]]
 kind = "snprom"
 version = "10.54"
 path = "prom/snprom-10.54.bin"

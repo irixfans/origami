@@ -5719,6 +5719,69 @@ mod tests {
     }
 
     #[test]
+    fn a_new_altix_450_asks_qemu_for_one_blade() {
+        // QEMU's own default 450, four blades, is listed first.
+        let size = |nodes: u32| serde_json::json!({"smp": 2 * nodes, "nodes": nodes});
+        let configuration = |nodes: usize| {
+            serde_json::json!({
+                "machine": "altix450", "processor": "madison-1600-3m",
+                "population": vec![2; nodes], "memory-per-node-mib": 2048,
+                "serial-lines": [{
+                    "name": "l1", "serial": 0, "chardev": "l1", "node": 0,
+                    "local-name": "l1", "kind": "console"
+                }],
+                "firmware": [{
+                    "name": "boot-prom", "kind": "snprom-shub2",
+                    "required": true, "size": 12_582_912
+                }],
+            })
+        };
+        let machines = crate::describe::read(&serde_json::json!({
+            "schema": {"major": 5, "minor": 1},
+            "machines": [{
+                "name": "altix450", "target": "ia64", "usb-input": false, "hostid-source": "address",
+                "sizes": [size(4), size(1)],
+                "processors": [{
+                    "id": "madison-1600-3m", "default": true, "cpu-type": "madison-1600-3m",
+                    "cpus-per-node": [2], "clock-hz": 1_600_000_000u64, "cache-mib": 3,
+                    "memory": {"accepted-mib": [2048], "default-mib": 2048},
+                }],
+            }],
+            "configurations": [configuration(4), configuration(1)],
+        }))
+        .unwrap();
+        let build = preset(&machines, "altix450").unwrap();
+        let args = arguments(
+            &machines,
+            Path::new("/machine"),
+            &machine(&build),
+            &build,
+            Display::None,
+        )
+        .unwrap();
+        let after = |flag: &str| &args[args.iter().position(|arg| arg == flag).unwrap() + 1];
+        assert!(
+            after("-M").starts_with("altix450,processor=madison-1600-3m,nodes=1,population=2"),
+            "{args:?}"
+        );
+        assert_eq!(after("-smp"), "2");
+        assert!(after("-bios").ends_with("boot-prom.raw"), "{args:?}");
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.contains("pflash") || arg.contains("-flash=")),
+            "{args:?}"
+        );
+
+        // Without a preset, `create --product altix450` takes the same one blade.
+        let request = origami_machine::describe::Request {
+            product: "altix450".into(),
+            ..Default::default()
+        };
+        assert_eq!(machines.find(&request).unwrap().cpus, 2);
+    }
+
+    #[test]
     fn identity_mac_is_a_machine_property() {
         let machines = test_machines();
         let offer = &preset(&machines, "origin2000-8").unwrap();

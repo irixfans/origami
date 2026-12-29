@@ -3,6 +3,11 @@
 ## Unreleased
 
 Features:
+- Altix 450 and 4700: two more Itanium machines that run Linux, in all four
+  apps. Each has one blade with two processors and no screen. Origami downloads
+  their firmware.
+- Altix 3300: New Machine offers it, with two nodes of two processors and
+  2 GB each. It runs Linux.
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.
@@ -24,13 +29,14 @@ Changed:
 - O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
   ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters
   use it.
-- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port.
-  Long pastes can lose characters at 38400 baud. The ready-made O2 disk uses
-  9600.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port,
+  and IRIX no longer loses most of a long paste. A few characters can still go
+  missing.
 
 Fixes:
 - Linux: when Origami can't draw a machine's screen, it now says so and offers
   the console and Power off, instead of staying on "Starting up the system…".
+- O2 and O2+ on QEMU: sound playback drops out less often.
 - O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
   the network port during a large copy.
 - Origin 3900: it no longer sometimes starts with only one of its node boards.
@@ -46,6 +52,8 @@ Fixes:
 - Android: the Hide keyboard button now hides the keyboard.
 - Android: an old red "Stopped" card goes away once a later run of the machine
   has ended.
+- Altix: when Linux stops halfway through its login prompt, Origami presses
+  Return for you, unless you have already typed something.
 
 ## 0.11.1 - 2026-12-29
 

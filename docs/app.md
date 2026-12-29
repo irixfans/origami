@@ -27,11 +27,11 @@ panel, Settings, the Install IRIX assistant and About.
 Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
 Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
 install with [Homebrew](https://brew.sh):
-`brew install --cask jamesbraid/origami/origami`.
+`brew install --cask irixfans/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
 `origami-<version>-windows-arm64-setup.exe` from the
-[release page](https://github.com/jamesbraid/origami/releases). It installs
+[release page](https://github.com/irixfans/origami/releases). It installs
 for you alone under `%LocalAppData%\Programs\Origami` without asking for
 administrator rights (the first page offers all users), adds Origami to the
 Start menu and the `origami` command to PATH (untick the box to skip that),
@@ -236,15 +236,19 @@ now", choose Power off.
 
 ### Altix
 
-The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
-with one processor and downloads their firmware.
-Choose **Ready-made Linux
+The Altix 330, 350, 450, 4700 and 3300 are Itanium computers that run Linux.
+The app offers the 330 and 350 with one processor, the 450 and 4700 with one
+blade of two, the 3300 with two nodes of two processors and 2 GB each, and
+downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-The 330 has no network, and the 350 has none on Android. Both have Power off
-only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
-sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down". Choose **No disk** to start without a system disk. On Linux,
+The 330 has no network, and on Android none of them has. All have
+Power off only. Shut Linux down first: type `poweroff` at the console, wait for
+"Power down", then press Power off. An Altix can stay on after that message,
+and may print "BUG: soft lockup". Your disk is safe by then.
+After `reboot`, an Altix can stop partway through its start-up messages. If
+nothing new appears for ten minutes, press Power off, then Start.
+Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
 
@@ -609,14 +613,14 @@ or tablet with a 64-bit ARM processor. It is built on the same core as the deskt
 The `origami` command and the Install IRIX assistant are not part of it.
 
 To install it, download `origami-<version>-android-arm64.apk` from the
-[release page](https://github.com/jamesbraid/origami/releases) and open it in
+[release page](https://github.com/irixfans/origami/releases) and open it in
 Files. Android asks you to allow installing from that app the first time.
 Releases are signed with one key, so a newer APK installs over an older one and
 keeps your machines. Android may show a warning for an app that is not from a
 store.
 
 Or add Origami's F-Droid repository to F-Droid (Settings, Repositories):
-`https://jamesbraid.github.io/origami/fdroid/repo`, with the index fingerprint
+`https://irixfans.github.io/origami/fdroid/repo`, with the index fingerprint
 `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`. It carries the
 newest three full releases (not release candidates), the same APKs as the release
 page, so either source updates the other. The fingerprint is of the
@@ -738,7 +742,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- The Altix 330 has no network. Neither does the Altix 350 on Android.
+- The Altix 330 has no network. On Android, no Altix has.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console
@@ -783,7 +787,7 @@ Choose **Pause**, and **Resume** when you want it back.
 
 ### Report a problem
 
-Open [an issue on GitHub](https://github.com/jamesbraid/origami/issues) with:
+Open [an issue on GitHub](https://github.com/irixfans/origami/issues) with:
 
 1. What you did, what you saw and what you expected.
 2. The report: **Diagnostics**, with the machine selected, then **Copy report**.

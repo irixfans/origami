@@ -577,6 +577,11 @@ pub fn origami_disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<O
 }
 
 #[uniffi::export]
+pub fn origami_is_managed_altix(product: String) -> bool {
+    f::is_managed_altix(&product)
+}
+
+#[uniffi::export]
 pub fn origami_disk_options_for_machine(
     ready_available: bool,
     product: String,

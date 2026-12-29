@@ -131,6 +131,7 @@ import uniffi.origami_ffi.origamiCommandEnabled
 import uniffi.origami_ffi.OrigamiIdentityPreview
 import uniffi.origami_ffi.OrigamiIdentityRequest
 import uniffi.origami_ffi.origamiMachineIdCaption
+import uniffi.origami_ffi.origamiIsManagedAltix
 import uniffi.origami_ffi.OrigamiChange
 import uniffi.origami_ffi.OrigamiMachineSettings
 import uniffi.origami_ffi.OrigamiMachineSummary
@@ -2709,7 +2710,7 @@ class MainActivity : ComponentActivity() {
                     serialKey?.let { ShowStopFailure(it) }
                     selectedMachineView?.takeIf {
                         it.key == serialKey && it.state == OrigamiMachineState.RUNNING &&
-                            (it.product == "altix330" || it.product == "altix350")
+                            origamiIsManagedAltix(it.product)
                     }?.note?.takeIf { it.isNotEmpty() }?.let { note ->
                         Text(note, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }

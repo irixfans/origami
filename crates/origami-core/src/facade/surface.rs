@@ -386,7 +386,7 @@ impl MachineInner {
         let (altix, has_screen) = {
             let model = self.model.lock().unwrap();
             (
-                matches!(model.product.as_str(), "altix330" | "altix350"),
+                super::core::is_managed_altix(&model.product),
                 model.has_display() || !heads.is_empty(),
             )
         };

@@ -10,6 +10,7 @@
 use crate::broker::{Broker, Config};
 use crate::host::{state_text, Host};
 use crate::link::{Link, LinkSink};
+use crate::login_stall::LoginStall;
 use origami_engine::{RunState, Session, Stop, Wake};
 use origami_machine::control as record;
 use origami_machine::{Build, Description, MachineFile, Result};
@@ -18,7 +19,7 @@ use origami_qemu::runtime::{self, Display, LaunchOptions, Runtime};
 use origami_qemu::QemuEngine;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often the runner asks QEMU for its run state.
 const POLL: Duration = Duration::from_secs(1);
@@ -288,6 +289,7 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
             false,
             Some(&paths.control),
             true,
+            Some(&a.build.product),
             start,
         );
         if is_ephemeral {
@@ -304,6 +306,7 @@ pub fn serve(a: ServeArgs) -> Result<Exit> {
         a.foreground,
         None,
         true,
+        Some(&a.build.product),
         start,
     );
     if is_ephemeral {
@@ -370,6 +373,7 @@ pub fn host_session(
         foreground,
         None,
         watch_interrupt,
+        None,
         start,
     );
     if ephemeral {
@@ -388,7 +392,9 @@ pub fn host(
     start: impl FnOnce(Wake) -> Result<Hosted>,
 ) -> Result<Exit> {
     apply_host_tuning();
-    host_impl(dir, dir, false, started_by, foreground, None, false, start)
+    host_impl(
+        dir, dir, false, started_by, foreground, None, false, None, start,
+    )
 }
 
 #[cfg(unix)]
@@ -406,6 +412,7 @@ pub fn host_private(
         false,
         Some(control_socket),
         false,
+        None,
         start,
     )
 }
@@ -431,6 +438,7 @@ fn host_impl(
     foreground: bool,
     control_socket: Option<&Path>,
     watch_interrupt: bool,
+    product: Option<&str>,
     start: impl FnOnce(Wake) -> Result<Hosted>,
 ) -> Result<Exit> {
     let mut link_and_broker: Option<(Arc<Link>, Arc<Broker<LinkSink>>)> = None;
@@ -654,6 +662,7 @@ fn host_impl(
         .then(|| crate::tty::attach(&broker, &link))
         .transpose()?;
 
+    let mut login_stall = product.and_then(|product| LoginStall::new(product, link.clone()));
     let mut shown = state_text(&session.status().state);
     let mut stopping = false;
     let ended = loop {
@@ -698,6 +707,9 @@ fn host_impl(
         if now != shown {
             shown = now;
             host.state_changed(now);
+        }
+        if let Some(stall) = &mut login_stall {
+            stall.poll(Instant::now());
         }
         let mut flag = woken.0.lock().unwrap_or_else(|e| e.into_inner());
         if !*flag {

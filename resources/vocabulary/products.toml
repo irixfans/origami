@@ -172,10 +172,23 @@ name = "Altix 350"
 irix = false
 
 [[product]]
-id = "altix3000"
-name = "Altix 3000"
-unlisted = true
+id = "altix4700"
+name = "Altix 4700"
 irix = false
+
+[[product]]
+id = "altix450"
+name = "Altix 450"
+irix = false
+# QEMU's own default has four blades.
+default-nodes = 1
+
+[[product]]
+id = "altix3000"
+name = "Altix 3300"
+irix = false
+# The id is QEMU's; the ready-made disk list uses the SGI name.
+family = "altix3300"
 
 [[product]]
 id = "prism"

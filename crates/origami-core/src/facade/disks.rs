@@ -163,7 +163,7 @@ pub fn disk_options_for_machine(
     runs_irix: bool,
     platform: super::Platform,
 ) -> Vec<DiskOption> {
-    let altix = matches!(product, "altix330" | "altix350");
+    let altix = super::core::is_managed_altix(product);
     let mut options = disk_options_for(ready_available, runs_irix && !altix);
     if altix {
         options.retain(|option| option.choice != DiskChoice::Empty);
@@ -800,7 +800,7 @@ mod tests {
             crate::facade::Platform::Linux,
             crate::facade::Platform::Android,
         ] {
-            for product in ["altix330", "altix350"] {
+            for product in ["altix330", "altix350", "altix4700", "altix450", "altix3000"] {
                 let options = disk_options_for_machine(true, product, false, platform);
                 assert_eq!(
                     options

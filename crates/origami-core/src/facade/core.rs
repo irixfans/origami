@@ -226,16 +226,34 @@ fn firmware_source(
     }
 }
 
+/// The Altix models New Machine manages: the CPUs of the one size it offers, and the firmware.
+pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
+    match product {
+        "altix330" | "altix350" => Some((1, "snprom")),
+        "altix4700" | "altix450" => Some((2, "snprom-shub2")),
+        "altix3000" => Some((4, "snprom")),
+        _ => None,
+    }
+}
+
+/// Whether `product` is an Altix New Machine manages.
+pub fn is_managed_altix(product: &str) -> bool {
+    altix_model(product).is_some()
+}
+
 fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: FirmwareSource) -> bool {
     engine == "qemu"
         && build.target == "ia64"
-        && matches!(build.product.as_str(), "altix330" | "altix350")
+        && altix_model(&build.product).is_some()
+        // The 450 also comes with more blades; New Machine builds one.
+        && (build.product != "altix450" || build.nodes == 1)
         && (build.product != "altix350" || android_machines::altix350_gui_configuration(build))
         && firmware == FirmwareSource::Downloaded
-        && build
-            .firmware
-            .iter()
-            .any(|image| image.name == "boot-prom" && image.kind == "snprom" && image.required)
+        && build.firmware.iter().any(|image| {
+            image.name == "boot-prom"
+                && altix_model(&build.product).is_some_and(|(_, kind)| image.kind == kind)
+                && image.required
+        })
 }
 
 pub(super) fn catalogue_firmware(
@@ -247,7 +265,7 @@ pub(super) fn catalogue_firmware(
     let processor = vocabulary.processor_id(&build.processor.id, &build.product);
     if (build.target != "ia64" && vocabulary.unlisted(&build.product))
         || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
-        || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
+        || altix_model(&build.product).is_some_and(|(cpus, _)| build.cpus != cpus)
     {
         return None;
     }
@@ -986,7 +1004,7 @@ impl Core {
                     if !managed_altix(&id, &offering, firmware) {
                         return Err(CoreError::new(
                             ErrorKind::Unsupported,
-                            "Creating this Itanium machine needs a supported Altix 330 or 350 runtime and managed firmware.",
+                            "Creating this Itanium machine needs a supported Altix runtime and managed firmware.",
                         ));
                     }
                     if request.boot_prom.is_some() || request.io_prom.is_some() {
@@ -2200,7 +2218,7 @@ mod altix_tests {
             disk.machines = vec![model.to_ascii_uppercase()];
             assert!(fits(&disk));
 
-            build.product = "altix3000".into();
+            build.product = "altix3700bx2".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
             build.product = model.into();
             build.target = "mips64".into();
@@ -2427,6 +2445,212 @@ mod altix_tests {
                 );
             }
         }
+    }
+
+    /// A QEMU that also has the SHub 2 blade machines, the 450 in one and four blades.
+    fn blade_engine() -> Arc<FakeEngine> {
+        Arc::new(FakeEngine::second("qemu", |machines| {
+            let template = machines.builds[0].clone();
+            let blades = [("altix4700", 1), ("altix450", 4), ("altix450", 1)];
+            for (product, nodes) in blades {
+                let mut machine = machines.machines[0].clone();
+                machine.name = product.into();
+                machine.target = "ia64".into();
+                if machines.machine(product).is_none() {
+                    machines.machines.push(machine);
+                }
+                let mut build = template.clone();
+                build.cpus = 2 * nodes;
+                build.nodes = nodes;
+                build.id = format!("{product}.{}", vec!["2"; nodes as usize].join("-"))
+                    .parse()
+                    .unwrap();
+                build.product = product.into();
+                build.target = "ia64".into();
+                build.memory.accepted = vec![2048];
+                build.memory.default = 2048;
+                build.firmware = vec![origami_machine::describe::Firmware {
+                    name: "boot-prom".into(),
+                    kind: "snprom-shub2".into(),
+                    size: Some(12 * 1024 * 1024),
+                    required: true,
+                    property: None,
+                }];
+                machines.builds.push(build);
+            }
+        }))
+    }
+
+    fn offered(product: &str) -> Vec<super::super::OfferingSummary> {
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::new(temp.path().join("library"));
+        let core = Core::new(config, vec![blade_engine()], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == product);
+        offered
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_4700_in_one_size() {
+        let [offer] = &offered("altix4700")[..] else {
+            panic!("expected one Altix 4700");
+        };
+        assert_eq!(offer.product_label, "Altix 4700");
+        assert_eq!((offer.cpus, offer.nodes), (2, 1));
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix);
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_450_with_one_blade_only() {
+        let [offer] = &offered("altix450")[..] else {
+            panic!("expected one Altix 450");
+        };
+        assert_eq!(offer.product_label, "Altix 450");
+        assert_eq!((offer.cpus, offer.nodes), (2, 1));
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        let builds = blade_engine().describe().unwrap().builds.clone();
+        let four = builds.iter().find(|build| build.nodes == 4).unwrap();
+        assert!(!managed_altix("qemu", four, FirmwareSource::Downloaded));
+    }
+
+    #[test]
+    fn the_shub2_altix_machines_refuse_the_shub1_firmware() {
+        for build in &blade_engine().describe().unwrap().builds {
+            if build.product != "altix4700" && build.product != "altix450" {
+                continue;
+            }
+            let mut build = build.clone();
+            if build.nodes == 1 {
+                assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            }
+            build.firmware[0].kind = "snprom".into();
+            assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+        }
+    }
+
+    #[test]
+    fn a_listed_linux_disk_reaches_the_blade_altixes_and_short_memory_blocks_them() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        let disk = serde_json::json!({
+            "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
+            "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
+            "machines": ["altix4700", "altix450"],
+            "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
+        });
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({"format": 1, "disks": [disk]}).to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![blade_engine()], None).unwrap();
+        let media = core.new_machine_media(false).unwrap();
+        let listed = ["altix4700", "altix450"];
+        for product in listed {
+            let offer = media
+                .offerings
+                .iter()
+                .find(|entry| entry.offering.starts_with(&format!("{product}.")))
+                .unwrap();
+            assert_eq!(
+                offer.disks[0].login_hint.as_deref(),
+                Some("At the console, sign in as root. The disk came with no password.")
+            );
+        }
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 3 << 30,
+            available_bytes: 3 << 30,
+            low_memory: false,
+        });
+        for offer in core.catalogue().unwrap() {
+            if offer.product.starts_with("altix4") {
+                assert_eq!(
+                    offer.memory_choices[0].problem.as_deref(),
+                    Some("Needs more memory than this device has")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "altix3000".into();
+            machine.target = "ia64".into();
+            machines.machines.push(machine);
+            let mut build = machines.builds[0].clone();
+            (build.nodes, build.cpus) = (2, 4);
+            build.id = "altix3000.2-2".parse().unwrap();
+            build.product = "altix3000".into();
+            build.target = "ia64".into();
+            build.memory.accepted = vec![2048];
+            build.memory.default = 2048;
+            build.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            machines.builds.push(build);
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        // The disk list uses the SGI name, not the machine's id.
+        let disk = serde_json::json!({
+            "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
+            "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
+            "machines": ["altix3300"],
+            "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
+        });
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({"format": 1, "disks": [disk]}).to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![engine], None).unwrap();
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 3 << 30,
+            available_bytes: 3 << 30,
+            low_memory: false,
+        });
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "altix3000");
+        let [offer] = &offered[..] else {
+            panic!("expected one Altix 3300");
+        };
+        assert_eq!(offer.product_label, "Altix 3300");
+        assert_eq!(core.suggested_machine_name(&offer.product), "altix3300");
+        assert_eq!((offer.nodes, offer.cpus), (2, 4));
+        assert_eq!(offer.memory_accepted_mib, [2048]);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix && !offer.has_display);
+        assert_eq!(
+            offer.memory_choices[0].problem.as_deref(),
+            Some("Needs more memory than this device has")
+        );
+        let media = core.new_machine_media(false).unwrap();
+        let ready = media
+            .offerings
+            .iter()
+            .find(|entry| entry.offering == "altix3000.2-2")
+            .unwrap();
+        assert_eq!(
+            ready.disks[0].login_hint.as_deref(),
+            Some("At the console, sign in as root. The disk came with no password.")
+        );
     }
 
     #[test]

@@ -1136,7 +1136,7 @@ impl MachineUi {
         self.console_note.set_visible(
             state == State::Running
                 && page == "console"
-                && matches!(machine.product.as_str(), "altix330" | "altix350")
+                && origami_core::facade::is_managed_altix(&machine.product)
                 && !note.is_empty(),
         );
         match state {
