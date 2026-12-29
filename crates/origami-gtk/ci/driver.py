@@ -2121,6 +2121,18 @@ def no_drawing():
         shot("no-drawing-details")
         a.req("invoke view.console octane2")
         check("Show console opens the console", a.wait("console", lambda: state(a) == "Running" and not card(a), 10, 0.5), state(a))
+        a.req("surface screen octane2")
+        a.wait("the card again", lambda: card(a), 10, 0.5)
+        sent = lambda: a.machine("octane2")["inputs"]
+        before = sent()
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        key("a")
+        time.sleep(1)
+        check("nothing on the card reaches the machine", sent() == before, sent() - before)
+        key("Return")
+        check("and its first button has the keyboard", a.wait("console", lambda: a.machine("octane2")["surface"] == "console", 10, 0.5), [a.machine("octane2")[k] for k in ("surface", "keyboard")])
 
     def gave_up(a):
         began = time.time()

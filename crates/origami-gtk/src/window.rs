@@ -2089,6 +2089,10 @@ pub fn refresh(app: &Rc<App>) {
     for m in machines {
         if m.hero_state.get() != Some(m.hero_key()) {
             rebuild_hero(&m);
+            // The card takes over: let go of what the machine was holding.
+            if m.state.get() == State::NotDrawn {
+                input::release_all(app, &m);
+            }
         }
         // Showing the console lets go of the pointer.
         if m.captured.get() && m.console_alone() {
@@ -2271,7 +2275,10 @@ fn sync_windows_help(w: &Win, m: Option<&Rc<MachineUi>>) {
         view.as_ref()
             .is_some_and(|v| v.can_send_ctrl_alt_del && v.state == MachineState::Running),
     );
-    let help = view.and_then(|v| v.start_help);
+    // The help is about a picture that the card says isn't there.
+    let help = view
+        .and_then(|v| v.start_help)
+        .filter(|_| m.is_none_or(|m| m.state.get() != State::NotDrawn));
     if let Some(text) = &help {
         w.help.set_title(text);
     }
@@ -2437,6 +2444,13 @@ fn rebuild_veil(m: &Rc<MachineUi>, shown: ShownState, card: Option<&origami_core
         }));
         m.veil.set_visible(true);
         veil_card(m, &card);
+        // The screen it covers had the keyboard. The buttons can take it only once laid out.
+        if m.screen.is_focus() {
+            let veil = m.veil.clone();
+            glib::idle_add_local_once(move || {
+                veil.child_focus(gtk::DirectionType::TabForward);
+            });
+        }
         return;
     }
     let Some(card) = card.filter(|_| matches!(shown, ShownState::NoPicture | ShownState::Paused))
