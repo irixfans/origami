@@ -32,6 +32,7 @@ mod operation;
 mod osview;
 mod ready;
 mod rename;
+mod saved_sign_in;
 mod serve_events;
 mod settings;
 mod shown;
@@ -53,11 +54,11 @@ pub use commands::{
 };
 #[cfg(feature = "selftest")]
 pub use core::selftest_trashed;
-pub use core::{
-    default_offering, Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary,
-    MemoryChoice, OfferingSummary, Removed, SystemDisk,
-};
 pub(crate) use core::{name_problem, CreationStage, STAGE_MARKER};
+pub use core::{
+    Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary, MemoryChoice,
+    OfferingSummary, Removed, SystemDisk,
+};
 pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{

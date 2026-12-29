@@ -512,12 +512,17 @@ jobs:
             xtask-bin/xtask universal --arm64 $a --x86_64 $b --out dist
           done
           ls -l dist
-      - name: Every Mach-O holds both architectures
+      - name: Verify universal packages
         run: |
           set -eu
           mkdir check
           tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C check
           ditto -x -k dist/origami-*-macos-universal.zip check
+          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' check/Origami.app/Contents/Info.plist)
+          if [ "$minimum" != 15.0 ]; then
+            echo "expected Origami.app to require macOS 15.0, found $minimum" >&2
+            exit 1
+          fi
           count=0
           while IFS= read -r f; do
             if file "$f" | grep -q 'Mach-O'; then

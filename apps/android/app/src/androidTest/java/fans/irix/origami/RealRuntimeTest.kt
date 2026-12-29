@@ -14,6 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiCore
+import uniffi.origami_ffi.OrigamiFirmwareSource
+import uniffi.origami_ffi.OrigamiOperationState
 
 class RealRuntimeTest {
     @Test fun installedEnginesAndRunnerAreUsable() {
@@ -62,6 +64,26 @@ class RealRuntimeTest {
         }
     }
 
+    @Test fun anIndyIsCreatedWithoutADisk() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("realRuntime") == "true")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val (data, digest) = copyAndCheckQemuRuntime(context)
+        val root = File(context.filesDir, "indy-create-${System.nanoTime()}")
+        openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
+            data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            try {
+                core.setAndroidMemoryInfo(androidHostMemory(context))
+                val offering = core.catalogue().first { it.engine == "iris" && it.product == "indy" }
+                val create = core.createMachine(localMachineRequest("Indy", offering.id, "iris", null, null))
+                val created = create.wait(120_000uL)
+                assertEquals("create: $created", OrigamiOperationState.Succeeded, created)
+            } finally {
+                core.shutdown()
+                root.deleteRecursively()
+            }
+        }
+    }
+
     private fun copyAndCheckQemuRuntime(context: Context): Pair<File, String> {
         val data = File(context.filesDir, "qemu")
         val assets = context.assets
@@ -103,6 +125,11 @@ class RealRuntimeTest {
             sgi.map { it.engine to it.product }.toSet()
                 .containsAll(setOf("iris" to "indy", "qemu" to "octane2")),
         )
+        val indigos = sgi.filter { it.engine == "qemu" && it.product == "indigo" }
+        assertEquals(listOf("indigo.1"), indigos.map { it.id })
+        for (offering in indigos) {
+            assertEquals(offering.id, OrigamiFirmwareSource.DOWNLOADED, offering.firmware)
+        }
         for (offering in altix) {
             assertEquals("qemu", offering.engine)
             if (offering.product == "altix350") {

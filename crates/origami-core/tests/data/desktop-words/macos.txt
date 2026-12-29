@@ -158,9 +158,9 @@ machine.screenshot: (
     "Save a picture of the screen",
     MachineRunning,
     [
-        "⇧⌘3",
+        "⇧⌘S",
     ],
-    "Save a picture of the screen (⇧⌘3)",
+    "Save a picture of the screen (⇧⌘S)",
 )
 machine.rename: (
     "Rename…",
@@ -321,7 +321,7 @@ Machine: [
     },
     ShortcutItem {
         label: "Screenshot",
-        keys: "⇧⌘3",
+        keys: "⇧⌘S",
     },
     ShortcutItem {
         label: "Settings",
@@ -762,7 +762,7 @@ network modes: [
     NetworkChoice {
         mode: Vmnet,
         label: "Bridged",
-        detail: "Its own address on your network.",
+        detail: "Its own address on your network. Set a root password first. Without one, anyone on that network can sign in.",
     },
     NetworkChoice {
         mode: None,

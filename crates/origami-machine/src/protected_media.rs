@@ -80,6 +80,10 @@ impl BaseIdentity {
         })
     }
 
+    pub fn sha256(&self) -> &str {
+        &self.sha256
+    }
+
     /// Hash the base again, and accept a new stat for the same contents.
     pub fn reread(&self) -> Result<Self> {
         let current = Self::read(&self.path)?;
@@ -199,29 +203,9 @@ struct ManagedReceipt {
     stat: BaseStat,
 }
 
-/// Hashes bytes successfully written by the private import copy.
-pub struct ImportDigest(Sha256);
+pub use crate::ImportDigest;
 
 impl ImportDigest {
-    pub fn new() -> Self {
-        Self(Sha256::new())
-    }
-
-    pub fn update(&mut self, bytes: &[u8]) {
-        self.0.update(bytes);
-    }
-
-    pub fn matches_sha256(&self, expected: &str) -> bool {
-        let actual: String = self
-            .0
-            .clone()
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        actual == expected
-    }
-
     pub fn finish(self, machine: &Path, base: &Path, file: &std::fs::File) -> Result<()> {
         let (drives, receipt) = self.receipt(machine, base, file)?;
         let mut output = std::fs::OpenOptions::new()
@@ -295,12 +279,6 @@ fn publish_staged_receipt(
         .persist_noclobber(drives.join(RECEIPT))
         .map_err(|error| error.error)?;
     Ok(())
-}
-
-impl Default for ImportDigest {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl BaseIdentity {

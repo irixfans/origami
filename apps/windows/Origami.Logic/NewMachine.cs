@@ -1,7 +1,7 @@
 namespace Origami.Logic;
 
 /// <summary>One catalogue entry: a machine the core can create.</summary>
-public sealed record Offering(string Id, string Engine, string Product, string Topology, int Nodes, int Cpus, bool RunsIrix = true, string Label = "", bool NeedsProm = false, string Family = "", string SearchTerms = "");
+public sealed record Offering(string Id, string Engine, string Product, string Topology, int Nodes, int Cpus, bool RunsIrix = true, string Label = "", bool NeedsProm = false, string Family = "", string SearchTerms = "", string? ScreenNote = null);
 
 public sealed record ReadyRefresh<T>(IReadOnlyList<T> Entries, bool Fetched);
 

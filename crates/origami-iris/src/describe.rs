@@ -307,7 +307,7 @@ const PRODUCTS: &[Names] = &[
     Names {
         product: "tezro",
         module: Some(("tezro", "1")),
-        graphics: slot("widget-12", None),
+        graphics: slot("widget-12", V12),
         lines: &[
             ("ioc4_serial_0", "second-port"),
             ("ioc4_serial_1", "second-port"),
@@ -1447,6 +1447,14 @@ mod tests {
         let processor = |id: &str| build(id).unwrap().processor.id;
         assert_eq!(processor("o2.1"), "r10000-195mhz-1mb");
         assert_eq!(processor("o2.1.r5000-180mhz-0mb"), "r5000-180mhz-0mb");
+    }
+
+    #[test]
+    fn a_new_tezro_is_said_to_have_the_display_it_gets() {
+        let build = build("tezro.4").unwrap();
+        assert_eq!(build.engine[ENGINE]["display"], true);
+        let pipes = origami_machine::graphics::select(&build, &Default::default()).unwrap();
+        assert_eq!(pipes[0].product, "v12");
     }
 
     #[test]

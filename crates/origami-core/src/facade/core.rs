@@ -159,6 +159,8 @@ pub struct OfferingSummary {
     pub has_display: bool,
     /// Whether the machine runs IRIX, so Install IRIX applies.
     pub runs_irix: bool,
+    /// What New Machine says under a machine with no screen.
+    pub screen_note: Option<String>,
     pub nodes: u32,
     pub cpus: u32,
     pub memory_default_mib: u32,
@@ -241,23 +243,16 @@ pub(super) fn catalogue_firmware(
     engine: &str,
     build: &origami_machine::Build,
 ) -> Option<FirmwareSource> {
-    if (build.target != "ia64" && vocabulary::get().unlisted(&build.product))
+    let vocabulary = vocabulary::get();
+    let processor = vocabulary.processor_id(&build.processor.id, &build.product);
+    if (build.target != "ia64" && vocabulary.unlisted(&build.product))
+        || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
         || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
     {
         return None;
     }
     let firmware = firmware_source(profile, engine, build);
     (build.target != "ia64" || managed_altix(engine, build, firmware)).then_some(firmware)
-}
-
-/// The index, among `(id, product)` pairs, of the model New Machine selects:
-/// the Octane2 by its description id, else any Octane2, else the first.
-pub fn default_offering<'a>(offers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
-    let offers: Vec<_> = offers.into_iter().collect();
-    let at = |f: &dyn Fn(&(&str, &str)) -> bool| offers.iter().position(f);
-    at(&|o| o.0 == "octane2.1")
-        .or_else(|| at(&|o| o.1 == "octane2"))
-        .or(if offers.is_empty() { None } else { Some(0) })
 }
 
 /// One entry of the machine library.
@@ -583,10 +578,8 @@ impl Core {
                     }
                 };
                 let name = vocabulary::get();
-                let board = name
-                    .product(&o.product)
-                    .and_then(|p| p.board.as_deref())
-                    .unwrap_or("");
+                let processor = name.processor_id(&o.processor.id, &o.product);
+                let board = name.system_board(&o.product, processor).unwrap_or("");
                 let graphics = o
                     .graphics
                     .iter()
@@ -627,6 +620,7 @@ impl Core {
                 } else {
                     preferred
                 };
+                let runs_irix = vocabulary::get().runs_irix(&o.product);
                 out.push(OfferingSummary {
                     id: o.id.to_string(),
                     label: origami_machine::listing::build_label(o),
@@ -639,7 +633,8 @@ impl Core {
                         o.product, o.processor, board, o.target, graphics, o.id
                     ),
                     has_display,
-                    runs_irix: vocabulary::get().runs_irix(&o.product),
+                    runs_irix,
+                    screen_note: super::new_machine::screen_note(has_display, runs_irix),
                     nodes: o.nodes,
                     cpus: o.cpus,
                     memory_default_mib,
@@ -1032,8 +1027,8 @@ impl Core {
                     _ => None,
                 };
                 #[cfg(unix)]
-                let desktop_ready_chd = ready_disk.as_ref().filter(|(path, _, _)| {
-                    !atomic && engine.info().id == "qemu" && origami_machine::is_chd(path)
+                let desktop_ready_chd = ready_disk.as_ref().filter(|disk| {
+                    !atomic && engine.info().id == "qemu" && origami_machine::is_chd(&disk.path)
                 });
                 #[cfg(unix)]
                 let private_ready =
@@ -1041,8 +1036,8 @@ impl Core {
                 #[cfg(not(unix))]
                 let private_ready = false;
                 let system_disk = match &ready_disk {
-                    Some((file, _, _)) => Some(SystemDisk::Image {
-                        file: file.clone(),
+                    Some(disk) => Some(SystemDisk::Image {
+                        file: disk.path.clone(),
                         copy: true,
                         overlay: true,
                     }),
@@ -1136,23 +1131,29 @@ impl Core {
                             copy: true,
                             overlay,
                         }) => {
+                            let copy = || {
+                                if let Some(disk) = &ready_disk {
+                                    super::disks::copy_ready_disk(
+                                        file,
+                                        &dir,
+                                        control,
+                                        &disk.sha256,
+                                        #[cfg(unix)]
+                                        private_ready,
+                                    )
+                                } else {
+                                    super::disks::copy_into(file, &dir, control)
+                                }
+                            };
                             #[cfg(unix)]
                             let copied = if atomic {
-                                let checksum = ready_disk.as_ref().map(|(_, _, sha)| sha.as_str());
+                                let checksum = ready_disk.as_ref().map(|disk| disk.sha256.as_str());
                                 super::disks::copy_private_disk(file, &dir, control, checksum)?
-                            } else if let Some((_, _, sha)) = desktop_ready_chd {
-                                super::disks::copy_ready_chd(
-                                    file,
-                                    &dir,
-                                    control,
-                                    sha,
-                                    private_ready,
-                                )?
                             } else {
-                                super::disks::copy_into(file, &dir, control)?
+                                copy()?
                             };
                             #[cfg(not(unix))]
-                            let copied = super::disks::copy_into(file, &dir, control)?;
+                            let copied = copy()?;
                             if atomic {
                                 check_media(&copied)?;
                                 if control.is_cancelled() {
@@ -1162,12 +1163,17 @@ impl Core {
                                     ));
                                 }
                             }
-                            crate::apply_change(
-                                engine.as_ref(),
-                                &dir,
-                                &crate::Change::AttachDrive(system_disk_request(&copied, *overlay)),
-                            )
-                            .map_err(CoreError::machine)?;
+                            let request = system_disk_request(&copied, *overlay);
+                            if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
+                                super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
+                            }
+                            crate::apply_change(engine.as_ref(), &dir, &crate::Change::AttachDrive(request))
+                                .map_err(CoreError::machine)?;
+                            // Only a ready-made disk is known to hold a system.
+                            if ready_disk.is_some() {
+                                crate::first_boot::start_from_disk(engine.as_ref(), &dir)
+                                    .map_err(CoreError::machine)?;
+                            }
                             Ok(())
                         }
                         _ => Ok(()),
@@ -1467,6 +1473,8 @@ impl Core {
             machine_model,
             engine,
             Shared {
+                #[cfg(unix)]
+                cache_dir: self.inner.config.cache_dir.clone(),
                 engines: self.inner.engines.clone(),
                 slot: self.inner.dispatcher.slot(Some(key)),
                 next_operation: self.inner.next_operation.clone(),
@@ -2411,8 +2419,10 @@ mod altix_tests {
                 assert_eq!(
                     disk.login_hint.as_deref(),
                     Some(
-                        format!("At the console, sign in as {user}. There is no password.")
-                            .as_str()
+                        format!(
+                            "At the console, sign in as {user}. The disk came with no password."
+                        )
+                        .as_str()
                     )
                 );
             }
@@ -2448,24 +2458,6 @@ mod altix_tests {
         assert!(error.to_string().contains("managed firmware"));
         assert!(!library.join("altix").exists());
         assert!(!cache.exists());
-    }
-}
-
-#[cfg(test)]
-mod default_offering_tests {
-    use super::default_offering;
-
-    // The shells pass the description's configuration ids and products, as the fixture spells them.
-    #[test]
-    fn prefers_the_octane2_by_its_catalogue_id_then_product_then_the_first() {
-        let fuel = ("fuel.1", "fuel");
-        let o2 = ("o2.1", "o2");
-        let octane2 = ("octane2.1", "octane2");
-        let other = ("octane2.2", "octane2");
-        assert_eq!(default_offering([fuel, o2, octane2]), Some(2));
-        assert_eq!(default_offering([fuel, other]), Some(1));
-        assert_eq!(default_offering([fuel]), Some(0));
-        assert_eq!(default_offering([]), None);
     }
 }
 

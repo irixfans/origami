@@ -2,6 +2,7 @@ package fans.irix.origami
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -66,6 +67,21 @@ class NewMachineChooserTest {
         compose.runOnIdle { assertEquals(indy, chosen) }
     }
 
+    @Test fun noMachineSelectedLeavesCreateDisabledEvenWithAName() {
+        var name by mutableStateOf("")
+        compose.setContent {
+            MediaSetup(listOf(indy), null, name, null, null, false, null,
+                onSelect = {}, onName = { name = it }, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {},
+                chooser = AndroidChooser(false, "", {}, {}, {}, {}, offline = false, firmwareOffline = true))
+        }
+        compose.onNodeWithTag("setup-create").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals("", name)
+            name = "My machine"
+        }
+        compose.onNodeWithTag("setup-create").assertIsNotEnabled()
+    }
+
     @Test fun catalogueButtonUsesTheSelectedLabelAndOpensUnfilteredSearch() {
         var query: String? = null
         var selected by mutableStateOf<OrigamiOffering?>(null)
@@ -73,8 +89,14 @@ class NewMachineChooserTest {
             SetupCatalogueButton(AndroidChooser(false, "", {}, { query = it }, {}, {},
                 offline = false, firmwareOffline = true), selected)
         }
-        compose.onNodeWithText(origamiUiString(OrigamiUiString.ALL_MACHINES)).assertIsDisplayed()
-        compose.runOnIdle { selected = indy }
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.CHOOSE_A_MACHINE), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.SEARCH_MACHINE_CATALOGUE), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("all-machines").performClick()
+        compose.runOnIdle {
+            assertEquals("", query)
+            query = null
+            selected = indy
+        }
         compose.onNodeWithText(indy.label).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("", query) }
     }

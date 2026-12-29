@@ -318,7 +318,6 @@ class MainActivity : ComponentActivity() {
     private var readyCatalogueGeneration = 0L
     private var setupBrowse by mutableStateOf(false)
     private var setupSearch by mutableStateOf("")
-    private var setupFromBrowse = false
     private var setupNameEdited = false
     private var setupOnline by mutableStateOf(true)
     private var offlineFirmwareKeys = emptySet<String>()
@@ -453,6 +452,8 @@ class MainActivity : ComponentActivity() {
     private var sessionOwnedKeys by mutableStateOf<Set<String>>(emptySet())
     private var commands: List<OrigamiCommand> by mutableStateOf(emptyList())
     private var selectedMachineView by mutableStateOf<OrigamiMachineView?>(null)
+    private data class ReadyLoginHint(val key: String, val revision: Int, val text: String?)
+    private var selectedReadyLoginHint by mutableStateOf<ReadyLoginHint?>(null)
     private var libraryLoading by mutableStateOf(true)
     private var libraryError by mutableStateOf<OrigamiErrorInfo?>(null)
     private var libraryFailureMessage by mutableStateOf<String?>(null)
@@ -618,6 +619,7 @@ class MainActivity : ComponentActivity() {
             restoreReadyDisk = readyDisks.selectedName ?: restoreReadyDisk
             readyDisks.clear()
             session = null
+            selectedReadyLoginHint = null
             diagnosticsPage?.let { diagnosticsPage = DiagnosticsPage(it.key, null) }
             diagnostics = null
             diagnosticsFailure = origamiAndroidError(OrigamiAndroidError.COULD_NOT_OPEN_THE_MACHINE_SERVICE)
@@ -645,6 +647,8 @@ class MainActivity : ComponentActivity() {
         }
         val selectedKey = navigation.selectedKey
         val selectedScreenGeneration = screenGeneration
+        val cachedLoginHint = selectedReadyLoginHint
+        val libraryRevision = local.libraryRevision()
         local.withCore(
             onFailure = { failure ->
                 finishLibraryRefresh {
@@ -669,7 +673,13 @@ class MainActivity : ComponentActivity() {
                         val tab = if (view.state == OrigamiMachineState.RUNNING || view.state == OrigamiMachineState.PAUSED) {
                             machine.stage(OrigamiPlatform.ANDROID)
                         } else null
-                        view to tab
+                        val loginHint = if (view.state == OrigamiMachineState.NOT_RUNNING ||
+                            view.state == OrigamiMachineState.EXITED) {
+                            cachedLoginHint?.takeIf { it.key == row.key && it.revision == libraryRevision }
+                                ?: ReadyLoginHint(row.key, libraryRevision,
+                                    runCatching { machine.readyLoginHint() }.getOrNull())
+                        } else null
+                        Triple(view, tab, loginHint)
                     }
                 }.getOrNull()
             }
@@ -691,6 +701,7 @@ class MainActivity : ComponentActivity() {
                     libraryFailureMessage = null
                     commands = availableCommands
                     if (navigation.selectedKey == selectedKey && screenGeneration == selectedScreenGeneration) {
+                        selectedReadyLoginHint = details?.third?.takeIf { it.revision == local.libraryRevision() }
                         selectedMachineView = selectedView?.let { view ->
                             if (view.state == OrigamiMachineState.NOT_RUNNING || view.state == OrigamiMachineState.EXITED) {
                                 view.copy(startError = effectiveStartError(local.startFailureFor(view.key), view.startError))
@@ -946,7 +957,7 @@ class MainActivity : ComponentActivity() {
         closeDetail()
         setup = true
         if (importing) return
-        setupBrowse = prefs().getBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, false)
+        setupBrowse = false
         setupMessage = null
         loadSetupOfferings()
     }
@@ -1018,7 +1029,6 @@ class MainActivity : ComponentActivity() {
 
     private fun chooseBrowseOffering(offering: OrigamiOffering) {
         setupBrowse = false
-        setupFromBrowse = true
         selectSetupOffering(offering)
     }
 
@@ -1066,12 +1076,13 @@ class MainActivity : ComponentActivity() {
         readyCatalogueLoading = true
         readyCatalogueError = null
         val online = setupHasInternet()
-        setupOnline = online
+        if (!online) setupOnline = false
         readyLookup = local.readyCatalogue(online) { result ->
             runOnUiThread {
                 if (!isDestroyed && setup && session === local && readyCatalogueGeneration == generation) {
                     readyCatalogueLoading = false
                     result.fold(onSuccess = { media ->
+                        setupOnline = media.fetched
                         readyCatalogue = media.offerings.associate { entry ->
                             (entry.engine + ":" + entry.offering) to entry.disks
                         }
@@ -1083,7 +1094,12 @@ class MainActivity : ComponentActivity() {
                         }
                         restoreReadyDisk = null
                     }, onFailure = { failure ->
-                        readyCatalogueError = failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
+                        readyCatalogueError = if (online) {
+                            android.util.Log.w("Origami", "Ready disk catalogue lookup failed", failure)
+                            origamiAndroidError(OrigamiAndroidError.ORIGAMI_COULDNT_LOAD_THE_LIST_OF_READY_MADE_DISKS)
+                        } else {
+                            failureText(failure, OrigamiAndroidError.COULD_NOT_PREPARE_THE_MACHINE)
+                        }
                         if (readyCatalogue == null || !online) {
                             readyDisks.clear()
                             if (useReadyDisk) setupDiskChoice = OrigamiDiskChoice.IMAGE
@@ -1252,7 +1268,6 @@ class MainActivity : ComponentActivity() {
                         when (val result = status.result) {
                             is MachineImportResult.Created -> {
                                 val wasVisible = setup || transferVisible
-                                if (setupFromBrowse) prefs().edit().putBoolean(PreferenceKeys.NEW_MACHINE_BROWSE, true).apply()
                                 clearSetupDraft()
                                 transferVisible = false
                                 if (wasVisible) navigation.select(result.key)
@@ -1389,7 +1404,6 @@ class MainActivity : ComponentActivity() {
         readyDisks.clear()
         setupBrowse = false
         setupSearch = ""
-        setupFromBrowse = false
         setupNameEdited = false
         setupDiskChoice = OrigamiDiskChoice.IMAGE
         diskChoiceTouched = false
@@ -1430,14 +1444,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { core ->
-            val (mode, choices) = core.openMachine(key).use {
-                it.settings().network.mode to it.networkChoices()
+            val (settings, choices) = core.openMachine(key).use {
+                it.settings() to it.networkChoices()
             }
             val outboundAvailable = choices.any { it.enabled && it.choice.mode == OrigamiNetworkMode.USER }
             val blocked = choices.filterNot { it.enabled }.associate { it.choice.mode to it.choice.detail }
             runOnUiThread {
                 if (!isDestroyed && local === session) {
-                    networkSettings.complete(request, mode, outboundAvailable, blocked)
+                    networkSettings.complete(request, settings.network.mode, outboundAvailable, blocked, settings.hasNetwork)
                     resumeLocalNetworkStart()
                     if (pendingNetworkStart == key && navigation.selectedKey == key &&
                         networkSettings.forMachine(key)?.pending == false) {
@@ -1463,7 +1477,7 @@ class MainActivity : ComponentActivity() {
                 machine.settings().network.mode
             }
             if (saved != mode) throw IOException(origamiAndroidError(OrigamiAndroidError.COULD_NOT_SAVE_NETWORK_SETTINGS))
-            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable, setting.blockedModes) }
+            runOnUiThread { if (!isDestroyed) networkSettings.complete(request, saved, outboundAvailable, setting.blockedModes, setting.hasNetwork) }
         }
     }
 
@@ -1684,6 +1698,7 @@ class MainActivity : ComponentActivity() {
 
     private fun changeMachineSelection(key: String, closeCurrent: Boolean = false) {
         if (navigation.selectedKey != key) {
+            selectedReadyLoginHint = null
             pendingNetworkStart = null
             pendingStart = null
             localNetworkStart = null
@@ -3253,7 +3268,8 @@ class MainActivity : ComponentActivity() {
                 val selected = machines.find { it.key == navigation.selectedKey }
                 val local = session
                 LaunchedEffect(selected?.key, local) {
-                    if (selected?.key != selectedMachineView?.key && selected != null) refresh()
+                    if (selected != null && (selected.key != selectedMachineView?.key ||
+                            selected.key != selectedReadyLoginHint?.key)) refresh()
                 }
                 DisposableEffect(selected?.key, selected?.state, local) {
                     if (local != null && selected != null &&
@@ -3331,6 +3347,7 @@ class MainActivity : ComponentActivity() {
                             libraryError = libraryError, libraryFailureMessage = libraryFailureMessage,
                             onLibraryRetry = ::retryLibrary,
                             interruption = interruption.forMachine(selected?.key, selected?.state),
+                            readyLoginHint = selectedReadyLoginHint?.takeIf { it.key == selected?.key }?.text,
                             network = networkSettings.forMachine(selected?.key), onNetwork = ::saveNetwork,
                             networkModes = origamiHostNetworkModes(),
                             onNetworkRetry = ::loadNetwork, navigation = navigation, onNew = ::openSetup,
@@ -3469,7 +3486,6 @@ class MainActivity : ComponentActivity() {
         diskUri = savedInstanceState?.getString("setup-disk")?.let(Uri::parse)
         setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
         setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
-        setupFromBrowse = savedInstanceState?.getBoolean("setup-from-browse") ?: false
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
         restoreOfferingKey = savedInstanceState?.getString("setup-offering")
         restoreReadyDisk = savedInstanceState?.getString("setup-ready-disk")
@@ -3759,7 +3775,6 @@ class MainActivity : ComponentActivity() {
         outState.putString("setup-disk", diskUri?.toString())
         outState.putBoolean("setup-browse", setupBrowse)
         outState.putString("setup-search", setupSearch)
-        outState.putBoolean("setup-from-browse", setupFromBrowse)
         outState.putBoolean("setup-name-edited", setupNameEdited)
         outState.putString("setup-offering", selectedOffering?.let { it.engine + ":" + it.id } ?: restoreOfferingKey)
         outState.putString("setup-ready-disk", readyDisks.selectedName ?: restoreReadyDisk)

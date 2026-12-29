@@ -8,6 +8,7 @@ struct NewMachineSheet: View {
     @State private var browsing = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @FocusState private var machineFocused: Bool
 
     init(app: AppModel) { self.init(model: NewMachineModel(app: app)) }
     init(model: NewMachineModel) { _model = StateObject(wrappedValue: model) }
@@ -22,9 +23,11 @@ struct NewMachineSheet: View {
                 Form {
                     Group {
                         machine
-                        disk
                         name
-                        advanced
+                        if model.hasSelection {
+                            disk
+                            advanced
+                        }
                     }
                     .disabled(model.creating)
                     if let p = model.progress { OperationProgress(progress: p) { model.cancelCopy() } }
@@ -61,7 +64,7 @@ struct NewMachineSheet: View {
     }
 
     @ViewBuilder private var machine: some View {
-        Section(Labels.NewMachine.choose) {
+        Section(ui(.machine)) {
             Button { browsing = true } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -75,8 +78,10 @@ struct NewMachineSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("f", modifiers: .command)
-            if model.offerings.indices.contains(model.selected), !model.offerings[model.selected].hasDisplay {
-                under("This machine has no graphics. You use it through the console.")
+            .focused($machineFocused)
+            .onAppear { machineFocused = true }
+            if model.hasSelection, let note = model.offerings[model.selected].screenNote {
+                under(note)
             }
             if model.needsProm {
                 LabeledContent(ui(.bootProm)) {

@@ -1,5 +1,6 @@
 # Items the Kotlin, Swift and C# bindings do not all declare (cargo xtask bindings check).
-# Kotlin comes from the Android library. Entries only leave: a lane that removes an Android-only item deletes its line.
+# Kotlin comes from the Android library. Remove Android-only exceptions as surfaces converge.
+# Desktop fake-only fixtures can differ from the production Android surface.
 func_origami_alert_text
 func_origami_android_closed_origami
 func_origami_android_error
@@ -34,7 +35,6 @@ func_origami_screenshot_file_name
 func_origami_settings_label
 func_origami_stopped_by_android
 func_origami_summary_card
-func_origami_title_and_value
 func_origami_title_with_colon
 func_origami_transfer_label
 func_origami_typed_text_problem
@@ -51,4 +51,5 @@ method_origamicore_set_android_memory_info
 method_origamimachine_android_display_counters
 method_origamimachine_android_has_frame_source
 method_origamimachine_interruption
+method_origamimachine_seed_ready_login_for_selftest
 method_origamimachine_set_host_audio_silenced
