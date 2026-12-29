@@ -280,9 +280,6 @@ impl ReadySpace {
     }
 }
 
-/// The cached file for `name`, downloading and checking it first when needed,
-/// with the catalogue checksum and a hold the caller keeps while copying. Both
-/// volumes must have room, and the disk must fit the offering before download.
 pub(crate) struct AcquiredDisk {
     pub path: PathBuf,
     _hold: ready::Lock,
@@ -290,6 +287,9 @@ pub(crate) struct AcquiredDisk {
     pub login: Option<ready::DiskLogin>,
 }
 
+/// The cached file for `name`, downloading and checking it first when needed,
+/// with the catalogue checksum and a hold the caller keeps while copying. Both
+/// volumes must have room, and the disk must fit the offering before download.
 pub(crate) fn acquire(
     name: &str,
     machine: (&str, &str),
