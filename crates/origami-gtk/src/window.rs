@@ -568,7 +568,7 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     w.help.connect_button_clicked(move |_| {
         if let Some(m) = weak.upgrade().and_then(|w| current(&app1, &w)) {
             m.machine.hide_start_help();
-            m.screen.grab_focus();
+            m.take_keyboard();
             refresh(&app1);
         }
     });
@@ -1525,7 +1525,7 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
         ("machine.send-ctrl-alt-del", Some(m)) => {
             // Refused only once the machine has stopped, which the window already shows.
             let _ = m.machine.send_ctrl_alt_del();
-            m.screen.grab_focus();
+            m.take_keyboard();
         }
         ("machine.cancel-start", Some(m)) => app::stop(app, &m, StopKind::Force),
         ("machine.force-quit", Some(m)) => {
