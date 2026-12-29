@@ -95,8 +95,7 @@ above already balance flat and tall machines.
 each still's name and colour. A colour is the median of the body pixels
 (opaque, 40th to 80th luminance percentile) of the machine's 512 pixel render.
 It is not re-measured when the archive changes, so a chassis tint does not move
-with the artwork. Machines the archive has no render for, such as the Onyx
-3400 with InfiniteReality, have no entry and show the generic icon.
+with the artwork. A machine with no entry shows a generic placeholder.
 
 The apps show every still as it is, with no badge for hinv's review status,
 which the archive's own manifest records. Several stills show a different
@@ -127,3 +126,9 @@ still), because hinv has no closer one.
 | `origin3900` | Origin 3900 | `#35373a` |
 | `onyx3000` | Onyx 3200 (V-brick, short rack) | `#55595b` |
 | `onyx4` | Onyx4 UltimateVision (G2 and G2N bricks) | `#a2a4a6` |
+| `origin3000-rack-39u` | Origin 3000 tall rack (39U) | `#2f3032` |
+| `altix330` | Altix 330 1U compute module | `#b4b5b6` |
+| `altix350` | Altix 350 2U compute module | `#a2a4a6` |
+| `o2plus` | O2+ (R12000A, RM7000) | `#4d4575` |
+| `origin3800` | Origin 3800 (compute rack) | `#303134` |
+| `tezro-rack` | Tezro (rackmount) | `#a2a4a6` |

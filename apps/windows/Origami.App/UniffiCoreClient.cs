@@ -172,7 +172,7 @@ public sealed class UniffiCoreClient : ICoreClient
 #endif
 
     public IReadOnlyList<Offering> Catalogue() => _core.Catalogue()
-        .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms)).ToList();
+        .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms, o.ScreenNote)).ToList();
 
     public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 
@@ -357,7 +357,6 @@ public sealed class UniffiCoreClient : ICoreClient
         return new BridgedSetup(b.Field, b.FieldNote, b.Example, b.ShareExample, b.ShareNote, b.Steps, b.Commands);
     }
 
-    public int DefaultOffering(IReadOnlyList<Offering> offerings) => (int)(OrigamiFfiMethods.OrigamiDefaultOffering(offerings.Select(o => new OrigamiOfferingKey(o.Id, o.Product)).ToArray()) ?? 0);
     public string SuggestShareName(string dir) => OrigamiFfiMethods.OrigamiSuggestShareName(dir);
 
     public string? CheckShareName(string name)

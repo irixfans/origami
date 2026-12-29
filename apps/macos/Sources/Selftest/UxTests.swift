@@ -209,12 +209,18 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
         check("design-pictures-written", wrote, ["out": out])
     }
 
-    // New machine: the fields are labelled, the first disk choice is the default and Advanced opens from its header.
+    // New Machine starts without a choice, then offers disk options after selection.
     do {
         let nm = NewMachineModel(app: app)
         nm.load(); _ = waitFor(30) { !nm.loading }
+        check("new-machine-opens-with-no-model-or-name", !nm.hasSelection && nm.name.isEmpty && !nm.canCreate
+              && nm.machinePickerTitle == Labels.NewMachine.choose && nm.options.isEmpty,
+              ["title": nm.machinePickerTitle, "name": nm.name, "options": nm.options.count])
+        let chosen = nm.offerings.firstIndex { $0.product == "octane2" } ?? 0
+        nm.choose(chosen)
         let first = nm.options.first?.choice
-        check("new-machine-starts-on-the-core's-first-disk-choice", first != nil && nm.disk == DiskChoice(first!), ["first": "\(String(describing: first))"])
+        check("new-machine-choice-fills-name-and-defaults-the-disk", !nm.name.isEmpty && first != nil && nm.disk == DiskChoice(first!),
+              ["name": nm.name, "first": "\(String(describing: first))"])
         // The sheet sizes to its content so no disk choice falls below the fold, and the one-engine picker is left out.
         let fit = NSHostingView(rootView: NewMachineSheet(model: nm).environmentObject(app))
         fit.layoutSubtreeIfNeeded()

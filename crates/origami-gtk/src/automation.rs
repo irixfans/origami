@@ -585,43 +585,6 @@ fn run(app: &Rc<App>, line: &str) -> Value {
                 None => json!({"error": "focus WIDGET"}),
             }
         }
-        #[cfg(feature = "selftest")]
-        "select-new-model" => {
-            let Some(id) = a1 else {
-                return json!({"error": "select-new-model CONFIGURATION"});
-            };
-            let row = |name| {
-                find(name)
-                    .into_iter()
-                    .find_map(|w| w.downcast::<adw::ComboRow>().ok())
-            };
-            let (Some(engine), Some(model)) = (row("new.engine"), row("new.model")) else {
-                return json!({"error": "no New Machine dialog"});
-            };
-            let engines = app.core.engines();
-            let Some(engine) = engines.get(engine.selected() as usize) else {
-                return json!({"error": "no New Machine engine selected"});
-            };
-            let offerings = match app.core.catalogue() {
-                Ok(offerings) => offerings,
-                Err(error) => return json!({"error": error.to_string()}),
-            };
-            let Some((at, offering)) = offerings
-                .iter()
-                .filter(|o| o.engine == engine.id)
-                .enumerate()
-                .find(|(_, o)| o.id == id)
-            else {
-                return json!({"error": format!("{} does not offer {id}", engine.id)});
-            };
-            let at = at as u32;
-            let labels = model.model().and_downcast::<gtk::StringList>();
-            if labels.and_then(|list| list.string(at)).as_deref() != Some(offering.label.as_str()) {
-                return json!({"error": format!("New Machine has no row for {id}")});
-            }
-            model.set_selected(at);
-            json!({"ok": model.selected() == at, "id": offering.id, "engine": engine.id})
-        }
         "activate" => {
             // Through the widget, so the dialog's own handler does the work.
             let Some(name) = a1 else {
@@ -912,6 +875,8 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             match found.first() {
                 Some(w) => {
                     json!({"found": true, "mapped": w.is_mapped(), "sensitive": w.is_sensitive(),
+                                  "title": w.downcast_ref::<adw::PreferencesRow>().map(|r| r.title().to_string()),
+                                  "text": w.downcast_ref::<adw::EntryRow>().map(|r| r.text().to_string()),
                                   "active": w.downcast_ref::<gtk::CheckButton>().map(|c| c.is_active())
                                       .or_else(|| w.downcast_ref::<adw::SwitchRow>().map(|r| r.is_active()))})
                 }

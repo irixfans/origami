@@ -25,6 +25,9 @@ pub struct Product {
     /// The display is part of the machine, with no graphics board to choose.
     #[serde(default)]
     pub onboard_display: bool,
+    /// A new machine's PROM talks on the serial line, whatever graphics it has.
+    #[serde(default)]
+    pub prom_starts_on_serial: bool,
     /// The hardware power button sends an ACPI shutdown event in QEMU.
     #[serde(default)]
     pub acpi_power_button: bool,
@@ -681,6 +684,11 @@ impl Vocabulary {
 
     pub fn onboard_display(&self, product: &str) -> bool {
         self.product(product).is_some_and(|p| p.onboard_display)
+    }
+
+    pub fn prom_starts_on_serial(&self, product: &str) -> bool {
+        self.product(product)
+            .is_some_and(|p| p.prom_starts_on_serial)
     }
 
     pub fn acpi_power_button(&self, product: &str) -> bool {

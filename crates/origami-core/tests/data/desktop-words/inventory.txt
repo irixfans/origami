@@ -504,7 +504,7 @@
 "An operating system installed and ready to start."
 "CD001"
 "Change CD"
-"Copy it into the machine's folder (recommended)"
+"Copy it into the machine's folder"
 "Empty disk"
 "IRIX installed and ready to start."
 "IRIX {}"
@@ -987,7 +987,7 @@
 "{name} already uses ID {id}. Choose another."
 
 == origami-core/src/facade/new_machine.rs
-"Altix and Prism (Linux)"
+"Altix (Linux)"
 "Choose a disk."
 "Choose a machine."
 "Choose the firmware file."
@@ -1000,6 +1000,7 @@
 "Other machines"
 "This machine does not take that memory size."
 "This memory size is not available."
+"{note} {}"
 
 == origami-core/src/facade/operation.rs
 "an operation thread starts"
@@ -1381,6 +1382,7 @@
 "Installed APK SHA-256"
 "Internet through this computer."
 "Internet through this device."
+"It runs Linux, not IRIX."
 "Keep running"
 "Keep waiting"
 "Kernel architecture"
@@ -1479,7 +1481,6 @@
 "ROM selected"
 "Reading…"
 "Ready-made disk"
-"Recommended"
 "Remove"
 "Repairing disk"
 "Repairing firmware"
@@ -1621,6 +1622,7 @@
 
 == origami-core/src/first_boot.rs
 "applying its first-boot settings"
+"preparing its first start"
 
 == origami-core/src/fold.rs
 "a file in a folder"
@@ -2218,6 +2220,7 @@
 "OSLoadPartition"
 "OSLoader"
 "PROM has not initialised NVRAM yet; boot once"
+"PST8PDT"
 "SystemPartition"
 "TimeZone"
 "Yes"

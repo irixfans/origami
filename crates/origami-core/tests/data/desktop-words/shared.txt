@@ -96,6 +96,7 @@ InstallIrix: "Install IRIX"
 InstallIrixAfterCreating: "Install IRIX after creating"
 InternetThroughThisComputer: "Internet through this computer."
 InternetThroughThisDevice: "Internet through this device."
+ItRunsLinuxNotIrix: "It runs Linux, not IRIX."
 KeepRunning: "Keep running"
 KeepWaiting: "Keep waiting"
 KeyboardShortcuts: "Keyboard shortcuts"
@@ -166,7 +167,6 @@ ProcessorsPerNode: "Processors per node"
 Protocol: "Protocol"
 QuitAndLeaveRunning: "Quit and leave running"
 Reading: "Reading…"
-Recommended: "Recommended"
 Remove: "Remove"
 Reset: "Reset"
 Resets: "Resets"
@@ -578,25 +578,21 @@ disk options ready=true: [
         choice: Ready,
         title: "Ready-made IRIX disk",
         caption: "IRIX installed and ready to start.",
-        recommended: true,
     },
     DiskOption {
         choice: Install,
         title: "Install IRIX from discs",
         caption: "Start with an empty disk and run the install assistant.",
-        recommended: false,
     },
     DiskOption {
         choice: Image,
         title: "Use a disk image I already have",
         caption: "A .chd, .qcow2, .img or .raw file.",
-        recommended: false,
     },
     DiskOption {
         choice: NoDisk,
         title: "No disk",
         caption: "Add one later in Settings.",
-        recommended: false,
     },
 ]
 disk options non-irix ready=true: [
@@ -604,25 +600,21 @@ disk options non-irix ready=true: [
         choice: Ready,
         title: "Ready-made disk",
         caption: "An operating system installed and ready to start.",
-        recommended: true,
     },
     DiskOption {
         choice: Empty,
         title: "Empty disk",
         caption: "Start with an empty disk to install an operating system from a CD or image.",
-        recommended: false,
     },
     DiskOption {
         choice: Image,
         title: "Use a disk image I already have",
         caption: "A .chd, .qcow2, .img or .raw file.",
-        recommended: false,
     },
     DiskOption {
         choice: NoDisk,
         title: "No disk",
         caption: "Add one later in Settings.",
-        recommended: false,
     },
 ]
 disk options ready=false: [
@@ -630,19 +622,16 @@ disk options ready=false: [
         choice: Install,
         title: "Install IRIX from discs",
         caption: "Start with an empty disk and run the install assistant.",
-        recommended: false,
     },
     DiskOption {
         choice: Image,
         title: "Use a disk image I already have",
         caption: "A .chd, .qcow2, .img or .raw file.",
-        recommended: false,
     },
     DiskOption {
         choice: NoDisk,
         title: "No disk",
         caption: "Add one later in Settings.",
-        recommended: false,
     },
 ]
 disk options non-irix ready=false: [
@@ -650,19 +639,16 @@ disk options non-irix ready=false: [
         choice: Empty,
         title: "Empty disk",
         caption: "Start with an empty disk to install an operating system from a CD or image.",
-        recommended: false,
     },
     DiskOption {
         choice: Image,
         title: "Use a disk image I already have",
         caption: "A .chd, .qcow2, .img or .raw file.",
-        recommended: false,
     },
     DiskOption {
         choice: NoDisk,
         title: "No disk",
         caption: "Add one later in Settings.",
-        recommended: false,
     },
 ]
 disk labels: DiskLabels {
@@ -672,7 +658,7 @@ disk labels: DiskLabels {
         "Your own image",
     ],
     place: [
-        "Copy it into the machine's folder (recommended)",
+        "Copy it into the machine's folder",
         "Use it where it is",
     ],
     keep: [

@@ -224,9 +224,11 @@ prepared for the same kind of machine. The guest writes to it, so keep the
 original safe.
 
 An Origin 3000 disk installed on one Origin 3000 preset boots on the others.
-A new machine stops at the PROM menu. Choose Start System there, or let
-`origami guest boot -m DIR --to shell` answer it. After that first run, shut
-down IRIX from inside the guest before stopping the emulator. Then run
+A machine made in New Machine with a ready-made disk starts it by itself. On
+most servers, one made with `origami create` stops at the PROM menu. Choose
+Start System there, or let `origami guest boot -m DIR --to shell` answer it.
+After that first run, shut down IRIX from inside the guest before stopping the
+emulator. Then run
 `origami config nvram -m DIR set AutoLoad=Yes` to start the disk without a
 keypress.
 

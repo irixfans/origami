@@ -77,7 +77,7 @@ its version number in place of `VERSION`:
 | Windows PC, Intel or AMD | Windows 10 (1809) or 11 | `origami-VERSION-windows-x86_64-setup.exe` |
 | Windows PC, Arm | Windows 11 | `origami-VERSION-windows-arm64-setup.exe` |
 | Mac, Apple silicon or Intel | macOS 15 or newer | `origami-VERSION-macos-universal.zip` |
-| Linux, x86-64 | glibc 2.39 or newer, with GTK 4, libadwaita and the PulseAudio, ALSA and udev libraries | `origami-VERSION-linux-x86_64.tar.gz` |
+| Linux, x86-64 | Ubuntu 24.04 (the app opens there), or another with glibc 2.39 or newer, GTK 4, libadwaita and the PulseAudio, ALSA and udev libraries | `origami-VERSION-linux-x86_64.tar.gz` |
 | Linux, arm64 | the same | `origami-VERSION-linux-arm64.tar.gz` |
 | Phone or tablet, 64-bit Arm | Android 11 or newer, with Vulkan 1.1 | `origami-VERSION-android-arm64.apk` |
 
@@ -85,6 +85,9 @@ The Windows installer adds a Start menu entry and puts `origami` on your PATH.
 On Linux, unpack the archive, open a terminal in the extracted folder and run
 `./bin/origami-gtk`. The `origami-cli-` files are the command line alone; you
 don't need them with the app.
+
+On Ubuntu, first run `sudo apt install librsvg2-common`, or some icons are
+broken.
 
 Most Windows PCs are Intel or AMD. To check, open Settings, System, About and
 read "System type".
