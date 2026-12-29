@@ -202,7 +202,7 @@ public static class Selftest
         var primary = w.PrimaryCommandNamesForTest;
         var more = w.SecondaryCommandNamesForTest;
         Check("command bar: Start, Power off, Console, Capture mouse and Settings are on the bar; the rest is under More",
-            primary.SequenceEqual(new[] { "StartButton", "PowerHost", "ConsoleButton", "PointerButton", "SettingsButton" })
+            primary.SequenceEqual(new[] { "StartButton", "CtrlAltDelButton", "PowerHost", "ConsoleButton", "PointerButton", "SettingsButton" })
             && more.SequenceEqual(new[] { "CpuButton", "ConsolePanelButton", "OpenWindowButton", "ConsoleWindowButton", "MonitorsButton", "DiagnosticsButton", "ScreenshotButton", "InstallButton", "ShortcutsButton", "PreferencesButton", "AboutButton" }), string.Join(",", primary) + " | " + string.Join(",", more));
         Check("command bar: the console toggle, panel and window items carry the core's words",
             w.Commands.First(c => c.Id == "view.console").Title == "Show console" && w.ConsolePanelLabelForTest == "Show console panel" && w.Commands.First(c => c.Id == "window.console").Title == "Console in new window",
@@ -1118,6 +1118,7 @@ public static class Selftest
         // --- toolbar: every button has a tooltip, and pressing one never moves or resizes the window ---
         Check("sidebar: the heading is Machines", w.LibraryHeadingForTest == Ui.T(OrigamiUiString.Machines), w.LibraryHeadingForTest);
         Check("toolbar: every button has a tooltip", w.ToolbarWithoutTipForTest.Length == 0, string.Join(",", w.ToolbarWithoutTipForTest));
+        Check("toolbar: an SGI machine has no Ctrl+Alt+Del button and no start help", !w.CommandShownForTest("CtrlAltDelButton") && !w.StartHelpShownForTest);
         string Frame() => $"{w.AppWindow.Position.X},{w.AppWindow.Position.Y} {w.AppWindow.Size.Width}x{w.AppWindow.Size.Height}";
         var frame0 = Frame();
         foreach (var name in new[] { "CpuButton", "CpuButton", "PointerButton", "PointerButton", "ConsoleButton", "ConsoleButton" })

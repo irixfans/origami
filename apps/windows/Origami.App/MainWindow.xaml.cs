@@ -910,6 +910,14 @@ public sealed partial class MainWindow : Window
         Tip(_pauseItem, "machine.pause"); Tip(_muteItem, "machine.mute"); Tip(_powerOffItem, "machine.stop"); Tip(_resetItem, "machine.reset"); Tip(_forceItem, "machine.force-quit");
         PowerMenu.Items.Add(_pauseItem); PowerMenu.Items.Add(_muteItem); PowerMenu.Items.Add(_powerOffItem); PowerMenu.Items.Add(_resetItem); PowerMenu.Items.Add(_forceItem);
 
+        CtrlAltDelButton.Label = Ui.T(OrigamiUiString.CtrlAltDel); CtrlAltDelButton.Click += (_, _) => { Invoke("machine.send-ctrl-alt-del"); FocusGuest(); }; Tip(CtrlAltDelButton, "machine.send-ctrl-alt-del");
+        StartHelpBar.CloseButtonClick += (_, _) =>
+        {
+            if (SelectedKey is { } k) _ = RunAsync(async () => { await _core.HideStartHelpAsync(k); Refresh(); });
+            FocusGuest();
+        };
+        PageHeader.SizeChanged += (_, _) => FitToolbar();
+
         ConsoleButton.Label = Ui.T(OrigamiUiString.Console); ConsoleButton.Click += (_, _) => { Invoke("view.console"); Refresh(); }; Tip(ConsoleButton, "view.console");
         ConsolePanelButton.Label = Title("view.console-panel"); ConsolePanelButton.Click += (_, _) => Invoke("view.console-panel"); Tip(ConsolePanelButton, "view.console-panel");
         OpenWindowButton.Label = Title("window.open-in-new-window"); OpenWindowButton.Click += (_, _) => Invoke("window.open-in-new-window"); Tip(OpenWindowButton, "window.open-in-new-window");
@@ -988,6 +996,7 @@ public sealed partial class MainWindow : Window
             case "machine.shut-down" when key != null: _ = ShutDownAsync(key, false); break;
             case "machine.stop" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.PowerOff(NameOf(key)), confirmed, () => _core.PowerOffAsync(key)); break;
             case "machine.force-quit" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.ForceQuit(NameOf(key)), confirmed, () => _core.ForceQuitAsync(key)); break;
+            case "machine.send-ctrl-alt-del" when key != null: _ = RunAsync(() => _core.SendCtrlAltDelAsync(key)); break;
             case "machine.reset" when key != null: _ = RunConfirmedAsync(new OrigamiAlertKind.Reset(NameOf(key)), confirmed, () => _core.ControlAsync(key, MachineControl.Reset)); break;
             case "machine.pause" when key != null: _ = RunAsync(() => _core.ControlAsync(key, MachineControl.Pause)); break;
             case "machine.resume" when key != null: _ = RunAsync(() => _core.ControlAsync(key, MachineControl.Resume)); break;
@@ -1080,6 +1089,7 @@ public sealed partial class MainWindow : Window
         _core.CommandEnabled(id, state)
         && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
+        && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
         && (id != "machine.install-irix" || _core.Machines().FirstOrDefault(m => m.Key == key)?.RunsIrix == true);
 
     /// <summary>Mutes the machine, or unmutes it if the core says it is muted.</summary>
@@ -1943,6 +1953,9 @@ public sealed partial class MainWindow : Window
         HeroScroll.Visibility = StartingPanel.Visibility = Display.Visibility = Tint.Visibility = Visibility.Collapsed;
         Settings.Visibility = _prefsOpen ? Visibility.Visible : Visibility.Collapsed;
         PageHeader.Visibility = key is not null && !_prefsOpen ? Visibility.Visible : Visibility.Collapsed;
+        var help = key is null || elsewhere is not null || _prefsOpen ? null : _core.Status(key).StartHelp;
+        if (help is not null) StartHelpBar.Message = help;
+        StartHelpBar.IsOpen = help is not null;
         if (key is null)
         {
             var empty = OrigamiFfiMethods.OrigamiEmptyState(_core.Machines().Count > 0 ? OrigamiEmptyKind.NoneSelected : OrigamiEmptyKind.NoMachines);
@@ -2068,6 +2081,8 @@ public sealed partial class MainWindow : Window
         StartButton.Visibility = canStop ? Visibility.Collapsed : Visibility.Visible;
         StartButton.IsEnabled = On(startId);
         PowerHost.Visibility = canStop ? Visibility.Visible : Visibility.Collapsed;
+        CtrlAltDelButton.Visibility = On("machine.send-ctrl-alt-del") ? Visibility.Visible : Visibility.Collapsed;
+        FitToolbar();
         var paused = state == MachineState.Paused;
         _pauseItem.Text = Title(paused ? "machine.resume" : "machine.pause");
         _pauseItem.IsEnabled = On(paused ? "machine.resume" : "machine.pause");
@@ -2092,6 +2107,10 @@ public sealed partial class MainWindow : Window
         InstallButton.Visibility = info.RunsIrix ? Visibility.Visible : Visibility.Collapsed;
         InstallButton.IsEnabled = On("machine.install-irix");
     }
+
+    /// <summary>The header's Auto column never narrows the bar, so with the extra button it needs a limit to overflow in a narrow window.</summary>
+    void FitToolbar() => Toolbar.MaxWidth = CtrlAltDelButton.Visibility == Visibility.Visible && PageHeader.ActualWidth > 0
+        ? Math.Max(48, PageHeader.ActualWidth - 200) : double.PositiveInfinity;
 
     /// <summary>The machine's page in place of a picture: its art, the card for its state, Start, and what the machine is.</summary>
     void ShowMachinePage(string key, MachineSummary info, MachineStatus st, ShownState shown, bool art)
@@ -2236,6 +2255,7 @@ public sealed partial class MainWindow : Window
         if (on) f.ShowAt(row); else f.Hide();
     }
     public string PowerLabelForTest => PowerLabel.Text;
+    public bool StartHelpShownForTest => StartHelpBar.IsOpen;
     /// <summary>Whether a command bar button is switched on.</summary>
     public bool CommandEnabledForTest(string name) => ((Control)((FrameworkElement)Content).FindName(name)).IsEnabled;
     public bool EmptyButtonShownForTest => EmptyPanel.Visibility == Visibility.Visible && EmptyButton.Visibility == Visibility.Visible;
@@ -2310,7 +2330,7 @@ public sealed partial class MainWindow : Window
         if (panel is not null) PanelHost.Height = PanelHeight(_settings.PanelHeightFor(panel));
     }
 
-    double PanelHeight(double want) => Math.Clamp(want, 80, Math.Max(80, PageGrid.ActualHeight - 240));
+    double PanelHeight(double want) => Math.Clamp(want, 80, Math.Max(80, PageGrid.ActualHeight - 240 - StartHelpBar.ActualHeight));
 
     void FadeIn(UIElement e)
     {

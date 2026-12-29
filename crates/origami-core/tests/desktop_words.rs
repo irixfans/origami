@@ -152,6 +152,8 @@ fn view(state: MachineState) -> MachineView {
         },
         host_audio_muted: false,
         can_shut_down: false,
+        can_send_ctrl_alt_del: false,
+        start_help: None,
         shut_down_slow: false,
         operation: None,
     }
