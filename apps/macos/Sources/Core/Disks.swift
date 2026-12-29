@@ -40,8 +40,9 @@ final class ImageChoice: ObservableObject {
     @Published var copy = true
     /// A CHD keeps changes apart from the image unless told to save into it.
     @Published var apart = true
-    /// The new machine the image is for, and the Windows the person says is on it.
+    /// The machine the image is for, the place Settings adds it at, and the Windows the person says is on it.
     @Published var product = ""
+    var place: OrigamiScsiAddress?
     @Published var windows: OrigamiWindowsRelease?
     private let core: @MainActor () -> OrigamiCore?
     private let machine: String?
@@ -85,7 +86,11 @@ final class ImageChoice: ObservableObject {
     }
 
     /// The core's warning and question about the Windows on the image.
-    var question: OrigamiWindowsQuestion? { check.map { origamiWindowsQuestion(product: product, windows: $0.windows) } }
+    var question: OrigamiWindowsQuestion? {
+        guard let check else { return nil }
+        if let place { return origamiWindowsQuestionAt(product: product, windows: check.windows, target: place) }
+        return origamiWindowsQuestion(product: product, windows: check.windows)
+    }
 
     /// The person's answer, when the core asks.
     var answer: OrigamiWindowsRelease? { question?.ask == true ? windows : nil }

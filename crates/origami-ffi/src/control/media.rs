@@ -149,12 +149,21 @@ impl From<OrigamiWindowsOnDisk> for f::WindowsOnDisk {
     }
 }
 
-/// What New Machine says and asks about the Windows on a chosen image.
+/// What to say and ask about the Windows on a chosen image.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiWindowsQuestion {
     pub warning: Option<String>,
-    /// Ask which Windows it is, and wait with Create for the answer.
+    /// Ask which Windows it is, and wait with Create or Add for the answer.
     pub ask: bool,
+}
+
+impl From<f::WindowsQuestion> for OrigamiWindowsQuestion {
+    fn from(question: f::WindowsQuestion) -> Self {
+        Self {
+            warning: question.warning.map(Into::into),
+            ask: question.ask,
+        }
+    }
 }
 
 /// The Windows on the image behind an open descriptor, which stays the caller's.
@@ -177,11 +186,21 @@ pub fn origami_windows_question(
     product: String,
     windows: OrigamiWindowsOnDisk,
 ) -> OrigamiWindowsQuestion {
-    let question = f::windows_question(&product, windows.into());
-    OrigamiWindowsQuestion {
-        warning: question.warning.map(Into::into),
-        ask: question.ask,
-    }
+    f::windows_question(&product, windows.into()).into()
+}
+
+/// The same for a disk that Settings adds at `target`.
+#[uniffi::export]
+pub fn origami_windows_question_at(
+    product: String,
+    windows: OrigamiWindowsOnDisk,
+    target: OrigamiScsiAddress,
+) -> OrigamiWindowsQuestion {
+    let at = origami_core::ScsiAddress {
+        bus: target.bus,
+        target: target.target,
+    };
+    f::windows_question_at(&product, windows.into(), at).into()
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -390,6 +409,7 @@ impl OrigamiMachine {
 
     /// Add a disk image to the stopped machine, using the file or copying it
     /// into the machine's folder. Long: a copy reports `fraction` and can be cancelled.
+    /// `windows` is the person's answer, when `origami_windows_question_at` asks.
     pub fn import_drive(
         &self,
         path: String,
@@ -397,8 +417,12 @@ impl OrigamiMachine {
         target: OrigamiScsiAddress,
         overlay: bool,
         copy: bool,
+        windows: Option<OrigamiWindowsRelease>,
     ) -> Res<Arc<OrigamiOperation>> {
-        let request = drive_request(path, kind, target, overlay);
+        let request = origami_core::DriveRequest {
+            windows: windows.map(Into::into),
+            ..drive_request(path, kind, target, overlay)
+        };
         Ok(Arc::new(OrigamiOperation(
             self.0.import_drive(request, copy)?,
         )))

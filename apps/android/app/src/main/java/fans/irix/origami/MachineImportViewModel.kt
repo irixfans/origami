@@ -39,9 +39,11 @@ import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiTransferLabel
 import uniffi.origami_ffi.origamiAndroidError
 import uniffi.origami_ffi.OrigamiWindowsOnDisk
+import uniffi.origami_ffi.OrigamiWindowsQuestion
 import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.origamiWindowsOnDescriptor
+import uniffi.origami_ffi.origamiWindowsQuestionAt
 
 internal enum class CreateFailureField { NAME, DISK, FIRMWARE }
 
@@ -98,7 +100,8 @@ internal sealed interface MachineImportStatus {
     data object Idle : MachineImportStatus
     data object Running : MachineImportStatus
     data object Cancelling : MachineImportStatus
-    class AwaitingDiskChoice(val runId: String) : MachineImportStatus
+    /** [isChd] asks how changes are kept, [question] which Windows is on the disk. */
+    class AwaitingDiskChoice(val runId: String, val isChd: Boolean = true, val question: OrigamiWindowsQuestion? = null) : MachineImportStatus
 
     val active: Boolean get() = this == Running || this == Cancelling || this is AwaitingDiskChoice
     class Finished(val result: MachineImportResult, val kind: MachineTransferKind) : MachineImportStatus
@@ -139,10 +142,10 @@ internal class MachineImportState {
     @Synchronized fun canCancel() = (mutableStatus.value == MachineImportStatus.Running ||
         mutableStatus.value is MachineImportStatus.AwaitingDiskChoice) && !firmwareCommit
 
-    @Synchronized fun awaitDiskChoice(id: String, beforePublish: () -> Unit): Boolean {
+    @Synchronized fun awaitDiskChoice(id: String, isChd: Boolean = true, question: OrigamiWindowsQuestion? = null, beforePublish: () -> Unit): Boolean {
         if (runId != id || kind != MachineTransferKind.DISK_ADD || mutableStatus.value != MachineImportStatus.Running) return false
         beforePublish()
-        mutableStatus.value = MachineImportStatus.AwaitingDiskChoice(id)
+        mutableStatus.value = MachineImportStatus.AwaitingDiskChoice(id, isChd, question)
         return true
     }
 
@@ -443,7 +446,8 @@ internal class MachineImportViewModel private constructor(private val app: Appli
         }
     }
 
-    fun chooseDiskOverlay(runId: String, overlay: Boolean): Boolean = active?.chooseDiskOverlay(runId, overlay) == true
+    fun chooseDiskOverlay(runId: String, overlay: Boolean, windows: OrigamiWindowsRelease? = null): Boolean =
+        active?.chooseDiskOverlay(runId, overlay, windows) == true
 
     fun consume(finished: MachineImportStatus.Finished) = state.consume(finished)
     fun consume(result: MachineImportResult) = state.consume(result)
@@ -553,13 +557,13 @@ internal class MachineImportViewModel private constructor(private val app: Appli
             }
         }
 
-        fun chooseDiskOverlay(id: String, overlay: Boolean): Boolean = state.chooseDisk(id) {
+        fun chooseDiskOverlay(id: String, overlay: Boolean, windows: OrigamiWindowsRelease?): Boolean = state.chooseDisk(id) {
             val choice = requireNotNull(diskChoice)
             diskChoice = null
             worker.execute {
                 try {
                     choice.binder.withCore(onFailure = { finish(it.asResult()) }) { core ->
-                        launchDisk(core, choice.key, choice.target, choice.file, overlay)
+                        launchDisk(core, choice.key, choice.target, choice.file, overlay, windows)
                     }
                 } catch (failure: Exception) {
                     finish(failure.asResult())
@@ -567,9 +571,9 @@ internal class MachineImportViewModel private constructor(private val app: Appli
             }
         }
 
-        private fun launchDisk(core: OrigamiCore, key: String, target: OrigamiScsiAddress, file: File, overlay: Boolean) {
+        private fun launchDisk(core: OrigamiCore, key: String, target: OrigamiScsiAddress, file: File, overlay: Boolean, windows: OrigamiWindowsRelease?) {
             val started = state.launchNative(
-                start = { core.openMachine(key).use { it.importDrive(file.absolutePath, OrigamiDriveKind.DISK, target, overlay, true) } },
+                start = { core.openMachine(key).use { it.importDrive(file.absolutePath, OrigamiDriveKind.DISK, target, overlay, true, windows) } },
                 cancel = { it.cancel() },
             ) ?: run {
                 finish(cancelledResult())
@@ -735,10 +739,12 @@ internal class MachineImportViewModel private constructor(private val app: Appli
                         val check = core.checkDiskImage(disk.file.absolutePath, disk.key)
                         val verdict = origamiImageVerdict(check, true)
                         if (!verdict.ready) throw IOException(verdict.note ?: check.problem ?: origamiAndroidError(OrigamiAndroidError.COULD_NOT_TRANSFER_THE_MACHINE))
-                        if (check.isChd) {
-                            if (!state.awaitDiskChoice(runId) { diskChoice = disk }) finish(cancelledResult())
+                        val product = core.openMachine(disk.key).use { it.view().product }
+                        val question = origamiWindowsQuestionAt(product, check.windows, disk.target).takeIf { it.ask }
+                        if (check.isChd || question != null) {
+                            if (!state.awaitDiskChoice(runId, check.isChd, question) { diskChoice = disk }) finish(cancelledResult())
                         } else {
-                            launchDisk(core, disk.key, disk.target, disk.file, false)
+                            launchDisk(core, disk.key, disk.target, disk.file, false, null)
                         }
                         return@withCore
                     }
@@ -875,5 +881,5 @@ private fun insertCd(machine: OrigamiMachine, file: File, drive: String?): Origa
     }
     val target = change.target
         ?: throw IOException(change.problem?.message ?: origamiAndroidError(OrigamiAndroidError.COULD_NOT_FIND_THE_CD_DRIVE))
-    return machine.importDrive(file.absolutePath, OrigamiDriveKind.CDROM, target, false, true)
+    return machine.importDrive(file.absolutePath, OrigamiDriveKind.CDROM, target, false, true, null)
 }

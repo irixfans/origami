@@ -63,8 +63,8 @@ pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{
     classify_drop, disk_labels, disk_options, disk_options_for, disk_options_for_machine,
-    drop_caption, image_verdict, size_label, windows_question, DiskChoice, DiskImageCheck,
-    DiskLabels, DiskOption, DropKind, ImageVerdict, WindowsOnDisk, WindowsQuestion,
+    drop_caption, image_verdict, size_label, windows_question, windows_question_at, DiskChoice,
+    DiskImageCheck, DiskLabels, DiskOption, DropKind, ImageVerdict, WindowsOnDisk, WindowsQuestion,
 };
 pub use error::{CoreError, CoreResult, ErrorFix, ErrorKind};
 pub use event::{Event, EventKind, Observer};

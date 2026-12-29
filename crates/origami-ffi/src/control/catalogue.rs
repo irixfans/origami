@@ -280,6 +280,15 @@ pub enum OrigamiWindowsRelease {
     Windows2000,
 }
 
+impl From<OrigamiWindowsRelease> for origami_core::WindowsRelease {
+    fn from(windows: OrigamiWindowsRelease) -> Self {
+        match windows {
+            OrigamiWindowsRelease::Nt40 => Self::Nt40,
+            OrigamiWindowsRelease::Windows2000 => Self::Windows2000,
+        }
+    }
+}
+
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiIdentityRequest {
     /// The ID as typed, 1 to 2999.
@@ -341,10 +350,7 @@ impl OrigamiCore {
             engine: request.engine,
             emu_id: request.identity.as_ref().and_then(|i| i.emu_id.clone()),
             mac: request.identity.and_then(|i| i.mac),
-            windows: request.windows.map(|windows| match windows {
-                OrigamiWindowsRelease::Nt40 => origami_core::WindowsRelease::Nt40,
-                OrigamiWindowsRelease::Windows2000 => origami_core::WindowsRelease::Windows2000,
-            }),
+            windows: request.windows.map(Into::into),
             system_disk: request.system_disk.map(|d| match d {
                 OrigamiSystemDisk::Empty { gb } => f::SystemDisk::Empty { gb },
                 OrigamiSystemDisk::Image {

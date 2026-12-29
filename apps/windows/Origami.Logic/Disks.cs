@@ -61,10 +61,13 @@ public sealed class ImageChoice
 
     bool Asked => Question?.Ask ?? false;
 
+    /// <summary>The person's answer, when the core asks.</summary>
+    public WindowsRelease? Answer => Asked ? Windows : null;
+
     public bool Ready => (Verdict?.Ready ?? false) && (!Asked || Windows is not null);
 
     public bool Overlay => Apart && (Check?.IsChd ?? false);
 
     /// <summary>The system disk for a new machine; null until the image can be added.</summary>
-    public SystemDisk? System => Ready && Path is { } p ? new SystemDisk.Image(p, Copy, Overlay, Asked ? Windows : null) : null;
+    public SystemDisk? System => Ready && Path is { } p ? new SystemDisk.Image(p, Copy, Overlay, Answer) : null;
 }

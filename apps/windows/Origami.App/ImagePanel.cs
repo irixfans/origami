@@ -49,6 +49,7 @@ public sealed class ImagePanel
     readonly TextBlock _windowsNote = new() { TextWrapping = TextWrapping.Wrap, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
     readonly ComboBox _windows = new() { Header = Ui.T(OrigamiUiString.WhichWindowsIsOnThisDisk), SelectedIndex = -1, HorizontalAlignment = HorizontalAlignment.Stretch };
     string _product = "";
+    ScsiAddress? _target;
 
     /// <param name="machineKey">The machine the image is for, once it exists.</param>
     public ImagePanel(ICoreClient core, string? machineKey)
@@ -85,6 +86,9 @@ public sealed class ImagePanel
     /// <summary>Ask about the image as the system disk of a new <paramref name="product"/>.</summary>
     public void SetProduct(string product) { _product = product; Sync(); }
 
+    /// <summary>Ask about the image as a disk that Settings adds to a <paramref name="product"/> at <paramref name="target"/>.</summary>
+    public void SetPlace(string product, ScsiAddress target) { _target = target; SetProduct(product); }
+
     public async Task ChooseAsync()
     {
         if (await PathPicker.PickFileAsync() is { } path) await SetAsync(path);
@@ -110,7 +114,7 @@ public sealed class ImagePanel
     void Sync()
     {
         Choice.Verdict = Choice.Check is { } checkd ? _core.Verdict(checkd, Choice.Copy) : null;
-        Choice.Question = Choice.Check is { } found ? _core.AskWindows(_product, found.Windows) : null;
+        Choice.Question = Choice.Check is not { } found ? null : _target is { } at ? _core.AskWindowsAt(_product, found.Windows, at) : _core.AskWindows(_product, found.Windows);
         _windows.Visibility = Choice.Question?.Ask == true ? Visibility.Visible : Visibility.Collapsed;
         _windowsNote.Text = Choice.Question?.Warning ?? "";
         _windowsNote.Visibility = Choice.Question?.Warning is null ? Visibility.Collapsed : Visibility.Visible;

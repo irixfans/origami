@@ -182,12 +182,12 @@ internal fun setupDiskImageNote(offering: OrigamiOffering, readyDiskKeys: Set<St
     else null
 
 @Composable
-private fun WindowsChoice(question: OrigamiWindowsQuestion, chosen: OrigamiWindowsRelease?, enabled: Boolean, onChoose: (OrigamiWindowsRelease) -> Unit) {
+internal fun WindowsChoice(question: OrigamiWindowsQuestion, chosen: OrigamiWindowsRelease?, enabled: Boolean, heading: Boolean = true, onChoose: (OrigamiWindowsRelease) -> Unit) {
     question.warning?.let {
         Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-windows-warning"))
     }
     if (!question.ask) return
-    Text(origamiUiString(OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK))
+    if (heading) Text(origamiUiString(OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK))
     Column(Modifier.selectableGroup().testTag("setup-windows")) {
         for ((release, label) in listOf(OrigamiWindowsRelease.NT40 to OrigamiUiString.WINDOWS_NT40,
             OrigamiWindowsRelease.WINDOWS2000 to OrigamiUiString.WINDOWS2000)) {
@@ -550,7 +550,7 @@ internal fun MediaSetup(
                                     origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
                                     onDisk)
                                 Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (windowsRead && windowsQuestion != null) WindowsChoice(windowsQuestion, windows, !busy, onWindows)
+                                if (windowsRead && windowsQuestion != null) WindowsChoice(windowsQuestion, windows, !busy, onChoose = onWindows)
                             }
                         }
                         if (selectedDiskChoice == OrigamiDiskChoice.READY) {

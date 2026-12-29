@@ -32,7 +32,9 @@ internal class TransferNotification(private val context: Context, private val co
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(origamiTransferLabel(controller.titleString()))
             .setContentText(if (controller.status.value == MachineImportStatus.Cancelling) origamiTransferLabel(OrigamiTransferLabel.CANCELLING)
-                else if (controller.status.value is MachineImportStatus.AwaitingDiskChoice) origamiUiString(OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT)
+                else if (controller.status.value is MachineImportStatus.AwaitingDiskChoice) origamiUiString(
+                    if ((controller.status.value as? MachineImportStatus.AwaitingDiskChoice)?.isChd == false) OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK
+                    else OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT)
                 else if (!controller.canCancel()) origamiTransferLabel(OrigamiTransferLabel.FINISHING)
                 else progress?.second?.takeIf { it.isNotBlank() } ?: origamiTransferLabel(controller.progressString()))
             .setContentIntent(open)

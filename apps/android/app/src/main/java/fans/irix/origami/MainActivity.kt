@@ -115,6 +115,7 @@ import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiShowInLabel
 import uniffi.origami_ffi.OrigamiWindowsOnDisk
+import uniffi.origami_ffi.OrigamiWindowsQuestion
 import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiOwnPointerNote
 import uniffi.origami_ffi.origamiUiString
@@ -258,22 +259,27 @@ internal fun localNetworkResumeDecision(key: String, selected: String?, loading:
 }
 
 @Composable
-internal fun ChdDiskChoiceDialog(runId: String, onChoose: (String, Boolean) -> Unit, onCancel: () -> Unit) {
+internal fun DiskChoiceDialog(
+    runId: String, onChoose: (String, Boolean, OrigamiWindowsRelease?) -> Unit, onCancel: () -> Unit,
+    isChd: Boolean = true, question: OrigamiWindowsQuestion? = null,
+) {
     var keepApart by rememberSaveable(runId) { mutableStateOf(true) }
+    var windows by rememberSaveable(runId) { mutableStateOf<OrigamiWindowsRelease?>(null) }
     val labels = origamiDiskLabels().keep
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(origamiUiString(OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT)) },
-        text = { Column {
-            listOf(true, false).forEachIndexed { index, apart ->
+        title = { Text(origamiUiString(if (isChd) OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT else OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK)) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (isChd) listOf(true, false).forEachIndexed { index, apart ->
                 Row(Modifier.fillMaxWidth().selectable(selected = keepApart == apart, role = Role.RadioButton,
                     onClick = { keepApart = apart }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = keepApart == apart, onClick = null)
                     Text(labels[index])
                 }
             }
+            question?.let { WindowsChoice(it, windows, enabled = true, heading = isChd) { release -> windows = release } }
         } },
-        confirmButton = { TextButton(onClick = { onChoose(runId, keepApart) }) { Text(origamiUiString(OrigamiUiString.CONTINUE)) } },
+        confirmButton = { TextButton(onClick = { onChoose(runId, isChd && keepApart, windows) }, enabled = question?.ask != true || windows != null) { Text(origamiUiString(OrigamiUiString.CONTINUE)) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(origamiUiString(OrigamiUiString.CANCEL)) } },
     )
 }
@@ -343,7 +349,7 @@ class MainActivity : ComponentActivity() {
     private var archiveExportName: String? = null
     private var archiveImportPending = false
     private var transferVisible by mutableStateOf(false)
-    private var diskChoiceRequest by mutableStateOf<String?>(null)
+    private var diskChoiceRequest by mutableStateOf<MachineImportStatus.AwaitingDiskChoice?>(null)
     private val chooseArchiveFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val key = archiveExportKey
@@ -1272,7 +1278,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 machineImport.status.collect { status ->
                     importing = status.active
-                    diskChoiceRequest = (status as? MachineImportStatus.AwaitingDiskChoice)?.runId
+                    diskChoiceRequest = status as? MachineImportStatus.AwaitingDiskChoice
                     if (status == MachineImportStatus.Cancelling) {
                         setupProgress = null
                         setupMessage = origamiTransferLabel(OrigamiTransferLabel.CANCELLING)
@@ -3187,9 +3193,9 @@ class MainActivity : ComponentActivity() {
             }) { Text(origamiLibraryLabel(OrigamiLibraryLabel.IMPORT_A_MACHINE)) } },
             dismissButton = { TextButton(onClick = { archiveNameDialog = false }) { Text(origamiUiString(OrigamiUiString.CANCEL)) } },
         )
-        diskChoiceRequest?.let { runId ->
-            ChdDiskChoiceDialog(runId, onChoose = { id, apart -> machineImport.chooseDiskOverlay(id, apart) },
-                onCancel = { machineImport.cancel(runId) })
+        diskChoiceRequest?.let { request ->
+            DiskChoiceDialog(request.runId, onChoose = { id, apart, windows -> machineImport.chooseDiskOverlay(id, apart, windows) },
+                onCancel = { machineImport.cancel(request.runId) }, isChd = request.isChd, question = request.question)
         }
         if (transferVisible && importing && diskChoiceRequest == null) {
             var progress by remember { mutableStateOf<Pair<Float?, String>?>(null) }

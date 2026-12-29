@@ -48,11 +48,11 @@ impl WindowsOnDisk {
     }
 }
 
-/// What New Machine says and asks about the Windows on a chosen image.
+/// What to say and ask about the Windows on a chosen image.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WindowsQuestion {
     pub warning: Option<&'static str>,
-    /// Ask which Windows it is, and wait with Create for the answer.
+    /// Ask which Windows it is, and wait with Create or Add for the answer.
     pub ask: bool,
 }
 
@@ -66,6 +66,19 @@ pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestio
         ),
         ask: windows != WindowsOnDisk::Found,
     }
+}
+
+/// The same for a disk that Settings adds `at` a place, which asks only about the one it starts from.
+pub fn windows_question_at(
+    product: &str,
+    windows: WindowsOnDisk,
+    at: crate::ScsiAddress,
+) -> WindowsQuestion {
+    let system = origami_machine::vocabulary::get().system_target(product);
+    if (at.bus, at.target) != (0, system) {
+        return WindowsQuestion::default();
+    }
+    windows_question(product, windows)
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -904,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn new_machine_asks_which_windows_only_when_a_visual_workstations_disk_does_not_say() {
+    fn a_visual_workstations_system_disk_is_asked_about_only_when_it_does_not_say() {
         let missing =
             "Origami didn't find Visual Workstation Windows on this disk. It may not start.";
         for (windows, warning, ask) in [
@@ -917,6 +930,13 @@ mod tests {
                 WindowsQuestion { warning, ask }
             );
             assert_eq!(windows_question("octane", windows), Default::default());
+            let at = |bus, target| {
+                let at = crate::ScsiAddress { bus, target };
+                windows_question_at("visws320", windows, at)
+            };
+            assert_eq!(at(0, 0), WindowsQuestion { warning, ask });
+            assert_eq!(at(0, 1), Default::default());
+            assert_eq!(at(1, 0), Default::default());
         }
     }
 

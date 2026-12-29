@@ -193,12 +193,7 @@ public sealed class UniffiCoreClient : ICoreClient
             _ => null,
         };
         var op = _core.CreateMachine(new OrigamiCreateRequest(name, offeringId, null, null, prom, null, engine, system, identity is null ? null : new OrigamiIdentityRequest(identity.EmuId, identity.Mac),
-            (disk as SystemDisk.Image)?.Windows switch
-            {
-                WindowsRelease.Nt40 => OrigamiWindowsRelease.Nt40,
-                WindowsRelease.Windows2000 => OrigamiWindowsRelease.Windows2000,
-                _ => null,
-            }));
+            ToFfi((disk as SystemDisk.Image)?.Windows)));
         var reg = ct.Register(() => op.Cancel());
         try
         {
@@ -277,9 +272,22 @@ public sealed class UniffiCoreClient : ICoreClient
         _ => OrigamiWindowsOnDisk.NotFound,
     };
 
+    static OrigamiWindowsRelease? ToFfi(WindowsRelease? windows) => windows switch
+    {
+        WindowsRelease.Nt40 => OrigamiWindowsRelease.Nt40,
+        WindowsRelease.Windows2000 => OrigamiWindowsRelease.Windows2000,
+        _ => null,
+    };
+
     public WindowsQuestion AskWindows(string product, WindowsOnDisk windows)
     {
         var q = OrigamiFfiMethods.OrigamiWindowsQuestion(product, ToFfi(windows));
+        return new WindowsQuestion(q.Warning, q.Ask);
+    }
+
+    public WindowsQuestion AskWindowsAt(string product, WindowsOnDisk windows, ScsiAddress target)
+    {
+        var q = OrigamiFfiMethods.OrigamiWindowsQuestionAt(product, ToFfi(windows), new(target.Bus, target.Target));
         return new WindowsQuestion(q.Warning, q.Ask);
     }
 
@@ -291,10 +299,10 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public string SizeLabel(ulong bytes) => OrigamiFfiMethods.OrigamiSizeLabel(bytes);
 
-    public Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, IProgress<CopyProgress>? progress = null, CancellationToken ct = default) =>
+    public Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, WindowsRelease? windows, IProgress<CopyProgress>? progress = null, CancellationToken ct = default) =>
         Run(() =>
         {
-            var op = M(key).ImportDrive(path, OrigamiDriveKind.Disk, new(target.Bus, target.Target), overlay, copy);
+            var op = M(key).ImportDrive(path, OrigamiDriveKind.Disk, new(target.Bus, target.Target), overlay, copy, ToFfi(windows));
             Watch(op, progress);
             return op;
         }, ct);

@@ -1606,6 +1606,8 @@ fn add_image(
     let (dialog, go, bar, line, stop, err) =
         edit_dialog("Add a disk image", "Add disk", &[&form.group]);
     *go_ok.borrow_mut() = Some(go.clone());
+    let summary = m.entry.borrow().summary.clone();
+    form.set_place(&summary.map_or_else(String::new, |m| m.product), target);
     form.choose(parent);
     let present_on = settings.clone();
     let (app, parent, m, settings) = (app.clone(), parent.clone(), m.clone(), settings.clone());
@@ -1618,6 +1620,7 @@ fn add_image(
             go.set_sensitive(false);
             let request = origami_core::DriveRequest {
                 overlay,
+                windows: form.windows(),
                 ..origami_core::DriveRequest::new(file, origami_core::DriveKind::Disk, target)
             };
             match m.machine.import_drive(request, copy) {

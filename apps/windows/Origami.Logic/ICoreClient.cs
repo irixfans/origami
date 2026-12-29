@@ -55,14 +55,16 @@ public interface ICoreClient : IDisposable
     ImageVerdict Verdict(DiskImageCheck check, bool copy);
     /// <summary>What to say and ask about the Windows on an image for a new <paramref name="product"/>.</summary>
     WindowsQuestion AskWindows(string product, WindowsOnDisk windows);
+    /// <summary>The same for a disk that Settings adds at <paramref name="target"/>.</summary>
+    WindowsQuestion AskWindowsAt(string product, WindowsOnDisk windows, ScsiAddress target);
     /// <summary>The disk choices and how an image is kept, in the core's words.</summary>
     DiskLabels Labels();
     /// <summary>The engine as a person knows it, such as "QEMU (Origami)".</summary>
     string EngineName(string id);
     /// <summary>A byte count as every app shows it, such as "3.3 GB".</summary>
     string SizeLabel(ulong bytes);
-    /// <summary>Adds a disk image to a stopped machine, used where it is or copied into its folder.</summary>
-    Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, IProgress<CopyProgress>? progress = null, CancellationToken ct = default);
+    /// <summary>Adds a disk image to a stopped machine, used where it is or copied into its folder. <paramref name="windows"/> is the person's answer, when the core asks.</summary>
+    Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, WindowsRelease? windows, IProgress<CopyProgress>? progress = null, CancellationToken ct = default);
     /// <summary>Puts <paramref name="image"/> in a CD-ROM drive, or ejects with null. A running machine changes at once; a stopped one's file changes.</summary>
     Task ChangeMediaAsync(string key, string drive, string? image);
 

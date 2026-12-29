@@ -515,6 +515,7 @@ Test("an image waits for the Windows on it only when the core asks", () =>
     Eq(new SystemDisk.Image("disk.img", true, false, WindowsRelease.Nt40), image.System as SystemDisk.Image, "answered");
     image.Question = new WindowsQuestion(null, false);
     Eq(new SystemDisk.Image("disk.img", true, false), image.System as SystemDisk.Image, "an old answer");
+    Eq(null, image.Answer, "an old answer for Settings");
 });
 
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");

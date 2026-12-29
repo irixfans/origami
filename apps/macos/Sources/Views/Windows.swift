@@ -418,6 +418,7 @@ struct MachineSettings: View {
         HStack {
             Button(ui(.addADiskImage)) {
                 let choice = ImageChoice(core: { [model] in model.coreHost.core }, machine: model.record.key)
+                (choice.product, choice.place) = (model.record.productName, diskTarget)
                 choice.choose()
                 if choice.path != nil { adding = choice }
             }.disabled(diskTarget == nil || edit.working)

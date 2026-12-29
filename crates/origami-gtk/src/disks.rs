@@ -6,11 +6,11 @@ use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::UiString;
 use origami_core::facade::{
-    disk_labels, image_verdict, size_label, windows_question, DiskImageCheck, Operation,
-    OperationState, WindowsQuestion,
+    disk_labels, image_verdict, size_label, windows_question, windows_question_at, DiskImageCheck,
+    Operation, OperationState, WindowsQuestion,
 };
 use origami_core::WindowsRelease;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -115,6 +115,7 @@ pub struct ImageForm {
     windows: adw::ComboRow,
     windows_note: gtk::Label,
     product: RefCell<String>,
+    place: Cell<Option<origami_core::ScsiAddress>>,
     note: gtk::Label,
     picked: Rc<RefCell<Picked>>,
     app: Rc<App>,
@@ -197,6 +198,7 @@ impl ImageForm {
             windows,
             windows_note,
             product: RefCell::default(),
+            place: Cell::default(),
             note,
             picked: Rc::new(RefCell::new(Picked {
                 copy: true,
@@ -227,8 +229,18 @@ impl ImageForm {
         self.explain();
     }
 
+    /// Ask about the image as a disk that an existing `product` gets at `place`.
+    pub fn set_place(&self, product: &str, place: origami_core::ScsiAddress) {
+        self.place.set(Some(place));
+        self.set_product(product);
+    }
+
     fn question(&self, check: &DiskImageCheck) -> WindowsQuestion {
-        windows_question(&self.product.borrow(), check.windows)
+        let product = self.product.borrow();
+        match self.place.get() {
+            Some(place) => windows_question_at(&product, check.windows, place),
+            None => windows_question(&product, check.windows),
+        }
     }
 
     /// The Windows on the image, once the person was asked and has answered.
