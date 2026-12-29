@@ -12,6 +12,14 @@ Changed:
   instead of a black screen.
 - New Machine on macOS and Android no longer says that a Tezro on iris has no
   screen.
+- New Machine opens with no machine chosen, and Create waits until you pick one.
+  No machine is recommended any more.
+- New Machine says when a machine has no screen, and that an Altix runs Linux,
+  not IRIX.
+
+Fixes:
+- Every machine now has a picture. Seven had none, among them the O2+, the Altix
+  330 and the Altix 350.
 
 ## 0.11.1 - 2026-12-29
 
