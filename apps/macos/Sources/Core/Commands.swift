@@ -7,7 +7,7 @@ import SwiftUI
 enum CommandID: String, CaseIterable {
     case newMachine, chooseLibrary, closeWindow
     case start, shutDown, powerOff, forceQuit, reset, pause, resume, mute, screenshot
-    case captureInput, followMouse, pasteAsTyping
+    case captureInput, followMouse, pasteAsTyping, sendCtrlAltDel
     case console, consolePanel, consoleWindow, diagnostics, library, settings, installIrix, showInFinder, rename, clone, remove, cancelStart, cpuLoad
     case showLibrary, fit, actualSize, pointScale, doubleScale
     case openInNewWindow, nextMachine, previousMachine, keyboardShortcuts, copyVersions
@@ -36,6 +36,7 @@ enum CommandID: String, CaseIterable {
         case .resume: return "machine.resume"
         case .mute: return "machine.mute"
         case .screenshot: return "machine.screenshot"
+        case .sendCtrlAltDel: return "machine.send-ctrl-alt-del"
         case .captureInput: return "machine.capture-mouse"
         case .followMouse: return "machine.follow-mouse"
         case .fit: return "view.fit"
@@ -79,6 +80,7 @@ enum CommandID: String, CaseIterable {
         case .captureInput: return Info(title: "Capture mouse", menu: .machine, key: nil, modifiers: [])
         case .followMouse: return Info(title: "", menu: .machine, key: nil, modifiers: [])
         case .pasteAsTyping: return Info(title: "Paste as typing", menu: .machine, key: "v", modifiers: [.command, .option], needsCore: true)
+        case .sendCtrlAltDel: return Info(title: "Send Ctrl+Alt+Del", menu: .machine, key: nil, modifiers: [])
         case .settings: return Info(title: "Settings", menu: .machine, key: "i", modifiers: .command)
         case .installIrix: return Info(title: "Install IRIX…", menu: .machine, key: nil, modifiers: [])
         case .showInFinder: return Info(title: origamiShowInLabel(platform: thisPlatform), menu: .machine, key: nil, modifiers: [])

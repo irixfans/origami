@@ -249,6 +249,7 @@ enum ToolbarTip {
     /// By the toolbar item's label.
     static var byLabel: [String: String] {
         [ui(.showOrHideTheLibrary): ui(.showOrHideTheLibrary), ui(.start): tip("machine.start"), ui(.shutDown): tip("machine.shut-down"), ui(.powerOff): tip("machine.stop"),
+         ui(.ctrlAltDel): tip("machine.send-ctrl-alt-del"),
          ui(.captureMouse): tip("machine.capture-mouse"), ui(.console): tip("view.console"), ui(.cpuLoad): tip("view.cpu-load"), ui(.cancelStart): tip("machine.cancel-start"),
          ui(.diagnostics): tip("window.diagnostics"), ui(.settings): tip("machine.settings"), ui(.installIrix): ui(.installIrix)]
     }
@@ -305,6 +306,14 @@ struct MachineToolbar: ToolbarContent {
         }
         // Items that need a machine are left out with it, so no empty capsule shows.
         if let m = model {
+            if m.canSendCtrlAltDel, m.state == .running {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { app.invoke(.sendCtrlAltDel, on: m); m.focusPicture() } label: {
+                        Label(ui(.ctrlAltDel), systemImage: "keyboard").labelStyle(.titleOnly)
+                    }
+                    .help(CommandID.sendCtrlAltDel.tooltip ?? "")
+                }
+            }
             ToolbarItem(placement: .primaryAction) { PowerControl(model: m) }
             ToolbarItem(placement: .primaryAction) { PointerControl(model: m) }
         }

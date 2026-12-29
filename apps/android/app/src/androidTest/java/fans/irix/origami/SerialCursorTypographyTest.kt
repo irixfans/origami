@@ -98,7 +98,7 @@ class SerialCursorTypographyTest {
         val root = File(context.cacheDir, "serial-wide-${System.nanoTime()}").apply { mkdirs() }
         val prom = File(root, "prom.bin").apply { writeBytes(ByteArray(16)) }
         val core = openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            root.absolutePath, "", context.cacheDir.absolutePath, null)
+            root.absolutePath, "", context.noBackupFilesDir, null)
         val selected = mutableStateOf<OrigamiMachine?>(null)
         var machine: OrigamiMachine? = null
         context.getSharedPreferences(PreferenceKeys.FILE, Context.MODE_PRIVATE).edit().putFloat(PreferenceKeys.CONSOLE_FONT_SIZE, 14f).commit()

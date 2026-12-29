@@ -1614,6 +1614,36 @@ fn sas_wwn(dir: &Path, identity: Option<&origami_machine::Identity>, drive: &Dri
     0x5080_0690_0000_0000 | bits
 }
 
+/// Without the Unix qcow2 overlays nothing is disposable, and only a CHD
+/// keeps `--overlay` writes apart.
+fn refuse_unkept_writes(dir: &Path, drives: &[Drive], disposable: bool) -> Result<()> {
+    for drive in drives.iter().filter(|d| d.overlay && !d.read_only) {
+        let image = resolve(dir, &drive.image);
+        if origami_machine::disk_format(&image) != "chd" {
+            return Err(format!(
+                "drive {} is set to keep its changes apart (--overlay), which Origami can't \
+                 do on Windows for this image, so starting would change {}; detach the \
+                 drive, then attach a copy of the image without --overlay",
+                drive.name,
+                image.display()
+            )
+            .into());
+        }
+    }
+    let written = |d: &&Drive| !d.read_only && d.kind != "cdrom";
+    if let Some(drive) = drives.iter().find(written).filter(|_| disposable) {
+        return Err(format!(
+            "Origami can't discard a run's changes on Windows, so this run would write to \
+             {} (drive {}); run it without --ephemeral, or make a copy with `origami clone` \
+             and run that",
+            resolve(dir, &drive.image).display(),
+            drive.name
+        )
+        .into());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn add_drive(
     args: &mut Vec<String>,
@@ -2345,6 +2375,9 @@ pub fn launch(
     origami_machine::peripherals::refuse(file)?;
     let state_dir = options.ephemeral_dir.as_deref().unwrap_or(dir);
     let ephemeral = options.ephemeral || options.ephemeral_dir.is_some();
+    if cfg!(not(unix)) && !options.prom_only {
+        refuse_unkept_writes(dir, &file.drive, ephemeral)?;
+    }
     let cancel_file = start_cancel_file(state_dir);
     let held = interrupt.is_some();
     // A foreground run has no starter whose cancel it could be before it holds
@@ -4381,6 +4414,54 @@ mod tests {
             drive_option(true),
             "if=none,id=drive0,file=/images/irix.chd,format=chd,readonly=off,overlay=on"
         );
+    }
+
+    #[test]
+    fn an_overlay_that_only_unix_can_keep_apart_is_refused() {
+        let drive = |image: &str, read_only, overlay| Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: image.into(),
+            read_only,
+            overlay,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let refuse = |d, ephemeral| refuse_unkept_writes(Path::new("/machine"), &[d], ephemeral);
+        let refused = |d| refuse(d, false).is_err();
+        for image in ["irix.raw", "irix.qcow2"] {
+            assert!(refused(drive(image, false, true)), "{image}");
+            assert!(!refused(drive(image, true, true)), "{image}");
+            assert!(!refused(drive(image, false, false)), "{image}");
+        }
+        assert!(!refused(drive("irix.chd", false, true)));
+    }
+
+    #[test]
+    fn a_disposable_run_that_could_only_write_the_images_is_refused() {
+        let mut drive = Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: "irix.chd".into(),
+            read_only: false,
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let refused = |d: &Drive| {
+            refuse_unkept_writes(Path::new("/machine"), std::slice::from_ref(d), true).is_err()
+        };
+        assert!(refused(&drive));
+        drive.read_only = true;
+        assert!(!refused(&drive));
     }
 
     #[test]

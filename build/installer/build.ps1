@@ -37,6 +37,7 @@ $env:ORIGAMI_STAGE = $tree
 $env:ORIGAMI_SIGN_DIR = (Resolve-Path $stage).Path
 $env:ORIGAMI_OUT = (Resolve-Path $Out).Path
 $isccArgs = @('/Q')
+if ($Stale) { $isccArgs += '/DStale' }
 if ($SignCommand) { $isccArgs += '/DSign', "/Ssigntool=$SignCommand" }
 & $Iscc @isccArgs (Join-Path $PSScriptRoot 'origami.iss')
 if ($LASTEXITCODE -ne 0) { throw "iscc failed: $LASTEXITCODE" }

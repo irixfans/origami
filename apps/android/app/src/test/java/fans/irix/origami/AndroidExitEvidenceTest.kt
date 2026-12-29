@@ -46,6 +46,16 @@ class AndroidExitEvidenceTest {
         ))
     }
 
+    @Test fun matchesACutOffRunAfterTheCoreClearedEarlierInterruptions() {
+        val older = receipt("one", 41, 50, priorCount = 2uL).copy(sessionToken = "session-old")
+        val evidence = match(
+            listOf(older, receipt("one", 42, 100)),
+            listOf(exit(41, 51, AndroidExitReason.LOW_MEMORY), exit(42, 101, AndroidExitReason.LOW_MEMORY)),
+            listOf(core("one", AndroidExitMachineState.NOT_RUNNING, "interrupted", 1uL)),
+        ).single()
+        assertEquals("session-one", evidence.sessionToken)
+    }
+
     @Test fun signalsNativeCrashesAndOtherReasonsRemainGeneric() {
         val receipt = receipt("one", 42, 100)
         val core = listOf(core("one", AndroidExitMachineState.EXITED, "interrupted", 1uL))

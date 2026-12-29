@@ -6,7 +6,7 @@ use origami_engine::{
     ConsoleInfo, ConsoleIo, Control, CpuReading, DisplayEndpoint, Facts, Lifetime, MachineId,
     Polled, Result, RunProblem, RunState, Session, Stop, Wake,
 };
-use origami_machine::control::{read, Record};
+use origami_machine::control::{clear_if_current, read, try_lock_for_edit, write_exit, Record};
 use origami_machine::supervisor::{ChildIo, Io, ManagedChild};
 use origami_protocol::{Client, Request};
 use serde_json::Value;
@@ -32,6 +32,8 @@ struct Inner {
     child: Mutex<ManagedChild>,
     exit: Mutex<Option<Exit>>,
     exited: Condvar,
+    /// A private runner that a force quit killed, so it reports no end itself.
+    killed: Mutex<Option<(PathBuf, Record)>>,
 }
 
 pub struct IrisSession {
@@ -102,6 +104,7 @@ pub(crate) fn launch(
         child: Mutex::new(child),
         exit: Mutex::new(None),
         exited: Condvar::new(),
+        killed: Mutex::new(None),
     });
     let ended = |inner: &Inner| -> Option<origami_machine::Error> {
         let status = inner.child.lock().unwrap().try_wait().ok().flatten()?;
@@ -330,9 +333,31 @@ fn monitor(inner: &Inner, log: &Path, start: u64, wake: &Wake, id: MachineId) {
             .filter(|_| !success)
             .map(|status| exit_text(&status, log, start)),
     };
+    // Before the exit is told, so the app never reads it as an interruption.
+    if let Some((dir, record)) = inner.killed.lock().unwrap().take() {
+        report_forced_end(&dir, &record);
+    }
     *inner.exit.lock().unwrap() = Some(exit);
     inner.exited.notify_all();
     wake(id);
+}
+
+fn report_forced_end(dir: &Path, record: &Record) {
+    let Ok(Some(_lock)) = try_lock_for_edit(dir) else {
+        return;
+    };
+    // A runner that reported before it died has removed its record.
+    if !read(dir).is_ok_and(|current| current.name == record.name) {
+        return;
+    }
+    let exit = origami_machine::control::Exit {
+        signal: Some(9),
+        requested: Some("force".into()),
+        ..Default::default()
+    };
+    if write_exit(dir, &exit).is_ok() {
+        clear_if_current(dir, record);
+    }
 }
 
 impl IrisSession {
@@ -542,6 +567,10 @@ impl Session for IrisSession {
                     let mut child = self.inner.child.lock().unwrap();
                     if self.record.control_socket.is_some() {
                         if child.try_wait()?.is_none() {
+                            if self.record.private {
+                                *self.inner.killed.lock().unwrap() =
+                                    Some((self.dir.clone(), self.record.clone()));
+                            }
                             child.kill()?;
                         }
                     } else {
@@ -754,6 +783,7 @@ mod tests {
                 child: Mutex::new(child),
                 exit: Mutex::new(None),
                 exited: Condvar::new(),
+                killed: Mutex::new(None),
             }),
             record: Record {
                 control_socket: Some(socket),
@@ -769,5 +799,48 @@ mod tests {
             attached: None,
         };
         session.open_console(CONSOLE).unwrap();
+    }
+
+    #[test]
+    fn a_force_quit_reports_the_end_its_runner_cannot() {
+        use origami_machine::control::{read_exit, read_interruption, write};
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("state")).unwrap();
+        let record = Record {
+            name: "killed".into(),
+            control_socket: Some(dir.path().join("control")),
+            private: true,
+            ..Default::default()
+        };
+        write(dir.path(), &record).unwrap();
+        let mut command = Command::new("sleep");
+        command.arg("60");
+        let io = ChildIo::new(Io::Null, Io::Null, Io::Null);
+        let inner = Arc::new(Inner {
+            child: Mutex::new(ManagedChild::spawn(command, io, false).unwrap()),
+            exit: Mutex::new(None),
+            exited: Condvar::new(),
+            killed: Mutex::new(None),
+        });
+        let session = IrisSession {
+            id: MachineId(1),
+            inner: inner.clone(),
+            record,
+            removable: vec![],
+            display: None,
+            console_taken: AtomicBool::new(false),
+            dir: dir.path().to_path_buf(),
+            resets: AtomicU32::new(0),
+            client: Mutex::new(None),
+            polled: Arc::new(Polled::new((RunState::Running, None))),
+            attached: None,
+        };
+        let log = dir.path().join("runner.log");
+        let wake: Wake = Arc::new(|_| ());
+        std::thread::spawn(move || monitor(&inner, &log, 0, &wake, MachineId(1)));
+        session.stop(Stop::Force).unwrap();
+        assert_eq!(read_exit(dir.path()).unwrap().signal, Some(9));
+        assert!(read(dir.path()).is_err());
+        assert!(read_interruption(dir.path()).unwrap().is_none());
     }
 }
