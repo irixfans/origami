@@ -60,7 +60,7 @@ class SerialConsoleInstrumentedTest {
             context.applicationInfo.nativeLibraryDir,
             root.absolutePath,
             "",
-            context.cacheDir.absolutePath,
+            context.noBackupFilesDir,
             null,
         )
         // Handle drags are measured in cells, so the font size is pinned and its cell width read back.

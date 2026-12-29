@@ -42,7 +42,7 @@ class SpawnBenchTest {
         val starts = args.getString("spawnBenchStarts")?.toInt() ?: 30
         val bound = args.getString("spawnBenchSeconds")?.toLong() ?: 15L
         // The product's spawn path is the service, which comes up with the core.
-        SpawnService.ensure(File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "s"))
+        SpawnService.ensure(androidSocketRoot(InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir))
         SpawnBench.startBusy(4)
         val worker = Executors.newSingleThreadExecutor { Thread(it, "spawn-bench").apply { isDaemon = true } }
         try {

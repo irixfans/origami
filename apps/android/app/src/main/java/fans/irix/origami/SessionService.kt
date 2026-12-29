@@ -705,7 +705,7 @@ class SessionService : Service() {
                                 applicationInfo.nativeLibraryDir,
                                 data.absolutePath,
                                 digest,
-                                cacheDir.absolutePath,
+                                noBackupFilesDir,
                                 observer,
                                 androidMediaCache(cacheDir, noBackupFilesDir).absolutePath,
                             ).also { core = it }

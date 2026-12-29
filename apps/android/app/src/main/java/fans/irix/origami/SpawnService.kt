@@ -15,7 +15,19 @@ import java.io.File
 import java.io.FileDescriptor
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.concurrent.Executors
+
+// A killed runner leaves its switch's folder, and nothing else removes it. Links are not followed.
+internal fun removeStaleSwitchFolders(root: File) {
+    root.listFiles().orEmpty()
+        .filter { it.name.startsWith("sw-") && Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+        .forEach { folder ->
+            folder.listFiles().orEmpty().forEach { it.delete() }
+            folder.delete()
+        }
+}
 
 /**
  * Starts every child of this app, since a fork from translated arm64 code can hang (wire format: dev/development.md).
@@ -204,6 +216,7 @@ internal class SpawnService private constructor(path: File) {
             val path = File(root, "spawn")
             // Nothing owns a socket left by an earlier process of this app.
             path.delete()
+            removeStaleSwitchFolders(root)
             return SpawnService(path).also { running = it }
         }
 

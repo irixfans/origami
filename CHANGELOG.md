@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Fixes:
+- Android: machines no longer stop starting, or lose their controls and DNS,
+  after the phone runs low on storage.
+
 ## 0.11.1 - 2026-12-29
 
 **Before you update on Windows or Android, shut down your machines and power them off.**

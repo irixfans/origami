@@ -20,7 +20,8 @@ import org.junit.Test
 
 /** The service as a client of the wire format sees it: crates/origami-machine/src/spawn_backend/android_spawn.rs. */
 class SpawnServiceTest {
-    private val root = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "s")
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val root = androidSocketRoot(context.noBackupFilesDir)
 
     private class Started(val socket: LocalSocket, val pid: Int)
 
@@ -68,6 +69,12 @@ class SpawnServiceTest {
 
     private fun alive(pid: Int) = runCatching { File("/proc/$pid/stat").readText() }.getOrNull()
         ?.let { !it.substringAfter(") ").startsWith("Z") } ?: false
+
+    @Test(timeout = 30_000) fun emptyingTheCacheLeavesTheServiceReachable() {
+        SpawnService.ensure(root)
+        context.cacheDir.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        assertEquals(0, exitOf(start(true, "/system/bin/true")))
+    }
 
     @Test(timeout = 30_000) fun anExitCodeReachesTheClientAndStdoutReachesAPipe() {
         val (read, write) = Os.pipe()
