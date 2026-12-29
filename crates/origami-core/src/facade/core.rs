@@ -2729,7 +2729,12 @@ mod altix_tests {
         );
         let key = operation.result_machine().unwrap();
         assert!(!core.list_machines().unwrap()[0].has_display);
-        assert!(!core.open_machine(&key).unwrap().view().has_display);
+        let machine = core.open_machine(&key).unwrap();
+        assert!(!machine.view().has_display);
+        assert_eq!(
+            machine.stage(super::super::Platform::Linux).tooltip,
+            "This machine has no screen in Origami yet."
+        );
     }
 
     #[test]
