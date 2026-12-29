@@ -34,6 +34,9 @@ Fixes:
 - Origin 3900: it no longer sometimes starts with only one of its node boards.
 - Every machine now has a picture. Seven had none, among them the O2+, the Altix
   330 and the Altix 350.
+- Windows: a QEMU machine no longer writes to a raw or qcow2 image attached with
+  `--overlay`, or to its disks in a run started with `--ephemeral`. Windows can't
+  keep those changes apart, so it refuses to start and says what to do.
 - Android: when the phone runs low on storage, machines still start, and running
   ones keep their controls and network names.
 - Android: letters reach the console as you type them, not only when the keyboard
