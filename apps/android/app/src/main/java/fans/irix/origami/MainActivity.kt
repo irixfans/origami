@@ -2418,6 +2418,16 @@ class MainActivity : ComponentActivity() {
     private fun currentScreenView(active: ScreenSession): OrigamiMachineView =
         selectedMachineView?.takeIf { session === active.owner && it.key == active.key } ?: active.initialView
 
+    private fun onGuestMachine(active: ScreenSession, action: (OrigamiMachine) -> Unit) {
+        screenView?.requestFocus()
+        active.owner.withCore(onFailure = { failure -> runOnUiThread {
+            if (!isDestroyed) error = failureText(failure, OrigamiAndroidError.COULD_NOT_SEND_INPUT_TO_THE_MACHINE)
+        } }) { core ->
+            core.openMachine(active.key).use(action)
+            runOnUiThread { refresh() }
+        }
+    }
+
     @Composable
     private fun LiveGuest(active: ScreenSession, expanded: Boolean) {
         val inactiveInput = remember(active) { GuestInput(active.machine, isCurrent = { false }) }
@@ -2525,6 +2535,12 @@ class MainActivity : ComponentActivity() {
                         { requestLiveForceQuit(active.key) }
                     } else null,
                     forceQuitLabel = commands.firstOrNull { it.id == "machine.force-quit" }?.title,
+                    onCtrlAltDel = guestCtrlAltDel(machineView, commandEnabled("machine.send-ctrl-alt-del", machineView.state)) {
+                        onGuestMachine(active) { it.sendCtrlAltDel() }
+                    },
+                    ctrlAltDelLabel = commands.firstOrNull { it.id == "machine.send-ctrl-alt-del" }?.title,
+                    startHelp = machineView.startHelp,
+                    onHideStartHelp = { onGuestMachine(active) { it.hideStartHelp() } },
                     guestName = machineView.name,
                     guestKey = active.key,
                     compactLayout = !expanded,
