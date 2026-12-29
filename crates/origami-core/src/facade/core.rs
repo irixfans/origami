@@ -2645,7 +2645,8 @@ mod altix_tests {
         assert_eq!(offer.product_label, "Visual Workstation 320");
         assert_eq!(offer.cpus, 1);
         assert_eq!(offer.firmware, FirmwareSource::Downloaded);
-        assert!(!offer.runs_irix && offer.has_display);
+        assert_eq!(offer.family, "Visual Workstation (Windows)");
+        assert!(!offer.runs_irix && offer.has_display && offer.screen_note.is_none());
         let ready = core.chooser_disks(&offer.id, "qemu", None).unwrap();
         assert!(ready.entries.is_empty() && ready.fetched);
     }

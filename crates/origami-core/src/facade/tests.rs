@@ -4356,6 +4356,13 @@ fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
     assert!(magnum.view().has_display);
     assert_eq!(magnum.boot_console().unwrap(), BootConsole::Screen);
 
+    let visws_root = tempfile::tempdir().unwrap();
+    let visws = create(visws_root.path(), "visws320");
+    assert!(visws.view().has_display);
+    assert_eq!(visws.boot_console().unwrap(), BootConsole::Screen);
+    let words = visws.stage(Platform::Linux).tooltip;
+    assert!(!words.contains("no screen"), "{words}");
+
     let altix_root = tempfile::tempdir().unwrap();
     let altix = create(altix_root.path(), "altix350");
     assert!(!altix.view().has_display);
