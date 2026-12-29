@@ -45,7 +45,8 @@ jobs:
           - { runner: windows-11-arm, platform: windows-arm64, part: runtime }
           - { runner: windows-11-arm, platform: windows-arm64, part: package }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    # The Intel Mac package usually takes 33 minutes, and over 40 on a slow Mac.
+    timeout-minutes: 60
     # Host crates (proc macros) get no debuginfo by default, target crates full: the same crate is
     # built twice, and the runtime tests' second cargo run rebuilds 57. One level shares them.
     env:
