@@ -628,12 +628,12 @@ pub fn capture_hint(platform: super::Platform) -> String {
 pub fn start_help(platform: super::Platform, name: &str) -> String {
     let (esc, sign_in) = if platform == super::Platform::Android {
         (
-            "tap Esc",
+            "tap Esc once",
             "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again",
         )
     } else {
         (
-            "click the picture and press Esc",
+            "click the picture and press Esc once",
             "click Ctrl+Alt+Del. If nothing happens, click it again",
         )
     };
@@ -724,14 +724,14 @@ mod tests {
         for desktop in [Platform::Linux, Platform::Windows, Platform::Macos] {
             assert_eq!(
                 start_help(desktop, "Fuel"),
-                "If a start-up screen waits, click the picture and press Esc.\n\
+                "If a start-up screen waits, click the picture and press Esc once.\n\
                  If Windows never appears, this disk may not be for a Fuel.\n\
                  To sign in, click Ctrl+Alt+Del. If nothing happens, click it again."
             );
         }
         assert_eq!(
             start_help(Platform::Android, "Fuel"),
-            "If a start-up screen waits, tap Esc.\n\
+            "If a start-up screen waits, tap Esc once.\n\
              If Windows never appears, this disk may not be for a Fuel.\n\
              To sign in, choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again."
         );
