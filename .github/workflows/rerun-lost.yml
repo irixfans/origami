@@ -41,7 +41,7 @@ jobs:
           while IFS=$'\t' read -r id conclusion name; do
             [ -n "$id" ] || continue
             notes=$(gh api "$repo/check-runs/$id/annotations" --jq '.[].message')
-            if grep -qE 'lost communication with the server|exceeded the maximum execution time|was not acquired by Runner' <<< "$notes"; then
+            if grep -qE 'lost communication with the server|exceeded the maximum execution time|Install Rust. has timed out|was not acquired by Runner' <<< "$notes"; then
               echo "lost: $name"
               lost=$((lost + 1))
             elif [ "$conclusion" = failure ] && gh api "$repo/actions/jobs/$id/logs" > log &&

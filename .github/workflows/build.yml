@@ -65,6 +65,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Rust
+        timeout-minutes: 10
         run: |
           rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
@@ -237,6 +238,7 @@ jobs:
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
       - name: Install Rust
+        timeout-minutes: 10
         run: |
           rustup toolchain install stable --profile minimal ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
