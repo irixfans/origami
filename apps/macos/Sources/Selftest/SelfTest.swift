@@ -1548,6 +1548,10 @@ func runSelfTest(library: String, out: String) {
         let named = items.filter { ToolbarTip.byLabel[$0.label] != nil && $0.label != ui(.console) }
         check("toolbar-items-have-tooltips", named.count >= 6 && named.allSatisfy { $0.toolTip == ToolbarTip.byLabel[$0.label] },
               ["items": items.map { "\($0.label)|\($0.toolTip ?? "")|\($0.view?.toolTip ?? "")" }])
+        // No product has Ctrl+Alt+Del yet, so only its absence can be checked.
+        check("ordinary-machine-has-no-ctrl-alt-del-button-or-help-bar",
+              !items.contains { $0.label == ui(.ctrlAltDel) } && app.current?.canSendCtrlAltDel == false
+              && app.current?.startHelp == nil && !app.isEnabled(.sendCtrlAltDel), [:])
         let toggle = items.first { $0.label == ui(.console) }
         check("console-toggle-in-the-toolbar-has-the-tabs-tooltip", toggle != nil && toggle?.toolTip == (app.current?.stage?.tooltip ?? toggle?.toolTip),
               ["tooltip": toggle?.toolTip ?? "none", "tab": app.current?.stage?.tooltip ?? "none"])

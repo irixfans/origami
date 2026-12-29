@@ -60,6 +60,10 @@ pub struct Win {
     pub title: adw::WindowTitle,
     pub power_btn: gtk::Button,
     pub pause_btn: gtk::Button,
+    /// Shown only on a running machine that takes Ctrl+Alt+Del.
+    cad_btn: gtk::Button,
+    /// The core's help for a starting Windows machine, above the picture.
+    help: adw::Banner,
     pub console_btn: gtk::ToggleButton,
     console_items: gio::Menu,
     monitor_items: gio::Menu,
@@ -133,7 +137,14 @@ fn menu_model(
             .find(|c| c.id == id)
             .map_or_else(String::new, |c| c.title.clone())
     };
-    let item = |m: &gio::Menu, id: &str| m.append(Some(&title(id)), Some(&commands::action(id)));
+    let item = |m: &gio::Menu, id: &str| {
+        let item = gio::MenuItem::new(Some(&title(id)), Some(&commands::action(id)));
+        // Other machines' menus stay as they were.
+        if id == "machine.send-ctrl-alt-del" {
+            item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        }
+        m.append_item(&item);
+    };
     let menu = gio::Menu::new();
     let top = gio::Menu::new();
     for id in [
@@ -332,6 +343,13 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         .tooltip_text(tip("machine.pause").unwrap_or_default())
         .action_name("win.machine.pause")
         .build();
+    let cad_btn = gtk::Button::builder()
+        .label(UiString::CtrlAltDel.text())
+        .tooltip_text(tip("machine.send-ctrl-alt-del").unwrap_or_default())
+        .action_name("win.machine.send-ctrl-alt-del")
+        .visible(false)
+        .focus_on_click(false)
+        .build();
     // One icon toggle: down sends the mouse to the machine on a click, up follows the pointer.
     let pointer_btn = gtk::ToggleButton::builder()
         .icon_name("input-mouse-symbolic")
@@ -381,6 +399,7 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     if with_library {
         header.pack_start(&sidebar_toggle);
     }
+    header.pack_start(&cad_btn);
     header.pack_start(&power_btn);
     header.pack_start(&pause_btn);
     header.set_title_widget(Some(&title));
@@ -410,6 +429,11 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     bottom.append(&pointer_label);
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
+    let help = adw::Banner::builder()
+        .button_label(UiString::Close.text())
+        .use_markup(false)
+        .build();
+    content.add_top_bar(&help);
     content.add_bottom_bar(&bottom);
     // The library window keeps the bar's height so a machine starting never resizes the picture.
     content.set_reveal_bottom_bars(with_library);
@@ -492,7 +516,8 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     row_menu.set_has_arrow(false);
     row_menu.set_halign(gtk::Align::Start);
     let toolbar: Vec<gtk::Widget> = [
-        power_btn.upcast_ref::<gtk::Widget>(),
+        cad_btn.upcast_ref::<gtk::Widget>(),
+        power_btn.upcast_ref(),
         pause_btn.upcast_ref(),
         pointer_btn.upcast_ref(),
         console_btn.upcast_ref(),
@@ -514,6 +539,8 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         title,
         power_btn,
         pause_btn,
+        cad_btn,
+        help,
         console_btn,
         console_items,
         monitor_items,
@@ -537,6 +564,14 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         has_library: with_library,
     });
     register_actions(app, &w);
+    let (app1, weak) = (app.clone(), Rc::downgrade(&w));
+    w.help.connect_button_clicked(move |_| {
+        if let Some(m) = weak.upgrade().and_then(|w| current(&app1, &w)) {
+            m.machine.hide_start_help();
+            m.take_keyboard();
+            refresh(&app1);
+        }
+    });
     wire_own_page(app, &w, &own);
     if with_library {
         wire_digits(app, &w);
@@ -1487,6 +1522,11 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
             }
         }
         ("machine.shut-down", Some(m)) => app::shut_down(app, &m),
+        ("machine.send-ctrl-alt-del", Some(m)) => {
+            // Refused only once the machine has stopped, which the window already shows.
+            let _ = m.machine.send_ctrl_alt_del();
+            m.take_keyboard();
+        }
         ("machine.cancel-start", Some(m)) => app::stop(app, &m, StopKind::Force),
         ("machine.force-quit", Some(m)) => {
             let (a, mm) = (app.clone(), m.clone());
@@ -1913,6 +1953,9 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             "machine.shut-down" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_shut_down)
             }
+            "machine.send-ctrl-alt-del" => {
+                when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_send_ctrl_alt_del)
+            }
             "machine.force-quit" => up,
             "machine.mute" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| !v.host_audio_muted)
@@ -2051,6 +2094,7 @@ pub fn refresh(app: &Rc<App>) {
         let m = current(app, w);
         let carded = w.card_for.borrow().clone();
         sync_console(app, w, m.as_ref());
+        sync_windows_help(w, m.as_ref().filter(|_| carded.is_none()));
         let list = m.as_ref().map(|m| monitors(&m.machine.view()));
         let list = list.unwrap_or_default();
         if *w.monitors.borrow() != list {
@@ -2213,6 +2257,19 @@ pub fn refresh(app: &Rc<App>) {
                 .update_property(&[gtk::accessible::Property::Label(&description)]);
         }
     }
+}
+
+fn sync_windows_help(w: &Win, m: Option<&Rc<MachineUi>>) {
+    let view = m.map(|m| m.machine.view());
+    w.cad_btn.set_visible(
+        view.as_ref()
+            .is_some_and(|v| v.can_send_ctrl_alt_del && v.state == MachineState::Running),
+    );
+    let help = view.and_then(|v| v.start_help);
+    if let Some(text) = &help {
+        w.help.set_title(text);
+    }
+    w.help.set_revealed(help.is_some());
 }
 
 fn command_tip<'a>(app: &'a App, id: &str) -> &'a str {
