@@ -28,7 +28,9 @@
     "tezro": "tezro-tower",
     "tezro-rack": "tezro-rack",
     "altix330": "altix330",
-    "altix350": "altix350"
+    "altix350": "altix350",
+    "altix450": "altix450",
+    "altix4700": "altix4700"
   },
   "stills": {
     "fuel": {
@@ -126,6 +128,14 @@
     "altix350": {
       "name": "Altix 350 2U compute module",
       "colour": "#a2a4a6"
+    },
+    "altix450": {
+      "name": "Altix 450 (20U short rack with four 5U IRUs)",
+      "colour": "#666769"
+    },
+    "altix4700": {
+      "name": "Altix 4700 (42U rack with four 10U IRUs)",
+      "colour": "#67686a"
     },
     "o2plus": {
       "name": "O2+ (R12000A, RM7000)",
