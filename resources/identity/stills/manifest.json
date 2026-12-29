@@ -31,7 +31,9 @@
     "altix350": "altix350",
     "altix450": "altix450",
     "altix4700": "altix4700",
-    "altix3000": "altix3300"
+    "altix3000": "altix3300",
+    "visws320": "vw320",
+    "visws540": "vw540"
   },
   "stills": {
     "fuel": {
@@ -141,6 +143,14 @@
     "altix3300": {
       "name": "Altix 3300 (short rack)",
       "colour": "#5e5e5a"
+    },
+    "vw320": {
+      "name": "SGI Visual Workstation 320",
+      "colour": "#334d83"
+    },
+    "vw540": {
+      "name": "SGI Visual Workstation 540",
+      "colour": "#314c82"
     },
     "o2plus": {
       "name": "O2+ (R12000A, RM7000)",

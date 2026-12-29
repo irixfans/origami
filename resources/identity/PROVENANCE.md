@@ -132,6 +132,8 @@ still), because hinv has no closer one.
 | `altix450` | Altix 450 (20U short rack with four 5U IRUs) | `#666769` |
 | `altix4700` | Altix 4700 (42U rack with four 10U IRUs) | `#67686a` |
 | `altix3300` | Altix 3300 (short rack) | `#5e5e5a` |
+| `vw320` | SGI Visual Workstation 320 | `#334d83` |
+| `vw540` | SGI Visual Workstation 540 | `#314c82` |
 | `o2plus` | O2+ (R12000A, RM7000) | `#4d4575` |
 | `origin3800` | Origin 3800 (compute rack) | `#303134` |
 | `tezro-rack` | Tezro (rackmount) | `#a2a4a6` |
