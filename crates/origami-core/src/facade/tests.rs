@@ -1736,7 +1736,7 @@ fn start_help_shows_from_each_start_until_hidden() {
     machine.set_ctrl_alt_del_for_test(true);
     assert!(machine.view().can_send_ctrl_alt_del);
     let help = machine.view().start_help.unwrap();
-    assert_eq!(help.lines().count(), 3);
+    assert_eq!(help.lines().count(), 2);
 
     machine.hide_start_help();
     assert_eq!(machine.view().start_help, None);

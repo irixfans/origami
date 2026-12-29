@@ -2537,7 +2537,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     input = input ?: inactiveInput,
-                    // Such a machine's start-up screen waits for Esc, which phone keyboards don't have.
+                    // Windows needs Esc, Tab and Ctrl, which phone keyboards don't have.
                     extraKeysEnabled = preferences.extraKeys || machineView.canSendCtrlAltDel,
                     hardwareMousePresent = mousePresent,
                     machineStateWord = origamiStateLabel(machineView.shown).word,

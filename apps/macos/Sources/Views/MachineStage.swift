@@ -109,7 +109,7 @@ struct MachineStage: View {
     }
 }
 
-/// What to do at a start-up screen and how to sign in, in the core's words.
+/// How to sign in, in the core's words.
 struct StartHelpBar: View {
     let text: String
     let close: () -> Void

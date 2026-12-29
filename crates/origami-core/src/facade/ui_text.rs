@@ -634,20 +634,13 @@ pub fn capture_hint(platform: super::Platform) -> String {
 
 /// The help above a starting Windows machine's picture; `name` is the product's.
 pub fn start_help(platform: super::Platform, name: &str) -> String {
-    let (esc, sign_in) = if platform == super::Platform::Android {
-        (
-            "tap Esc once",
-            "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again",
-        )
+    let sign_in = if platform == super::Platform::Android {
+        "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again"
     } else {
-        (
-            "click the picture and press Esc once",
-            "click Ctrl+Alt+Del. If nothing happens, click it again",
-        )
+        "click Ctrl+Alt+Del. If nothing happens, click it again"
     };
     format!(
-        "If a start-up screen waits, {esc}.\n\
-         If Windows never appears, this disk may not be for a {name}.\n\
+        "If Windows never appears, this disk may not be for a {name}.\n\
          To sign in, {sign_in}."
     )
 }
@@ -736,15 +729,13 @@ mod tests {
         for desktop in [Platform::Linux, Platform::Windows, Platform::Macos] {
             assert_eq!(
                 start_help(desktop, "Fuel"),
-                "If a start-up screen waits, click the picture and press Esc once.\n\
-                 If Windows never appears, this disk may not be for a Fuel.\n\
+                "If Windows never appears, this disk may not be for a Fuel.\n\
                  To sign in, click Ctrl+Alt+Del. If nothing happens, click it again."
             );
         }
         assert_eq!(
             start_help(Platform::Android, "Fuel"),
-            "If a start-up screen waits, tap Esc once.\n\
-             If Windows never appears, this disk may not be for a Fuel.\n\
+            "If Windows never appears, this disk may not be for a Fuel.\n\
              To sign in, choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again."
         );
     }
