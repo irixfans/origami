@@ -175,6 +175,8 @@ start with) and opens the install assistant, a disk image you already have
 An Altix runs Linux and has no install assistant:
 its choices are a ready-made Linux disk, your own image, or no disk. See
 [Altix](#altix).
+A Visual Workstation runs Windows: its choices are your own image or no disk. See
+[Visual Workstation](#visual-workstation).
 Use a disk made for the same kind of machine. An image is copied into the
 machine's folder, which keeps your original safe and the machine in one
 place, or used where it is. A CHD keeps its changes apart from your file
@@ -249,6 +251,23 @@ and may print "BUG: soft lockup". Your disk is safe by then.
 Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
+
+### Visual Workstation
+
+The Visual Workstation 320 and 540 are SGI's Windows PCs. The app offers each with
+one processor and 256 MB of memory, and downloads the firmware. There is no
+ready-made disk and no Windows installer: choose **Use a disk image I already have**
+and pick a disk that already has Windows NT 4.0 or Windows 2000 installed for that
+model. Windows from an ordinary PC won't start, because these machines have SGI's own
+chipset and firmware instead of a PC BIOS. On a computer you can choose **No disk**
+to look at the firmware.
+
+They can use **Shared (NAT)** networking or none, and have no shared folders. On
+Android they have no network yet.
+
+Shut Windows down before you choose Power off. Windows 2000 then turns the machine
+off by itself. NT 4.0 stops at "It is now safe to turn off your computer", and
+waits for you to choose Power off.
 
 ## Start it
 
@@ -740,7 +759,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- The Altix 330 has no network. On Android, no Altix has.
+- The Altix 330 has no network. On Android, no Altix and no Visual Workstation has.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console

@@ -85,10 +85,13 @@ processor modules and settings. `origami presets --all` shows them all.
 | `altix450` | Altix 450, one blade, 2 CPUs | none |
 | `altix3300` | Altix 3300, 4 CPUs | none |
 | `prism` | Prism, 4 CPUs | FireGL |
+| `visws320` | Visual Workstation 320, 1 CPU | onboard |
+| `visws540` | Visual Workstation 540, 1 CPU | onboard |
 
 The Altix machines and Prism are Itanium computers that run
 [Linux](#altix-with-linux), not IRIX. The apps don't offer Prism yet,
-and its screen doesn't work yet.
+and its screen doesn't work yet. The Visual Workstations run
+[Windows](#visual-workstation-with-windows).
 
 ## Create a machine
 
@@ -520,6 +523,21 @@ run `poweroff` and wait for “Power down”. An Altix can stay on after that
 message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
 the machine. On a desktop you can choose
 **No disk** to start without a system disk.
+
+## Visual Workstation with Windows
+
+You need a disk image that already has Windows NT 4.0 or Windows 2000 installed
+for a Visual Workstation. Windows from an ordinary PC won't start on one.
+
+```sh
+origami create my-visws --preset visws320
+origami drive attach -m my-visws windows.qcow2 --type disk --target 0
+origami run -m my-visws
+```
+
+`create` downloads the firmware and gives the machine 256 MB of memory. The
+firmware's settings are kept in the machine's own copy of it. The disks are IDE:
+bus 0 and, on the 320, bus 1 each take targets 0 and 1.
 
 ## Install IRIX
 

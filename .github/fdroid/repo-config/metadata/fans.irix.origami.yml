@@ -15,9 +15,10 @@ Name: Origami
 Summary: Run emulated Silicon Graphics (SGI) computers
 Description: |-
   Origami runs emulated Silicon Graphics (SGI) computers on your phone or tablet:
-  IRIX, SGI's Unix, on machines such as the Indy and Octane2, and Linux on
-  Altix servers. Which machines your device can run depends on its memory,
-  and the app says when it can't run one. This is experimental software.
+  IRIX, SGI's Unix, on machines such as the Indy and Octane2, Linux on Altix
+  servers, and Windows on the Visual Workstation 320 and 540. Which machines your
+  device can run depends on its memory, and the app says when it can't run one.
+  This is experimental software.
 
   Pick a machine and let the app download a ready-made disk, or choose a disk image
   you already have. The machine runs with touch and keyboard input and a serial

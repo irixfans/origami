@@ -3,6 +3,10 @@
 ## Unreleased
 
 Features:
+- Visual Workstation 320 and 540: SGI's Windows PCs, in all four apps. Choose a
+  disk image that already has Windows NT 4.0 or Windows 2000 installed for one;
+  Windows from an ordinary PC won't start. Origami downloads the firmware. They
+  have no network on Android yet.
 - Altix 450 and 4700: two more Itanium machines that run Linux, in all four
   apps. Each has one blade with two processors and no screen. Origami downloads
   their firmware.

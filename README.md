@@ -3,8 +3,8 @@
 [![functional tests](https://github.com/jamesbraid/origami/actions/workflows/functional.yml/badge.svg?branch=main)](https://github.com/jamesbraid/origami/actions/workflows/functional.yml)
 
 Origami runs emulated Silicon Graphics (SGI) computers on Linux, macOS, Windows
-and Android: IRIX, SGI's Unix, on its MIPS workstations and servers, and Linux
-on the Altix. You don't need SGI hardware.
+and Android: IRIX, SGI's Unix, on its MIPS workstations and servers, Linux on
+the Altix, and Windows on the Visual Workstations. You don't need SGI hardware.
 
 It is experimental. QEMU runs most machines and iris, a second emulator, runs
 the rest. Vibe coded paper silicon.
@@ -30,11 +30,12 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 - **Other:** Octane / Octane2, O2, IRIS Indigo.
 - **On iris only:** Indy, Indigo2.
 - **Itanium, running Linux:** Altix 330, Altix 350, Altix 450, Altix 4700, Altix 3300.
+- **x86, running Windows:** Visual Workstation 320, Visual Workstation 540.
 
 | Hardware | Emulated bits |
 |---|---|
 | Configurations | Deskside, rack and GIGAchannel; SMP, multiple nodes and NUMA |
-| CPUs | R4400, R4600, R5000, R10000, R12000, R14000, R16000 and Itanium 2 |
+| CPUs | R4400, R4600, R5000, R10000, R12000, R14000, R16000, Itanium 2, Pentium II and Pentium III |
 | Graphics | PsiTech RAD1 / RAD4, IMPACT / SI (MGRAS), InfiniteReality (Kona), VPro (Odyssey) |
 | Interconnect | Hub, Bedrock, Crossbow, Bridge, XBridge, routers and CrayLink |
 | I/O boards | BaseIO, BaseIO-G / MediaIO, IO-8, MENET, MSCSI, PCI carriers and shoehorns |
