@@ -1,4 +1,4 @@
-//! An Altix with two or more CPUs can stop sending console output halfway
+//! An Altix or Prism with two or more CPUs can stop sending console output halfway
 //! through getty's login prompt, until a byte arrives on the line.
 
 use crate::link::Link;
@@ -12,7 +12,7 @@ const QUIET: Duration = Duration::from_secs(10);
 /// Enough to hold the banner line and the prompt.
 const TAIL: u64 = 512;
 
-/// Sends one Return to an Altix console stalled in its login prompt.
+/// Sends one Return to an Altix or Prism console stalled in its login prompt.
 pub(crate) struct LoginStall {
     link: Arc<Link>,
     len: u64,
@@ -22,7 +22,7 @@ pub(crate) struct LoginStall {
 
 impl LoginStall {
     pub(crate) fn new(product: &str, link: Arc<Link>) -> Option<Self> {
-        product.starts_with("altix").then(|| LoginStall {
+        (product.starts_with("altix") || product == "prism").then(|| LoginStall {
             len: link.serial_from(),
             link,
             since: Instant::now(),
@@ -181,6 +181,15 @@ mod tests {
     }
 
     #[test]
+    fn a_prism_is_watched_too() {
+        let mut fake = Fake::new();
+        let mut stall = LoginStall::new("prism", fake.link.clone()).unwrap();
+        fake.print(&format!("{BANNER}altix "));
+        fall_silent(&mut stall, &mut Instant::now());
+        assert_eq!(fake.received(), b"\r");
+    }
+
+    #[test]
     fn nothing_is_sent_once_something_was_typed() {
         let mut fake = Fake::new();
         let mut stall = LoginStall::new("altix350", fake.link.clone()).unwrap();
@@ -253,7 +262,7 @@ mod tests {
     #[test]
     fn other_machines_are_not_watched() {
         let fake = Fake::new();
-        for product in ["octane", "prism", "origin350"] {
+        for product in ["octane", "origin350"] {
             assert!(LoginStall::new(product, fake.link.clone()).is_none());
         }
     }
