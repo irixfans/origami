@@ -232,6 +232,8 @@ pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
         "altix330" | "altix350" => Some((1, "snprom")),
         "altix4700" | "altix450" => Some((2, "snprom-shub2")),
         "altix3000" => Some((4, "snprom")),
+        // Built from the same SN2 parts, so managed the same way.
+        "prism" => Some((4, "snprom")),
         _ => None,
     }
 }
@@ -604,7 +606,7 @@ impl Core {
                     || origami_machine::profiles::has_default_display(&preset_of(&machines, o), o),
                     Ok,
                 ) {
-                    Ok(shown) => shown,
+                    Ok(shown) => shown && !vocabulary::get().screen_not_yet(&o.product),
                     Err(error) => {
                         eprintln!("origami: skipping offering {}: {error}", o.id);
                         continue;
@@ -667,7 +669,11 @@ impl Core {
                     ),
                     has_display,
                     runs_irix,
-                    screen_note: super::new_machine::screen_note(has_display, runs_irix),
+                    screen_note: super::new_machine::screen_note(
+                        has_display,
+                        runs_irix,
+                        vocabulary::get().screen_not_yet(&o.product),
+                    ),
                     nodes: o.nodes,
                     cpus: o.cpus,
                     memory_default_mib,
@@ -1109,7 +1115,12 @@ impl Core {
                     });
                 }
                 spec.memory_per_node_mib = request.memory_per_node_mib;
-                spec.graphics.product = request.graphics.clone();
+                spec.graphics.product =
+                    if vocabulary::get().screen_not_yet(&offering.product) {
+                        Some("none".into())
+                    } else {
+                        request.graphics.clone()
+                    };
                 spec.identity.emu_id = emu_id;
                 spec.identity.mac = request.mac.clone();
                 spec.firmware = crate::FirmwareRequest {
@@ -2646,22 +2657,34 @@ mod altix_tests {
         assert_eq!(offer.product_label, "Visual Workstation 320");
         assert_eq!(offer.cpus, 1);
         assert_eq!(offer.firmware, FirmwareSource::Downloaded);
-        assert!(!offer.runs_irix && offer.has_display);
+        assert_eq!(offer.family, "Visual Workstation (Windows)");
+        assert!(!offer.runs_irix && offer.has_display && offer.screen_note.is_none());
         let ready = core.chooser_disks(&offer.id, "qemu", None).unwrap();
         assert!(ready.entries.is_empty() && ready.fetched);
     }
 
     #[test]
     fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
-        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+        // The disk list uses the SGI name, not the machine's id.
+        offers_a_large_altix("altix3000", "Altix 3300", "altix3300");
+    }
+
+    #[test]
+    fn new_machine_offers_the_prism_with_its_ready_disk() {
+        offers_a_large_altix("prism", "Prism", "prism");
+    }
+
+    /// One fixed size of two nodes, two processors and 2 GB each.
+    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str) {
+        let engine = Arc::new(FakeEngine::second("qemu", move |machines| {
             let mut machine = machines.machines[0].clone();
-            machine.name = "altix3000".into();
+            machine.name = product.into();
             machine.target = "ia64".into();
             machines.machines.push(machine);
             let mut build = machines.builds[0].clone();
             (build.nodes, build.cpus) = (2, 4);
-            build.id = "altix3000.2-2".parse().unwrap();
-            build.product = "altix3000".into();
+            build.id = format!("{product}.2-2").parse().unwrap();
+            build.product = product.into();
             build.target = "ia64".into();
             build.memory.accepted = vec![2048];
             build.memory.default = 2048;
@@ -2680,11 +2703,10 @@ mod altix_tests {
         config.profile = super::super::HostProfile::android();
         config.cache_dir = Some(cache.clone());
         let base = origami_machine::assets::manifest().unwrap().base_url;
-        // The disk list uses the SGI name, not the machine's id.
         let disk = serde_json::json!({
             "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
             "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
-            "machines": ["altix3300"],
+            "machines": [listed],
             "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
         });
         std::fs::create_dir_all(cache.join("disks")).unwrap();
@@ -2700,12 +2722,12 @@ mod altix_tests {
             low_memory: false,
         });
         let mut offered = core.catalogue().unwrap();
-        offered.retain(|offer| offer.product == "altix3000");
+        offered.retain(|offer| offer.product == product);
         let [offer] = &offered[..] else {
-            panic!("expected one Altix 3300");
+            panic!("expected one {label}");
         };
-        assert_eq!(offer.product_label, "Altix 3300");
-        assert_eq!(core.suggested_machine_name(&offer.product), "altix3300");
+        assert_eq!(offer.product_label, label);
+        assert_eq!(core.suggested_machine_name(&offer.product), listed);
         assert_eq!((offer.nodes, offer.cpus), (2, 4));
         assert_eq!(offer.memory_accepted_mib, [2048]);
         assert_eq!(offer.firmware, FirmwareSource::Downloaded);
@@ -2718,11 +2740,74 @@ mod altix_tests {
         let ready = media
             .offerings
             .iter()
-            .find(|entry| entry.offering == "altix3000.2-2")
+            .find(|entry| entry.offering == offer.id)
             .unwrap();
         assert_eq!(
             ready.disks[0].login_hint.as_deref(),
             Some("At the console, sign in as root. The disk came with no password.")
+        );
+    }
+
+    #[test]
+    fn new_machine_makes_the_prism_without_a_screen() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "prism".into();
+            machine.target = "ia64".into();
+            machines.machines.push(machine);
+            let mut build = machines.builds[0].clone();
+            (build.nodes, build.cpus) = (2, 4);
+            build.id = "prism.2-2".parse().unwrap();
+            build.product = "prism".into();
+            build.target = "ia64".into();
+            build.memory.accepted = vec![2048];
+            build.memory.default = 2048;
+            build.graphics = Some(
+                serde_json::from_str(
+                    r#"{"max-pipes":1,"headless":true,"slots":[{"name":"g1","description":"Graphics","placement":[{"name":"slot","value":"g1"}],"default":{"family":"voyager","product":"x3","settings":[]},"changeable":true,"families":[{"family":"voyager","device":"sgi-voyager","products":[{"product":"x3","description":"FireGL X3-256","fidelity":"high","settings":[]}]}]}]}"#,
+                )
+                .unwrap(),
+            );
+            build.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            machines.builds.push(build);
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let config = Config::new(root.path().join("library"));
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "prism");
+        let [offer] = &offered[..] else {
+            panic!("expected one Prism");
+        };
+        assert!(!offer.has_display && !offer.runs_irix);
+        assert_eq!(
+            offer.screen_note.as_deref(),
+            Some("This machine has no screen in Origami yet. It runs Linux, not IRIX.")
+        );
+        let operation = core
+            .create_machine(CreateRequest {
+                name: "prism".into(),
+                offering: offer.id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            operation.wait(Some(std::time::Duration::from_secs(5))),
+            super::super::OperationState::Succeeded
+        );
+        let key = operation.result_machine().unwrap();
+        assert!(!core.list_machines().unwrap()[0].has_display);
+        let machine = core.open_machine(&key).unwrap();
+        assert!(!machine.view().has_display);
+        assert_eq!(
+            machine.stage(super::super::Platform::Linux).tooltip,
+            "This machine has no screen in Origami yet."
         );
     }
 

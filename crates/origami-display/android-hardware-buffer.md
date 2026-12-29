@@ -3,7 +3,7 @@
 Hardware buffers are one kind of the `qemu.gpu-buffers` extension (kind 6, storage
 class 6). QEMU's pinned build still speaks the published `android.ahb` protocol, which
 the viewer also offers.
-[QEMU display protocol](https://github.com/jamesbraid/qemu-sgi-origami/blob/b9b1c260796fed3beec69144ccdad5d3e34205e3/docs/interop/display-shm.rst#gpu-frames-on-android-androidahb)
+[QEMU display protocol](https://github.com/irixfans/qemu-sgi-origami/blob/b9b1c260796fed3beec69144ccdad5d3e34205e3/docs/interop/display-shm.rst#gpu-frames-on-android-androidahb)
 
 Protocol integers are little-endian. The viewer lists storage class 6 in `HELLO` when
 its GPU device has `VK_ANDROID_external_memory_android_hardware_buffer` and

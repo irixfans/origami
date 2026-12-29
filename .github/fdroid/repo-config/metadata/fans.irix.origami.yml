@@ -2,10 +2,10 @@ Categories:
   - System
 License: BSD-3-Clause AND GPL-2.0-only
 AuthorName: James Braid
-WebSite: https://github.com/jamesbraid/origami
-SourceCode: https://github.com/jamesbraid/origami
-IssueTracker: https://github.com/jamesbraid/origami/issues
-Changelog: https://github.com/jamesbraid/origami/blob/HEAD/CHANGELOG.md
+WebSite: https://github.com/irixfans/origami
+SourceCode: https://github.com/irixfans/origami
+IssueTracker: https://github.com/irixfans/origami/issues
+Changelog: https://github.com/irixfans/origami/blob/HEAD/CHANGELOG.md
 
 AntiFeatures:
   NonFreeNet:

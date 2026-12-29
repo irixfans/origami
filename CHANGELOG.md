@@ -15,6 +15,8 @@ Features:
   their firmware.
 - Altix 3300: New Machine offers it, with two nodes of two processors and
   2 GB each. It runs Linux.
+- Prism: New Machine offers it, with two nodes of two processors and 2 GB each.
+  It runs Linux and has no screen in Origami yet.
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.
@@ -57,8 +59,8 @@ Fixes:
 - Android: the Hide keyboard button now hides the keyboard.
 - Android: an old red "Stopped" card goes away once a later run of the machine
   has ended.
-- Altix: when Linux stops halfway through its login prompt, Origami presses
-  Return for you, unless you have already typed something.
+- Altix and Prism: when Linux stops halfway through its login prompt, Origami
+  presses Return for you, unless you have already typed something.
 
 ## 0.11.1 - 2026-12-29
 

@@ -8,10 +8,10 @@ Put the version you downloaded in place of `VERSION` in the examples.
 
 ## Install the archive
 
-On macOS, `brew install jamesbraid/origami/origami-cli` installs the command.
+On macOS, `brew install irixfans/origami/origami-cli` installs the command.
 
 Download the command-line archive for your host from the
-[release page](https://github.com/jamesbraid/origami/releases): the one named
+[release page](https://github.com/irixfans/origami/releases): the one named
 `origami-cli-<version>-<platform>`, with `<platform>` one of `linux-x86_64`,
 `linux-arm64`, `macos-universal` (Apple silicon and Intel), `windows-x86_64`
 or `windows-arm64`.
@@ -84,13 +84,13 @@ processor modules and settings. `origami presets --all` shows them all.
 | `altix4700` | Altix 4700, 2 CPUs | none |
 | `altix450` | Altix 450, one blade, 2 CPUs | none |
 | `altix3300` | Altix 3300, 4 CPUs | none |
-| `prism` | Prism, 4 CPUs | FireGL |
+| `prism` | Prism, 4 CPUs | FireGL; none in the apps |
 | `visws320` | Visual Workstation 320, 1 CPU | onboard |
 | `visws540` | Visual Workstation 540, 1 CPU | onboard |
 
 The Altix machines and Prism are Itanium computers that run
-[Linux](#altix-with-linux), not IRIX. The apps don't offer Prism yet,
-and its screen doesn't work yet. The Visual Workstations run
+[Linux](#altix-with-linux), not IRIX. The Prism's screen doesn't work yet, so
+New Machine makes it without graphics. The Visual Workstations run
 [Windows](#visual-workstation-with-windows).
 
 ## Create a machine
@@ -492,8 +492,9 @@ the R4000, and haven't tried an install on the R3000A.
 ## Altix with Linux
 
 New Machine lists the Altix 330 and 350 with one processor, the Altix 450 and
-4700 with one blade of two processors, and the Altix 3300 with four. Choose the
-ready-made Linux disk, your own image, or No disk. On the command line:
+4700 with one blade of two processors, and the Altix 3300 and the Prism with
+four. Choose the ready-made Linux disk, your own image, or No disk. On the
+command line:
 
 ```sh
 origami create my-altix --preset altix350
@@ -521,9 +522,16 @@ console lines hide the prompt, press Return to show it again.
 Shut Linux down from its console before you stop the machine: sign in as root,
 run `poweroff` and wait for “Power down”. An Altix can stay on after that
 message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
-the machine. After `reboot`, an Altix can stop partway through its start-up
-messages. If nothing new appears for ten minutes, stop the machine and start it
-again. On a desktop you can choose **No disk** to start without a system disk.
+the machine.
+
+On an Altix 450 or 4700, `reboot` doesn't bring the machine back: it stops
+partway through its start-up messages. To restart one, shut Linux down as above,
+then start the machine again. If you
+have already typed `reboot`, stop the machine and start it again. A Prism
+sometimes stops there too. If nothing new
+appears for ten minutes after `reboot`, stop the machine and start it again.
+
+On a desktop you can choose **No disk** to start without a system disk.
 
 ## Visual Workstation with Windows
 

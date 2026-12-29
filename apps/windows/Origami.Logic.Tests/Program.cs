@@ -435,7 +435,7 @@ Test("cpu panel: a bar in words and the empty text", () =>
 });
 
 const string CreditsJson = """
-{"copyright":"© 2026 James Braid","licence_name":"BSD 3-Clause licence","project_url":"https://github.com/jamesbraid/origami","trademark":"SGI, IRIX and all product names are trademarks of their respective owners.",
+{"copyright":"© 2026 James Braid","licence_name":"BSD 3-Clause licence","project_url":"https://github.com/irixfans/origami","trademark":"SGI, IRIX and all product names are trademarks of their respective owners.",
  "built_on":[{"name":"QEMU","by":"the QEMU project","url":"https://example.org/q","licence":"GPL-2.0","note":"n"}],
  "thanks":[{"name":"jrra.zone","for":"the archive","url":"https://jrra.zone/sgi/"}],
  "photographs":[{"title":"Howe Sound","author":"Roy Luck","year":"2011","licence":"CC BY 2.0","licence_url":"https://creativecommons.org/licenses/by/2.0/","source":"https://commons.wikimedia.org/wiki/File:x.jpg","changes":"Cropped"}],

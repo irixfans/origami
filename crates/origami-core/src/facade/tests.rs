@@ -136,7 +136,14 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         }
     }
 
-    for product in ["altix330", "altix350", "altix450", "altix4700", "altix3000"] {
+    for product in [
+        "altix330",
+        "altix350",
+        "altix450",
+        "altix4700",
+        "altix3000",
+        "prism",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
             machines.machines.truncate(1);
@@ -4348,6 +4355,13 @@ fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
     let magnum = create(magnum_root.path(), "magnum");
     assert!(magnum.view().has_display);
     assert_eq!(magnum.boot_console().unwrap(), BootConsole::Screen);
+
+    let visws_root = tempfile::tempdir().unwrap();
+    let visws = create(visws_root.path(), "visws320");
+    assert!(visws.view().has_display);
+    assert_eq!(visws.boot_console().unwrap(), BootConsole::Screen);
+    let words = visws.stage(Platform::Linux).tooltip;
+    assert!(!words.contains("no screen"), "{words}");
 
     let altix_root = tempfile::tempdir().unwrap();
     let altix = create(altix_root.path(), "altix350");

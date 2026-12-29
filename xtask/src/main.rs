@@ -1072,7 +1072,7 @@ mod tests {
         }
         assert_eq!(
             pin.platforms["android-arm64"].url,
-            "https://github.com/jamesbraid/qemu-sgi-origami/releases/download/sgi-origami-11.1.90-6/sgi-origami-11.1.90-6-android-arm64.tar.gz"
+            "https://github.com/irixfans/qemu-sgi-origami/releases/download/sgi-origami-11.1.90-6/sgi-origami-11.1.90-6-android-arm64.tar.gz"
         );
     }
 
