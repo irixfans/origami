@@ -6,13 +6,11 @@ on:
     branches: [main]
     paths:
       - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
+      - 'resources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'
@@ -39,13 +37,11 @@ on:
     branches: [main]
     paths:
       - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
+      - 'resources/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'THIRD_PARTY_NOTICES'
       - 'runtime.lock'
-      - 'resources/credits/**'
       - 'build.rs'
       - 'src/**'
       - 'xtask/**'
