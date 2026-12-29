@@ -50,6 +50,9 @@ in the extracted folder and run `./bin/origami-gtk`. On macOS, open
 `Origami.app`; on Windows, the executable in the `app` folder.
 The first time a machine needs
 firmware, the app downloads and checks it, as `origami create` does.
+The Linux app opens on Ubuntu 24.04, on x86-64 and arm64; install the
+`librsvg2-common` package, or some icons are broken.
+
 On Android, install `origami-<version>-android-arm64.apk` from the same page.
 See [Android](#android).
 
