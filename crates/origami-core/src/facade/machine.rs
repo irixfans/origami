@@ -2135,6 +2135,11 @@ impl MachineInner {
 
     /// Takes the edit phase, or says why not. `Editing` gives it back.
     fn claim_edit(&self) -> CoreResult<()> {
+        self.claim_edit_or(UiString::PowerOffToChangeHardwareSettings.text())
+    }
+
+    /// `claim_edit` for an action that words its own refusal of a running machine.
+    fn claim_edit_or(&self, running: &str) -> CoreResult<()> {
         let mut run = self.run.lock().unwrap();
         if self.removed.load(Ordering::Acquire) {
             return Err(CoreError::new(
@@ -2147,7 +2152,7 @@ impl MachineInner {
                 Phase::Editing => {
                     "The machine's settings are being changed. Try again when that is done."
                 }
-                _ => UiString::PowerOffToChangeHardwareSettings.text(),
+                _ => running,
             };
             return Err(CoreError::new(ErrorKind::Busy, busy));
         }

@@ -1126,6 +1126,27 @@ def disks(a):
     text = toml("placebox")
     check("an image used in place warns that the machine writes into the file", "The machine will write into this file" in note, note)
     check("an image used in place stays where it is", fixture in text and not os.path.exists(os.path.join(lib, "placebox", "drives", os.path.basename(fixture))), text[-300:])
+    # A Create whose image vanished fails in the background and leaves no progress behind.
+    gone = os.path.join(work, "gone.img")
+    shutil.copy(fixture, gone)
+    a.req("invoke machine.new")
+    a.wait("the disk choices", lambda: a.req("activate new.disk-details open").get("ok"), 30, 0.5)
+    a.wait("the ready-made disk", lambda: a.req("widget new.disk.ready").get("mapped"), 20, 0.5)
+    a.wait("the choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+    a.req("pick " + gone)
+    a.req("activate new.image")
+    a.req("activate new.name gonebox")
+    create = lambda: a.req("widget new.create").get("sensitive")
+    a.wait("Create", create, 30, 0.5)
+    os.remove(gone)
+    a.req("activate new.create")
+    time.sleep(3)
+    a.wait("the failure", create, 60, 0.5)
+    left = [n for n in ("new.progress", "new.stop") if a.req("widget " + n).get("mapped")]
+    check("a failed Create leaves no progress bar or second Cancel", "gonebox" not in a.state()["library"] and not left, left)
+    shot("new-machine-failed")
+    a.req("activate new.dialog")
+    time.sleep(1)
     # The CD: attach one while stopped, swap it while the machine runs.
     cds = [os.path.join(work, n) for n in ("one.iso", "two.iso")]
     for c in cds:

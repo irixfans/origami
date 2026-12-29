@@ -147,6 +147,7 @@ data class NetworkSetting(
     val error: NetworkProblem?,
     val outboundAvailable: Boolean = true,
     val blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+    val hasNetwork: Boolean = true,
 )
 
 internal class NetworkSettings {
@@ -176,6 +177,7 @@ internal class NetworkSettings {
         mode: OrigamiNetworkMode,
         outboundAvailable: Boolean = true,
         blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+        hasNetwork: Boolean = true,
     ) {
         if (request != completed) return
         val problem = blockedModes[mode]
@@ -187,7 +189,7 @@ internal class NetworkSettings {
                 NetworkSetting(completed.key, mode, false, null, outboundAvailable, blockedModes)
             mode == OrigamiNetworkMode.USER -> NetworkSetting(completed.key, null, false, NetworkProblem.OutboundUnavailable, false, blockedModes)
             else -> NetworkSetting(completed.key, null, false, NetworkProblem.InvalidMode, outboundAvailable, blockedModes)
-        }
+        }.copy(hasNetwork = hasNetwork)
     }
 
     fun fail(completed: Request, coreMessage: String?): Boolean {
@@ -891,6 +893,10 @@ private fun NetworkChoices(
     Column {
         Text(origamiUiString(OrigamiUiString.NETWORK), style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
+        if (network?.hasNetwork == false && network.mode == OrigamiNetworkMode.NONE) {
+            Text(origamiUiString(OrigamiUiString.MACHINE_HAS_NO_NETWORK))
+            return@Column
+        }
         val pending = network?.pending != false
         Card(Modifier.fillMaxWidth().selectableGroup(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {

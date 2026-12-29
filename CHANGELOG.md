@@ -28,9 +28,10 @@ An O2 can move from QEMU to iris on Linux, with fixes for
 Linux, macOS, Windows and the command line.
 
 Changed:
+- New O2 on iris: it gets the R10000 195 MHz processor instead of the 180 MHz
+  R5000. Existing machines keep theirs.
 - O2 on Linux: one with the R10000 195 MHz processor can now move from QEMU to
-  iris. A new one on iris gets that processor instead of the 180 MHz R5000;
-  existing machines keep theirs. In the Linux app, shut the machine down, then
+  iris. In the Linux app, shut the machine down, then
   change its engine in Settings. You can move it back to QEMU the same way.
   Origami may first copy the disks into new
   images, which can take a few minutes and needs free space. From the command

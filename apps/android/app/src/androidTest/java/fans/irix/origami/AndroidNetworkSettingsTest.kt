@@ -20,6 +20,7 @@ import uniffi.origami_ffi.OrigamiNetworkSetting
 import uniffi.origami_ffi.OrigamiScsiAddress
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiNetworkMode
+import uniffi.origami_ffi.origamiHostNetworkModes
 
 class AndroidNetworkSettingsTest {
     @get:Rule val compose = createComposeRule()
@@ -92,6 +93,32 @@ class AndroidNetworkSettingsTest {
             )
         }
         compose.onNodeWithText(settingText(OrigamiUiString.PORT_FORWARDS)).assertDoesNotExist()
+        compose.onNodeWithText(settingText(OrigamiUiString.ADD_A_PORT_FORWARD)).assertDoesNotExist()
+    }
+
+    @Test fun aMachineWithNoNetworkShowsOnlyThatSentence() {
+        val saved = settings(listOf(OrigamiForward("ssh", "tcp", 2222u.toUShort(), 22u.toUShort())))
+        compose.setContent {
+            AndroidMachineSettings(
+                name = "Altix",
+                model = "Altix 330",
+                settings = saved.copy(network = saved.network.copy(mode = OrigamiNetworkMode.NONE, mac = "08:00:69:00:00:01"), hasNetwork = false),
+                locked = false,
+                busy = false,
+                expanded = false,
+                networkModes = origamiHostNetworkModes(),
+                bootConsole = OrigamiBootConsole.SCREEN,
+                onChange = {},
+                onNetwork = {},
+                onPowerOff = {},
+                onBack = {},
+                initialPane = 4,
+            )
+        }
+        compose.onNodeWithText(settingText(OrigamiUiString.MACHINE_HAS_NO_NETWORK)).assertIsDisplayed()
+        compose.onNodeWithText(settingText(OrigamiUiString.MODE)).assertDoesNotExist()
+        compose.onNodeWithText(settingText(OrigamiUiString.ETHERNET_ADDRESS)).assertDoesNotExist()
+        compose.onNodeWithText("ssh").assertDoesNotExist()
         compose.onNodeWithText(settingText(OrigamiUiString.ADD_A_PORT_FORWARD)).assertDoesNotExist()
     }
 }

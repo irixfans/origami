@@ -22,8 +22,9 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
-The Mac app needs macOS 15 or newer. The Android app needs Android 11 or
-newer, a 64-bit Arm processor, and Vulkan 1.1. On macOS, install with [Homebrew](https://brew.sh):
+Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
+Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
+install with [Homebrew](https://brew.sh):
 `brew install --cask jamesbraid/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or

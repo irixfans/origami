@@ -1120,7 +1120,7 @@ fn the_command_shortcuts_match_the_design() {
     assert!(keys("view.console-panel").is_empty());
     assert!(keys("window.console").is_empty());
     // Screenshot would collide with Power off, so it is Mac-only.
-    assert_eq!(keys("machine.screenshot"), ["Cmd+Shift+3"]);
+    assert_eq!(keys("machine.screenshot"), ["Cmd+Shift+S"]);
 }
 
 #[test]
