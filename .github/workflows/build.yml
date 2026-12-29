@@ -85,6 +85,13 @@ jobs:
       - name: Test
         if: matrix.part != 'package'
         run: cargo xtask test ${{ matrix.part && matrix.part != 'tests' && format('--only {0}', matrix.part) || '' }}
+      - uses: actions/upload-artifact@v4
+        if: failure() && runner.os == 'macOS'
+        with:
+          name: crash-reports-${{ matrix.platform }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Package
         if: matrix.part == 'package' || !matrix.part
         run: cargo xtask dist --out dist ${{ matrix.target && format('--platform {0} --target {1}', matrix.platform, matrix.target) || '' }}
