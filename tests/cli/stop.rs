@@ -373,9 +373,10 @@ fn a_separate_iris_saves_its_disks_and_ends_when_its_runner_dies() {
     let machine = create(root, "machine", "origin200-1", &[]);
     // A blank one is removed for iris to fill, which the stand-in does not do.
     std::fs::write(machine.join("state/module0-nvram.raw"), [1; 2048]).unwrap();
-    let saved = root.join("saved");
+    let (finish, saved) = (root.join("finish"), root.join("saved"));
     let script = format!(
-        "trap 'sleep 3; echo > {}; exit' TERM\nwhile :; do sleep 0.1; done",
+        "trap 'until [ -e {} ]; do sleep 0.1; done; echo > {}; exit' TERM\nwhile :; do sleep 0.1; done",
+        finish.display(),
         saved.display()
     );
     let mut iris = SeparateIris::start(root, &machine, &script);
@@ -394,6 +395,7 @@ fn a_separate_iris_saves_its_disks_and_ends_when_its_runner_dies() {
     ];
     let refused = support::fail(root, &again);
     assert!(refused.contains("still saving"), "{refused}");
+    std::fs::write(&finish, "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     while iris.alive() {
         assert!(Instant::now() < deadline, "iris outlived its runner");

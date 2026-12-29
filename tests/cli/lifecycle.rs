@@ -163,8 +163,12 @@ fn a_qemu_that_outlives_its_runner_is_waited_for_while_it_folds() {
     let machine = create(root, "machine", "origin200-1", &[]);
     let path = machine.to_str().unwrap();
     let _guard = Running::new(root, &machine);
+    let folded = root.join("folded");
     let output = support::origami(root)
-        .env("ORIGAMI_FAKE", "ignore-term,fold=9000")
+        .env(
+            "ORIGAMI_FAKE",
+            format!("ignore-term,fold-until={}", folded.display()),
+        )
         .args(["run", "-m", path, "-d", "--display", "none"])
         .output()
         .unwrap();
@@ -191,6 +195,7 @@ fn a_qemu_that_outlives_its_runner_is_waited_for_while_it_folds() {
     assert!(status.starts_with("saving disks"), "{status}");
     let error = fail(root, &["run", "-m", path, "-d", "--display", "none"]);
     assert!(error.contains("wait for it to exit"), "{error}");
+    std::fs::write(&folded, "").unwrap();
     assert!(second.wait_with_output().unwrap().status.success());
     assert!(fake_log(&machine).contains(&"exit".to_string()));
     assert!(first.wait_with_output().unwrap().status.success());
