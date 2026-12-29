@@ -36,7 +36,7 @@ it into a separate directory and keep machine directories, firmware and disk
 images outside the package.
 
 `origami --help` lists every command. `origami COMMAND --help` shows a
-command's options and an example. Every command accepts `--json` for
+command's options, and for many an example. Every command accepts `--json` for
 structured output and `-m DIR_OR_ID` to pick a machine. Commands that act on
 an existing machine resolve it from `-m`, then `machine.toml` in the current
 directory (or an ancestor), then `ORIGAMI_MACHINE`.
@@ -85,7 +85,8 @@ processor modules and settings. `origami presets --all` shows them all.
 | `prism` | Prism, 4 CPUs | FireGL |
 
 The Altix machines and Prism are Itanium computers that run
-[Linux](#altix-330-and-350-with-linux), not IRIX.
+[Linux](#altix-330-and-350-with-linux), not IRIX. The apps don't offer Prism yet,
+and its screen doesn't work yet.
 
 ## Create a machine
 
@@ -225,9 +226,10 @@ original safe.
 
 An Origin 3000 disk installed on one Origin 3000 preset boots on the others.
 A new machine stops at the PROM menu. Choose Start System there, or let
-`origami guest boot -m DIR --to shell` answer it. After that first run, stop the
-machine and run `origami config nvram -m DIR set AutoLoad=Yes` to start the disk
-without a keypress.
+`origami guest boot -m DIR --to shell` answer it. After that first run, shut
+down IRIX from inside the guest before stopping the emulator. Then run
+`origami config nvram -m DIR set AutoLoad=Yes` to start the disk without a
+keypress.
 
 ```sh
 origami drive attach -m my-octane /path/to/copied-guest-disk.qcow2 --type disk --target 1
@@ -304,7 +306,8 @@ a different way when you want the changes in the image.
 > running one against the other's diff has not been tested.
 
 Each engine keeps the writes of an `--overlay` disk in a form the other does not
-read, so a machine with one cannot change engine. `drive fold` writes the image
+read, so a machine with one cannot change engine. A ready-made disk that the
+machine has written to can need this too. `drive fold` writes the image
 and those writes to a new raw image in the machine's `drives` folder, which both
 read, and the machine uses that from then on:
 
@@ -328,8 +331,12 @@ origami run -m my-octane
 ```
 
 A foreground run uses your terminal as the serial console and opens a
-window for any graphics. On a host with no desktop, pick one of the other
-display choices:
+window for any graphics.
+
+A new machine with no disk stops at the PROM's System Maintenance Menu. [Add a
+disk](#add-a-disk) or [install IRIX](#install-irix) first.
+
+On a host with no desktop, pick one of the other display choices:
 
 ```sh
 origami run -m my-octane --display vnc --vnc-port 5991
@@ -376,7 +383,10 @@ connection at a time, so `console` fails while the desktop app has it open.
 On Linux `info` reports `saving disks, QEMU pid N has not exited` during a
 fold, and running `stop` again keeps waiting for the same exit. It says `stopping`
 when the run has ended and the machine is not free to start or change yet. Every run
-appends the serial output to `my-octane/logs/serial.log`. A machine runs only
+appends the serial output to `my-octane/logs/serial.log`, which follows the
+engine in use. On Windows, QEMU's output is in `logs/serial-LINE.log` instead,
+where `LINE` is the console's name. When a machine moves from iris to QEMU and QEMU already has its
+own log, the iris output is kept in `logs/serial-old.log`. A machine runs only
 once at a time unless you pass `--ephemeral`, which runs against disposable overlays outside the machine
 directory (on Linux in `~/.cache/origami/ephemeral/`; see
 [automation](automation.md)).
@@ -483,15 +493,17 @@ no password. `--preset altix330` makes an Altix 330, which boots the same disk
 and has no network.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
-console. In the starts we've seen, Linux kept working. On Windows, press
-Return to get the prompt back.
+console. They're harmless. They mean the computer is busy: the machine is
+running slower than its clock, and Linux corrects itself. Press Return to show
+the prompt again.
 
-On Android an Altix can take about half an hour to reach its login. If the
-console lines hide the prompt, you can still type `root` and press Return.
+On Android an Altix can take about half an hour to reach its login. If
+console lines hide the prompt, press Return to show it again.
 
 Shut Linux down from its console before you stop the machine. On the Altix
 330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine.
+for “Power down” before stopping the machine. On a desktop you can choose
+**No disk** to start without a system disk.
 
 ## Install IRIX
 
@@ -729,6 +741,9 @@ mount 10.98.0.4:/src /mnt/src
 For Linux, with NFS client support installed, the mount command is
 `mount -t nfs -o vers=3,nolock 10.98.0.4:/src /mnt/src`.
 
+The share isn't mounted again by itself. Run them again each time IRIX restarts,
+or the Linux command each time Linux does.
+
 Guest files are owned by root and land on the host as you. Remove a share
 with `origami share rm -m my-octane src`. Shares work in user, private,
 tap and vmnet modes. On tap and vmnet, add `--share-address ADDRESS/PREFIX`
@@ -763,6 +778,51 @@ guest then gets its own address from that network's DHCP server or by
 hand.
 Origami needs no administrator rights, but the host device must be created
 once, as an administrator, beforehand.
+
+Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
+
+To lock an IRIX 6.5 machine down further, run these commands as root.
+They were tested on a Fuel with IRIX 6.5.30.
+
+1. Set a root password. It asks twice.
+
+   ```sh
+   passwd root
+   ```
+
+2. Give guest a password, and lock the other accounts that have none.
+
+   ```sh
+   passwd guest
+   passwd -l lp
+   passwd -l nuucp
+   passwd -l EZsetup
+   passwd -l demos
+   passwd -l OutOfBox
+   ```
+
+   To list accounts that still have no password, run:
+
+   ```sh
+   awk -F: '$2==""{print $1}' /etc/passwd
+   ```
+
+3. Turn telnet off if you don't use it.
+
+   ```sh
+   sed 's/^telnet/#telnet/' /etc/inetd.conf > /tmp/inetd.conf
+   cp /tmp/inetd.conf /etc/inetd.conf
+   /etc/killall -HUP inetd
+   ```
+
+   For ftp, put `ftp` in place of `telnet`. To turn a service back on,
+   reverse the substitution, for example `s/^#telnet/telnet/`.
+
+4. Turn off rlogin, rsh and rexec if you don't use them. The names in
+   `inetd.conf` are `login`, `shell` and `exec`. Do step 3 again with
+   `login` in place of `telnet`, then `shell`, then `exec`.
+
+Locked accounts still show on the sign-in screen.
 
 ```sh
 origami net set -m my-octane --mode tap --interface tap0                    # Linux

@@ -26,7 +26,8 @@ cask=$tap/Casks/origami.rb
 formula=$tap/Formula/origami-cli.rb
 sed -i.bak \
   -e "s/^  version \".*\"/  version \"$version\"/" \
-  -e "s/^  sha256 \".*\"/  sha256 \"$app_sum\"/" "$cask"
+  -e "s/^  sha256 \".*\"/  sha256 \"$app_sum\"/" \
+  -e "s/^  depends_on macos: .*/  depends_on macos: :sequoia/" "$cask"
 sed -i.bak \
   -e "s#/download/v[^/]*/origami-cli-[^\"]*#/download/v$version/$cli#" \
   -e "s/^  sha256 \".*\"/  sha256 \"$cli_sum\"/" "$formula"
@@ -35,5 +36,6 @@ rm -f "$cask.bak" "$formula.bak"
 # Each check is its own statement: set -e ignores a failed grep before &&.
 grep -qF "  version \"$version\"" "$cask"
 grep -qF "  sha256 \"$app_sum\"" "$cask"
+grep -qx "  depends_on macos: :sequoia" "$cask"
 grep -qF "/v$version/$cli\"" "$formula"
 grep -qF "  sha256 \"$cli_sum\"" "$formula"

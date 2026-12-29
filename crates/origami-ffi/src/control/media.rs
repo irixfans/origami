@@ -45,6 +45,7 @@ pub struct OrigamiReadyOffering {
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiNewMachineMedia {
     pub offerings: Vec<OrigamiReadyOffering>,
+    pub fetched: bool,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -247,6 +248,7 @@ impl OrigamiCore {
         let media = self.core.new_machine_media(online)?;
         Ok(OrigamiNewMachineMedia {
             offerings: media.offerings.into_iter().map(Into::into).collect(),
+            fetched: media.fetched,
         })
     }
 

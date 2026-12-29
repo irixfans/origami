@@ -15,6 +15,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiCore
 import uniffi.origami_ffi.OrigamiFirmwareSource
+import uniffi.origami_ffi.OrigamiOperationState
 
 class RealRuntimeTest {
     @Test fun installedEnginesAndRunnerAreUsable() {
@@ -59,6 +60,26 @@ class RealRuntimeTest {
                 assertSupportedOfferings(core)
             } finally {
                 core.shutdown()
+            }
+        }
+    }
+
+    @Test fun anIndyIsCreatedWithoutADisk() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("realRuntime") == "true")
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val (data, digest) = copyAndCheckQemuRuntime(context)
+        val root = File(context.filesDir, "indy-create-${System.nanoTime()}")
+        openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
+            data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            try {
+                core.setAndroidMemoryInfo(androidHostMemory(context))
+                val offering = core.catalogue().first { it.engine == "iris" && it.product == "indy" }
+                val create = core.createMachine(localMachineRequest("Indy", offering.id, "iris", null, null))
+                val created = create.wait(120_000uL)
+                assertEquals("create: $created", OrigamiOperationState.Succeeded, created)
+            } finally {
+                core.shutdown()
+                root.deleteRecursively()
             }
         }
     }

@@ -9,6 +9,8 @@ consoles, and edits their settings. It runs the same machines as the
 [`origami` command](usage.md) and uses the same machine directories, so you can
 create a machine in one and run it from the other.
 
+New here? Go to [Create a machine](#create-a-machine), then [Start it](#start-it).
+
 | Linux | macOS | Windows |
 |---|---|---|
 | ![Linux](images/app/linux-running.png) | ![macOS](images/app/macos-library.png) | ![Windows](images/app/windows-running.png) |
@@ -22,8 +24,9 @@ panel, Settings, the Install IRIX assistant and About.
 
 ## Get the app
 
-Minimum versions are macOS 14, Windows 10 version 1809, and Android 11. On
-macOS, install with [Homebrew](https://brew.sh):
+Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
+Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
+install with [Homebrew](https://brew.sh):
 `brew install --cask jamesbraid/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
@@ -42,8 +45,9 @@ app archive for your computer from the same page:
 Intel Macs), `origami-<version>-windows-x86_64.zip` or
 `origami-<version>-windows-arm64.zip`. The app archive includes
 the `origami` command, so you do not need the `origami-cli-` archive beside
-it. Extract it, keep the extracted files together, and start `bin/origami-gtk`
-(Linux), `Origami.app` (macOS) or the executable in the `app` folder (Windows).
+it. Extract it and keep the extracted files together. On Linux, open a terminal
+in the extracted folder and run `./bin/origami-gtk`. On macOS, open
+`Origami.app`; on Windows, the executable in the `app` folder.
 The first time a machine needs
 firmware, the app downloads and checks it, as `origami create` does.
 On Android, install `origami-<version>-android-arm64.apk` from the same page.
@@ -53,10 +57,12 @@ Releases are signed: the Mac app is signed and notarized, and the Windows
 installer, app and command are signed. The Android APK is signed with the release
 key, SHA-256 `2C:35:B7:F6:C8:20:7B:B9:E7:C8:01:58:66:7D:64:9F:CE:54:85:19:23:D1:B4:64:C2:27:71:36:A8:CA:F6:73`.
 `apksigner verify --print-certs` shows it in lowercase without colons, and an APK
-signed by another key cannot update the installed app. A build from a fork or a
-development build is not, and macOS Gatekeeper blocks it and Windows SmartScreen flags it.
-On macOS, run `xattr -dr com.apple.quarantine Origami.app` once after
-extracting. On Windows, choose More info, then Run anyway.
+signed by another key cannot update the installed app.
+
+The Mac, Windows and Android downloads are signed, so there is nothing more to do.
+Only if you built Origami yourself, or got it from a fork: on macOS run
+`xattr -dr com.apple.quarantine Origami.app` once; on Windows choose More info,
+then Run anyway.
 
 The library is a folder of machine directories. The app starts with:
 
@@ -92,8 +98,8 @@ window with the machine running asks whether to keep it running, power it off
 or cancel. There is one library window, and closing it quits. The app
 remembers the selection and reopens the windows of machines still running.
 The toolbar has Start or Power off, Pause, the pointer mode, the
-Console, Settings and the main menu. The CPU button shows the
-[CPU panel](#the-cpu-panel). A machine with no graphics opens straight to its
+Console, Settings and the main menu. CPU load, in the main menu, shows the [CPU
+panel](#the-cpu-panel). A machine with no graphics opens straight to its
 console, and every machine starts on it. See [The console](#the-console).
 
 On macOS a row is the machine's name over its model, or over its state as a dot
@@ -147,24 +153,24 @@ which run only on Iris. Iris is a second, experimental engine. It also runs the
 O2, Octane, Octane2, Origin, Onyx, Fuel and Tezro, though most of them
 have been tried less there than on QEMU. When a model is offered by one engine
 only, the list has one entry.
-On macOS the list is left out when there is only one engine.
+On macOS and Windows the list is left out when there is only one engine.
 
 ![New machine with Iris chosen, the Indy model and a name typed](images/app/linux-new-machine.png)
 
 The model is the machine to build: an Octane2, an Origin 200 and so on, with
 its CPU count, such as "Fuel, 1 CPU". **Name** is the machine's name and its
 directory name, and is filled in from the model until you type your own. Press
-Create. Creating a machine for the first time downloads its PROM and checks it.
+Create. Creating a machine for the first time downloads its firmware and checks it.
 This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
 `origami presets` lists the starter machines.
 
 Disk is the machine's system disk. The choices are a ready-made IRIX disk
-(first, and marked Recommended, when one is offered for the model), install
+(first, when one is offered for the model), install
 IRIX from discs, which starts with an empty disk of the size you give (4 GB to
 start with) and opens the install assistant, a disk image you already have
 (CHD, qcow2 or raw), or no disk.
 An Altix runs Linux and has no install assistant:
-its choices are a ready-made Linux disk, your own image, or (on desktop) no disk. See
+its choices are a ready-made Linux disk, your own image, or no disk. See
 [Altix](#altix).
 Use a disk made for the same kind of machine. An image is copied into the
 machine's folder, which keeps your original safe and the machine in one
@@ -176,12 +182,22 @@ disk, such as "IRIX 6.5.30" or "OpenBSD 6.9", or "Unknown", and shows it as the
 System card on the machine's page. This is
 [`origami drive create` and `origami drive attach`](usage.md#add-a-disk).
 
-When the disk server lists a ready-made, boot-checked IRIX disk for the model
-you picked, **Ready-made IRIX disk** is offered, with a list of IRIX
-releases and their sizes. A disk whose index entry lists games reads "with
-games". The dialog says how much free space the disk needs and, where the list
+To reach an IRIX desktop without installing anything, pick a machine that offers
+**Ready-made IRIX disk**; Origami downloads everything it needs. Some machines
+have a console only.
+
+Choose **Ready-made IRIX disk** to use an installed IRIX system for the
+selected model. When the catalogue has a boot-checked disk for that model, the
+dialog lists its IRIX release and size. The dialog says how much free space the disk needs and, where the list
 records it, how to sign in. If the list cannot be fetched, the dialog offers
-**Try again**.
+**Try again**. If the disk you chose has gone by the time you press Create,
+Origami says it is no longer available, asks you to choose another and makes no
+machine.
+
+A machine made from either of two older IRIX 6.5.30 disks, no longer offered,
+needs a few commands typed in the console: on a Fuel the sign-in screen [ignores the keyboard and
+mouse](#a-fuel-ignores-the-keyboard-and-mouse-at-login), and on an Onyx2 the
+[screen stays black](#an-onyx2-starts-but-its-screen-stays-black).
 
 ![New machine with the Ready-made IRIX disk chosen](images/app/linux-ready-disk.png)
 
@@ -217,20 +233,31 @@ image you already have.
 ### Altix
 
 The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
-with one processor and downloads their firmware. Choose **Ready-made Linux
+with one processor and downloads their firmware.
+Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and the 350 has none on Android. Both have Power off
 only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
 sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down".
+for "Power down". Choose **No disk** to start without a system disk. On Linux,
+the Altix 350 may take about half a minute after the login
+prompt to get a network address.
 
 ## Start it
+
+Before starting a machine made from a ready-made disk, check its page for
+sign-in instructions. The app shows them when the catalogue provides them
+for that disk. A clone, an imported machine or one made before 0.11.0 may not show
+them: open New machine, choose the same machine and ready-made disk, read the
+sign-in shown there, then cancel.
 
 Select the machine and press Start (Ctrl+Shift+R, Cmd+R on macOS). The
 machine's page shows what the start is doing while the emulator launches: the
 emulator, then the screen, and the newest line from the console. Until the
-machine is up, the button reads Cancel start rather than Power off.
+machine is up, the button reads Cancel start rather than Power off. Cancel start
+ends the machine at once, like pulling the plug, so changes it hasn't saved yet
+can be lost.
 
 On Linux, macOS and Windows, if the computer has less free memory than the
 machine needs, the app asks before starting it.
@@ -238,9 +265,15 @@ machine needs, the app asks before starting it.
 ![The starting screen](images/app/linux-starting.png)
 
 When the guest draws, its screen replaces the page. This is an Octane2 that has
-booted IRIX from its ready-made disk, at the login screen.
+booted IRIX from its ready-made disk, at the sign-in screen. A first start can
+take many minutes. We have seen 7 on a Linux computer. It can take a long time
+on a phone.
 
-![An Octane2 at the IRIX login screen](images/app/linux-running.png)
+At the IRIX sign-in screen, sign in. The machine's page says how while the
+machine is stopped, except for some of the disks offered for an Origin 200 or 2000.
+On the other ready-made IRIX disks it is `root`, with no password.
+
+![An Octane2 at the IRIX sign-in screen](images/app/linux-running.png)
 
 The picture goes from the emulator to your GPU without the CPU copying it
 where the platform allows. If it cannot, the app copies it instead, and
@@ -257,11 +290,13 @@ pointer track yours while it is over the screen. *Capture on click* takes the
 mouse and keyboard when you click and hands them back on Ctrl+Alt (Linux).
 
 Power off, Reset and Force quit ask first, and the safe answer, Cancel, is the
-default. Power off is like pulling the power cord, so shut the guest down first
-(`halt -p` in IRIX). The emulator then saves its disks. If it has not finished
-after 30 seconds, the app offers Force quit, which ends it at once, and changes
-not yet saved may be lost. When you quit the app with machines running,
-Keep running leaves them going without it.
+default. Power off is like pulling the power cord, so shut the system down
+first. To shut IRIX down, choose **Show console** (**Console** on Windows), press Enter, sign in as `root`,
+type `halt -p`, wait until the text stops, then choose **Power off**. The
+emulator then saves its disks. If it has not finished after 30 seconds, the
+app offers Force quit, which ends it at once, and changes not yet saved may be
+lost. When you quit the app with machines running, Keep running leaves them
+going without it.
 
 A machine with more than one screen, such as an Onyx2 with two graphics pipes,
 has a Monitors menu: in View on macOS, in More on Windows and under View in the
@@ -287,11 +322,11 @@ has the console only, and the button says so.
 
 Show console panel (Show Console Panel on macOS) puts the console below the
 screen instead: it is in the View menu on macOS, in More on Windows and in
-the main menu on Linux. Both are then in view and the Console button is off.
+the main menu on Linux. Both are then in view and **Show console** is off.
 Console in new window (the Window menu on macOS, More on Windows, the main
 menu on Linux) opens the same terminal in a window of its own, for a second
 monitor. It stays where it is when the machine shows the screen, and while it is
-open the Console button brings it forward. Whether the panel is open, and
+open **Show console** brings it forward. Whether the panel is open, and
 its height, are remembered for each machine.
 
 A machine that has a screen starts on the console, so the PROM's and
@@ -322,6 +357,11 @@ On a new machine's first boot the PROM warns about the NVRAM checksum, which
 is normal. A machine with no disk also reports failed disk diagnostics until an
 operating system is installed.
 
+## Sound
+
+**Mute** silences a running machine on your computer without changing the
+guest’s audio settings. Choose **Unmute** to hear it again.
+
 ## Pause and resume
 
 ![A paused machine, with the Resume button in the toolbar](images/app/linux-paused.png)
@@ -332,12 +372,13 @@ Resume (on Linux the picture is dimmed with a Resume button over it). Resume car
 
 ## Screenshots
 
-Choose Screenshot from the Machine menu while a machine runs (Save screenshot,
-Cmd+Shift+S, on macOS). The app saves the guest's screen as a PNG in your
-Pictures folder, named like `octane2 2026-11-18 at 14.30.05.png`. It is the
-guest's own picture, not a capture of your window. In a monitor's window it
-saves that monitor. Linux shows a toast with a Show in Files button. Windows shows a toast with a Show in Explorer button, and macOS announces the file and can reveal it in
-Finder.
+While a machine runs, choose Screenshot: in the main menu on Linux, in More on
+Windows, or in the Machine menu on macOS (Cmd+Shift+S). The app saves the
+guest's screen as a PNG in your Pictures folder, named like `octane2 2026-11-18
+at 14.30.05.png`. It is the guest's own picture, not a capture of your window.
+In a monitor's window it saves that monitor. Linux shows a toast with a Show in
+Files button. Windows shows a toast with a Show in Explorer button, and macOS
+announces the file and can reveal it in Finder.
 
 ## Diagnostics
 
@@ -394,14 +435,20 @@ Settings (Ctrl+Shift+I, Cmd+I on macOS) edits the selected machine's file:
 its name, processor and memory, graphics, drives, network, shared folders, startup and firmware, and input.
 The Network page picks how the machine connects: Shared (NAT), Private,
 Bridged or Off. Bridged gives the machine its own address on your network
-through a tap device on Linux and Windows, or socket_vmnet on macOS. Its two
-fields are named in plain words, Network adapter (Network connection on macOS)
-and Address for shared folders, each with a line saying what it takes. How to set
-this up gives the steps and the commands to copy. It also shows the
+through a tap device on Linux and Windows, or socket_vmnet on macOS.
+
+Before you use Bridged, set a root password. Start the machine, sign in as root and run passwd. Without one, anyone on that network can sign in as root.
+
+Its two fields are named in plain words, Network adapter (Network connection on
+macOS) and Address for shared folders, each with a line saying what it takes.
+How to set this up gives the steps and the commands to copy. It also shows the
 machine's Ethernet address, which you can copy but not change, and the private
 subnet under Advanced. After a change that moves the machine to a different
 network, the page shows the command that makes the guest forget its old
 address. This is [`origami net set`](usage.md#join-a-real-network).
+
+For QEMU machines that offer **GPU-accelerated graphics** on the Graphics
+page, the change takes effect the next time you start the machine.
 
 The General page also lists the engines. Pick one to move a stopped
 machine to it. An engine that cannot run the machine is greyed out with the
@@ -422,15 +469,15 @@ cable. You can add, move and remove both, or go back to the standard cables. A
 change the engine refuses is not made, and the reason is on the module or cable
 it is about. This is [`origami config modules`](usage.md#modules). New machine
 does not ask for modules: make the machine first, then change them here. The page
-is absent for a machine in one box, such as an Octane, and where the engine cannot
-change the modules.
+is available on desktop for machines whose engine supports changing modules.
 
 ![Settings at Network, with Bridged chosen and its fields open](images/app/linux-network.png)
 
 The page also holds port forwards from the host to the guest. Shared folders
 shares a folder of this computer with the guest over NFS: pick the folder, give it a
 name, and the page shows the commands to run as root in the guest to mount it,
-with Copy. This is [`origami share add`](usage.md#share-a-host-folder). Startup
+with Copy. Run them again each time IRIX restarts. This is
+[`origami share add`](usage.md#share-a-host-folder). Startup
 and firmware picks the console serial line, the same choice as
 [`origami config set --console`](usage.md#which-serial-line-is-the-console). A running
 machine refuses edits. Stop it first, except for the CD-ROM. The Drives page
@@ -453,19 +500,21 @@ This is [`origami rename` and `origami clone`](usage.md#rename-or-clone-a-machin
 ## Remove a machine
 
 Move to Trash… (Delete… on Windows) removes a stopped machine from the library
-by moving its folder, with its disks and settings, to the platform's trash. It is in the
-row's right-click menu and the Machine menu (Cmd+Backspace on macOS). A disk
-image the machine used in place, outside its folder, stays where it is and the
-alert says so.
+by moving its folder, with its disks and settings, to the platform's trash. It
+is in the row's right-click menu, and on Linux and macOS in the Machine menu
+(Cmd+Backspace on macOS). A disk image the machine used in place, outside its
+folder, stays where it is and the alert says so. On Android, **Delete** in the
+machine's menu removes the machine for good, after asking. There is no trash.
 
 ## Drag and drop
 
-On macOS, drop a CD image on a running machine to change its CD, or a disk image
-on the library to open New machine with that disk chosen.
+On Linux, macOS and Windows, drop a CD image on a machine's page to change its
+CD, or a disk image on the library to open New machine with that disk chosen.
 
 ## Install IRIX
 
-Machine > Install IRIX… opens the install assistant for a stopped machine.
+Machine > Install IRIX… (in More on Windows) opens the install assistant for a
+stopped machine.
 
 ![The Install IRIX assistant at the Software step](images/app/linux-install-assistant.png)
 
@@ -567,12 +616,20 @@ newest three full releases (not release candidates), the same APKs as the releas
 page, so either source updates the other. The fingerprint is of the
 key that signs the repository's index, not of the APK's key.
 
-Machines live in the app's private storage. In **New Machine**, open **All
+Machines live in the app's private storage. Uninstalling Origami deletes them,
+and Android's backup and phone-to-phone transfer leave them out. Before you
+uninstall or move to a new phone, power off each machine and **Export** it, then
+**Import** it afterwards.
+
+In **New Machine**, open **All
 machines** to search by model, processor, or board. Where a model has several
-configurations or engines, choose among them under **Advanced**. A configuration
-the device cannot run stays visible under **Unavailable for setup**. Configurations
-without a compatible ready-made disk also appear there until you choose a disk
-image from Files. Iris configurations with a TCP-only console, including Fuel,
+configurations or engines, choose among them under **Advanced**.
+
+A configuration
+the device cannot run stays visible under **Unavailable for setup**. A model
+with no ready-made disk is listed under **On this phone** (**On this tablet**)
+with "No ready-made disk fits. Choose a disk image.": pick it, then choose your
+disk image from Files. Iris configurations with a TCP-only console, including Fuel,
 need a desktop.
 When a device cannot spare the usual amount of memory, the picker defaults
 to a smaller supported size that fits. The app checks memory again before
@@ -597,7 +654,7 @@ A running machine fills the screen, with a toolbar over the picture. Touch
 works as a trackpad, where dragging moves the pointer and a tap clicks, or as
 direct touch, where the pointer goes where you touch. Choose in Preferences or
 the toolbar. Extra keys, Type text and a hardware keyboard and mouse cover the
-keys a touchscreen lacks, and the picture zooms and pans. The Console button
+keys a touchscreen lacks, and the picture zooms and pans. The **Show console** button
 switches to the serial console, which has its own scrollback, Copy and Paste.
 A machine with several monitors shows one at a time, and the monitor button
 switches between them.
@@ -612,26 +669,137 @@ Network in Settings is Shared (NAT), where the guest reaches the internet throug
 the device, Private, or Off. Bridged is not offered on Android. Settings list a
 machine's port forwards and let you add or remove them. Shares attach a
 folder that shows in Files and gives the commands to mount it. The CPU
-load strip, Diagnostics and About work as on the desktop, and the Copy versions
-button in About copies the versions for a bug report. About's Licences lists
+load strip, Diagnostics and About work as on the desktop, and the **Copy version
+information** button in About copies the versions for a bug report. About's Licences lists
 what the app bundles, including the console font, which only the Android app
 ships.
 
 ## Troubleshooting
 
+### The first start seems stuck
+
+Give it time. These are times to `login:` from our test runs. Yours will
+differ.
+
+| What | Where | Time |
+|---|---|---|
+| Altix | Apple silicon Mac | about 1 minute |
+| Altix | Linux | about 2 minutes |
+| Altix 330 or 350 | Windows, from the command line | 3 to 3½ minutes |
+| IRIX, on iris | Linux with an RTX 4090 | 3 to 7 minutes |
+
+### The screen stays on "Starting up the system..." or black
+
+Before 0.11.0, on Linux, this can happen after **Power off** and **Start**. Quit
+Origami, choose **Keep running**, open it again and press **Reconnect**.
+
+Otherwise choose **Show console** (**Console** on Windows). If it ends in `login:`, the machine is up.
+Choose **Show screen** (**Console** on Windows) to go back to the screen.
+
+An Altix has no screen. Use its console. For an Onyx2, see
+[below](#an-onyx2-starts-but-its-screen-stays-black).
+
+### The screen stays black, but the console shows `login:`
+
+IRIX can be up while the program that draws its screen isn't running. An Altix
+has no screen, so this isn't about an Altix. For an Onyx2 made from the older disk
+`ip27-uber-b5fa25dc`, use [the steps below](#an-onyx2-starts-but-its-screen-stays-black)
+instead.
+
+Try this when the console has shown `login:` for ten minutes and the screen is
+still black. In the console, sign in as `root` (most ready-made disks
+have no password). While a new machine is stopped, its page says how to sign in. Then type these two commands:
+
+```
+/usr/gfx/stopgfx
+/usr/gfx/startgfx
+```
+
+Then choose **Show screen** (**Console** on Windows), and wait. The sign-in
+screen can take five minutes or more to appear.
+
+### The sign-in screen ignores the keyboard or mouse
+
+Click the screen first. On an Onyx 3000 made from the older disk
+`ip35-uber-48e7ad79`, sign in on the console instead. It uses the same disk as the
+[Fuel below](#a-fuel-ignores-the-keyboard-and-mouse-at-login).
+
+To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
+
+### No network
+
+- Open **Settings**, **Network** with the machine stopped, and check it isn't
+  **Off**.
+- On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
+  Only Iris machines, the Octane and the Octane2 can use it.
+- The Altix 330 has no network. Neither does the Altix 350 on Android.
+- On an Altix 350, wait half a minute after `login:`.
+
+### "timer tick before it's due" on an Altix console
+
+The lines are harmless. They mean the computer is busy. Press Enter to show the
+prompt again. If they keep hiding it, type `root` anyway and press Enter.
+
+### Not enough memory
+
+- Asked **Start NAME without enough free memory?** Close other programs, or
+  choose **Cancel** and give the machine less memory in **Settings**.
+- **Needs more memory than this device has** (Android): choose a smaller machine
+  or a computer.
+- **Origami couldn't check the memory available on this device.** Try again.
+
+### Not enough disk space
+
+The message says how much is needed and how much is free, in the download folder
+or the library folder. Free that much on the drive that holds that folder. In **Preferences**,
+**Storage**, **Remove** deletes downloaded disks. Machines keep their own
+copies.
+
+### A disk or firmware download fails
+
+- **Connect to the internet to ...**: connect, then try again.
+- A download that stopped: start it again. A disk carries on where it left off.
+- **The download is damaged. It was deleted. Try again.** Start it again.
+- **The downloaded disk is damaged.** Remove it in **Preferences**, **Storage**,
+  then try again.
+
+### The app or a machine won't run on this computer
+
+- Linux: Origami needs glibc 2.39 or newer.
+- Linux without Vulkan: nothing to do. The app copies the picture without the
+  GPU, and Diagnostics says why.
+- macOS: Origami needs macOS 15 or newer.
+- Android: you need Android 11 or newer, a 64-bit ARM processor and Vulkan 1.1.
+
+### The computer is busy while the machine is idle
+
+Choose **Pause**, and **Resume** when you want it back.
+
+### Report a problem
+
+Open [an issue on GitHub](https://github.com/jamesbraid/origami/issues) with:
+
+1. What you did, what you saw and what you expected.
+2. The report: **Diagnostics**, with the machine selected, then **Copy report**.
+3. On a computer, the log files: **Show logs** in Diagnostics.
+
+The report includes the machine's network settings. Read it and the logs before
+you post them.
+
 ### A Fuel ignores the keyboard and mouse at login
 
-This affects a Fuel made with the ready-made IRIX 6.5.30 disk
-`ip35-uber-48e7ad79`. The login screen appears, but typing and clicking do
+This affects a Fuel made with the older ready-made IRIX 6.5.30 disk
+`ip35-uber-48e7ad79`, which New machine no longer offers.
+The sign-in screen appears, but typing and clicking do
 nothing. The disk remembers the keyboard and mouse of the computer IRIX was
 installed on, so IRIX ignores yours. You can correct that once by typing three
 commands. Your own files are not touched.
 
 The commands go in the machine's console, a text window where IRIX takes typed
-commands. It works even though the login screen does not.
+commands. It works even though the sign-in screen does not.
 
-1. Start the machine and wait for the login screen.
-2. Choose **Show console** in the toolbar, or press Ctrl+Shift+O
+1. Start the machine and wait for the sign-in screen.
+2. Choose **Show console** (**Console** on Windows) in the toolbar, or press Ctrl+Shift+O
    (Option+Command+C on a Mac).
 3. Click in the console and press Enter. You see a line ending in
    `console login:`.
@@ -649,25 +817,26 @@ commands. It works even though the login screen does not.
 
    The first two print nothing when they work. If either prints a message, stop
    there and do not type the next line. The last one shuts IRIX down.
-7. Wait about a minute for IRIX to shut down, then choose **Show screen**. You
+7. Wait about a minute for IRIX to shut down, then choose **Show screen** (**Console** on Windows). You
    see a menu of pictures that begins with Start System.
 8. Choose **Power off**, and confirm it. The app warns that this is like
    pulling the power cord. That is safe here, because IRIX has already shut
    down.
-9. Choose **Start**. The login screen comes back after a minute or two, and
+9. Choose **Start**. The sign-in screen comes back after a minute or two, and
    typing and clicking work.
 
 ### An Onyx2 starts, but its screen stays black
 
-This affects a machine made with the ready-made IRIX 6.5.30 disk
-`ip27-uber-b5fa25dc`. IRIX runs, but the disk has the graphical login switched
+This affects a machine made with the older ready-made IRIX 6.5.30 disk
+`ip27-uber-b5fa25dc`, which New machine no longer offers.
+IRIX runs, but the disk has the graphical login switched
 off. You can switch it on once by typing two commands. Your own files are not
 touched.
 
 The commands go in the machine's console, a text window where IRIX takes typed
 commands.
 
-1. Start the machine. If the console is not showing, choose **Show console** in
+1. Start the machine. If the console is not showing, choose **Show console** (**Console** on Windows) in
    the toolbar, or press Ctrl+Shift+O (Option+Command+C on a Mac).
 2. Wait for a menu headed System Maintenance Menu, which ends in `Option?`.
    This can take three or four minutes. Click in the console, type `1` and
@@ -685,9 +854,9 @@ commands.
 
    The first prints nothing when it works. The second restarts IRIX.
 6. Wait about four minutes, or longer on a slow computer, then choose **Show
-   screen**. The login screen is there.
+   screen** (**Console** on Windows). The sign-in screen is there.
 
-From now on the login screen appears whenever IRIX starts. If the machine stops
+From now on the sign-in screen appears whenever IRIX starts. If the machine stops
 at the System Maintenance Menu when you start it, type `1` and press Enter in
 the console, as in step 2.
 

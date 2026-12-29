@@ -140,6 +140,10 @@ internal fun GuestScreen(
         input.guestHeight = guestHeight
         input.guestHead = guestHead
     }
+    // A mode switch drops the head for a moment; resizing the view there and back can leave it stretched.
+    var heldSize by remember(guestKey) { mutableStateOf(0 to 0) }
+    val pictureSize = heldGuestSize(heldSize, guestWidth, guestHeight)
+    SideEffect { heldSize = pictureSize }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }
     val accessibilityEnabled = LocalAccessibilityEnabled.current ?: systemAccessibilityEnabled
@@ -249,7 +253,7 @@ internal fun GuestScreen(
           }
           onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
       }
-      val pictureHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, guestWidth, guestHeight) else null
+      val pictureHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, pictureSize.first, pictureSize.second) else null
       val safeBottomHeight = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
       val cutoutTopHeight = with(density) { WindowInsets.displayCutout.getTop(this).toDp() }
       val cutoutBottomHeight = with(density) { WindowInsets.displayCutout.getBottom(this).toDp() }
@@ -856,6 +860,10 @@ private fun NoPictureCard(onConsole: () -> Unit, onPower: () -> Unit, consoleEna
         }
     }
 }
+
+/** The guest size the picture is laid out for: the last known one while there is none. */
+internal fun heldGuestSize(held: Pair<Int, Int>, width: Int, height: Int): Pair<Int, Int> =
+    if (width > 0 && height > 0) width to height else held
 
 internal fun guestPortraitHeight(width: Float, available: Float, guestWidth: Int, guestHeight: Int): Float? {
     if (width <= 0f || available <= 0f || guestWidth <= 0 || guestHeight <= 0) return null

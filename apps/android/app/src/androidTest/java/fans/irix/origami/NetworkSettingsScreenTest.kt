@@ -81,4 +81,38 @@ class NetworkSettingsScreenTest {
         compose.runOnIdle { assertEquals(machine.key to OrigamiNetworkMode.PRIVATE, chosen) }
     }
 
+    @Test fun aMachineWithNoNetworkCanLeaveASavedMode() {
+        val machine = OrigamiMachineSummary(
+            "test", "Test machine", "altix330", "Altix 330", null, null, emptyList(),
+            true, true, 1u, 128u, OrigamiMachineState.NOT_RUNNING, null, false, null,
+        )
+        val state = NetworkSettings()
+        state.complete(state.load(machine.key), OrigamiNetworkMode.PRIVATE, hasNetwork = false)
+        val modes = origamiHostNetworkModes()
+        compose.setContent {
+            MachineLibrary(listOf(machine), expanded = false, network = state.value, networkModes = modes)
+        }
+
+        compose.onNodeWithText(machine.name).performClick()
+        compose.onNodeWithText(modes.first { it.mode == OrigamiNetworkMode.NONE }.label).assertIsEnabled()
+    }
+
+    @Test fun aMachineWithNoNetworkHasNoChoicesAndStillStarts() {
+        val machine = OrigamiMachineSummary(
+            "test", "Test machine", "altix330", "Altix 330", null, null, emptyList(),
+            true, true, 1u, 128u, OrigamiMachineState.NOT_RUNNING, null, false, null,
+        )
+        val state = NetworkSettings()
+        state.complete(state.load(machine.key), OrigamiNetworkMode.NONE, hasNetwork = false)
+        val modes = origamiHostNetworkModes()
+        compose.setContent {
+            MachineLibrary(listOf(machine), expanded = false, network = state.value, networkModes = modes)
+        }
+
+        compose.onNodeWithText(machine.name).performClick()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.MACHINE_HAS_NO_NETWORK)).assertIsDisplayed()
+        modes.forEach { compose.onNodeWithText(it.label).assertDoesNotExist() }
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.START)).assertIsEnabled()
+    }
+
 }

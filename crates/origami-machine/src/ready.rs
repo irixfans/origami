@@ -3,7 +3,7 @@
 
 use crate::assets::{cache_dir, https_agent, manifest, validate_https_url};
 use crate::Result;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -31,25 +31,35 @@ pub struct Disk {
     pub login: Option<DiskLogin>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct DiskLogin {
     pub user: String,
     pub password: LoginPassword,
     pub screen: Option<LoginScreen>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoginPassword {
     None,
     Required,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LoginScreen {
     Greeter,
     Console,
+}
+
+impl DiskLogin {
+    pub fn valid_account(&self) -> bool {
+        !self.user.is_empty()
+            && self
+                .user
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))
+    }
 }
 
 fn verified_login<'de, D: serde::Deserializer<'de>>(
@@ -74,15 +84,12 @@ fn verified_login<'de, D: serde::Deserializer<'de>>(
     Ok(serde_json::from_value::<Entry>(value)
         .ok()
         .and_then(|entry| {
-            let account = |c: u8| c.is_ascii_alphanumeric() || b"_.-".contains(&c);
-            (!entry.verified.trim().is_empty()
-                && !entry.user.is_empty()
-                && entry.user.bytes().all(account))
-            .then_some(DiskLogin {
+            let login = DiskLogin {
                 user: entry.user,
                 password: entry.password,
                 screen: entry.screen,
-            })
+            };
+            (!entry.verified.trim().is_empty() && login.valid_account()).then_some(login)
         }))
 }
 
@@ -114,6 +121,7 @@ pub enum Event {
 #[derive(Debug)]
 pub enum DownloadError {
     Cancelled,
+    Missing,
     Failed(String),
 }
 
@@ -125,7 +133,10 @@ impl From<std::io::Error> for DownloadError {
 
 impl From<ureq::Error> for DownloadError {
     fn from(e: ureq::Error) -> Self {
-        DownloadError::Failed(e.to_string())
+        match e {
+            ureq::Error::StatusCode(404) => Self::Missing,
+            e => Self::Failed(e.to_string()),
+        }
     }
 }
 
@@ -169,12 +180,38 @@ impl Cache {
 
     pub fn refresh_index(&self) -> Result<IndexRefresh> {
         let base = manifest()?.base_url;
-        let fetched = https_agent(Some(std::time::Duration::from_secs(20)))
-            .get(&format!("{base}disks/index.json"))
-            .call()
-            .map_err(crate::Error::from)
-            .and_then(|mut r| Ok(r.body_mut().read_to_string()?));
-        self.index_from_fetch(&base, fetched)
+        self.index_from_fetch(&base, fetch_index_text(&base))
+    }
+
+    /// Read the Android chooser index without treating a missing offline cache as an error.
+    pub fn chooser_index(&self, online: bool) -> Result<IndexRefresh> {
+        if !online {
+            return self.chooser_cached_index();
+        }
+        let base = manifest()?.base_url;
+        self.chooser_index_from_fetch(&base, fetch_index_text(&base))
+    }
+
+    fn chooser_cached_index(&self) -> Result<IndexRefresh> {
+        let disks = match self.cached_index() {
+            Err(error) if index_missing(&error) => Vec::new(),
+            result => result?,
+        };
+        Ok(IndexRefresh {
+            disks,
+            fetched: false,
+        })
+    }
+
+    fn chooser_index_from_fetch(
+        &self,
+        base: &str,
+        fetched: Result<String>,
+    ) -> Result<IndexRefresh> {
+        match fetched {
+            Err(error) if index_connection_failed(&error) => self.chooser_cached_index(),
+            fetched => self.index_from_fetch(base, fetched),
+        }
     }
 
     fn index_from_fetch(&self, base: &str, fetched: Result<String>) -> Result<IndexRefresh> {
@@ -188,10 +225,7 @@ impl Cache {
                         fetched: false,
                     })
                     .map_err(|cache_error| {
-                        if cache_error
-                            .downcast_ref::<std::io::Error>()
-                            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                        {
+                        if index_missing(&cache_error) {
                             fetch_error
                         } else {
                             cache_error
@@ -328,6 +362,42 @@ impl Cache {
     }
     pub fn remove(&self, key: &str) -> Result<()> {
         remove_in(&self.root, key)
+    }
+}
+
+fn fetch_index_text(base: &str) -> Result<String> {
+    Ok(https_agent(Some(std::time::Duration::from_secs(20)))
+        .get(&format!("{base}disks/index.json"))
+        .call()?
+        .body_mut()
+        .read_to_string()?)
+}
+
+fn index_missing(error: &crate::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+fn index_connection_failed(error: &crate::Error) -> bool {
+    use std::io::ErrorKind;
+    match error.downcast_ref::<ureq::Error>() {
+        Some(
+            ureq::Error::HostNotFound | ureq::Error::Timeout(_) | ureq::Error::ConnectionFailed,
+        ) => true,
+        Some(ureq::Error::Io(error)) => matches!(
+            error.kind(),
+            ErrorKind::ConnectionAborted
+                | ErrorKind::ConnectionRefused
+                | ErrorKind::ConnectionReset
+                | ErrorKind::HostUnreachable
+                | ErrorKind::NetworkDown
+                | ErrorKind::NetworkUnreachable
+                | ErrorKind::NotConnected
+                | ErrorKind::TimedOut
+                | ErrorKind::UnexpectedEof
+        ),
+        _ => false,
     }
 }
 
@@ -652,6 +722,20 @@ mod tests {
     }
 
     #[test]
+    fn only_http_not_found_is_a_missing_disk() {
+        assert!(matches!(
+            DownloadError::from(ureq::Error::StatusCode(404)),
+            DownloadError::Missing
+        ));
+        let error = ureq::Error::StatusCode(500);
+        let expected = error.to_string();
+        assert!(matches!(
+            DownloadError::from(error),
+            DownloadError::Failed(message) if message == expected
+        ));
+    }
+
+    #[test]
     fn invalid_or_unverified_login_leaves_the_disk_in_the_index() {
         use serde_json::json;
 
@@ -713,6 +797,63 @@ mod tests {
         assert!(cache.cached_index().is_err());
         std::fs::write(root.path().join("disks"), b"not a directory").unwrap();
         assert!(cache.cached_for_check().is_err());
+    }
+
+    #[test]
+    fn bulk_chooser_loads_offline_with_or_without_a_saved_index() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = Cache::new(root.path());
+        for refresh in [
+            cache.chooser_index(false),
+            cache.chooser_index_from_fetch(BASE, Err(ureq::Error::HostNotFound.into())),
+        ] {
+            let refresh = refresh.unwrap();
+            assert!(refresh.disks.is_empty() && !refresh.fetched);
+        }
+
+        let base = manifest().unwrap().base_url;
+        let sha256 = "a".repeat(64);
+        let text = serde_json::json!({"format": 1, "disks": [{
+            "name": "fixture.chd",
+            "url": format!("{base}fixture.chd"),
+            "sha256": sha256,
+            "size": 1,
+            "version": "fixture",
+            "board": "",
+            "machines": ["octane"],
+        }]})
+        .to_string();
+        let recovered = cache.chooser_index_from_fetch(&base, Ok(text)).unwrap();
+        assert!(recovered.fetched);
+        assert_eq!(recovered.disks.len(), 1);
+
+        let disconnected = cache
+            .chooser_index_from_fetch(
+                &base,
+                Err(ureq::Error::Io(std::io::ErrorKind::ConnectionReset.into()).into()),
+            )
+            .unwrap();
+        assert!(!disconnected.fetched);
+        assert_eq!(disconnected.disks[0].name, recovered.disks[0].name);
+
+        // A server error keeps the saved list, and is reported only without one.
+        let server_error = || Err(ureq::Error::StatusCode(503).into());
+        let saved = cache
+            .chooser_index_from_fetch(&base, server_error())
+            .unwrap();
+        assert!(!saved.fetched);
+        assert_eq!(saved.disks[0].name, recovered.disks[0].name);
+        let empty = tempfile::tempdir().unwrap();
+        let error = Cache::new(empty.path())
+            .chooser_index_from_fetch(&base, server_error())
+            .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<ureq::Error>(),
+            Some(ureq::Error::StatusCode(503))
+        ));
+        std::fs::write(cache.root.join("index.json"), "invalid json").unwrap();
+        let error = cache.chooser_index(false).unwrap_err();
+        assert!(error.downcast_ref::<serde_json::Error>().is_some());
     }
 
     #[test]

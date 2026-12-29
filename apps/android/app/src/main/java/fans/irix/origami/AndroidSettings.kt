@@ -310,7 +310,10 @@ internal fun AndroidMachineSettings(
                     }
                 }
             }
-            MachineSettingsPane.NETWORK -> {
+            // An imported machine with another mode saved can't start here until it's set to Off.
+            MachineSettingsPane.NETWORK -> if (!settings.hasNetwork && settings.network.mode == OrigamiNetworkMode.NONE) {
+                SettingNote(settingText(OrigamiUiString.MACHINE_HAS_NO_NETWORK))
+            } else {
                 val modes = networkModes
                 SettingChoice(
                     settingText(OrigamiUiString.MODE),
