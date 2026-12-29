@@ -86,7 +86,7 @@ internal fun toggleSoftKeyboard(view: View) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GuestScreen(
     input: GuestInput,
@@ -181,7 +181,8 @@ internal fun GuestScreen(
         input.touchExplorationEnabled = touchExplorationEnabled
     }
     val cpuLoadOverlay = LocalConfiguration.current.screenWidthDp < 600
-    val keyboardVisible = WindowInsets.isImeVisible
+    // Not isImeVisible, which reads true until the first insets arrive.
+    val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val view = androidx.compose.ui.platform.LocalView.current
     var guestBoundsInRoot by remember(view) { mutableStateOf<Rect?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
