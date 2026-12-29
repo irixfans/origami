@@ -199,6 +199,8 @@ impl ImageForm {
     }
 
     fn set_path(self: &Rc<Self>, path: PathBuf) {
+        // Until this file is read there is nothing to add.
+        (self.changed)(false);
         self.file.set_title(
             &path
                 .file_name()
