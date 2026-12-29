@@ -1570,6 +1570,7 @@
 "This device doesn't have enough free memory for {name}. Power off another machine or choose less memory in Settings."
 "This machine has no CD drive."
 "This machine has no network."
+"This machine has no screen in Origami yet."
 "This machine has no screen."
 "This machine is running. Hardware settings are locked until it is powered off."
 "This machine isn't supported on Android."

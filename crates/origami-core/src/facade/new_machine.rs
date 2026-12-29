@@ -188,8 +188,13 @@ impl Core {
 }
 
 /// The note for a machine with no screen. Only the Linux machines lack IRIX.
-pub(super) fn screen_note(has_display: bool, runs_irix: bool) -> Option<String> {
-    let mut note = UiString::ThisMachineHasNoScreen.text().to_owned();
+pub(super) fn screen_note(has_display: bool, runs_irix: bool, not_yet: bool) -> Option<String> {
+    let text = if not_yet {
+        UiString::ThisMachineHasNoScreenInOrigamiYet
+    } else {
+        UiString::ThisMachineHasNoScreen
+    };
+    let mut note = text.text().to_owned();
     if !runs_irix {
         note = format!("{note} {}", UiString::ItRunsLinuxNotIrix.text());
     }
@@ -215,13 +220,20 @@ mod tests {
     #[test]
     fn a_machine_with_no_screen_says_so_and_a_linux_one_says_why() {
         let vocabulary = origami_machine::vocabulary::get();
-        let note = |product, has_display| screen_note(has_display, vocabulary.runs_irix(product));
+        let note = |product, has_display| {
+            let not_yet = vocabulary.screen_not_yet(product);
+            screen_note(has_display, vocabulary.runs_irix(product), not_yet)
+        };
         for altix in ["altix330", "altix350", "altix3000"] {
             assert_eq!(
                 note(altix, false).as_deref(),
                 Some("This machine has no screen. It runs Linux, not IRIX.")
             );
         }
+        assert_eq!(
+            note("prism", false).as_deref(),
+            Some("This machine has no screen in Origami yet. It runs Linux, not IRIX.")
+        );
         assert_eq!(
             note("origin200", false).as_deref(),
             Some("This machine has no screen.")

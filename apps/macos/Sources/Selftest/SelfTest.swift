@@ -808,7 +808,8 @@ func runSelfTest(library: String, out: String) {
         let linux = "This machine has no screen. It runs Linux, not IRIX."
         let screenless = nm.offerings.filter { !$0.hasDisplay }
         check("new-machine-says-why-there-is-no-screen", !screenless.isEmpty && screenless.allSatisfy {
-            $0.screenNote == ($0.product.hasPrefix("altix") ? linux : "This machine has no screen.")
+            $0.screenNote == ($0.product == "prism" ? "This machine has no screen in Origami yet. It runs Linux, not IRIX."
+                : $0.product.hasPrefix("altix") ? linux : "This machine has no screen.")
         }, ["notes": nm.offerings.map { "\($0.id): \($0.screenNote ?? "-")" }])
         app.droppedDisk = URL(fileURLWithPath: library + "/dropped.img")
         let dropped = NewMachineModel(app: app)

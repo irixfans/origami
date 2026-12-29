@@ -75,7 +75,7 @@ stills!(
     "origin200-tower" "origin2000-deskside" "origin2000-rack" "onyx2-deskside"
     "onyx2-rack" "origin300" "origin350" "onyx350" "origin3000" "origin3200"
     "origin3900" "onyx3000" "onyx4"
-    "origin3000-rack-39u" "altix330" "altix350" "altix450" "altix4700" "altix3300" "o2plus" "origin3800"
+    "origin3000-rack-39u" "altix330" "altix350" "altix450" "altix4700" "altix3300" "prism" "o2plus" "origin3800"
     "tezro-rack"
 );
 
