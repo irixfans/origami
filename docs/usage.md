@@ -650,7 +650,7 @@ window manager gives keyboard focus to the window under the pointer.
 
 ### IRIX 5.3 and 6.2
 
-On an Indy, Indigo2 or Indigo the steps differ from the ones above:
+On an Indy, Indigo2 or R4000 Indigo the steps differ from the ones above:
 
 - The formatter is `boot -f bootp():/5.3/stand/fx.ARCS` (`/6.2/` for 6.2), and
   Remote Directory is menu entry `2`.

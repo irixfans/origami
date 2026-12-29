@@ -3521,7 +3521,9 @@ def downloaded_prom():
         a.req("invoke machine.new")
         a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
         for product in ("Octane2", "IRIS Indigo"):
-            if not check("New Machine offers " + product, choose_new_machine(a, product)):
+            picked = choose_new_machine(a, product)
+            shown = a.req("widget new.all-machines").get("title") or ""
+            if not check("New Machine selects " + product, picked and product in shown, shown):
                 continue
             a.req("activate new.disk-details open")
             a.req("activate new.disk.none")
