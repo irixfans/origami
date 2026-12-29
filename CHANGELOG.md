@@ -16,6 +16,12 @@ Features:
 Changed:
 - Bridged networking: Linux, macOS and Windows now tell you to set a root
   password first.
+- O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
+  ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters
+  use it.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port.
+  Long pastes can lose characters at 38400 baud. The ready-made O2 disk uses
+  9600.
 
 Fixes:
 - Ready-made disks: Android names the disk list when an online load fails and
@@ -23,6 +29,9 @@ Fixes:
   asks you to choose another disk or disk option.
 - Linux app: Return submits New Machine from the name, machine ID and custom
   address fields after you open Advanced.
+- O2 and O2+ on QEMU: network data arrives at the speed of the real network
+  port, so IRIX has time to make room for it.
+- Origin 3900: it no longer sometimes starts with only one of its node boards.
 
 ## 0.11.0 - 2026-12-28
 
