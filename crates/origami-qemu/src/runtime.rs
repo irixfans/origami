@@ -1348,8 +1348,16 @@ fn launch_arguments(
         args.extend(["-rtc".into(), rtc]);
     }
     args.extend(storage);
+    // Windows 2000 can read a tablet, so the person's own pointer can lead it.
+    let tablet = build.usb_input
+        && build.target == "i386"
+        && file.machine.windows == Some(origami_machine::WindowsRelease::Windows2000);
     match display {
-        Display::Local => args.extend(["-display".into(), "sdl,window-close=off".into()]),
+        Display::Local => {
+            // SDL hides the person's pointer over the picture unless told not to.
+            let cursor = if tablet { ",show-cursor=on" } else { "" };
+            args.extend(["-display".into(), format!("sdl,window-close=off{cursor}")]);
+        }
         Display::Vnc { port } => {
             let ports = vnc_ports(build, file, port)?;
             if ports.len() > 1 {
@@ -1408,10 +1416,7 @@ fn launch_arguments(
             "i386" => [",port=1", ",port=2"],
             _ => ["", ""],
         };
-        // Windows 2000 can read a tablet, so the person's own pointer can lead it.
-        let windows_2000 =
-            file.machine.windows == Some(origami_machine::WindowsRelease::Windows2000);
-        let pointer = match build.target == "i386" && windows_2000 {
+        let pointer = match tablet {
             true => "usb-tablet",
             false => "usb-mouse",
         };
@@ -5042,22 +5047,28 @@ mod tests {
     fn only_a_visual_workstation_with_windows_2000_gets_a_tablet() {
         use origami_machine::WindowsRelease as W;
         let machines = test_machines();
+        // The pointer device, and the window that `origami run` opens.
         let pointer = |name: &str, windows| {
             let build = &preset(&machines, name).unwrap();
             let mut file = machine(build);
             file.machine.windows = windows;
             let dir = Path::new("/m");
-            let args = arguments(&machines, dir, &file, build, Display::None).unwrap();
-            let mut args = args.into_iter();
-            args.rfind(|arg| arg.starts_with("usb-mouse") || arg.starts_with("usb-tablet"))
+            let args = arguments(&machines, dir, &file, build, Display::Local).unwrap();
+            let last = |start: &str| args.iter().rfind(|arg| arg.starts_with(start)).cloned();
+            let device = last("usb-tablet").or_else(|| last("usb-mouse"));
+            (device.unwrap(), last("sdl").unwrap())
         };
-        let mouse = Some("usb-mouse,bus=usb-bus.0,port=2".to_owned());
+        let window = "sdl,window-close=off";
+        let mouse = ("usb-mouse,bus=usb-bus.0,port=2".into(), window.into());
         assert_eq!(pointer("visws320", None), mouse);
         assert_eq!(pointer("visws540", Some(W::Nt40)), mouse);
-        let tablet = Some("usb-tablet,bus=usb-bus.0,port=2".to_owned());
+        let tablet = (
+            "usb-tablet,bus=usb-bus.0,port=2".into(),
+            format!("{window},show-cursor=on"),
+        );
         assert_eq!(pointer("visws540", Some(W::Windows2000)), tablet);
         let other = pointer("onyx3400-infinite-reality", Some(W::Windows2000));
-        assert_eq!(other, Some("usb-mouse,bus=usb-bus.0".to_owned()));
+        assert_eq!(other, ("usb-mouse,bus=usb-bus.0".into(), window.into()));
     }
 
     #[test]
