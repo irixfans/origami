@@ -39,7 +39,14 @@ fn a_machine_is_prepared_checked_served_and_reset() {
     assert_eq!(check.wait(Some(10_000)), OrigamiOperationState::Succeeded);
 
     let serve = lab.core.install_serve(key.clone()).unwrap();
-    assert_eq!(serve.wait(Some(300)), OrigamiOperationState::Running);
+    // Serving only reports its progress; the operation ends when it's cancelled.
+    for _ in 0..100 {
+        if serve.progress().ends_with("serving 6.5.30, Minimal")
+            || serve.wait(Some(100)) != OrigamiOperationState::Running
+        {
+            break;
+        }
+    }
     assert!(
         serve.progress().ends_with("serving 6.5.30, Minimal"),
         "{}",

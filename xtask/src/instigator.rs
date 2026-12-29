@@ -38,7 +38,8 @@ pub fn go_version() -> Result<String> {
 pub fn build(platform: &str, commit: &str, tag: &str, cache: &Path, out: &Path) -> Result<()> {
     let (goos, goarch) = go_target(platform)?;
     let src = cache.join(format!("instigator-{}", &commit[..12.min(commit.len())]));
-    if !src.join(".git").exists() {
+    // A restored CI cache can hold an emptied .git, and git would then use the repository around it.
+    if !src.join(".git/HEAD").exists() {
         std::fs::create_dir_all(&src)?;
         let mut init = Command::new("git");
         init.args(["init", "-q"]).arg(&src);

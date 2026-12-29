@@ -5,10 +5,10 @@ name: Mac
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'apps/**']
+    paths: ['**', '!.github/workflows/**', '.github/workflows/mac.yml', '!docs/**', '!**.md', '!apps/**']
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'apps/android/**', 'apps/windows/**']
+    paths: ['**', '!.github/workflows/**', '.github/workflows/mac.yml', '!docs/**', '!**.md', '!apps/android/**', '!apps/windows/**']
   workflow_dispatch:
 
 permissions:

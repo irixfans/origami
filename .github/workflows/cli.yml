@@ -1,12 +1,13 @@
 name: CLI tests
 
+# docs/usage.md counts because a test runs its examples.
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'apps/**']
+    paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'apps/**']
+    paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
   workflow_dispatch:
 
 permissions:
