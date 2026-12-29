@@ -2089,13 +2089,9 @@ pub fn refresh(app: &Rc<App>) {
     for m in machines {
         if m.hero_state.get() != Some(m.hero_key()) {
             rebuild_hero(&m);
-            // The card takes over: let go of what the machine was holding.
-            if m.state.get() == State::NotDrawn {
-                input::release_all(app, &m);
-            }
         }
-        // Showing the console lets go of the pointer.
-        if m.captured.get() && m.console_alone() {
+        // Showing the console, or the card, lets go of the pointer.
+        if m.captured.get() && (m.console_alone() || m.state.get() == State::NotDrawn) {
             input::release_all(app, &m);
         }
         monitor::sync(&m);

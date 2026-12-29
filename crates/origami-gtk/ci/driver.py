@@ -2144,6 +2144,20 @@ def no_drawing():
         a.req("draw-once octane2")
         gone = a.wait("the card to go", lambda: not card(a), 10, 0.5)
         check("one late picture, then nothing, takes the card away", shown and gone, [bool(shown), bool(card(a))])
+        # A key held down when the card comes back: the machine gets its release.
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        sent = a.machine("octane2")["inputs"]
+        sh("xdotool", "keydown", "shift")
+        try:
+            check("a key is held in the machine", a.wait("sent", lambda: a.machine("octane2")["inputs"] > sent, 5, 0.2), a.machine("octane2")["inputs"] - sent)
+            a.req("give-up octane2")
+            check("the card comes back", a.wait("the card", lambda: card(a), 10, 0.5))
+            left = a.req("release-keys octane2").get("released")
+            check("and the machine gets the release", left == 0, left)
+        finally:
+            sh("xdotool", "keyup", "shift")
 
     run("none", slow)
     run("drop", late)

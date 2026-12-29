@@ -1091,6 +1091,10 @@ impl MachineUi {
         let panel = self.panel_on();
         let prev = self.shown_surface.replace(up.then_some(view.surface));
         self.term.report(&self.machine);
+        // The card takes over: let go of what the machine was holding.
+        if state == State::NotDrawn && before != state {
+            let _ = self.machine.release_all_keys();
+        }
         if state == State::Running && before != State::Running && self.root.is_mapped() {
             self.take_keyboard();
         }

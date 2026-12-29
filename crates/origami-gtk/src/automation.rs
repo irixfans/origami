@@ -929,6 +929,14 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             crate::display::test_draw_once(&m);
             json!({"ok": true})
         }
+        #[cfg(feature = "selftest")]
+        "give-up" => {
+            let Some(m) = machine(app, a1) else {
+                return json!({"error": "no machine"});
+            };
+            crate::display::test_give_up(&m);
+            json!({"ok": true})
+        }
         "release-keys" => {
             let Some(m) = machine(app, a1) else {
                 return json!({"error": "no machine"});

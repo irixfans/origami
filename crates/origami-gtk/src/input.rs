@@ -122,6 +122,8 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
         key.connect_key_released(move |_, keyval, code, _| {
             track_chord(&m, keyval, false);
             if m.not_drawn() {
+                // A blocked press is not held, so this releases only what the machine has.
+                let _ = m.machine.release_all_keys();
                 return;
             }
             if let Some(&k) = code.checked_sub(8).and_then(|c| map.get(&c)) {
@@ -207,6 +209,7 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
         let m = m.clone();
         click.connect_released(move |g, _, _, _| {
             if m.not_drawn() {
+                let _ = m.machine.release_all_keys();
                 return;
             }
             if let Some(button) = button_of(g.current_button()) {
