@@ -1,5 +1,5 @@
-# Run a build's jobs once more when GitHub's machine hung, was lost or never came. A test or
-# compile failure is left alone.
+# Run a build's jobs once more when GitHub's machine hung, was lost or never came, or lost its
+# connection. A test or compile failure is left alone.
 name: rerun-lost
 
 on:
@@ -26,7 +26,8 @@ jobs:
           RUN: ${{ github.event.workflow_run.id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           SHA: ${{ github.event.workflow_run.head_sha }}
-        # The only sign of a lost machine is the note GitHub leaves on the job.
+        # The only sign of a lost machine is the note GitHub leaves on the job. A lost connection
+        # is in the log, just before the error that ended the step.
         run: |
           set -euo pipefail
           repo=repos/$GITHUB_REPOSITORY
@@ -42,6 +43,10 @@ jobs:
             notes=$(gh api "$repo/check-runs/$id/annotations" --jq '.[].message')
             if grep -qE 'lost communication with the server|exceeded the maximum execution time|was not acquired by Runner' <<< "$notes"; then
               echo "lost: $name"
+              lost=$((lost + 1))
+            elif [ "$conclusion" = failure ] && gh api "$repo/actions/jobs/$id/logs" > log &&
+              grep -m1 -B30 -F '##[error]' log | grep -qE 'RPC failed; curl|Recv failure|Failed to make request after|ETIMEDOUT|ECONNRESET'; then
+              echo "lost its connection: $name"
               lost=$((lost + 1))
             elif [ "$conclusion" != cancelled ]; then
               echo "a real failure, so no rerun: $name"
