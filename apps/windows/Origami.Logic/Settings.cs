@@ -37,8 +37,9 @@ public sealed class AppSettings
     public double PanelHeightFor(string key) =>
         ConsolePanelHeightByMachine.TryGetValue(key, out var h) && h > 0 ? h : DefaultPanelHeight;
 
-    public PointerMode ModeFor(string key) =>
-        PointerModeByMachine.TryGetValue(key, out var m) ? m : DefaultPointerMode;
+    /// <summary>The person's choice for the machine, else its own start, else the default.</summary>
+    public PointerMode ModeFor(string key, bool captureFirst = false) =>
+        PointerModeByMachine.TryGetValue(key, out var m) ? m : captureFirst ? PointerMode.Capture : DefaultPointerMode;
 }
 
 public sealed class SettingsStore

@@ -491,7 +491,7 @@ struct MachineSettings: View {
                 }
             } else { loadingRow }
         case .input:
-            Picker(ui(.pointer), selection: $model.pointerMode) {
+            Picker(ui(.pointer), selection: Binding(get: { model.pointerMode }, set: { model.choosePointer($0) })) {
                 Text(ui(.followMyMouse)).tag(PointerMode.follow)
                 Text(ui(.captureOnClick)).tag(PointerMode.capture)
             }

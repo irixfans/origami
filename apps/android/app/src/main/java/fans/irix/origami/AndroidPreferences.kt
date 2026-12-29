@@ -59,8 +59,11 @@ internal data class AndroidPreferencesState(
     val mouseMode: AndroidMouseMode = AndroidMouseMode.FOLLOW,
     val thoroughCheck: Boolean = false,
 ) {
-    fun touchModeFor(override: AndroidTouchMode?) = override ?: touchMode
-    fun mouseModeFor(override: AndroidMouseMode?) = override ?: mouseMode
+    // The person's choice for the machine, else its own start, else the default.
+    fun touchModeFor(override: AndroidTouchMode?, captureFirst: Boolean = false) =
+        override ?: if (captureFirst) AndroidTouchMode.TRACKPAD else touchMode
+    fun mouseModeFor(override: AndroidMouseMode?, captureFirst: Boolean = false) =
+        override ?: if (captureFirst) AndroidMouseMode.CAPTURE_ON_CLICK else mouseMode
 }
 
 internal data class AndroidStorageUsage(

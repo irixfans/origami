@@ -307,6 +307,8 @@ pub struct MachineSummary {
     pub start_problem: Option<super::StartProblem>,
     /// The machine's network mode, none where its file cannot be read.
     pub network_mode: Option<crate::NetworkMode>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    pub capture_first: bool,
 }
 
 /// What [`Core::remove_machine`] left behind.
@@ -737,6 +739,7 @@ impl Core {
                         .then(|| super::one_way_upgrade_warning().to_owned());
                     MachineSummary {
                         runs_irix: vocabulary::get().runs_irix(&file.machine.product),
+                        capture_first: capture_first(&file),
                         key,
                         name,
                         cards: super::summary_cards(
@@ -782,6 +785,7 @@ impl Core {
                         problem: Some(error.message),
                         start_problem: None,
                         network_mode: None,
+                        capture_first: false,
                     }
                 }
             });
@@ -1664,6 +1668,12 @@ fn is_legacy(dir: &Path) -> bool {
         .ok()
         .and_then(|text| origami_machine::migrate::format(&text))
         == Some(i64::from(origami_machine::FORMAT_WITH_QEMU_TABLE))
+}
+
+/// Windows on a Visual Workstation hides its pointer's place over text, so its
+/// relative mouse cannot be led to where the person points.
+fn capture_first(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product)
 }
 
 /// The disk a machine boots from: the one at the system target, else the first disk.

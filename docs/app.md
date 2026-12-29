@@ -270,6 +270,11 @@ Visual Workstation Windows it says so, and you can still create the machine.
 Make a new machine to change from one Windows to the other, or to add a Windows disk
 to a machine made with **No disk**. Settings doesn't ask which Windows a disk has.
 
+A click on the picture captures the mouse. Press Ctrl+Alt (Control+Option on a Mac)
+to get it back, or choose *Follow my mouse* instead. On Android, touch starts as a
+trackpad, and a click captures a connected mouse. For now the pointer isn't drawn
+while it is over text.
+
 They can use **Shared (NAT)** networking or none, and have no shared folders. On
 Android they have no network yet.
 

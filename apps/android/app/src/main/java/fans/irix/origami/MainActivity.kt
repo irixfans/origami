@@ -2509,8 +2509,9 @@ class MainActivity : ComponentActivity() {
         val monitor = machineView.monitors.run { firstOrNull { it.head.toInt() == chosen } ?: firstOrNull { it.shown } }
         val head = machineView.heads.firstOrNull { it.active && if (monitor != null) it.index == monitor.head else it.shown }
         val saving = machineView.shown == OrigamiShownState.SAVING
-        val pointer = preferences.touchModeFor(touchOverride(active.key))
-        val mouseMode = mouseOverride(active.key) ?: preferences.mouseMode
+        val captureFirst = machines.firstOrNull { it.key == active.key }?.captureFirst == true
+        val pointer = preferences.touchModeFor(touchOverride(active.key), captureFirst)
+        val mouseMode = preferences.mouseModeFor(mouseOverride(active.key), captureFirst)
         val statusBar = active.machine.statusBar(mouseMode == AndroidMouseMode.FOLLOW && !pointerCaptured, pointerCaptured, OrigamiPlatform.ANDROID)
         val paused = machineView.shown == OrigamiShownState.PAUSED
         val cd = cdDetails?.takeIf { it.key == active.key && it.name != null && it.change.canInsert }

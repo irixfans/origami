@@ -33,6 +33,10 @@ pub struct Entry {
 const NO_ART: u32 = 0x7b7b84;
 
 impl Entry {
+    pub fn capture_first(&self) -> bool {
+        self.summary.as_ref().is_some_and(|m| m.capture_first)
+    }
+
     /// The model the library row shows under the name of a stopped machine.
     pub fn model(&self) -> &str {
         match &self.summary {

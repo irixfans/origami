@@ -1866,7 +1866,11 @@ pub fn screenshot(
 pub fn default_pointer_changed(app: &Rc<App>) {
     let open: Vec<_> = app.machines.borrow().clone();
     for m in open {
-        let mode = app.prefs.borrow().pointer_for(&m.dir);
+        let library = app.library.borrow();
+        let entry = library.iter().find(|entry| entry.dir == m.dir);
+        let capture_first = entry.is_some_and(|entry| entry.capture_first());
+        drop(library);
+        let mode = app.prefs.borrow().pointer_for(&m.dir, capture_first);
         if m.pointer.get() != mode {
             input::release_all(app, &m);
             m.pointer.set(mode);

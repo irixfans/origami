@@ -48,4 +48,12 @@ class AndroidSettingsTest {
         assertEquals(AndroidMouseMode.FOLLOW, preferences.mouseModeFor(AndroidMouseMode.FOLLOW))
         assertEquals(AndroidMouseMode.FOLLOW, AndroidPreferencesState().mouseModeFor(null))
     }
+
+    @Test fun aMachineThatStartsCapturedKeepsThePersonsChoice() {
+        val preferences = AndroidPreferencesState(touchMode = AndroidTouchMode.DIRECT)
+        assertEquals(AndroidTouchMode.TRACKPAD, preferences.touchModeFor(null, true))
+        assertEquals(AndroidTouchMode.DIRECT, preferences.touchModeFor(AndroidTouchMode.DIRECT, true))
+        assertEquals(AndroidMouseMode.CAPTURE_ON_CLICK, preferences.mouseModeFor(null, true))
+        assertEquals(AndroidMouseMode.FOLLOW, preferences.mouseModeFor(AndroidMouseMode.FOLLOW, true))
+    }
 }

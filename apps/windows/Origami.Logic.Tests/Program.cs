@@ -49,6 +49,14 @@ Test("keyboard: repeat is not a new press; release all lifts each key once", () 
     Eq(true, up.All(e => e.Kind == InputKind.Key && !e.Down));
 });
 
+Test("settings: a machine that starts captured follows once the person says so", () =>
+{
+    var s = new AppSettings();
+    Eq(PointerMode.Capture, s.ModeFor("visws", true));
+    s.PointerModeByMachine["visws"] = PointerMode.Follow;
+    Eq(PointerMode.Follow, s.ModeFor("visws", true));
+});
+
 Test("settings: a renamed machine keeps what was chosen for it", () =>
 {
     var s = new AppSettings();

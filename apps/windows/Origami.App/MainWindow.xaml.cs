@@ -1072,7 +1072,8 @@ public sealed partial class MainWindow : Window
     public void RequestCloseForTest() => _ = CloseMachineWindowAsync();
     public void CloseWithoutAskingForTest() => CloseWithoutAsking();
 
-    public PointerMode PointerModeFor(string key) => _settings.ModeFor(key);
+    public PointerMode PointerModeFor(string key) =>
+        _settings.ModeFor(key, _core.Machines().FirstOrDefault(m => m.Key == key)?.CaptureFirst ?? false);
 
     public void SetPointerMode(string key, PointerMode mode)
     {
@@ -1876,7 +1877,7 @@ public sealed partial class MainWindow : Window
     void MonitorCommand(string key, int head, string id)
     {
         if (id == "machine.screenshot") _ = ScreenshotAsync(key, head);
-        else SetPointerModes(key, _settings.ModeFor(key) == PointerMode.Follow ? PointerMode.Capture : PointerMode.Follow);
+        else SetPointerModes(key, PointerModeFor(key) == PointerMode.Follow ? PointerMode.Capture : PointerMode.Follow);
     }
 
     static void SetPointerModes(string key, PointerMode mode) { foreach (var w in s_windows.Values.ToList()) w.SetPointerMode(key, mode); }
@@ -1887,7 +1888,7 @@ public sealed partial class MainWindow : Window
         foreach (var ((key, head), w) in s_monitors.ToList())
         {
             if (_core.Status(key).State is not (MachineState.Running or MachineState.Paused) || _core.ShownHead(key) == head) w.CloseView();
-            else w.Sync(_settings.ModeFor(key));
+            else w.Sync(PointerModeFor(key));
         }
     }
 
@@ -2046,7 +2047,7 @@ public sealed partial class MainWindow : Window
                 default:
                     Display.Visibility = Visibility.Visible;
                     if (_dialogOpen) Display.Hide(); else Display.Show();
-                    if (_modeKey != key) { _modeKey = key; Display.Mode = _settings.ModeFor(key); }
+                    if (_modeKey != key) { _modeKey = key; Display.Mode = PointerModeFor(key); }
                     if (!Display.Attached || _attachedKey != key || Display.Head != _core.ShownHead(key))
                     {
                         // The panel must be laid out before the child window is placed over it; a console that took the stage since

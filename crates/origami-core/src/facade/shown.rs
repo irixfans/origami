@@ -448,6 +448,7 @@ mod tests {
             system_disk: Some("IRIX 6.5.30".into()),
             start_problem: None,
             network_mode: None,
+            capture_first: false,
         }
     }
 

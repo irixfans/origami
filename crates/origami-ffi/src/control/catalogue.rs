@@ -214,6 +214,9 @@ pub struct OrigamiMachineSummary {
     /// Shown before upgrading when older Origami releases cannot open the result.
     #[uniffi(default = None)]
     pub upgrade_warning: Option<String>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    #[uniffi(default = false)]
+    pub capture_first: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -498,6 +501,7 @@ impl OrigamiCore {
                 system_disk: m.system_disk,
                 start_problem: m.start_problem.map(Into::into),
                 network_mode: m.network_mode.map(Into::into),
+                capture_first: m.capture_first,
                 upgrade_warning: m.upgrade_warning,
             })
             .collect())

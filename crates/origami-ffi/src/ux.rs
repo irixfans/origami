@@ -101,6 +101,7 @@ fn summary_in(m: OrigamiMachineSummary) -> f::MachineSummary {
         system_disk: m.system_disk,
         start_problem: None,
         network_mode: None,
+        capture_first: m.capture_first,
     }
 }
 

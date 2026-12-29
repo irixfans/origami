@@ -1211,6 +1211,7 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     let machine = desktop.open_machine(&key).unwrap();
     let drives = machine.settings().unwrap().drives;
     assert_eq!((drives[0].bus, drives[0].target), (0, 0));
+    assert!(desktop.list_machines().unwrap()[0].capture_first);
 
     // The firmware starts the Windows on the disk, and on one that is attached
     // later. Settings changes a disk in two edits.

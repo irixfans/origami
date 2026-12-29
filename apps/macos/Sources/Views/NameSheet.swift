@@ -88,7 +88,7 @@ final class NameModel: ObservableObject {
 
     /// Keep what was chosen for a machine when a rename gives it a new key.
     private static func carryOver(from old: String, to new: String) {
-        for name in ["consolePanel", "consolePanelHeight"] {
+        for name in ["consolePanel", "consolePanelHeight", "pointerMode"] {
             AppModel.defaults.set(AppModel.defaults.object(forKey: "\(name):\(old)"), forKey: "\(name):\(new)")
             AppModel.defaults.removeObject(forKey: "\(name):\(old)")
         }
