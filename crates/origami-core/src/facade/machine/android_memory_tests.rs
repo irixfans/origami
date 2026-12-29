@@ -110,6 +110,10 @@ impl Engine for QemuTestEngine {
         Ok(self.machines.clone())
     }
 
+    fn rebind_imported_overlay(&self, _: &Path, _: &Path, _: &Path) -> Result<()> {
+        Ok(())
+    }
+
     fn private_launch_problem(&self, build: &Build) -> Option<String> {
         matches!(
             (self.engine_id, build.product.as_str()),
@@ -1295,6 +1299,31 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     let loader = b"OSLoader=\\arcldr.exe;\0";
     let found = settings();
     assert!(found.windows(loader.len()).any(|part| part == loader));
+
+    // So is one that keeps its saved changes. This disk names no Windows or loader.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let chd = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../origami-qemu/tests/fixtures/synthetic.chd");
+        let (original, copy) = (root.path().join("original.chd"), root.path().join("copy"));
+        std::fs::copy(&chd, &original).unwrap();
+        std::fs::copy(&chd, &copy).unwrap();
+        let mut file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        file.drive[0].image = original.display().to_string();
+        file.drive[0].overlay = true;
+        origami_machine::write_machine(Path::new(&key), &file).unwrap();
+        let base = origami_machine::protected_media::BaseIdentity::read(&original).unwrap();
+        std::fs::create_dir(&saved).unwrap();
+        std::fs::write(saved.join("base.json"), serde_json::to_vec(&base).unwrap()).unwrap();
+        std::fs::write(saved.join("disk.qcow2"), b"guest writes").unwrap();
+        std::fs::remove_file(&original).unwrap();
+        let repair = machine.repair_missing_disk(&copy, &name).unwrap();
+        assert_eq!(repair.wait(Some(WAIT)), OperationState::Succeeded);
+        let kept = std::fs::read(saved.join("disk.qcow2")).unwrap();
+        assert_eq!(kept, b"guest writes");
+        assert_eq!(settings(), w2k);
+        has(Some(crate::WindowsRelease::Windows2000));
+    }
     assert!(!machine.shares_policy().unwrap().can_add);
 
     let usable = |machine: &super::super::Machine| {
