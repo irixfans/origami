@@ -208,6 +208,7 @@ id = "visws320"
 name = "Visual Workstation 320"
 irix = false
 windows = true
+ctrl-alt-del = true
 onboard-display = true
 # The firmware reads no PS/2 keyboard.
 usb-input-only = true
@@ -219,6 +220,7 @@ id = "visws540"
 name = "Visual Workstation 540"
 irix = false
 windows = true
+ctrl-alt-del = true
 onboard-display = true
 usb-input-only = true
 default-memory-mib = 256
