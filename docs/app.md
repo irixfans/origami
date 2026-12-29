@@ -243,9 +243,10 @@ downloads their firmware. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
 The 330 has no network, and on Android none of them has. All have
-Power off only. For the Altix 330 with the ready-made Debian disk, follow this
-shutdown sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down". Choose **No disk** to start without a system disk. On Linux,
+Power off only. Shut Linux down first: type `poweroff` at the console, wait for
+"Power down", then press Power off. An Altix can stay on after that message,
+and may print "BUG: soft lockup". Your disk is safe by then.
+Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
 

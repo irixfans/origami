@@ -509,9 +509,10 @@ the prompt again.
 On Android an Altix can take about half an hour to reach its login. If
 console lines hide the prompt, press Return to show it again.
 
-Shut Linux down from its console before you stop the machine. On the Altix
-330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine. On a desktop you can choose
+Shut Linux down from its console before you stop the machine: sign in as root,
+run `poweroff` and wait for “Power down”. An Altix can stay on after that
+message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
+the machine. On a desktop you can choose
 **No disk** to start without a system disk.
 
 ## Install IRIX
