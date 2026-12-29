@@ -28,6 +28,7 @@ pub struct ReadyDisk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewMachineMedia {
     pub offerings: Vec<ReadyOffering>,
+    pub fetched: bool,
 }
 
 pub struct ReadyRefresh<T> {
@@ -97,12 +98,19 @@ fn ready_label(d: &ready::Disk, cached: bool) -> String {
 
 fn login_hint(disk: &ready::Disk) -> Option<String> {
     let login = disk.login.as_ref()?;
+    format_login_hint(login)
+}
+
+fn format_login_hint(login: &ready::DiskLogin) -> Option<String> {
+    if !login.valid_account() {
+        return None;
+    }
     let screen = login.screen.map(|screen| match screen {
         ready::LoginScreen::Greeter => "the sign-in screen",
         ready::LoginScreen::Console => "the console",
     });
     let password = match login.password {
-        ready::LoginPassword::None => "There is no password.",
+        ready::LoginPassword::None => "The disk came with no password.",
         ready::LoginPassword::Required => "A password is required.",
     };
     Some(match screen {
@@ -140,8 +148,26 @@ fn failure(error: DownloadError) -> CoreError {
         DownloadError::Cancelled => {
             CoreError::new(ErrorKind::Cancelled, "the download was cancelled")
         }
+        DownloadError::Missing => CoreError::new(
+            ErrorKind::NotFound,
+            "This disk is no longer available. Choose another disk.",
+        ),
         DownloadError::Failed(text) => CoreError::new(ErrorKind::Io, text),
     }
+}
+
+fn missing_disk(name: &str, machine: (&str, &str), index: Option<&[ready::Disk]>) -> CoreError {
+    if index.is_some_and(|disks| {
+        !disks
+            .iter()
+            .any(|disk| disk.name != name && fits(disk, machine))
+    }) {
+        return CoreError::new(
+            ErrorKind::NotFound,
+            "This disk is no longer available. Choose another disk option.",
+        );
+    }
+    failure(DownloadError::Missing)
 }
 
 /// Whether the volumes of `a` and `b` are the same one, where that can be told.
@@ -254,6 +280,13 @@ impl ReadySpace {
     }
 }
 
+pub(crate) struct AcquiredDisk {
+    pub path: PathBuf,
+    _hold: ready::Lock,
+    pub sha256: String,
+    pub login: Option<ready::DiskLogin>,
+}
+
 /// The cached file for `name`, downloading and checking it first when needed,
 /// with the catalogue checksum and a hold the caller keeps while copying. Both
 /// volumes must have room, and the disk must fit the offering before download.
@@ -263,14 +296,14 @@ pub(crate) fn acquire(
     library: &std::path::Path,
     cache_dir: Option<&std::path::Path>,
     control: &Control,
-) -> CoreResult<(PathBuf, ready::Lock, String)> {
+) -> CoreResult<AcquiredDisk> {
     let cache = ready::Cache::selected(cache_dir).map_err(CoreError::machine)?;
-    let disk = cache
-        .cached_index()
-        .map_err(CoreError::machine)?
-        .into_iter()
-        .find(|d| d.name == name)
-        .ok_or_else(|| CoreError::new(ErrorKind::NotFound, format!("no ready-made disk {name}")))?;
+    let index = cache.cached_index().map_err(CoreError::machine)?;
+    let disk = index
+        .iter()
+        .find(|disk| disk.name == name)
+        .cloned()
+        .ok_or_else(|| missing_disk(name, machine, Some(&index)))?;
     if !fits(&disk, machine) {
         return Err(CoreError::new(
             ErrorKind::Invalid,
@@ -301,7 +334,12 @@ pub(crate) fn acquire(
                     !control.is_cancelled()
                 },
             )
-            .map_err(failure)?;
+            .map_err(|error| match error {
+                DownloadError::Missing => {
+                    missing_disk(name, machine, cache.cached_index().ok().as_deref())
+                }
+                error => failure(error),
+            })?;
     }
     let held = hold(&disk)?;
     let path = cache.cached_path(&disk).ok_or_else(|| {
@@ -310,7 +348,51 @@ pub(crate) fn acquire(
             "The downloaded disk is gone. Try again.",
         )
     })?;
-    Ok((path, held, disk.sha256))
+    Ok(AcquiredDisk {
+        path,
+        _hold: held,
+        sha256: disk.sha256,
+        login: disk.login,
+    })
+}
+
+pub(super) fn saved_login_hint(
+    dir: &Path,
+    #[cfg(unix)] cache_dir: Option<&Path>,
+) -> Option<String> {
+    let file = origami_machine::read_machine(dir).ok()?;
+    let drive = file.system_drive()?;
+    if drive.image.is_empty() {
+        return None;
+    }
+    let image = origami_machine::resolve(dir, &drive.image);
+    let meta = std::fs::metadata(&image).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    if let Some(login) = super::saved_sign_in::read(dir, drive, &image) {
+        return format_login_hint(&login);
+    }
+    #[cfg(unix)]
+    {
+        let identity =
+            origami_machine::protected_media::BaseIdentity::read_managed(dir, &image).ok()??;
+        let catalog = ready::Cache::selected(cache_dir)
+            .ok()?
+            .cached_index()
+            .ok()?;
+        let mut matches = catalog
+            .iter()
+            .filter(|disk| disk.sha256 == identity.sha256());
+        let first = matches.next()?;
+        let login = first.login.as_ref()?;
+        if first.size == meta.len()
+            && matches.all(|disk| disk.size == first.size && disk.login.as_ref() == Some(login))
+        {
+            return format_login_hint(login);
+        }
+    }
+    None
 }
 
 fn compatible_disks(
@@ -368,14 +450,10 @@ impl Core {
     pub fn new_machine_media(&self, online: bool) -> CoreResult<NewMachineMedia> {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
-        let disks = if online {
-            cache.index()
-        } else {
-            cache.cached_index()
-        }
-        .map_err(CoreError::machine)?;
+        let refresh = cache.chooser_index(online).map_err(CoreError::machine)?;
         Ok(NewMachineMedia {
-            offerings: self.ready_catalogue_from(&cache, &disks, !online)?,
+            offerings: self.ready_catalogue_from(&cache, &refresh.disks, !refresh.fetched)?,
+            fetched: refresh.fetched,
         })
     }
 
@@ -511,11 +589,12 @@ impl Core {
             move |control| {
                 let cache =
                     ready::Cache::selected(cache_dir.as_deref()).map_err(CoreError::machine)?;
-                let cached = cache.cached_for_check().map_err(CoreError::machine)?;
+                let mut cached = cache.cached_for_check().map_err(CoreError::machine)?;
                 if cached.is_empty() {
                     return Ok(None);
                 }
                 let index = cache.cached_index().map_err(CoreError::machine)?;
+                cached.retain(|item| index.iter().any(|disk| disk.sha256 == item.key));
                 for (i, item) in cached.iter().enumerate() {
                     if control.is_cancelled() {
                         return Err(CoreError::new(
@@ -668,7 +747,10 @@ mod tests {
             (ready::LoginScreen::Console, "the console"),
         ] {
             for (password, status) in [
-                (ready::LoginPassword::None, "There is no password."),
+                (
+                    ready::LoginPassword::None,
+                    "The disk came with no password.",
+                ),
                 (ready::LoginPassword::Required, "A password is required."),
             ] {
                 item.login = Some(ready::DiskLogin {
@@ -705,7 +787,7 @@ mod tests {
         let mut login = json!({"user": "root", "password": "none", "verified": "fixture"});
         assert_eq!(
             hint(login.clone()).as_deref(),
-            Some("Sign in as root. There is no password.")
+            Some("Sign in as root. The disk came with no password.")
         );
         login["user"] = json!("operator");
         login["password"] = json!("required");
@@ -766,7 +848,7 @@ mod tests {
             assert!(view.label.starts_with("Linux fixture, "));
             assert_eq!(
                 view.login_hint.as_deref(),
-                Some("At the console, sign in as root. There is no password.")
+                Some("At the console, sign in as root. The disk came with no password.")
             );
         }
     }
@@ -849,7 +931,44 @@ mod tests {
     }
 
     #[test]
-    fn check_rejects_an_unknown_file_in_a_known_cache_directory() {
+    fn missing_download_has_a_ready_disk_message() {
+        let error = failure(DownloadError::Missing);
+        assert_eq!(error.kind, ErrorKind::NotFound);
+        assert_eq!(
+            error.message,
+            "This disk is no longer available. Choose another disk."
+        );
+    }
+
+    #[test]
+    fn missing_disk_only_suggests_other_options_when_no_compatible_release_remains() {
+        let machine = ("octane", "r12000-400mhz-2mb");
+        let missing = disk("ip30", &["octane"]);
+        let mut other_model = disk("ip24", &["indy"]);
+        other_model.name = "irix/indy.chd".into();
+        let mut compatible = missing.clone();
+        compatible.name = "irix/another.chd".into();
+        let only_missing = [missing.clone(), other_model];
+        let with_compatible = [missing.clone(), compatible];
+
+        for index in [Some(&[][..]), Some(&only_missing[..])] {
+            let error = missing_disk(&missing.name, machine, index);
+            assert_eq!(error.kind, ErrorKind::NotFound);
+            assert_eq!(
+                error.message,
+                "This disk is no longer available. Choose another disk option."
+            );
+        }
+        for index in [None, Some(&with_compatible[..])] {
+            assert_eq!(
+                missing_disk(&missing.name, machine, index).message,
+                failure(DownloadError::Missing).message
+            );
+        }
+    }
+
+    #[test]
+    fn check_skips_unlisted_disks_but_rejects_an_unknown_file_in_a_listed_directory() {
         let root = tempfile::tempdir().unwrap();
         let cache = root.path().join("cache");
         let key = origami_machine::sha256_hex(b"abc");
@@ -857,6 +976,12 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("x.chd"), b"abc").unwrap();
         std::fs::write(folder.join("unexpected.chd"), b"abc").unwrap();
+        let retired = cache
+            .join("disks")
+            .join(origami_machine::sha256_hex(b"retired"));
+        std::fs::create_dir_all(&retired).unwrap();
+        let retired = retired.join("retired.chd");
+        std::fs::write(&retired, b"unlisted").unwrap();
         let index = format!(
             r#"{{"format":1,"disks":[{{"name":"irix/x.chd","url":"https://origami-dist.irix.fans/irix/x.chd","sha256":"{key}","size":3,"version":"6.5.22","board":"ip30","machines":["octane"]}}]}}"#
         );
@@ -877,11 +1002,21 @@ mod tests {
             ));
         }
         std::fs::remove_file(folder.join("unexpected.chd")).unwrap();
-        assert_eq!(
+        for thorough in [false, true] {
+            assert_eq!(
+                core.check_cached_disks(thorough)
+                    .wait(Some(std::time::Duration::from_secs(10))),
+                super::super::OperationState::Succeeded
+            );
+        }
+        assert_eq!(std::fs::read(retired).unwrap(), b"unlisted");
+        std::fs::write(folder.join("x.chd"), b"bad").unwrap();
+        assert!(matches!(
             core.check_cached_disks(true)
                 .wait(Some(std::time::Duration::from_secs(10))),
-            super::super::OperationState::Succeeded
-        );
+            super::super::OperationState::Failed(error)
+                if error.message == "The downloaded disk is damaged."
+        ));
     }
 
     #[test]

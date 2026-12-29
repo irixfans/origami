@@ -1123,7 +1123,7 @@ fn the_command_shortcuts_match_the_design() {
     assert!(keys("view.console-panel").is_empty());
     assert!(keys("window.console").is_empty());
     // Screenshot would collide with Power off, so it is Mac-only.
-    assert_eq!(keys("machine.screenshot"), ["Cmd+Shift+3"]);
+    assert_eq!(keys("machine.screenshot"), ["Cmd+Shift+S"]);
 }
 
 #[test]
@@ -3383,10 +3383,8 @@ fn each_core_uses_its_explicit_cache_directory() {
 }
 
 #[test]
-fn a_cached_ready_disk_is_copied_into_the_machine_and_the_cache_is_left_alone() {
+fn saved_ready_login_follows_verified_system_disk_without_the_cache() {
     let cache = tempfile::tempdir().unwrap();
-    // Nothing else in this test binary reads the cache directory.
-    std::env::set_var("ORIGAMI_CACHE_DIR", cache.path());
     let image = irix_disk();
     let sha = origami_machine::sha256_hex(&image);
     let folder = cache.path().join("disks").join(&sha);
@@ -3396,12 +3394,12 @@ fn a_cached_ready_disk_is_copied_into_the_machine_and_the_cache_is_left_alone() 
         cache.path().join("disks/index.json"),
         format!(
             r#"{{"format":1,"disks":[{{"name":"irix/a.img","url":"https://origami-dist.irix.fans/irix/a.img",
-            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip30","machines":["fake"]}}]}}"#,
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip30","machines":["fake"],"login":{{"user":"demo","password":"required","verified":"fixture"}}}}]}}"#,
             image.len()
         ),
     )
     .unwrap();
-    let f = fixture();
+    let f = fixture_tuned(None, |config| config.cache_dir = Some(cache.path().into()));
     // A disk for another product is refused, and the refusal leaves no machine.
     let other = std::fs::read_to_string(cache.path().join("disks/index.json")).unwrap();
     std::fs::write(
@@ -3425,7 +3423,8 @@ fn a_cached_ready_disk_is_copied_into_the_machine_and_the_cache_is_left_alone() 
         },
     );
     assert_eq!(state, OperationState::Succeeded);
-    let s = f.core.open_machine(&key).unwrap().settings().unwrap();
+    let machine = f.core.open_machine(&key).unwrap();
+    let s = machine.settings().unwrap();
     assert_eq!(s.drives.len(), 1);
     assert!(std::path::Path::new(&key).join("drives/a.img").is_file());
     assert_eq!(std::fs::read(folder.join("a.img")).unwrap(), image);
@@ -3434,6 +3433,145 @@ fn a_cached_ready_disk_is_copied_into_the_machine_and_the_cache_is_left_alone() 
     assert_eq!(cached[0].label, "IRIX 6.5.30 (a.img)");
     f.core.remove_cached_disk(&sha).unwrap();
     assert!(f.core.cached_disks().unwrap().is_empty());
+    std::fs::remove_file(cache.path().join("disks/index.json")).unwrap();
+
+    let host = std::fs::read_to_string(Path::new(&key).join("host.toml")).unwrap();
+    assert!(!host.contains("ready-login"));
+    let reopened = fixture_in(f.root.path()).core.open_machine(&key).unwrap();
+    assert_eq!(
+        reopened.ready_login_hint().as_deref(),
+        Some("Sign in as demo. A password is required.")
+    );
+
+    let clone = f.root.path().join("ready-clone");
+    crate::clone::clone_machine(f.engine.as_ref(), Path::new(&key), &clone, false).unwrap();
+    assert_eq!(
+        f.core
+            .open_machine(clone.to_str().unwrap())
+            .unwrap()
+            .ready_login_hint(),
+        None
+    );
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let storage = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(storage.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let exported = storage.path().join("ready-export");
+        let operation = machine.export_snapshot(&exported).unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        assert_eq!(
+            fixture_in(storage.path())
+                .core
+                .open_machine(exported.to_str().unwrap())
+                .unwrap()
+                .ready_login_hint(),
+            None
+        );
+    }
+
+    let system = Path::new(&key).join("drives/a.img");
+    let mut updated = image.clone();
+    *updated.last_mut().unwrap() ^= 1;
+    std::fs::write(&system, updated).unwrap();
+    assert!(reopened.ready_login_hint().is_some());
+
+    let original = system.with_extension("old");
+    std::fs::rename(&system, &original).unwrap();
+    std::fs::write(&system, &image).unwrap();
+    assert_eq!(reopened.ready_login_hint(), None);
+    std::fs::remove_file(&system).unwrap();
+    std::fs::rename(&original, &system).unwrap();
+    assert!(reopened.ready_login_hint().is_some());
+
+    let other = f.root.path().join("unrelated.img");
+    std::fs::write(&other, &image).unwrap();
+    let disk = crate::DriveRequest::new(
+        &other,
+        crate::DriveKind::Disk,
+        crate::ScsiAddress { bus: 0, target: 1 },
+    );
+    machine
+        .apply_change(&Change::DetachDrive(s.drives[0].name.clone()))
+        .unwrap();
+    assert_eq!(reopened.ready_login_hint(), None);
+    machine.apply_change(&Change::AttachDrive(disk)).unwrap();
+    assert_eq!(reopened.ready_login_hint(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn saved_ready_login_for_old_machines_requires_a_current_receipt_and_catalogue() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let cache = tempfile::tempdir().unwrap();
+    let index = cache.path().join("disks/index.json");
+    std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+    let image = irix_disk();
+    let sha = origami_machine::sha256_hex(&image);
+    let row = serde_json::json!({
+        "name": "irix/a.img",
+        "url": "https://origami-dist.irix.fans/irix/a.img",
+        "sha256": sha,
+        "size": image.len(),
+        "version": "6.5.30",
+        "board": "ip30",
+        "machines": ["fake"],
+        "login": { "user": "demo", "password": "none", "verified": "fixture" }
+    });
+    let write_index = |disks| {
+        std::fs::write(
+            &index,
+            serde_json::json!({ "format": 1, "disks": disks }).to_string(),
+        )
+        .unwrap();
+    };
+    write_index(vec![row.clone()]);
+
+    let f = fixture_tuned(None, |config| config.cache_dir = Some(cache.path().into()));
+    let outside = f.root.path().join("a.img");
+    std::fs::write(&outside, &image).unwrap();
+    let (key, state) = f.create_with(
+        "older",
+        SystemDisk::Image {
+            file: outside,
+            copy: true,
+            overlay: false,
+        },
+    );
+    assert_eq!(state, OperationState::Succeeded);
+    let machine = f.core.open_machine(&key).unwrap();
+    let dir = Path::new(&key);
+    let base = dir.join("drives/a.img");
+    assert_eq!(machine.ready_login_hint(), None);
+
+    for private in [dir, &dir.join("drives"), &base] {
+        std::fs::set_permissions(private, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut digest = origami_machine::ImportDigest::new();
+    digest.update(&image);
+    digest
+        .finish(dir, &base, &std::fs::File::open(&base).unwrap())
+        .unwrap();
+    assert_eq!(
+        machine.ready_login_hint().as_deref(),
+        Some("Sign in as demo. The disk came with no password.")
+    );
+
+    let mut ambiguous = row.clone();
+    ambiguous["name"] = serde_json::json!("irix/b.img");
+    ambiguous["url"] = serde_json::json!("https://origami-dist.irix.fans/irix/b.img");
+    ambiguous["login"]["user"] = serde_json::json!("other");
+    write_index(vec![row.clone(), ambiguous]);
+    assert_eq!(machine.ready_login_hint(), None);
+
+    write_index(vec![row]);
+    let mut changed = image;
+    changed.push(0);
+    std::fs::write(base, changed).unwrap();
+    assert_eq!(machine.ready_login_hint(), None);
 }
 
 #[test]
@@ -5120,7 +5258,7 @@ fn android_ready_disk_is_copied_into_a_private_machine() {
         cache.path().join("disks/index.json"),
         format!(
             r#"{{"format":1,"disks":[{{"name":"irix/a.img","url":"https://origami-dist.irix.fans/irix/a.img",
-            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip30","machines":["fake"]}}]}}"#,
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip30","machines":["fake"],"login":{{"user":"root","screen":"console","password":"none","verified":"fixture"}}}}]}}"#,
             image.len()
         ),
     )
@@ -5149,6 +5287,11 @@ fn android_ready_disk_is_copied_into_a_private_machine() {
     let machine = f.root.path().join("ready");
     assert_eq!(std::fs::read(machine.join("drives/a.img")).unwrap(), image);
     assert_eq!(std::fs::read(&cached).unwrap(), image);
+    let opened = f.core.open_machine(machine.to_str().unwrap()).unwrap();
+    assert_eq!(
+        opened.ready_login_hint().as_deref(),
+        Some("At the console, sign in as root. The disk came with no password.")
+    );
     assert_eq!(
         origami_machine::read_machine(&machine)
             .unwrap()

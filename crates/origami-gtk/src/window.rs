@@ -2436,6 +2436,7 @@ fn summary_card(icon: &str, value: &str, title: &str) -> adw::Clamp {
 pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let shown = m.shown();
     m.hero_state.set(Some(shown));
+    m.set_ready_login_hint(None);
     while let Some(c) = m.hero.first_child() {
         m.hero.remove(&c);
     }
@@ -2446,6 +2447,8 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let e = m.entry.borrow().clone();
     let error = m.error.borrow().clone();
     let card = machine_card(shown, error.as_ref(), &e.name, Platform::Linux);
+    let login_hint =
+        matches!(shown, ShownState::Stopped | ShownState::Exited).then(ready_login_hint_label);
     rebuild_veil(m, shown, card.as_ref());
 
     let page = adw::StatusPage::builder().vexpand(true).build();
@@ -2466,6 +2469,9 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
             page.set_description(Some(&c.body));
             if !c.actions.is_empty() {
                 body.append(&card_buttons(&c.actions));
+            }
+            if let Some(hint) = &login_hint {
+                body.append(hint);
             }
             if shown == ShownState::Saving {
                 let bar = gtk::ProgressBar::builder().pulse_step(0.1).build();
@@ -2500,6 +2506,9 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
                 .css_classes(["suggested-action", "pill"])
                 .build();
             body.append(&start);
+            if let Some(hint) = &login_hint {
+                body.append(hint);
+            }
         }
     }
     let flow = gtk::FlowBox::builder()
@@ -2531,6 +2540,24 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
         }
     }
     m.hero.append(&page);
+    if let Some(label) = login_hint {
+        m.set_ready_login_hint(Some(label));
+        m.refresh_ready_login_hint();
+    }
+}
+
+fn ready_login_hint_label() -> gtk::Label {
+    let label = gtk::Label::builder()
+        .visible(false)
+        .wrap(true)
+        .max_width_chars(60)
+        .justify(gtk::Justification::Center)
+        .halign(gtk::Align::Center)
+        .selectable(true)
+        .css_classes(["dim-label"])
+        .build();
+    label.set_widget_name("machine.ready-login-hint");
+    label
 }
 
 /// The app icon from the binary, so About shows it where the icon theme has none (a run outside an install).

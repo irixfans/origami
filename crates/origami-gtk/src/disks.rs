@@ -83,6 +83,10 @@ pub fn follow(
     glib::timeout_add_local(Duration::from_millis(200), move || {
         let state = op.state();
         if state.is_finished() {
+            // The dialog stays open after a failure.
+            bar.set_visible(false);
+            text.set_visible(false);
+            cancel.set_visible(false);
             done(state);
             return glib::ControlFlow::Break;
         }

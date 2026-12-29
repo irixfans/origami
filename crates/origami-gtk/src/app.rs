@@ -287,9 +287,13 @@ pub fn rescan(app: &Rc<App>) {
             .iter()
             .find(|e| e.dir == m.dir)
             .cloned();
-        if let Some(e) = fresh.filter(|e| e.cards != m.entry.borrow().cards) {
-            *m.entry.borrow_mut() = e;
-            window::rebuild_hero(&m);
+        if let Some(e) = fresh {
+            if e.cards != m.entry.borrow().cards {
+                *m.entry.borrow_mut() = e;
+                window::rebuild_hero(&m);
+            } else {
+                m.refresh_ready_login_hint();
+            }
         }
     }
     window::rebuild_library(app);
@@ -642,6 +646,9 @@ fn handle(app: &Rc<App>, msg: Msg) {
                 }
             }
             Some(key) => {
+                if ev.kinds.contains(&EventKind::Library) {
+                    rescan(app);
+                }
                 let Some(m) = by_key(app, &key) else { return };
                 if ev.kinds.contains(&EventKind::Console) {
                     m.term.pull(&m.machine);

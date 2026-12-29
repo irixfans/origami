@@ -32,6 +32,7 @@ mod operation;
 mod osview;
 mod ready;
 mod rename;
+mod saved_sign_in;
 mod serve_events;
 mod settings;
 mod shown;
