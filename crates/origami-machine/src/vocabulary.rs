@@ -31,6 +31,9 @@ pub struct Product {
     /// The hardware power button sends an ACPI shutdown event in QEMU.
     #[serde(default)]
     pub acpi_power_button: bool,
+    /// The guest is Windows, which needs Ctrl+Alt+Del to sign in.
+    #[serde(default)]
+    pub ctrl_alt_del: bool,
     /// The graphics board a new machine gets where the engine names none.
     pub default_board: Option<String>,
     /// The flash holds no record of the processor, so another can go in.
@@ -701,6 +704,10 @@ impl Vocabulary {
         self.product(product).is_some_and(|p| p.acpi_power_button)
     }
 
+    pub fn ctrl_alt_del(&self, product: &str) -> bool {
+        self.product(product).is_some_and(|p| p.ctrl_alt_del)
+    }
+
     pub fn replaceable_processor(&self, product: &str) -> bool {
         self.product(product)
             .is_some_and(|p| p.replaceable_processor)
@@ -1248,6 +1255,14 @@ mod tests {
         )
         .unwrap();
         assert!(parsed.acpi_power_button);
+    }
+
+    #[test]
+    fn ctrl_alt_del_is_off_unless_a_product_asks() {
+        let product = "id = \"vw320\"\nname = \"Visual Workstation 320\"\n";
+        assert!(!toml::from_str::<Product>(product).unwrap().ctrl_alt_del);
+        let flagged = format!("{product}ctrl-alt-del = true\n");
+        assert!(toml::from_str::<Product>(&flagged).unwrap().ctrl_alt_del);
     }
 
     #[test]

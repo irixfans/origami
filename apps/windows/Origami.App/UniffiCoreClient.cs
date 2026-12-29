@@ -452,7 +452,7 @@ public sealed class UniffiCoreClient : ICoreClient
             return new MachineStatus(listed is null ? MachineState.Stopped : Settle(key, listed.State), "No information about this machine yet.", null);
         }
         return new MachineStatus(Settle(key, v.State), v.Reason, v.LastError, v.Note,
-            v.Problem == OrigamiRunProblem.DiskWriteNoSpace ? v.LastError : null, v.HostAudioMuted, v.CanShutDown, v.ShutDownSlow);
+            v.Problem == OrigamiRunProblem.DiskWriteNoSpace ? v.LastError : null, v.HostAudioMuted, v.CanShutDown, v.ShutDownSlow, v.CanSendCtrlAltDel, v.StartHelp);
     }
 
     /// <summary>Runs a core operation to its end. With <paramref name="ignoreEnded"/>, a machine that is already not running is not an error.</summary>
@@ -691,6 +691,12 @@ public sealed class UniffiCoreClient : ICoreClient
         lock (_forced) _forced.Add(key);
         return Run(() => M(key).Stop(OrigamiStopKind.Force), ct, ignoreEnded: true);
     }
+    public Task SendCtrlAltDelAsync(string key) => Task.Run(() => M(key).SendCtrlAltDel());
+    public Task HideStartHelpAsync(string key) => Task.Run(() =>
+    {
+        M(key).HideStartHelp();
+        ReadCore(false); // the bar reads the core's view; the poll would leave it stale
+    });
     public Task ControlAsync(string key, MachineControl what, CancellationToken ct = default) => Task.Run(() =>
     {
         M(key).Control(what switch

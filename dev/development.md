@@ -96,6 +96,10 @@ keeps the library optimised in debug builds.
 - Android: the build also needs `ANDROID_NDK_HOME` naming the pinned NDK.
   `cargo xtask` sets it.
 
+Zig 0.15.2 has a race between its threads that rarely fails this build, in CI
+or locally, with `No available targets are compatible with triple` and
+`UnableToWriteArchive`. Run the job again. Later Zig versions fix it.
+
 ### iris
 
 `cargo build --release --features iris` links the iris emulator into the `origami` executable, so that it can run iris machines. The app packages and command-line archives are built that way. iris is a git dependency of `crates/origami-iris` at an exact commit of `jamesbraid/iris` (a fork that carries patches we do not send upstream), and the two `[patch.crates-io]` entries in the workspace `Cargo.toml` repeat iris's own for `winit` and `block`. Move the pin in its own change. Only the runner process (`origami serve`) links iris; the crate's engine half, which front ends use to start a machine, does not. The `iris` test runs the engine contract suite and the core against a real iris machine, and takes a picture from its display socket: `cargo test --features iris --test iris`. `cargo test -p origami-iris` runs the display conformance suite against iris's push host with synthetic boards. `cargo run --release -p origami-iris --example v4_shot -- SOCKET OUT.ppm` is a bare viewer for a running machine.

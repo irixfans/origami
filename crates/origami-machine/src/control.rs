@@ -666,27 +666,17 @@ impl EphemeralDir {
             return Err("ephemeral directory must be a real directory".into());
         }
         let canonical = dunce::canonicalize(path)?;
+        let id = session_id(&canonical)?;
         let mut lock = open_ephemeral_lock(&canonical.join(EPHEMERAL_LOCK), false)?;
         lock.lock_shared()?;
-        verify_ephemeral_lock(&canonical, &lock.metadata()?)?;
-        // A reaper closes the lock before unlinking it on NFS.
-        if !canonical.join("state").is_dir() || !canonical.join("logs").is_dir() {
-            return Err("ephemeral session directory is incomplete".into());
-        }
-        let id = session_id(&canonical)?;
-        let marker = read_ephemeral_marker(&mut lock, MAX_EPHEMERAL_HOST_BYTES)?;
-        if marker == EPHEMERAL_DELEGATION {
-            // Exclusive file creation arbitrates claims even across NFS hosts.
-            let mut owner = open_ephemeral_lock(&canonical.join(EPHEMERAL_OWNER), true)?;
-            writeln!(owner, "{host}")?;
-            owner.sync_all()?;
-        }
-        Ok(Self {
+        let claimed = claim_ephemeral(&canonical, &mut lock, host);
+        let attached = Self {
             path: canonical,
             id,
             lock: Some(lock),
-            cleanup: true,
-        })
+            cleanup: claimed.is_ok(),
+        };
+        claimed.map(|()| attached)
     }
 
     /// Leave deletion to a runner that can start or is already running.
@@ -828,6 +818,22 @@ fn open_ephemeral_lock(path: &Path, create_new: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 
+/// Check the directory behind `lock` and, if its starter left it to a runner, claim it for `host`.
+fn claim_ephemeral(dir: &Path, lock: &mut fs::File, host: &str) -> Result<()> {
+    verify_ephemeral_lock(dir, &lock.metadata()?)?;
+    // A reaper closes the lock before unlinking it on NFS.
+    if !dir.join("state").is_dir() || !dir.join("logs").is_dir() {
+        return Err("ephemeral session directory is incomplete".into());
+    }
+    if read_ephemeral_marker(lock, MAX_EPHEMERAL_HOST_BYTES)? == EPHEMERAL_DELEGATION {
+        // Exclusive file creation arbitrates claims even across NFS hosts.
+        let mut owner = open_ephemeral_lock(&dir.join(EPHEMERAL_OWNER), true)?;
+        writeln!(owner, "{host}")?;
+        owner.sync_all()?;
+    }
+    Ok(())
+}
+
 fn read_ephemeral_marker(file: &mut fs::File, limit: usize) -> io::Result<String> {
     let mut marker = String::new();
     file.take((limit + 1) as u64).read_to_string(&mut marker)?;
@@ -854,11 +860,13 @@ fn verify_ephemeral_lock(dir: &Path, held: &fs::Metadata) -> io::Result<()> {
     Ok(())
 }
 
-fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>) -> bool {
+fn try_remove_ephemeral(dir: &Path, file: fs::File, local_host: Option<&str>) -> bool {
     if file.try_lock().is_err() {
         return false;
     }
-    let Ok(held) = file.metadata() else {
+    // Closing the file alone leaves the lock with a child another thread has just forked.
+    let mut lock = HeldLock::new(file);
+    let Ok(held) = lock.0.metadata() else {
         return false;
     };
     if verify_ephemeral_lock(dir, &held).is_err() {
@@ -866,7 +874,7 @@ fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>
     }
     if let Some(host) = local_host {
         let limit = host.len().max(EPHEMERAL_DELEGATION.len());
-        let Ok(marker) = read_ephemeral_marker(&mut file, limit) else {
+        let Ok(marker) = read_ephemeral_marker(&mut lock.0, limit) else {
             return false;
         };
         // In a home shared over NFS, a lock held on another computer looks free.
@@ -882,8 +890,7 @@ fn try_remove_ephemeral(dir: &Path, mut file: fs::File, local_host: Option<&str>
         }
     }
     remove_ephemeral_contents(dir);
-    let _ = file.unlock();
-    drop(file);
+    drop(lock);
     finish_ephemeral_removal(dir, &held)
 }
 
@@ -1473,6 +1480,22 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// A forked child shares the lock until it execs, as the clone does here.
+    #[cfg(unix)]
+    #[test]
+    fn scratch_left_to_another_host_is_unlocked_while_a_forked_child_holds_its_descriptor() {
+        let root = tempfile::tempdir().unwrap();
+        let eph_root = root.path().join("ephemeral");
+        let mut eph = EphemeralDir::create_in(&eph_root).unwrap();
+        let path = eph.path.clone();
+        eph.disarm_cleanup();
+        drop(eph);
+        let lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false).unwrap();
+        let _childs = lock.try_clone().unwrap();
+        assert!(!try_remove_ephemeral(&path, lock, Some("another-host")));
+        assert_eq!(reap_orphaned_ephemerals_in(&eph_root), 1);
+    }
+
     #[test]
     fn residual_scratch_keeps_the_wrapper_claim_for_the_next_sweep() {
         let root = tempfile::tempdir().unwrap();
@@ -1487,9 +1510,10 @@ mod tests {
 
         let lock = open_ephemeral_lock(&path.join(EPHEMERAL_LOCK), false).unwrap();
         lock.try_lock().unwrap();
+        let lock = HeldLock::new(lock);
         remove_ephemeral_contents(&path);
         fs::write(path.join(".nfs-residual"), b"").unwrap();
-        let held = lock.metadata().unwrap();
+        let held = lock.0.metadata().unwrap();
         drop(lock);
         assert!(!finish_ephemeral_removal(&path, &held));
         assert_eq!(

@@ -35,6 +35,7 @@ on:
       - 'crates/display-conformance/**'
       - '.github/workflows/app-windows.yml'
       - '.github/actions/**'
+      - '!**.md'
   pull_request:
     branches: [main]
     paths:
@@ -68,6 +69,7 @@ on:
       - 'crates/display-conformance/**'
       - '.github/workflows/app-windows.yml'
       - '.github/actions/**'
+      - '!**.md'
   workflow_dispatch:
 
 # A newer push to the same ref supersedes the run in progress.

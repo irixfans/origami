@@ -68,6 +68,7 @@
             <Grid x:Name="PageGrid" Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*" MinHeight="160"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -93,6 +94,7 @@
                     <CommandBar x:Name="Toolbar" Grid.Column="1" DefaultLabelPosition="Right" IsOpen="False" Background="Transparent"
                                 VerticalAlignment="Center" HorizontalAlignment="Right" OverflowButtonVisibility="Auto">
                         <AppBarButton x:Name="StartButton" Icon="Play" AutomationProperties.AutomationId="cmd.start"/>
+                        <AppBarButton x:Name="CtrlAltDelButton" Icon="Keyboard" Visibility="Collapsed" AutomationProperties.AutomationId="cmd.ctrlaltdel"/>
                         <AppBarElementContainer x:Name="PowerHost" Visibility="Collapsed">
                             <SplitButton x:Name="PowerSplit" VerticalAlignment="Center" AutomationProperties.AutomationId="cmd.poweroff">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -151,7 +153,11 @@
                     </CommandBar>
                 </Grid>
 
-                <Grid x:Name="Stage" Grid.Row="1" AllowDrop="True">
+                <!-- What to do at a Windows machine's start-up: a row of its own, because the screen is a native child window. -->
+                <InfoBar x:Name="StartHelpBar" Grid.Row="1" IsOpen="False" Severity="Informational" CornerRadius="0"
+                         AutomationProperties.AutomationId="start.help"/>
+
+                <Grid x:Name="Stage" Grid.Row="2" AllowDrop="True">
                     <Border x:Name="Tint" Visibility="Collapsed" IsHitTestVisible="False"/>
 
                     <!-- The machine's page: art, the state card when there is one, Start, then what the machine is. -->
@@ -220,14 +226,14 @@
                 </Grid>
 
                 <!-- The console panel: a row of its own under the screen, never over it, because the screen is a native child window. -->
-                <Grid x:Name="SizerRow" Grid.Row="2" Visibility="Collapsed">
+                <Grid x:Name="SizerRow" Grid.Row="3" Visibility="Collapsed">
                     <Border Height="1" VerticalAlignment="Center" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
                     <local:RowSizer x:Name="Sizer" AutomationProperties.AutomationId="console.sizer"/>
                 </Grid>
-                <Grid x:Name="PanelHost" Grid.Row="3" Visibility="Collapsed" AutomationProperties.AutomationId="console.panel"/>
+                <Grid x:Name="PanelHost" Grid.Row="4" Visibility="Collapsed" AutomationProperties.AutomationId="console.panel"/>
 
                 <!-- Emulated CPU load: below the machine's page, because the screen is a native child window that XAML cannot draw over. -->
-                <Border x:Name="CpuPanelBox" Grid.Row="4" Visibility="Collapsed" Padding="8" Background="#BFBFBF"
+                <Border x:Name="CpuPanelBox" Grid.Row="5" Visibility="Collapsed" Padding="8" Background="#BFBFBF"
                         AutomationProperties.AutomationId="cpu.panel">
                     <StackPanel Spacing="6">
                         <StackPanel x:Name="CpuBars" Spacing="6"/>
@@ -236,7 +242,7 @@
                 </Border>
 
                 <!-- The status bar: the picture's size and the pointer while the machine runs. The library window keeps its row at all times, so switching machines never resizes the picture. -->
-                <Grid x:Name="StatusBar" Grid.Row="5" Height="{StaticResource Size.StatusBarHeight}" Padding="12,0" Visibility="Collapsed"
+                <Grid x:Name="StatusBar" Grid.Row="6" Height="{StaticResource Size.StatusBarHeight}" Padding="12,0" Visibility="Collapsed"
                       Background="{ThemeResource LayerFillColorDefaultBrush}">
                     <TextBlock x:Name="PictureSize" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                VerticalAlignment="Center" AutomationProperties.AutomationId="status.size"/>
@@ -245,7 +251,7 @@
                 </Grid>
 
                 <!-- A toast: what just happened, for a few seconds, with its one action. It covers the status bar's own row, so it never moves the picture. -->
-                <Grid x:Name="Toast" Grid.Row="5" Height="{StaticResource Size.StatusBarHeight}" Padding="12,0" Visibility="Collapsed"
+                <Grid x:Name="Toast" Grid.Row="6" Height="{StaticResource Size.StatusBarHeight}" Padding="12,0" Visibility="Collapsed"
                       Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" AutomationProperties.AutomationId="toast">
                     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <TextBlock x:Name="ToastText" Style="{ThemeResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>

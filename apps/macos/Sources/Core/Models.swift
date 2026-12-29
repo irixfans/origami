@@ -91,6 +91,9 @@ final class MachineModel: ObservableObject, Identifiable {
     /// The emulator is up (the first starting stage).
     @Published private(set) var emulatorUp = false
     @Published private(set) var canShutDown = false
+    @Published private(set) var canSendCtrlAltDel = false
+    /// The core's help bar above the picture; nil for no bar.
+    @Published private(set) var startHelp: String?
 
     weak var view: MachineView?
     /// The machine's screens, when it has several, and the windows open on them.
@@ -231,6 +234,8 @@ final class MachineModel: ObservableObject, Identifiable {
         let full = view.problem == .diskWriteNoSpace ? view.lastError : nil
         if diskFull != full { diskFull = full }
         if canShutDown != view.canShutDown { canShutDown = view.canShutDown }
+        if canSendCtrlAltDel != view.canSendCtrlAltDel { canSendCtrlAltDel = view.canSendCtrlAltDel }
+        if startHelp != view.startHelp { startHelp = view.startHelp }
         let up = view.state == .running || view.state == .paused
         if emulatorUp != up { emulatorUp = up }
         // What the stage shows means nothing while the emulator is down.
@@ -523,6 +528,26 @@ final class MachineModel: ObservableObject, Identifiable {
                 }
             }
         }
+    }
+
+    func sendCtrlAltDel(done: @escaping @MainActor (Error?) -> Void) {
+        guard let machine = session?.machine, state == .running else { done(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: Error?
+            do { try machine.sendCtrlAltDel() } catch let e { failure = e }
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(failure) } }
+        }
+    }
+
+    func hideStartHelp() {
+        session?.machine.hideStartHelp()
+        startHelp = nil
+        refresh()   // a read already in flight may still carry the text
+    }
+
+    /// Give the keyboard back to the picture after a click on a control around it.
+    func focusPicture() {
+        if let view { view.window?.makeFirstResponder(view) }
     }
 
     /// Save a screen of the machine, `head` or the one its page shows, to `url` as a PNG.
@@ -1076,6 +1101,7 @@ final class AppModel: ObservableObject {
         case .screenshot: return (m?.state == .running || m?.state == .paused) && m?.busy == nil
         case .captureInput: return m?.state == .running && !(m?.captured ?? false)
         case .followMouse: return m != nil
+        case .sendCtrlAltDel: return (m?.canSendCtrlAltDel ?? false) && m?.state == .running
         case .settings: return m != nil && m?.state != .needsUpgrade
         case .installIrix: return m?.record.runsIrix == true && (m?.state == .stopped || m?.state == .stoppedUnexpectedly)
         case .diagnostics, .copyVersions: return host != nil
@@ -1134,6 +1160,7 @@ final class AppModel: ObservableObject {
         case .pause: m?.pause()
         case .resume: m?.resume()
         case .mute: m?.toggleMute { [weak self] e in if let e { self?.announce(Self.sentence(of: e)) } }
+        case .sendCtrlAltDel: m?.sendCtrlAltDel { [weak self] e in if let e { self?.announce(Self.sentence(of: e)) } }
         case .cancelStart: m?.stop(force: true)
         case .cpuLoad: showsCpu.toggle()
         case .screenshot:

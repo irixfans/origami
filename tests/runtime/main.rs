@@ -142,11 +142,27 @@ impl Drop for KillOnDrop<'_> {
     }
 }
 
+/// QMP of a machine that must be running; if it does not answer, say whether QEMU is alive.
+fn running_qmp(machine: &Path) -> origami_qemu::control::Qmp {
+    let record = origami_machine::control::read(machine).unwrap();
+    origami_qemu::control::verified_qmp(&record).unwrap_or_else(|error| {
+        let pids = format!("{},{}", record.pid, record.qemu_pid);
+        let alive = Command::new("ps")
+            .args(["-o", "pid,stat,etime,rss,command", "-p", &pids])
+            .output()
+            .map_or_else(
+                |e| e.to_string(),
+                |ps| String::from_utf8_lossy(&ps.stdout).into_owned(),
+            );
+        let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
+        panic!("{error}; runner,QEMU {pids}:\n{alive}\n{log}")
+    })
+}
+
 /// Run a `qemu-io` command on a drive of the running machine. The monitor
 /// answers with nothing, or with the command's error.
 fn qemu_io(machine: &Path, device: &str, command: &str) -> String {
-    let record = origami_machine::control::read(machine).unwrap();
-    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    let mut qmp = running_qmp(machine);
     qmp.execute(&qmp::human_monitor_command {
         command_line: format!("qemu-io {device} \"{command}\""),
         cpu_index: None,
@@ -156,8 +172,7 @@ fn qemu_io(machine: &Path, device: &str, command: &str) -> String {
 
 /// The running machine's one writable disk: its drive, image format and file.
 fn writable_disk(machine: &Path) -> (String, String, String) {
-    let record = origami_machine::control::read(machine).unwrap();
-    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    let mut qmp = running_qmp(machine);
     let mut disks: Vec<_> = qmp
         .execute(&qmp::query_block {})
         .unwrap()

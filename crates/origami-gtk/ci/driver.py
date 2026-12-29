@@ -1255,7 +1255,7 @@ def settings():
         open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
         a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
         back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
-        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
+        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), [a.req("widget settings.gpu"), a.state()["settings_builds"], read()[:400]])
         open(host_path, "w").write(saved)
         def act(cmd):
             a.quiet()

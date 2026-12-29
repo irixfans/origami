@@ -54,6 +54,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import uniffi.origami_ffi.OrigamiActionKind
+import uniffi.origami_ffi.OrigamiMachineView
 import uniffi.origami_ffi.OrigamiOsview
 import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.OrigamiShownState
@@ -122,6 +123,10 @@ internal fun GuestScreen(
     onShutDown: (() -> Unit)? = null,
     onForceQuit: (() -> Unit)? = null,
     forceQuitLabel: String? = null,
+    onCtrlAltDel: (() -> Unit)? = null,
+    ctrlAltDelLabel: String? = null,
+    startHelp: String? = null,
+    onHideStartHelp: () -> Unit = {},
     compactLayout: Boolean? = null,
     guestName: String = "",
     guestKey: String = "",
@@ -216,6 +221,7 @@ internal fun GuestScreen(
     val toolbarAction: (() -> Unit) -> Unit = { action -> toolbarEpoch++; action() }
     var cpuLoadVisible by rememberSaveable { mutableStateOf(false) }
     var cpuLoadHeightPx by remember { mutableIntStateOf(0) }
+    var startHelpHeightPx by remember { mutableIntStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     var powerMenuOpen by remember { mutableStateOf(false) }
     var monitorsOpen by remember { mutableStateOf(false) }
@@ -272,11 +278,12 @@ internal fun GuestScreen(
       val cpuLoadHeight = if (cpuLoadVisibleInBody) with(density) { cpuLoadHeightPx.toDp() } else 0.dp
       val cpuLoadMinimumHeight = if (cpuLoadVisibleInBody) maxOf(40.dp, cpuLoadHeight) else 0.dp
       val minimumPanelBudget = if (panelShown) 48.dp else 0.dp
+      val startHelpHeight = if (startHelp != null) with(density) { startHelpHeightPx.toDp() } else 0.dp
       val requiredBodyHeight = minimumPictureHeight + statusStripHeight + cpuLoadMinimumHeight +
-          pointerButtonsHeight + resizeHandleHeight + minimumPanelBudget + extraKeysHeight + toolbarHeight
+          pointerButtonsHeight + resizeHandleHeight + minimumPanelBudget + extraKeysHeight + toolbarHeight + startHelpHeight
       val shortWindow = availableHeight < requiredBodyHeight
       val fixedPanelChromeHeight = minimumPictureHeight + statusStripHeight + pointerButtonsHeight +
-          resizeHandleHeight + extraKeysHeight + toolbarHeight
+          resizeHandleHeight + extraKeysHeight + toolbarHeight + startHelpHeight
       val cpuLoadHeightLimit = if (panelShown && !shortWindow) {
           (availableHeight - fixedPanelChromeHeight - 48.dp).coerceAtLeast(0.dp)
       } else availableHeight * 0.4f
@@ -304,6 +311,10 @@ internal fun GuestScreen(
           if (onMute != null) DropdownMenuItem(
               text = { Text(origamiUiString(if (muted) OrigamiUiString.UNMUTE else OrigamiUiString.MUTE)) },
               onClick = { onMute(!muted); moreOpen = false },
+          )
+          if (onCtrlAltDel != null && ctrlAltDelLabel != null) DropdownMenuItem(
+              text = { Text(ctrlAltDelLabel) },
+              onClick = { onCtrlAltDel(); moreOpen = false },
           )
           DropdownMenuItem(
               text = { Text(uniffi.origami_ffi.origamiCommandTooltip("machine.release-keys", OrigamiPlatform.ANDROID).orEmpty()) },
@@ -388,6 +399,15 @@ internal fun GuestScreen(
             )
         }
         notices()
+        // Capped and counted in the heights above, so the picture keeps room with the keyboard open.
+        if (startHelp != null) OrigamiBanner(
+            startHelp, R.drawable.ic_info,
+            Modifier.onSizeChanged { startHelpHeightPx = it.height }
+                .windowInsetsPadding(WindowInsets.displayCutout.only(if (immersive) WindowInsetsSides.Horizontal + WindowInsetsSides.Top else WindowInsetsSides.Horizontal))
+                .heightIn(max = (availableHeight - safeBottomHeight).coerceAtLeast(0.dp) * 0.4f)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+            actionLabel = origamiUiString(OrigamiUiString.CLOSE), onAction = onHideStartHelp,
+        )
         val bodyScrollState = rememberScrollState()
         val bodyModifier = Modifier.weight(1f).fillMaxWidth().then(
             if (shortWindow) Modifier.verticalScroll(bodyScrollState) else Modifier,
@@ -800,6 +820,9 @@ internal fun GuestThermalNotice(message: String, onPause: (() -> Unit)?) {
     OrigamiBanner(message, R.drawable.ic_device_thermostat, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         tone = BannerTone.CAUTION, actionLabel = onPause?.let { origamiUiString(OrigamiUiString.PAUSE) }, onAction = onPause)
 }
+
+internal fun guestCtrlAltDel(view: OrigamiMachineView, commandEnabled: Boolean, send: () -> Unit): (() -> Unit)? =
+    send.takeIf { view.canSendCtrlAltDel && commandEnabled }
 
 /** Shutdown progress: calm and unmissable, read once by TalkBack, offering Force quit when live. */
 @Composable
