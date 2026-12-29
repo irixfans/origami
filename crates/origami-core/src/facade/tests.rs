@@ -3800,7 +3800,7 @@ fn r3000_indigo(root: &Path) -> (Core, String) {
 }
 
 #[test]
-fn new_machine_offers_and_creates_both_qemu_indigo_boards() {
+fn new_machine_offers_the_r4000_indigo_and_not_the_r3000a() {
     let root = tempfile::tempdir().unwrap();
     let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
     let engine = Arc::new(FakeEngine::second("qemu", |machines| {
@@ -3811,53 +3811,34 @@ fn new_machine_offers_and_creates_both_qemu_indigo_boards() {
     let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
     let offered = core.catalogue().unwrap();
     let indigos: Vec<_> = offered.iter().filter(|o| o.product == "indigo").collect();
-    assert_eq!(indigos.len(), 2);
-    assert_ne!(indigos[0].label, indigos[1].label);
-    for (id, processor, prom, system_board) in [
-        ("indigo.1", "r4000-100-1m", "ip20-prom", "ip20"),
-        ("indigo.1.r3000a-33-0m", "r3000a-33-0m", "ip12-prom", "ip12"),
-    ] {
-        let offer = indigos.iter().find(|o| o.id == id).unwrap();
-        assert_eq!(offer.engine, "qemu", "{id}");
-        assert_eq!(offer.firmware, FirmwareSource::Downloaded, "{id}");
-        assert!(offer.has_display, "{id}");
-        let search_terms = [
-            &offer.product_label,
-            &offer.label,
-            &offer.search_terms,
-            &offer.family,
-            &offer.engine,
-        ];
-        for board in ["ip12", "ip20"] {
-            let matches = search_terms
-                .iter()
-                .any(|term| term.to_ascii_lowercase().contains(board));
-            assert_eq!(matches, board == system_board, "{id}: {board}");
-        }
-        let created = core
-            .create_machine(CreateRequest {
-                name: processor.into(),
-                offering: offer.id.clone(),
-                engine: Some(offer.engine.clone()),
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded, "{id}");
-        let key = created.result_machine().unwrap();
-        let file = origami_machine::read_machine(Path::new(&key)).unwrap();
-        assert_eq!(file.engine.id, "qemu", "{id}");
-        let build = machines.build(&file.machine).unwrap();
-        assert_eq!(build.id, id);
-        assert_eq!(build.processor.id, processor, "{id}");
-        let boot_prom = build
-            .firmware
-            .iter()
-            .find(|input| input.name == "boot-prom" && input.required)
-            .unwrap();
-        assert_eq!(boot_prom.kind, prom, "{id}");
-        assert_eq!(file.pipe.len(), 1, "{id}");
-        assert_eq!(file.pipe[0].product, "entry", "{id}");
-    }
+    let [offer] = indigos[..] else {
+        panic!("{} Indigos offered", indigos.len());
+    };
+    assert_eq!(offer.id, "indigo.1");
+    assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+    assert!(offer.has_display);
+    assert!(offer.search_terms.to_ascii_lowercase().contains("ip20"));
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: offer.id.clone(),
+            engine: Some(offer.engine.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+    let build = machines.build(&file.machine).unwrap();
+    assert_eq!(build.id, "indigo.1");
+    let boot_prom = build
+        .firmware
+        .iter()
+        .find(|input| input.name == "boot-prom" && input.required)
+        .unwrap();
+    assert_eq!(boot_prom.kind, "ip20-prom");
+    assert_eq!(file.pipe.len(), 1);
+    assert_eq!(file.pipe[0].product, "entry");
 }
 
 #[test]

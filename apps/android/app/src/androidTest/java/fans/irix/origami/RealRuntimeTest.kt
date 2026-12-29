@@ -126,11 +126,7 @@ class RealRuntimeTest {
                 .containsAll(setOf("iris" to "indy", "qemu" to "octane2")),
         )
         val indigos = sgi.filter { it.engine == "qemu" && it.product == "indigo" }
-        assertEquals(
-            listOf("indigo.1", "indigo.1.r3000a-33-0m"),
-            indigos.map { it.id }.sorted(),
-        )
-        assertEquals(indigos.size, indigos.map { it.label }.toSet().size)
+        assertEquals(listOf("indigo.1"), indigos.map { it.id })
         for (offering in indigos) {
             assertEquals(offering.id, OrigamiFirmwareSource.DOWNLOADED, offering.firmware)
         }

@@ -241,7 +241,10 @@ pub(super) fn catalogue_firmware(
     engine: &str,
     build: &origami_machine::Build,
 ) -> Option<FirmwareSource> {
-    if (build.target != "ia64" && vocabulary::get().unlisted(&build.product))
+    let vocabulary = vocabulary::get();
+    let processor = vocabulary.processor_id(&build.processor.id, &build.product);
+    if (build.target != "ia64" && vocabulary.unlisted(&build.product))
+        || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
         || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
     {
         return None;

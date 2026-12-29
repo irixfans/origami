@@ -8,10 +8,9 @@ when a ready-made disk can't be downloaded.
 Features:
 - Sign-in: a new Altix made from the ready-made Linux disk shows how to sign
   in under Start.
-- IRIS Indigo: New Machine offers both the R4000 and the R3000A model, with
-  Entry graphics. Origami downloads the PROM, and both start to its menu.
-  There is no ready-made disk. An Indigo takes IRIX 5.3, and the R4000 also
-  takes 6.2.
+- IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
+  Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
+  6.2 with Install IRIX, or choose a disk image you already have.
 
 Changed:
 - Bridged networking: Linux, macOS and Windows now tell you to set a root
@@ -29,8 +28,8 @@ Fixes:
   asks you to choose another disk or disk option.
 - Linux app: Return submits New Machine from the name, machine ID and custom
   address fields after you open Advanced.
-- O2 and O2+ on QEMU: network data arrives at the speed of the real network
-  port, so IRIX has time to make room for it.
+- O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
+  the network port during a large copy.
 - Origin 3900: it no longer sometimes starts with only one of its node boards.
 
 ## 0.11.0 - 2026-12-28

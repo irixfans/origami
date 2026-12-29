@@ -564,6 +564,22 @@ fn origin300_bios_size_error_points_to_a_compatible_qemu() {
     assert!(!unrelated.contains("origami run --qemu DIR"));
 }
 
+/// The apps don't offer this one, so only the command line makes it.
+#[test]
+fn the_r3000a_indigo_can_be_created_by_name() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join("r3000a");
+    let prom = root.join("ip12prom.bin");
+    std::fs::write(&prom, [7; 262144]).unwrap();
+    let choice = ["--preset", "indigo", "--processor", "r3000a-33-0m"];
+    let (path, prom) = (dir.to_str().unwrap(), prom.to_str().unwrap());
+    ok(root, &create(path, prom, &choice));
+    let file = read_machine(&dir).unwrap();
+    assert_eq!(file.machine.processor.as_deref(), Some("r3000a-33-0m"));
+    assert_eq!(file.firmware.unwrap().boot_prom.unwrap().kind, "ip12-prom");
+}
+
 /// The Indigo's PROM is read from a file at each start, so the machine keeps
 /// it. A missing user-supplied PROM must not be replaced with a download.
 #[test]

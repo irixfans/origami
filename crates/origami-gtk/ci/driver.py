@@ -3424,7 +3424,7 @@ def stop_captured():
 
 
 def downloaded_prom():
-    """Both Indigo boards, like Octane2, can be created without picking a PROM file."""
+    """An Indigo, like Octane2, can be created without picking a PROM file."""
     a = App()
     try:
         a.req("invoke machine.new")
@@ -3437,7 +3437,7 @@ def downloaded_prom():
             return
         named = a.req("activate new.name prom-check").get("ok")
         a.req("activate new.disk-details open")
-        for id in ("octane2.1", "indigo.1", "indigo.1.r3000a-33-0m"):
+        for id in ("octane2.1", "indigo.1"):
             selected = a.req("select-new-model " + id)
             if not check(id + " can be selected exactly", selected.get("ok") and
                          selected.get("id") == id and selected.get("engine") == "qemu", selected):

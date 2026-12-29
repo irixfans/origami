@@ -57,7 +57,6 @@ processor modules and settings. `origami presets --all` shows them all.
 | `indy` | Indy, on iris | XL |
 | `indigo2` | Indigo2, on iris | XL |
 | `indigo` | IRIS Indigo (R4000), 1 CPU | Entry |
-| `indigo-r3000` | IRIS Indigo (R3000A), 1 CPU | Entry |
 | `octane2-iris` | Octane2, on iris | VPro V12 |
 | `origin200-1`, `origin200-2` | Origin 200, 1 or 2 CPUs | none |
 | `origin200-dual` | Origin 200, two chassis, 4 CPUs | none |
@@ -465,15 +464,16 @@ serial line A.
 
 ## The IRIS Indigo
 
-`--preset indigo` makes an R4000 Indigo and `--preset indigo-r3000` an R3000A
-one. `create` downloads the PROM. With no disk, both reach the PROM's System
-Maintenance Menu in the graphics window after you press a key at the failed
-SCSI diagnostic.
+`--preset indigo` makes an R4000 Indigo, and `create` downloads its PROM. For
+an R3000A one, add `--processor r3000a-33-0m`; the apps don't offer it, because
+its pointer drifts away from your mouse. With no disk, both reach the PROM's
+System Maintenance Menu in the graphics window after you press a key at the
+failed SCSI diagnostic.
 
-There is no ready-made disk. To [install IRIX](#install-irix) from your own
-CDs, pass `--release` to `install init`: `5.3` on either model, or `6.2` on the
-R4000. On the R3000A the disk formatter is `fx.IP12`, not `fx.ARCS`. We haven't
-tried an install on an Indigo yet.
+There is no ready-made disk. To [install IRIX](#install-irix), pass `--release`
+to `install init`: `5.3` on either model, or `6.2` on the R4000. On the R3000A
+the disk formatter is `fx.IP12`, not `fx.ARCS`. We haven't tried an install on
+an Indigo yet.
 
 ## Altix 330 and 350 with Linux
 

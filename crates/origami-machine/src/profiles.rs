@@ -159,14 +159,9 @@ mod tests {
     use crate::{preset, Machine};
 
     #[test]
-    fn indigo_presets_name_both_qemu_configurations() {
+    fn the_indigo_preset_has_the_r4000_board() {
         let machines = crate::test_machines();
-        for (name, id) in [
-            ("indigo", "indigo.1"),
-            ("indigo-r3000", "indigo.1.r3000a-33-0m"),
-        ] {
-            assert_eq!(preset(&machines, name).unwrap().id, id, "{name}");
-        }
+        assert_eq!(preset(&machines, "indigo").unwrap().id, "indigo.1");
     }
 
     #[test]

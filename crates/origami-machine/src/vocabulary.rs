@@ -105,6 +105,9 @@ pub struct Processor {
     /// Products or models a source shows it in; empty means no source.
     #[serde(default)]
     pub products: Vec<String>,
+    /// Left out of the apps' New Machine, though a machine can be made with it.
+    #[serde(default)]
+    pub unlisted: bool,
     pub source: String,
 }
 

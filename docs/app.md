@@ -224,11 +224,12 @@ your network. The sheet says why a number or address cannot be used. It is
 
 ### IRIS Indigo
 
-New machine lists an R4000 and an R3000A Indigo, both with Entry graphics, and
-downloads their PROM. Neither has a ready-made disk. On a computer, install
-IRIX from your own CDs: 5.3, or 6.2 on the R4000. We haven't tried an install
-on an Indigo yet. On Android, which has no install assistant, choose a disk
-image you already have.
+New machine lists the R4000 Indigo, with Entry graphics, and downloads its
+PROM. It has no ready-made disk. On a computer, choose Install IRIX from discs
+for IRIX 5.3 or 6.2. We've used the IRIX 5.3 desktop on it, but haven't tried
+an install yet. On Android, which has no install assistant, choose a disk image
+you already have. IRIX can't turn an Indigo off: after it says "Okay to power
+off the system now", choose Power off.
 
 ### Altix
 
