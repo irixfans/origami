@@ -791,13 +791,8 @@ They were tested on a Fuel with IRIX 6.5.30.
    reverse the substitution, for example `s/^#telnet/telnet/`.
 
 4. Turn off rlogin, rsh and rexec if you don't use them. The names in
-   `inetd.conf` are `login`, `shell` and `exec`.
-
-   ```sh
-   sed -e 's/^login/#login/' -e 's/^shell/#shell/' -e 's/^exec/#exec/' /etc/inetd.conf > /tmp/inetd.conf
-   cp /tmp/inetd.conf /etc/inetd.conf
-   /etc/killall -HUP inetd
-   ```
+   `inetd.conf` are `login`, `shell` and `exec`. Do step 3 again with
+   `login` in place of `telnet`, then `shell`, then `exec`.
 
 Locked accounts still show on the login screen.
 
