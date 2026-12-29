@@ -141,6 +141,9 @@ public interface ICoreClient : IDisposable
     /// <summary>Ask the guest to shut down via ACPI. Returns true when patience elapsed without power off.</summary>
     Task<bool> ShutDownAsync(string key, bool keepWaiting = false, CancellationToken ct = default);
     Task ForceQuitAsync(string key, CancellationToken ct = default);
+    Task SendCtrlAltDelAsync(string key);
+    /// <summary>Puts the start help away until the machine's next start.</summary>
+    Task HideStartHelpAsync(string key);
     Task ControlAsync(string key, MachineControl what, CancellationToken ct = default);
     /// <summary>Silences the machine's output on this computer, or restores it. The guest's sound hardware is untouched.</summary>
     Task SetHostAudioMutedAsync(string key, bool muted, CancellationToken ct = default);

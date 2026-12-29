@@ -282,6 +282,14 @@ pub fn commands_for(platform: Platform) -> Vec<Command> {
             MachineLive,
             ["", "", ""],
         ),
+        // Shown only for a machine whose view says it takes these keys.
+        command(
+            "machine.send-ctrl-alt-del",
+            "Send Ctrl+Alt+Del",
+            "Send Ctrl+Alt+Del to the machine",
+            MachineRunning,
+            ["", "", ""],
+        ),
         command(
             "machine.release-keys",
             "Release keys",

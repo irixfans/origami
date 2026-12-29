@@ -1701,6 +1701,52 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
 }
 
 #[test]
+fn ctrl_alt_del_presses_the_keys_and_lifts_them_in_reverse() {
+    use origami_engine::Key::{AltLeft, ControlLeft, Delete};
+    let f = fixture();
+    let (machine, session) = f.started("nt");
+    machine.send_ctrl_alt_del().unwrap();
+    let key = |key, down| InputEvent::Key { key, down };
+    assert_eq!(
+        session.input(),
+        [
+            key(ControlLeft, true),
+            key(AltLeft, true),
+            key(Delete, true),
+            key(Delete, false),
+            key(AltLeft, false),
+            key(ControlLeft, false),
+        ]
+    );
+}
+
+#[test]
+fn start_help_shows_from_each_start_until_hidden() {
+    let f = fixture();
+    let (machine, _session) = f.started("nt");
+    // No flag, no bar.
+    assert!(!machine.view().can_send_ctrl_alt_del);
+    assert_eq!(machine.view().start_help, None);
+
+    machine.set_ctrl_alt_del_for_test(true);
+    assert!(machine.view().can_send_ctrl_alt_del);
+    let help = machine.view().start_help.unwrap();
+    assert_eq!(help.lines().count(), 3);
+
+    machine.hide_start_help();
+    assert_eq!(machine.view().start_help, None);
+
+    let stop = machine.stop(StopKind::Force).unwrap();
+    assert_eq!(stop.wait(Some(WAIT)), OperationState::Succeeded);
+    assert_eq!(machine.view().start_help, None);
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert_eq!(machine.view().start_help, Some(help));
+}
+
+#[test]
 fn shut_down_sends_power_button_and_exits_cleanly() {
     let root = tempfile::tempdir().unwrap();
     let (core, engine) = altix_core(root.path(), false);
@@ -2359,8 +2405,10 @@ fn start_attaches_to_a_machine_left_running() {
     let dir = Path::new(machine.key());
     let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
     origami_machine::control::write(dir, &Default::default()).unwrap();
+    machine.set_ctrl_alt_del_for_test(true);
     let ended = machine.start().unwrap().wait(Some(WAIT));
     assert!(matches!(ended, OperationState::Succeeded), "{ended:?}");
+    assert_eq!(machine.view().start_help, None);
 }
 
 #[test]
