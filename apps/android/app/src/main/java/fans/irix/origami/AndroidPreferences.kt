@@ -59,11 +59,12 @@ internal data class AndroidPreferencesState(
     val mouseMode: AndroidMouseMode = AndroidMouseMode.FOLLOW,
     val thoroughCheck: Boolean = false,
 ) {
-    // The person's choice for the machine, else its own start, else the default.
-    fun touchModeFor(override: AndroidTouchMode?, captureFirst: Boolean = false) =
-        override ?: if (captureFirst) AndroidTouchMode.TRACKPAD else touchMode
-    fun mouseModeFor(override: AndroidMouseMode?, captureFirst: Boolean = false) =
-        override ?: if (captureFirst) AndroidMouseMode.CAPTURE_ON_CLICK else mouseMode
+    // The person's choice for the machine, else its own start, else the default. A machine that keeps the
+    // person's own pointer takes only positions, so neither a trackpad nor capture can move it.
+    fun touchModeFor(override: AndroidTouchMode?, captureFirst: Boolean = false, ownPointer: Boolean = false) =
+        if (ownPointer) AndroidTouchMode.DIRECT else override ?: if (captureFirst) AndroidTouchMode.TRACKPAD else touchMode
+    fun mouseModeFor(override: AndroidMouseMode?, captureFirst: Boolean = false, ownPointer: Boolean = false) =
+        if (ownPointer) AndroidMouseMode.FOLLOW else override ?: if (captureFirst) AndroidMouseMode.CAPTURE_ON_CLICK else mouseMode
 }
 
 internal data class AndroidStorageUsage(

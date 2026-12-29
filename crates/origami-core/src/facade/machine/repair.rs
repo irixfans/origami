@@ -384,6 +384,9 @@ impl Machine {
                     } else {
                         None
                     };
+                    if let Some(start_up) = &start_up {
+                        file.machine.windows = start_up.windows;
+                    }
                     let mut overlay_done = false;
                     if original.drive[index].overlay {
                         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -410,8 +413,8 @@ impl Machine {
                         ));
                     }
                     let write_start_up = || match &start_up {
-                        Some((path, firmware)) => {
-                            origami_machine::nvram::write_store(path, firmware)
+                        Some(start_up) => {
+                            origami_machine::nvram::write_store(&start_up.path, &start_up.firmware)
                                 .map_err(CoreError::machine)
                         }
                         None => Ok(()),

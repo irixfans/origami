@@ -217,6 +217,10 @@ pub struct OrigamiMachineSummary {
     /// Whether a click captures the mouse until the person chooses otherwise.
     #[uniffi(default = false)]
     pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; `origami_own_pointer_note` says why.
+    #[uniffi(default = false)]
+    pub own_pointer: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -502,6 +506,7 @@ impl OrigamiCore {
                 start_problem: m.start_problem.map(Into::into),
                 network_mode: m.network_mode.map(Into::into),
                 capture_first: m.capture_first,
+                own_pointer: m.own_pointer,
                 upgrade_warning: m.upgrade_warning,
             })
             .collect())

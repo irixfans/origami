@@ -38,13 +38,12 @@ pub use first_boot::apply_first_boot;
 pub use inspect::{check, directory, listing, open, show, validate, Loaded};
 pub use install::{install_addon, install_check, install_init, InstallAddon, InstallInit};
 pub use modules::{module_list, modules, ModuleChange, ModuleEdit};
-pub use origami_machine::PortForward;
+pub use origami_machine::{PortForward, WindowsRelease};
 pub use report::{Incomplete, Kind, Line, Report, Stream};
 pub use spec::{
     DriveKind, DriveRequest, FirmwareRequest, GraphicsRequest, IdentityRequest, MachineSpec,
     NetworkChange, NetworkMode, ProductRequest, Protocol, ScsiAddress,
 };
-pub use start_up::WindowsRelease;
 pub use status::Status;
 pub use upgrade::upgrade;
 

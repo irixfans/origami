@@ -102,6 +102,7 @@ fn summary_in(m: OrigamiMachineSummary) -> f::MachineSummary {
         start_problem: None,
         network_mode: None,
         capture_first: m.capture_first,
+        own_pointer: m.own_pointer,
     }
 }
 
@@ -492,6 +493,12 @@ pub fn origami_file_manager(platform: OrigamiPlatform) -> String {
 #[uniffi::export]
 pub fn origami_show_in_label(platform: OrigamiPlatform) -> String {
     f::show_in_label(platform.into())
+}
+
+/// Why a machine keeps the person's own pointer.
+#[uniffi::export]
+pub fn origami_own_pointer_note(platform: OrigamiPlatform) -> String {
+    f::own_pointer_note(platform.into()).into()
 }
 
 /// The hint over the picture while the mouse is captured, with the platform's release keys.

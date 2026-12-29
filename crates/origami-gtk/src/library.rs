@@ -2,6 +2,7 @@
 //! `machine.toml`. This is the app's own scan until the core facade owns the
 //! library; it reads the same files and the same format the CLI writes.
 
+use crate::prefs::{PointerMode, Prefs};
 use origami_core::facade::{MachineState, MachineSummary, ShownState};
 use std::path::{Path, PathBuf};
 
@@ -35,6 +36,19 @@ const NO_ART: u32 = 0x7b7b84;
 impl Entry {
     pub fn capture_first(&self) -> bool {
         self.summary.as_ref().is_some_and(|m| m.capture_first)
+    }
+
+    /// Whether the person's own pointer stays over the picture, so capture is off.
+    pub fn own_pointer(&self) -> bool {
+        self.summary.as_ref().is_some_and(|m| m.own_pointer)
+    }
+
+    /// How the machine's page takes the mouse when it opens.
+    pub fn pointer(&self, prefs: &Prefs) -> PointerMode {
+        match self.own_pointer() {
+            true => PointerMode::Follow,
+            false => prefs.pointer_for(&self.dir, self.capture_first()),
+        }
     }
 
     /// The model the library row shows under the name of a stopped machine.
@@ -148,6 +162,37 @@ pub fn read(dir: &Path) -> Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_machine_that_keeps_the_persons_pointer_ignores_a_saved_capture() {
+        let mut e = read(Path::new("/nonexistent"));
+        let dir = std::env::temp_dir().join(format!("origami-gtk-lib-own-{}", std::process::id()));
+        let mut prefs = Prefs::load(&dir);
+        prefs.set_pointer_for(&e.dir, Some(PointerMode::Capture));
+        assert_eq!(e.pointer(&prefs), PointerMode::Capture);
+        e.summary = Some(MachineSummary {
+            key: "m".into(),
+            name: "m".into(),
+            product: "visws320".into(),
+            product_label: "Visual Workstation 320".into(),
+            cards: vec![],
+            has_display: true,
+            runs_irix: false,
+            nodes: 1,
+            memory_per_node_mib: 256,
+            state: MachineState::NotRunning,
+            problem: None,
+            needs_upgrade: false,
+            upgrade_warning: None,
+            system_disk: None,
+            start_problem: None,
+            network_mode: None,
+            capture_first: false,
+            own_pointer: true,
+        });
+        assert_eq!(e.pointer(&prefs), PointerMode::Follow);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn a_machine_without_a_still_gets_the_neutral_tint() {

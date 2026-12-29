@@ -116,6 +116,7 @@ import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiShowInLabel
 import uniffi.origami_ffi.OrigamiWindowsOnDisk
 import uniffi.origami_ffi.OrigamiWindowsRelease
+import uniffi.origami_ffi.origamiOwnPointerNote
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.origamiWindowsQuestion
 import uniffi.origami_ffi.origamiDiskLabels
@@ -2509,9 +2510,11 @@ class MainActivity : ComponentActivity() {
         val monitor = machineView.monitors.run { firstOrNull { it.head.toInt() == chosen } ?: firstOrNull { it.shown } }
         val head = machineView.heads.firstOrNull { it.active && if (monitor != null) it.index == monitor.head else it.shown }
         val saving = machineView.shown == OrigamiShownState.SAVING
-        val captureFirst = machines.firstOrNull { it.key == active.key }?.captureFirst == true
-        val pointer = preferences.touchModeFor(touchOverride(active.key), captureFirst)
-        val mouseMode = preferences.mouseModeFor(mouseOverride(active.key), captureFirst)
+        val summary = machines.firstOrNull { it.key == active.key }
+        val captureFirst = summary?.captureFirst == true
+        val ownPointer = summary?.ownPointer == true
+        val pointer = preferences.touchModeFor(touchOverride(active.key), captureFirst, ownPointer)
+        val mouseMode = preferences.mouseModeFor(mouseOverride(active.key), captureFirst, ownPointer)
         val statusBar = active.machine.statusBar(mouseMode == AndroidMouseMode.FOLLOW && !pointerCaptured, pointerCaptured, OrigamiPlatform.ANDROID)
         val paused = machineView.shown == OrigamiShownState.PAUSED
         val cd = cdDetails?.takeIf { it.key == active.key && it.name != null && it.change.canInsert }
@@ -2574,10 +2577,14 @@ class MainActivity : ComponentActivity() {
                     }) else null,
                     pointerMode = pointer,
                     mouseMode = mouseMode,
+                    ownPointer = ownPointer,
                     pictureStatus = monitor?.picture ?: statusBar?.picture,
                     pointerStatus = statusBar?.pointer,
                     captureHint = captureHint,
-                    onPointerModeChange = { setTouchOverride(active.key, it) },
+                    onPointerModeChange = {
+                        if (ownPointer) lifecycleScope.launch { snackbars.showSnackbar(origamiOwnPointerNote(OrigamiPlatform.ANDROID)) }
+                        else setTouchOverride(active.key, it)
+                    },
                     guestWidth = head?.width?.toInt() ?: 0,
                     guestHeight = head?.height?.toInt() ?: 0,
                     guestHead = head?.index?.toInt() ?: 0,
@@ -2600,7 +2607,7 @@ class MainActivity : ComponentActivity() {
                     onConsoleWindow = if (supportsConsoleWindow() && commandEnabled("window.console", machineView.state)) ({ openConsoleWindow(active.key) }) else null,
                     onChangeCd = cd?.name?.let { drive -> { chooseCdFor(active.key, drive) } },
                     onEjectCd = cd?.name?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
-                    onCaptureMouse = if (mousePresent && input != null && !pointerCaptured &&
+                    onCaptureMouse = if (mousePresent && input != null && !pointerCaptured && !ownPointer &&
                         commandEnabled("machine.capture-mouse", machineView.state)) ({
                         screenView?.requestFocus()
                         input?.requestPointerCapture()
@@ -2772,6 +2779,7 @@ class MainActivity : ComponentActivity() {
                             onDetachCd = { name -> editCd(page.key) { it.changeMedia(name, null) } },
                             touchMode = touchOverride(page.key), onTouchMode = { setTouchOverride(page.key, it) },
                             mouseMode = mouseOverride(page.key), onMouseMode = { setMouseOverride(page.key, it) },
+                            ownPointer = machines.firstOrNull { it.key == page.key }?.ownPointer == true,
                             onShareFolder = { name -> addSharedFolder(page.key, name) },
                             sharesPolicy = page.sharesPolicy,
                             localNetworkAvailable = localNetworkGranted,

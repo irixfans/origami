@@ -7,8 +7,9 @@ Features:
   disk image that already has Windows NT 4.0 or Windows 2000 installed for one;
   Windows from an ordinary PC won't start. Origami downloads the firmware. They
   have no network on Android yet. In Windows, sign in with the Ctrl+Alt+Del button
-  (on Android: Send Ctrl+Alt+Del in the ⋮ menu). For now, the pointer disappears
-  while it is over text.
+  (on Android: Send Ctrl+Alt+Del in the ⋮ menu). With Windows 2000 your own
+  pointer stays in view and the mouse is never captured. With NT 4.0 a click
+  captures the mouse, and for now its pointer disappears while it is over text.
 - Altix 450 and 4700: two more Itanium machines that run Linux, in all four
   apps. Each has one blade with two processors and no screen. Origami downloads
   their firmware.

@@ -1211,7 +1211,15 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     let machine = desktop.open_machine(&key).unwrap();
     let drives = machine.settings().unwrap().drives;
     assert_eq!((drives[0].bus, drives[0].target), (0, 0));
-    assert!(desktop.list_machines().unwrap()[0].capture_first);
+    // Windows 2000 has a tablet and keeps the person's pointer. The rest capture the mouse.
+    let has = |windows| {
+        let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        assert_eq!(file.machine.windows, windows);
+        let row = &desktop.list_machines().unwrap()[0];
+        let own = windows == Some(crate::WindowsRelease::Windows2000);
+        assert_eq!((row.own_pointer, row.capture_first), (own, !own));
+    };
+    has(Some(crate::WindowsRelease::Nt40));
 
     // The firmware starts the Windows on the disk, and on one that is attached
     // later. Settings changes a disk in two edits.
@@ -1235,8 +1243,10 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     };
     swap(None);
     assert_eq!(settings(), nt40);
+    has(Some(crate::WindowsRelease::Nt40));
     swap(Some(crate::WindowsRelease::Windows2000));
     assert_eq!(settings(), w2k);
+    has(Some(crate::WindowsRelease::Windows2000));
     let download = engine.embedded_prom.path().join("prom.bin");
     assert_eq!(std::fs::read(download).unwrap(), [0; 16]);
 
@@ -1281,6 +1291,7 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
         assert!(machine.missing_disk_for_repair().unwrap().is_some());
     }
     assert_eq!(repair(), OperationState::Succeeded);
+    has(Some(crate::WindowsRelease::Windows2000));
     let loader = b"OSLoader=\\arcldr.exe;\0";
     let found = settings();
     assert!(found.windows(loader.len()).any(|part| part == loader));

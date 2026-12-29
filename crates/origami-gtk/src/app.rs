@@ -288,8 +288,9 @@ pub fn rescan(app: &Rc<App>) {
             .find(|e| e.dir == m.dir)
             .cloned();
         if let Some(e) = fresh {
-            if e.cards != m.entry.borrow().cards {
-                *m.entry.borrow_mut() = e;
+            let own_pointer = m.entry.borrow().own_pointer();
+            if e.cards != m.entry.borrow().cards || e.own_pointer() != own_pointer {
+                window::set_entry(app, &m, e);
                 window::rebuild_hero(&m);
             } else {
                 m.refresh_ready_login_hint();

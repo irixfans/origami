@@ -1010,7 +1010,7 @@ public sealed partial class MainWindow : Window
             case "machine.remove" when key != null: _ = RemoveAsync(key, confirmed); break;
             case "machine.eject-cd" when key != null: _ = RunAsync(() => EjectAsync(key)); break;
             case "app.preferences": _prefsOpen = true; Settings.Load(_settings); Refresh(); break; // load once: a refresh must not reset unsaved edits
-            case "machine.capture-mouse" or "machine.pointer-mode" when key != null:
+            case "machine.capture-mouse" or "machine.pointer-mode" when key != null && !OwnPointer(key):
                 {
                     var next = Display.Mode == PointerMode.Follow ? PointerMode.Capture : PointerMode.Follow;
                     _settings.PointerModeByMachine[key] = next;
@@ -1072,11 +1072,18 @@ public sealed partial class MainWindow : Window
     public void RequestCloseForTest() => _ = CloseMachineWindowAsync();
     public void CloseWithoutAskingForTest() => CloseWithoutAsking();
 
-    public PointerMode PointerModeFor(string key) =>
-        _settings.ModeFor(key, _core.Machines().FirstOrDefault(m => m.Key == key)?.CaptureFirst ?? false);
+    public PointerMode PointerModeFor(string key)
+    {
+        var machine = _core.Machines().FirstOrDefault(m => m.Key == key);
+        return _settings.ModeFor(key, machine?.CaptureFirst ?? false, machine?.OwnPointer ?? false);
+    }
+
+    /// <summary>Whether the machine keeps the person's own pointer, and so never captures it.</summary>
+    public bool OwnPointer(string key) => _core.Machines().FirstOrDefault(m => m.Key == key)?.OwnPointer == true;
 
     public void SetPointerMode(string key, PointerMode mode)
     {
+        if (OwnPointer(key)) return;
         _settings.PointerModeByMachine[key] = mode;
         _store.Save(_settings);
         if (key == SelectedKey) Display.Mode = mode;
@@ -1091,6 +1098,7 @@ public sealed partial class MainWindow : Window
         && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
         && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
+        && (id != "machine.capture-mouse" || key is null || !OwnPointer(key))
         && (id != "machine.install-irix" || _core.Machines().FirstOrDefault(m => m.Key == key)?.RunsIrix == true);
 
     /// <summary>Mutes the machine, or unmutes it if the core says it is muted.</summary>
@@ -2102,6 +2110,7 @@ public sealed partial class MainWindow : Window
         ConsoleWindowButton.IsEnabled = On("window.console");
         UpdateMonitors(key);
         PointerButton.IsEnabled = On("machine.capture-mouse");
+        ToolTipService.SetToolTip(PointerButton, info.OwnPointer ? OrigamiFfiMethods.OrigamiOwnPointerNote(OrigamiPlatform.Windows) : Ui.Tooltip("machine.capture-mouse"));
         SettingsButton.IsEnabled = On("machine.settings");
         DiagnosticsButton.IsEnabled = On("window.diagnostics");
         ScreenshotButton.IsEnabled = On("machine.screenshot");

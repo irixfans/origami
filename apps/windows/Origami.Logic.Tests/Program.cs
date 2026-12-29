@@ -57,6 +57,13 @@ Test("settings: a machine that starts captured follows once the person says so",
     Eq(PointerMode.Follow, s.ModeFor("visws", true));
 });
 
+Test("settings: a machine with the person's own pointer never captures", () =>
+{
+    var s = new AppSettings { DefaultPointerMode = PointerMode.Capture };
+    s.PointerModeByMachine["visws"] = PointerMode.Capture;
+    Eq(PointerMode.Follow, s.ModeFor("visws", ownPointer: true));
+});
+
 Test("settings: a renamed machine keeps what was chosen for it", () =>
 {
     var s = new AppSettings();

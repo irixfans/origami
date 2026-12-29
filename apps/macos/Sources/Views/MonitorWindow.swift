@@ -70,6 +70,7 @@ final class MonitorWindow: NSObject, NSWindowDelegate {
         guard let model else { return }
         if !(model.isUp || model.state == .noPicture) || model.session?.headIndex == head { window.close(); return }
         view.absolutePointer = model.pointerMode == .follow
+        view.ownPointer = model.record.summary.ownPointer
         if model.pointerMode == .follow && view.captured { view.endCapture() }
         window.subtitle = model.word
         window.contentView?.needsLayout = true

@@ -15,7 +15,9 @@ use crate::{input, window};
 use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::NetworkSetting;
-use origami_core::facade::{empty_state, engine_name, AlertKind, EmptyKind, UiString};
+use origami_core::facade::{
+    empty_state, engine_name, own_pointer_note, AlertKind, EmptyKind, Platform, UiString,
+};
 use origami_core::facade::{
     CreateRequest, DiskChoice, EngineRow, ErrorKind, IdentityField, ModulePane, Named,
     OperationState, SystemDisk,
@@ -227,7 +229,7 @@ fn reopen_with(
     notes: Vec<Line>,
     modules: Option<ModulePane>,
 ) {
-    *m.entry.borrow_mut() = library::fresh(&app.core, &m.dir);
+    window::set_entry(app, m, library::fresh(&app.core, &m.dir));
     // The core drops this one when the machine changes.
     if m.machine.view().start_error.is_none() {
         m.error
@@ -936,11 +938,15 @@ fn build_machine_dialog(
         .title(UiString::Input.text())
         .icon_name("input-mouse-symbolic")
         .build();
+    let own_pointer = m.entry.borrow().own_pointer();
     let g = adw::PreferencesGroup::builder()
         .title(UiString::Pointer.text())
-        .description(
-            "How the mouse reaches the guest. This machine overrides the default in Preferences.",
-        )
+        .description(match own_pointer {
+            true => own_pointer_note(Platform::Linux),
+            false => {
+                "How the mouse reaches the guest. This machine overrides the default in Preferences."
+            }
+        })
         .build();
     let combo = adw::ComboRow::builder()
         .title(UiString::Mode.text())
@@ -948,6 +954,7 @@ fn build_machine_dialog(
             "Follow my mouse",
             "Capture on click",
         ]))
+        .sensitive(!own_pointer)
         .build();
     combo.set_selected(if m.pointer.get() == PointerMode::Follow {
         0

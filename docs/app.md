@@ -272,10 +272,21 @@ Visual Workstation Windows it says so, and you can still create the machine.
 Make a new machine to change from one Windows to the other, or to add a Windows disk
 to a machine made with **No disk**. Settings doesn't ask which Windows a disk has.
 
-A click on the picture captures the mouse. Press Ctrl+Alt (Control+Option on a Mac)
-to get it back, or choose *Follow my mouse* instead. On Android, touch starts as a
-trackpad, and a click captures a connected mouse. For now the pointer isn't drawn
-while it is over text.
+The mouse depends on the Windows.
+
+With NT 4.0, a click on the picture captures the mouse. Press Ctrl+Alt
+(Control+Option on a Mac) to get it back, or choose *Follow my mouse* instead. On
+Android, touch starts as a trackpad, and a click captures a connected mouse. For now
+the pointer isn't drawn while it is over text.
+
+With Windows 2000, your computer's own pointer stays in view over the picture and
+Windows follows it, because Origami can't always show Windows 2000's own pointer.
+Capture is off for these machines. On Android, touch goes where your finger is and
+the trackpad is off too. Press and hold for a right click. Some of Windows's own
+pointer shapes, such as the hand over a link, can appear as well as yours.
+
+A machine keeps the pointer that fitted its disk when you added the disk. If you
+change the Windows on it, remove the disk in Settings and add it again.
 
 They can use **Shared (NAT)** networking or none, and have no shared folders. On
 Android they have no network yet.

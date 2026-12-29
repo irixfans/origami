@@ -632,6 +632,20 @@ pub fn capture_hint(platform: super::Platform) -> String {
     format!("Mouse captured. Press {keys} to release.")
 }
 
+/// Why a machine with Windows 2000 keeps the person's own pointer.
+pub fn own_pointer_note(platform: super::Platform) -> &'static str {
+    match platform {
+        super::Platform::Android => {
+            "Origami can't always show Windows 2000's pointer. Touch goes where your finger is, \
+             and a connected mouse keeps its own pointer. Trackpad and capture are off."
+        }
+        _ => {
+            "Origami can't always show Windows 2000's pointer, so this machine uses yours and \
+             can't capture the mouse."
+        }
+    }
+}
+
 /// The help above a starting Windows machine's picture; `name` is the product's.
 pub fn start_help(platform: super::Platform, name: &str) -> String {
     let sign_in = if platform == super::Platform::Android {

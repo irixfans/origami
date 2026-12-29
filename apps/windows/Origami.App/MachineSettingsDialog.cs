@@ -178,7 +178,10 @@ public static class MachineSettingsDialog
                         modes.SelectedIndex = host.PointerModeFor(key) == PointerMode.Capture ? 1 : 0;
                         AutomationProperties.SetAutomationId(modes, "settings.pointer");
                         modes.SelectionChanged += (_, _) => host.SetPointerMode(key, modes.SelectedIndex == 1 ? PointerMode.Capture : PointerMode.Follow);
+                        var own = host.OwnPointer(key);
+                        modes.IsEnabled = !own;
                         body.Children.Add(Card(modes));
+                        if (own) body.Children.Add(Text(OrigamiFfiMethods.OrigamiOwnPointerNote(OrigamiPlatform.Windows)));
                         var release = OrigamiFfiMethods.OrigamiShortcutGroups(OrigamiPlatform.Windows).First().Items.First();
                         body.Children.Add(Row(release.Label, null, Value(release.Keys)));
                         break;

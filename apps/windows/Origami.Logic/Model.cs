@@ -25,7 +25,9 @@ public sealed record MachineSummary(
     /// <summary>Shown before upgrading when older Origami releases cannot open the result.</summary>
     string? UpgradeWarning = null,
     /// <summary>Whether a click captures the mouse until the person chooses otherwise.</summary>
-    bool CaptureFirst = false);
+    bool CaptureFirst = false,
+    /// <summary>Whether the person's own pointer stays over the picture, with no capture; the core's own-pointer note says why.</summary>
+    bool OwnPointer = false);
 
 public sealed record SummaryCard(string Title, string Value);
 

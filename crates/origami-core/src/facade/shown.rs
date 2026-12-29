@@ -449,6 +449,7 @@ mod tests {
             start_problem: None,
             network_mode: None,
             capture_first: false,
+            own_pointer: false,
         }
     }
 

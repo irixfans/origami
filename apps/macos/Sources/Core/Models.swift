@@ -140,8 +140,10 @@ final class MachineModel: ObservableObject, Identifiable {
         refresh(summary: summary)
     }
 
-    /// The person's choice for the machine, else its own start, else the app's default.
+    /// The person's choice for the machine, else its own start, else the app's default. A machine that uses the
+    /// Mac's own pointer can only follow it.
     private static func pointer(for summary: OrigamiMachineSummary, default mode: PointerMode) -> PointerMode {
+        if summary.ownPointer { return .follow }
         let chosen = AppModel.defaults.string(forKey: "pointerMode:\(summary.key)").flatMap(PointerMode.init(rawValue:))
         return chosen ?? (summary.captureFirst ? .capture : mode)
     }
@@ -158,7 +160,9 @@ final class MachineModel: ObservableObject, Identifiable {
 
     /// Take in a library summary: what the machine was before this app opened it.
     func refresh(summary: OrigamiMachineSummary) {
+        let ownPointer = record.summary.ownPointer
         record = MachineRecord(summary)
+        if ownPointer != summary.ownPointer { pointerMode = Self.pointer(for: summary, default: pointerMode) }
         if summary.needsUpgrade { set(.needsUpgrade); return }
         if state == .needsUpgrade { set(.stopped) }
         if session == nil {
@@ -1113,8 +1117,8 @@ final class AppModel: ObservableObject {
         case .resume: return m?.state == .paused
         case .mute: return m?.isUp ?? false
         case .screenshot: return (m?.state == .running || m?.state == .paused) && m?.busy == nil
-        case .captureInput: return m?.state == .running && !(m?.captured ?? false)
-        case .followMouse: return m != nil
+        case .captureInput: return m?.state == .running && !(m?.captured ?? false) && m?.record.summary.ownPointer == false
+        case .followMouse: return m?.record.summary.ownPointer == false
         case .sendCtrlAltDel: return (m?.canSendCtrlAltDel ?? false) && m?.state == .running
         case .settings: return m != nil && m?.state != .needsUpgrade
         case .installIrix: return m?.record.runsIrix == true && (m?.state == .stopped || m?.state == .stoppedUnexpectedly)

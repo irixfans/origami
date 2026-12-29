@@ -496,7 +496,9 @@ struct MachineSettings: View {
                 Text(ui(.captureOnClick)).tag(PointerMode.capture)
             }
             .pickerStyle(.radioGroup)
-            Text("Press ⌃⌥ to give the mouse back after a capture.").foregroundStyle(.secondary)
+            .disabled(model.record.summary.ownPointer)
+            Text(model.record.summary.ownPointer ? origamiOwnPointerNote(platform: .macos) : "Press ⌃⌥ to give the mouse back after a capture.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

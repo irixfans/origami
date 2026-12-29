@@ -2,15 +2,8 @@
 //! Windows to start, and that it talks on the screen.
 
 use disk_detect::ArcWindows;
-use origami_machine::{Build, Drive, Result};
+use origami_machine::{Build, Drive, Result, WindowsRelease};
 use std::path::{Path, PathBuf};
-
-/// The Windows releases that run on a Visual Workstation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum WindowsRelease {
-    Nt40,
-    Windows2000,
-}
 
 const SECTOR: std::ops::Range<usize> = 0x7a000..0x7c000;
 const SECTOR_LEN: usize = 0x2000;
@@ -105,19 +98,31 @@ fn firmware_file(dir: &Path, build: &Build) -> Option<PathBuf> {
     Some(origami_machine::stores::state_path(dir, store))
 }
 
-/// The machine's flash image and its new bytes, for one that keeps such settings.
+/// A machine's flash image with its new bytes, and the Windows that they start.
+pub(crate) struct StartUp {
+    pub path: PathBuf,
+    pub firmware: Vec<u8>,
+    pub windows: Option<WindowsRelease>,
+}
+
+/// The settings that start `drive`, for a machine whose firmware keeps them.
 pub(crate) fn prepare(
     dir: &Path,
     build: &Build,
     drive: Option<&Drive>,
     chosen: Option<WindowsRelease>,
-) -> Result<Option<(PathBuf, Vec<u8>)>> {
+) -> Result<Option<StartUp>> {
     let Some(path) = firmware_file(dir, build) else {
         return Ok(None);
     };
     let firmware = std::fs::read(&path)?;
     let firmware = with_start_up(dir, firmware, drive, chosen)?;
-    Ok(Some((path, firmware)))
+    let windows = saved_release(&firmware[SECTOR]);
+    Ok(Some(StartUp {
+        path,
+        firmware,
+        windows,
+    }))
 }
 
 pub(crate) fn release_on(disk: &ArcWindows) -> Option<WindowsRelease> {

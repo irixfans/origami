@@ -396,6 +396,17 @@ pub struct Machine {
     pub rtc: Option<String>,
     pub inputs: std::collections::BTreeMap<String, String>,
     pub bios: Option<describe::Bios>,
+    /// The Windows on a Visual Workstation's system disk, where known.
+    pub windows: Option<WindowsRelease>,
+}
+
+/// The Windows releases that run on a Visual Workstation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum WindowsRelease {
+    #[serde(rename = "nt-4.0")]
+    Nt40,
+    #[serde(rename = "2000")]
+    Windows2000,
 }
 
 impl Machine {

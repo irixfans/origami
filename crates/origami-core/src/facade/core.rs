@@ -309,6 +309,9 @@ pub struct MachineSummary {
     pub network_mode: Option<crate::NetworkMode>,
     /// Whether a click captures the mouse until the person chooses otherwise.
     pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; [`own_pointer_note`](super::own_pointer_note) says why.
+    pub own_pointer: bool,
 }
 
 /// What [`Core::remove_machine`] left behind.
@@ -740,6 +743,7 @@ impl Core {
                     MachineSummary {
                         runs_irix: vocabulary::get().runs_irix(&file.machine.product),
                         capture_first: capture_first(&file),
+                        own_pointer: own_pointer(&file),
                         key,
                         name,
                         cards: super::summary_cards(
@@ -786,6 +790,7 @@ impl Core {
                         start_problem: None,
                         network_mode: None,
                         capture_first: false,
+                        own_pointer: false,
                     }
                 }
             });
@@ -1673,7 +1678,14 @@ fn is_legacy(dir: &Path) -> bool {
 /// Windows on a Visual Workstation hides its pointer's place over text, so its
 /// relative mouse cannot be led to where the person points.
 fn capture_first(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product) && !own_pointer(file)
+}
+
+/// Windows 2000 gets a tablet, which takes positions only, and its own pointer
+/// is not always drawn.
+fn own_pointer(file: &origami_machine::MachineFile) -> bool {
     vocabulary::get().runs_windows(&file.machine.product)
+        && file.machine.windows == Some(crate::WindowsRelease::Windows2000)
 }
 
 /// The disk a machine boots from: the one at the system target, else the first disk.

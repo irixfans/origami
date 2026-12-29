@@ -1408,7 +1408,14 @@ fn launch_arguments(
             "i386" => [",port=1", ",port=2"],
             _ => ["", ""],
         };
-        for (device, port) in ["usb-kbd", "usb-mouse"].into_iter().zip(ports) {
+        // Windows 2000 can read a tablet, so the person's own pointer can lead it.
+        let windows_2000 =
+            file.machine.windows == Some(origami_machine::WindowsRelease::Windows2000);
+        let pointer = match build.target == "i386" && windows_2000 {
+            true => "usb-tablet",
+            false => "usb-mouse",
+        };
+        for (device, port) in ["usb-kbd", pointer].into_iter().zip(ports) {
             args.extend(["-device".into(), format!("{device},bus=usb-bus.0{port}")]);
         }
     }
@@ -5029,6 +5036,28 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("vendor-specific"), "{err}");
+    }
+
+    #[test]
+    fn only_a_visual_workstation_with_windows_2000_gets_a_tablet() {
+        use origami_machine::WindowsRelease as W;
+        let machines = test_machines();
+        let pointer = |name: &str, windows| {
+            let build = &preset(&machines, name).unwrap();
+            let mut file = machine(build);
+            file.machine.windows = windows;
+            let dir = Path::new("/m");
+            let args = arguments(&machines, dir, &file, build, Display::None).unwrap();
+            let mut args = args.into_iter();
+            args.rfind(|arg| arg.starts_with("usb-mouse") || arg.starts_with("usb-tablet"))
+        };
+        let mouse = Some("usb-mouse,bus=usb-bus.0,port=2".to_owned());
+        assert_eq!(pointer("visws320", None), mouse);
+        assert_eq!(pointer("visws540", Some(W::Nt40)), mouse);
+        let tablet = Some("usb-tablet,bus=usb-bus.0,port=2".to_owned());
+        assert_eq!(pointer("visws540", Some(W::Windows2000)), tablet);
+        let other = pointer("onyx3400-infinite-reality", Some(W::Windows2000));
+        assert_eq!(other, Some("usb-mouse,bus=usb-bus.0".to_owned()));
     }
 
     #[test]

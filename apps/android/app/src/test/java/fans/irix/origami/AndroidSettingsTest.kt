@@ -56,4 +56,12 @@ class AndroidSettingsTest {
         assertEquals(AndroidMouseMode.CAPTURE_ON_CLICK, preferences.mouseModeFor(null, true))
         assertEquals(AndroidMouseMode.FOLLOW, preferences.mouseModeFor(AndroidMouseMode.FOLLOW, true))
     }
+
+    @Test fun aMachineWithThePersonsOwnPointerIgnoresTrackpadAndCapture() {
+        val preferences = AndroidPreferencesState(mouseMode = AndroidMouseMode.CAPTURE_ON_CLICK)
+        assertEquals(AndroidTouchMode.DIRECT, preferences.touchModeFor(AndroidTouchMode.TRACKPAD, ownPointer = true))
+        assertEquals(AndroidMouseMode.FOLLOW, preferences.mouseModeFor(AndroidMouseMode.CAPTURE_ON_CLICK, ownPointer = true))
+        assertEquals(AndroidTouchMode.DIRECT, preferences.touchModeFor(null, ownPointer = true))
+        assertEquals(AndroidMouseMode.FOLLOW, preferences.mouseModeFor(null, ownPointer = true))
+    }
 }

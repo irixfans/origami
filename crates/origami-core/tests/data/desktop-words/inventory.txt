@@ -1458,6 +1458,8 @@
 "Open one file at a time."
 "Open the main menu"
 "Origami"
+"Origami can't always show Windows 2000's pointer, so this machine uses yours and can't capture the mouse."
+"Origami can't always show Windows 2000's pointer. Touch goes where your finger is, and a connected mouse keeps its own pointer. Trackpad and capture are off."
 "Origami couldn't check the memory available on this device. Try again."
 "Origami couldn't load the list of ready-made disks."
 "Origami doesn't have permission to read this file. Open it again from Files."

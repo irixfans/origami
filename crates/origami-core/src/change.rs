@@ -996,7 +996,7 @@ impl Staged<'_> {
         Ok(())
     }
 
-    /// Have a Visual Workstation's firmware start its new system disk.
+    /// Have a Visual Workstation's firmware start its new system disk, and note its Windows.
     fn set_start_up(&mut self, original: &MachineFile, changes: &[Change]) -> Result<()> {
         let image = |file: &MachineFile| file.system_drive().map(|drive| drive.image.clone());
         let swapped = changes.iter().any(|change| {
@@ -1016,8 +1016,10 @@ impl Staged<'_> {
         let machines = self.check()?;
         let build = self.build(&machines)?;
         let drive = self.file.system_drive();
-        let firmware = crate::start_up::prepare(self.dir, &build, drive, chosen)?;
-        self.addressed.extend(firmware);
+        if let Some(start_up) = crate::start_up::prepare(self.dir, &build, drive, chosen)? {
+            self.file.machine.windows = start_up.windows;
+            self.addressed.push((start_up.path, start_up.firmware));
+        }
         Ok(())
     }
 
@@ -1079,6 +1081,7 @@ mod tests {
                 console: None,
                 rtc: None,
                 bios: None,
+                windows: None,
             },
             identity: None,
             network: Network::default(),

@@ -393,7 +393,8 @@ struct PointerControl: View {
             Label(ui(.captureMouse), systemImage: "cursorarrow.click.2")
         }
         .toggleStyle(.button)
-        .help(CommandID.captureInput.tooltip ?? "")
+        .disabled(model.record.summary.ownPointer)
+        .help(model.record.summary.ownPointer ? origamiOwnPointerNote(platform: .macos) : CommandID.captureInput.tooltip ?? "")
     }
 }
 

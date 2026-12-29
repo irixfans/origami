@@ -110,6 +110,7 @@ internal fun GuestScreen(
     onScreenshot: (() -> Unit)? = null,
     cpuLoadSample: (suspend () -> OrigamiOsview)? = null,
     mouseMode: AndroidMouseMode = AndroidMouseMode.FOLLOW,
+    ownPointer: Boolean = false,
     pictureStatus: String? = null,
     pointerStatus: String? = null,
     captureHint: String? = null,
@@ -152,6 +153,7 @@ internal fun GuestScreen(
 ) {
     SideEffect {
         input.pointerMode = pointerMode
+        input.ownPointer = ownPointer
         input.mouseMode = mouseMode
         input.guestWidth = guestWidth
         input.guestHeight = guestHeight
