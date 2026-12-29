@@ -412,6 +412,35 @@ mod tests {
         assert!(!args.contains("--boot-prom"), "{args}");
     }
 
+    #[test]
+    fn both_indigo_boards_select_the_prom_qemu_names() {
+        let machines = crate::test_machines();
+        let manifest = assets::manifest().unwrap();
+        let list = crate::test_list_v3();
+        let offerings = list["offerings"].as_array().unwrap();
+        for (id, topology) in [
+            ("indigo.1", "indigo-ip20"),
+            ("indigo.1.r3000a-33-0m", "indigo-ip12"),
+        ] {
+            let build = crate::test_build(&machines, id);
+            let required = build
+                .firmware
+                .iter()
+                .find(|input| input.name == "boot-prom" && input.required)
+                .unwrap();
+            let recorded = offerings
+                .iter()
+                .find(|o| o["topology"].as_str() == Some(topology))
+                .unwrap();
+            let named = &recorded["firmware"];
+            assert_eq!(required.kind, named["kind"].as_str().unwrap(), "{id}");
+            let row = manifest.get(&required.kind).unwrap();
+            assert_eq!(Some(row.size), required.size, "{id}");
+            assert_eq!(row.size, named["size"].as_u64().unwrap(), "{id}");
+            assert_eq!(row.sha256, named["sha256"].as_str().unwrap(), "{id}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_init_tool_is_given_the_machine_options_and_writes_every_store() {

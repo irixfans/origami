@@ -307,8 +307,11 @@ class ConcurrentSessionServiceTest {
         val wake = OrigamiEvent(key, listOf(OrigamiEventKind.STATE, OrigamiEventKind.DISPLAY))
         val name = core(binder) { it.openMachine(key).use { machine -> machine.name() } }
         activity.onActivity {
+            // Android posts here too when an input device changes, two messages for each device.
             fun messages(): List<String> = buildList {
-                Looper.getMainLooper().dump({ if (it.startsWith("  Message ")) add(it.trim()) }, "")
+                Looper.getMainLooper().dump({
+                    if (it.startsWith("  Message ") && "InputDeviceListenerDelegate" !in it) add(it.trim())
+                }, "")
             }
             val initial = messages().size
             Handler(Looper.getMainLooper()).post {}

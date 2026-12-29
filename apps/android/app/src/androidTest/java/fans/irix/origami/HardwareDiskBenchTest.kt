@@ -26,7 +26,7 @@ class HardwareDiskBenchTest {
         val data = File(context.filesDir, "qemu")
         val digest = copyQemuRuntimeData(context.assets, data)
         openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            data.absolutePath, digest, context.cacheDir.absolutePath, null).use { core ->
+            data.absolutePath, digest, context.noBackupFilesDir, null).use { core ->
             try {
                 core.setAndroidMemoryInfo(androidHostMemory(context))
                 val request = localMachineRequest("Bench", "octane2.1", "qemu",

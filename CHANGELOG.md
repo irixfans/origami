@@ -2,11 +2,125 @@
 
 ## Unreleased
 
+Features:
+- IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
+  Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
+  6.2 with Install IRIX, or choose a disk image you already have.
+
 Changed:
-- O2: one with the default `r10000-195mhz-1mb` processor can now move between
-  QEMU and iris. The O2+ still can't, because iris has no O2+.
-- O2: a new one on iris gets that processor instead of the 180 MHz R5000.
-  Existing machines keep theirs.
+- `origami config nvram` reads and changes the PROM settings of an Onyx4, an
+  Origin 350, an Origin 3800 and a Tezro rack.
+- New Machine: a new server with a ready-made disk now starts IRIX by itself. An
+  Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
+  menu until you typed `1`. Machines you already have don't change.
+- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
+  instead of a black screen.
+- New Machine on macOS and Android no longer says that a Tezro on iris has no
+  screen.
+- New Machine opens with no machine chosen, and Create waits until you pick one.
+  No machine is recommended any more.
+- New Machine says when a machine has no screen, and that an Altix runs Linux,
+  not IRIX.
+- O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
+  ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters
+  use it.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port.
+  Long pastes can lose characters at 38400 baud. The ready-made O2 disk uses
+  9600.
+
+Fixes:
+- O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
+  the network port during a large copy.
+- Origin 3900: it no longer sometimes starts with only one of its node boards.
+- Every machine now has a picture. Seven had none, among them the O2+, the Altix
+  330 and the Altix 350.
+- Android: when the phone runs low on storage, machines still start, and running
+  ones keep their controls and network names.
+- Android: letters reach the console as you type them, not only when the keyboard
+  finishes a word.
+- Android: the Hide keyboard button now hides the keyboard.
+- Android: an old red "Stopped" card goes away once a later run of the machine
+  has ended.
+
+## 0.11.1 - 2026-12-29
+
+**Before you update on Windows or Android, shut down your machines and power them off.**
+
+Fixes for Linux, Windows, macOS and Android. On Android you can now create an
+Indy or an Indigo2.
+
+Breaking:
+- macOS: the app needs macOS 15 and won't open on macOS 14. Migration: update
+  macOS first, or stay on 0.11.0.
+
+Features:
+- Sign-in: a new machine made from a ready-made disk shows how to sign in
+  under Start while it is stopped, for most disks. It may not if your machines
+  are on a network folder, or if the machine was made before this release.
+
+Changed:
+- Bridged networking: Linux, macOS and Windows now tell you to set a root
+  password first.
+
+Fixes:
+- Android: creating an Indy or an Indigo2 no longer fails with "Permission
+  denied" after the disk has downloaded.
+- macOS: Origami no longer shows a running machine as stopped when QEMU is
+  briefly too busy to answer.
+- Android: with the phone upright, fixed a way an O2's sign-in screen could
+  come up stretched.
+- Android: exporting a running machine now says "NAME is running. Power off to
+  export it."
+- Android: an Altix 330's network settings now say "This machine has no
+  network."
+- macOS: the shortcuts list shows the right key for a screenshot.
+- Ready-made disks: if the disk you chose is no longer available, Origami
+  says so and asks you to choose another.
+- Android: if the disk server returns an error, you can still choose from
+  the saved list of ready-made disks. With no saved list, the message says
+  the list couldn't be loaded.
+- Android: checking downloaded disks no longer fails because a disk has left
+  the list.
+- Linux app: after Create fails or you cancel it, the progress bar and second
+  Cancel button go away.
+- Linux app: Return creates the machine from the name, machine ID and custom
+  Ethernet address fields, also after you open Advanced.
+
+## 0.11.0 - 2026-12-28
+
+**Before you update on Windows or Android, shut down your machines and power them off.**
+
+An O2 can move from QEMU to iris on Linux, with fixes for
+Linux, macOS, Windows and the command line.
+
+Changed:
+- New O2 on iris: it gets the R10000 195 MHz processor instead of the 180 MHz
+  R5000. Existing machines keep theirs.
+- O2 on Linux: one with the R10000 195 MHz processor can now move from QEMU to
+  iris. In the Linux app, shut the machine down, then
+  change its engine in Settings. You can move it back to QEMU the same way.
+  Origami may first copy the disks into new
+  images, which can take a few minutes and needs free space. From the command
+  line, use `origami config set -m NAME --engine iris`; if Origami refuses, run
+  `origami drive fold -m NAME DISK` first. The O2+ can't move.
+
+Fixes:
+- Linux app: on computers with an NVIDIA graphics card, a machine running on
+  iris, such as an Indy or an O2, now shows its picture. Before, it didn't, and
+  it could stop other machines' pictures until you restarted Origami. Tried on an
+  RTX 4090; AMD and Intel cards haven't been tried.
+- Linux app: the picture comes back after you power a machine off and start it
+  again.
+- macOS: a command no longer ends with no message when a machine's connection
+  closes while it is writing.
+- Altix 330 on Linux, macOS and Windows: Settings now says the machine has
+  no network instead of offering network settings.
+- Onyx2 rack: creating one with `--graphics-pipes 2` no longer fails;
+  Origami adds the second node board.
+- Command line: `run -d --gdb` reports the port it listens on, and the
+  built-in iris engine refuses `--gdb` instead of ignoring it.
+- Moving a machine between iris and QEMU: `logs/serial.log` follows the
+  engine in use. Earlier iris output is kept in `logs/serial-old.log`.
 
 ## 0.10.0 - 2026-12-28
 

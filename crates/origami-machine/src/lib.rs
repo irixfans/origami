@@ -160,6 +160,36 @@ impl Identity {
     }
 }
 
+/// Hashes bytes successfully written by the import copy.
+pub struct ImportDigest(pub(crate) Sha256);
+
+impl ImportDigest {
+    pub fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn matches_sha256(&self, expected: &str) -> bool {
+        let actual: String = self
+            .0
+            .clone()
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        actual == expected
+    }
+}
+
+impl Default for ImportDigest {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 pub fn sha256_hex(data: &[u8]) -> String {
     Sha256::digest(data)
         .iter()

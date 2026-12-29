@@ -1,5 +1,7 @@
 package fans.irix.origami
 
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -74,6 +76,16 @@ import kotlin.math.min
 /** Stands in for the system's accessibility state, which a test process shares with every earlier test. */
 internal val LocalAccessibilityEnabled = staticCompositionLocalOf<Boolean?> { null }
 
+internal fun toggleSoftKeyboard(view: View) {
+    val keyboard = view.context.getSystemService(InputMethodManager::class.java)
+    if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+        keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+    } else {
+        view.requestFocus()
+        keyboard.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GuestScreen(
@@ -140,6 +152,11 @@ internal fun GuestScreen(
         input.guestHeight = guestHeight
         input.guestHead = guestHead
     }
+    // A mode switch drops the head for a moment; resizing the view there and back can leave it stretched.
+    var heldSize by remember(guestKey) { mutableStateOf(0 to 0) }
+    // The No picture card needs the full height.
+    val pictureSize = heldGuestSize(if (waitingForPicture) 0 to 0 else heldSize, guestWidth, guestHeight)
+    SideEffect { heldSize = pictureSize }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }
     val accessibilityEnabled = LocalAccessibilityEnabled.current ?: systemAccessibilityEnabled
@@ -165,6 +182,7 @@ internal fun GuestScreen(
         input.touchExplorationEnabled = touchExplorationEnabled
     }
     val cpuLoadOverlay = LocalConfiguration.current.screenWidthDp < 600
+    // Not isImeVisible, which reads true until the first insets arrive.
     val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val view = androidx.compose.ui.platform.LocalView.current
     var guestBoundsInRoot by remember(view) { mutableStateOf<Rect?>(null) }
@@ -249,7 +267,7 @@ internal fun GuestScreen(
           }
           onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
       }
-      val pictureHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, guestWidth, guestHeight) else null
+      val pictureHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, pictureSize.first, pictureSize.second) else null
       val safeBottomHeight = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
       val cutoutTopHeight = with(density) { WindowInsets.displayCutout.getTop(this).toDp() }
       val cutoutBottomHeight = with(density) { WindowInsets.displayCutout.getBottom(this).toDp() }
@@ -856,6 +874,10 @@ private fun NoPictureCard(onConsole: () -> Unit, onPower: () -> Unit, consoleEna
         }
     }
 }
+
+/** The guest size the picture is laid out for: the last known one while there is none. */
+internal fun heldGuestSize(held: Pair<Int, Int>, width: Int, height: Int): Pair<Int, Int> =
+    if (width > 0 && height > 0) width to height else held
 
 internal fun guestPortraitHeight(width: Float, available: Float, guestWidth: Int, guestHeight: Int): Float? {
     if (width <= 0f || available <= 0f || guestWidth <= 0 || guestHeight <= 0) return null

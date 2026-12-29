@@ -81,7 +81,13 @@ internal fun androidBrowseRows(
 @Composable
 internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffering?) {
     TextButton(onClick = { chooser.onBrowse("") }, modifier = Modifier.testTag("all-machines")) {
-        Text(selected?.label ?: origamiUiString(OrigamiUiString.ALL_MACHINES))
+        Column {
+            Text(selected?.label ?: origamiUiString(OrigamiUiString.CHOOSE_A_MACHINE))
+            if (selected == null) {
+                Text(origamiUiString(OrigamiUiString.SEARCH_MACHINE_CATALOGUE),
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
@@ -92,7 +98,7 @@ internal fun BrowseSetupMachines(
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
     val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, note = { offering ->
-        setupDiskImageNote(offering, readyKeys, hasLocalDisk)
+        setupDiskImageNote(offering, readyKeys, hasLocalDisk).takeUnless { chooser.offline }
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
                 chooser.offline && !hasLocalDisk && readyKeys?.contains(offering.setupKey()) == true &&
                     offering.setupKey() !in chooser.offlineReadyKeys

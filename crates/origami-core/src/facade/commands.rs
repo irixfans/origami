@@ -301,7 +301,7 @@ pub fn commands_for(platform: Platform) -> Vec<Command> {
             "Screenshot",
             "Save a picture of the screen",
             MachineRunning,
-            ["Cmd+Shift+3", "", ""],
+            ["Cmd+Shift+S", "", ""],
         ),
         command(
             "machine.rename",

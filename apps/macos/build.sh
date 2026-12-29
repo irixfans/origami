@@ -89,7 +89,7 @@ cat > $app/Contents/Info.plist <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>0</string>
 <key>CFBundleShortVersionString</key><string>${ORIGAMI_VERSION:-0.6.0-dev}</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 ${library_xml:+<key>OrigamiDefaultLibrary</key><string>$library_xml</string>}

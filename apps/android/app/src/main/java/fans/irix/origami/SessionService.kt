@@ -470,6 +470,7 @@ class SessionService : Service() {
     private val audioManager by lazy { getSystemService(AudioManager::class.java) }
     private val exitEvidence by lazy { AndroidExitEvidenceStore(this) }
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
+    private val libraryChanges = AtomicInteger()
     private val libraryRefresh = CoalescedRefresh()
     private val listenerRefresh = CoalescedRefresh()
     private val binder = LocalBinder()
@@ -509,6 +510,7 @@ class SessionService : Service() {
     private val observer = object : OrigamiObserver {
         override fun onEvent(event: OrigamiEvent) {
             if (destroyed) return
+            if (OrigamiEventKind.LIBRARY in event.kinds) libraryChanges.incrementAndGet()
             val record = event.machine?.let(sessions::get)
             if (record != null && OrigamiEventKind.OPERATION in event.kinds) {
                 record.watch?.poke()
@@ -573,6 +575,7 @@ class SessionService : Service() {
             }
         }
 
+        internal fun libraryRevision(): Int = libraryChanges.get()
         fun addListener(listener: () -> Unit) { listeners.add(listener) }
         fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
         fun thermalNoticeFor(key: String): String? = sessions.get(key)?.let(::thermalNotice)
@@ -702,7 +705,7 @@ class SessionService : Service() {
                                 applicationInfo.nativeLibraryDir,
                                 data.absolutePath,
                                 digest,
-                                cacheDir.absolutePath,
+                                noBackupFilesDir,
                                 observer,
                                 androidMediaCache(cacheDir, noBackupFilesDir).absolutePath,
                             ).also { core = it }

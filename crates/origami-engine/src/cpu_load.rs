@@ -188,24 +188,8 @@ mod os {
 
     #[cfg(test)]
     mod tests {
+        use super::super::spin_until_charged;
         use super::*;
-
-        /// Spins until `read` shows 200 ms of CPU charged since the call began.
-        /// A loaded host gives a spinner a fraction of the wall clock, so wait on
-        /// the charge itself, and give up only after a long deadline.
-        fn spin_until_charged(read: impl Fn() -> CpuTimes) {
-            let spent = |t: CpuTimes| t.user + t.sys;
-            let before = read();
-            let deadline = std::time::Instant::now() + Duration::from_secs(120);
-            loop {
-                std::hint::black_box(0);
-                let after = read();
-                if spent(after) - spent(before) >= Duration::from_millis(200) {
-                    return;
-                }
-                assert!(std::time::Instant::now() < deadline, "{before:?} {after:?}");
-            }
-        }
 
         #[test]
         fn stat_fields_are_counted_after_the_last_paren() {
@@ -367,24 +351,15 @@ mod os {
 
     #[cfg(test)]
     mod tests {
-        use super::super::{iris_cpu_index, named_thread_times};
+        use super::super::{iris_cpu_index, named_thread_times, spin_until_charged};
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
         use std::time::{Duration, Instant};
 
         #[test]
         fn a_busy_process_accumulates_cpu_time() {
-            let spent = |pid| {
-                let t = super::process_times(pid).unwrap();
-                t.user + t.sys
-            };
             let pid = std::process::id();
-            let before = spent(pid);
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(400) {
-                std::hint::black_box(0);
-            }
-            assert!(spent(pid) - before >= Duration::from_millis(200));
+            spin_until_charged(|| super::process_times(pid).unwrap());
             assert!(super::process_times(u32::MAX - 1).is_err());
         }
 
@@ -503,21 +478,12 @@ mod os {
 
     #[cfg(test)]
     mod tests {
-        use std::time::{Duration, Instant};
+        use super::super::spin_until_charged;
 
         #[test]
         fn a_busy_process_accumulates_cpu_time() {
-            let spent = |pid| {
-                let t = super::process_times(pid).unwrap();
-                t.user + t.sys
-            };
             let pid = std::process::id();
-            let before = spent(pid);
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(400) {
-                std::hint::black_box(0);
-            }
-            assert!(spent(pid) - before >= Duration::from_millis(200));
+            spin_until_charged(|| super::process_times(pid).unwrap());
             assert!(super::process_times(u32::MAX - 1).is_err());
         }
     }
@@ -547,6 +513,24 @@ mod os {
             io::ErrorKind::Unsupported,
             "not measured on this host",
         ))
+    }
+}
+
+/// Spins until `read` shows 200 ms of CPU charged since the call began.
+/// A loaded host gives a spinner a fraction of the wall clock, so wait on
+/// the charge itself, and give up only after a long deadline.
+#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
+fn spin_until_charged(read: impl Fn() -> CpuTimes) {
+    let spent = |t: CpuTimes| t.user + t.sys;
+    let before = read();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    loop {
+        std::hint::black_box(0);
+        let after = read();
+        if spent(after) - spent(before) >= std::time::Duration::from_millis(200) {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "{before:?} {after:?}");
     }
 }
 

@@ -557,8 +557,6 @@ pub struct OrigamiDiskOption {
     pub choice: OrigamiDiskChoice,
     pub title: String,
     pub caption: String,
-    /// Tagged "Recommended".
-    pub recommended: bool,
 }
 
 #[uniffi::export]
@@ -600,7 +598,6 @@ fn disk_options_to_ffi(options: Vec<f::DiskOption>) -> Vec<OrigamiDiskOption> {
             choice: o.choice.into(),
             title: o.title,
             caption: o.caption,
-            recommended: o.recommended,
         })
         .collect()
 }

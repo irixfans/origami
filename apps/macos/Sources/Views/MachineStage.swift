@@ -61,6 +61,7 @@ struct MachineStage: View {
                 app.toast(.screenReady, screenOf: model.id)
                 model.screenReadyShown()
             }
+            .task(id: model.id) { model.refreshReadyLoginHint() }
     }
 
     private static func announce(_ text: String) {
@@ -245,6 +246,9 @@ struct Hero: View {
             }
             .padding(.vertical, 32)
             .frame(maxHeight: 300)
+            if let hint = model.readyLoginHint, !hint.isEmpty {
+                ReadyDiskSignInHint(text: hint).padding(.horizontal, 24).padding(.bottom, 18)
+            }
             HStack(spacing: 12) {
                 ForEach(r.cards, id: \.title) { Tile(symbol: $0.symbol, title: $0.title, value: $0.value) }
             }
@@ -389,6 +393,9 @@ struct StateCard: View {
                     if model.upgrading { ProgressView().controlSize(.small) }
                 }
                 .disabled(model.upgrading)
+                if model.shown == .exited, let hint = model.readyLoginHint, !hint.isEmpty {
+                    ReadyDiskSignInHint(text: hint)
+                }
             }
             .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -425,6 +432,19 @@ struct StateCard: View {
     private func chooseFirmware() {
         guard let prom = PathPicker.choose(ui(.choose)) else { return }
         upgrade(prom: prom.path, ioProm: PathPicker.choose(ui(.choose))?.path)
+    }
+}
+
+private struct ReadyDiskSignInHint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 380)
     }
 }
 

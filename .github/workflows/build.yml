@@ -68,6 +68,8 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
           rustc -Vv
+          # Cargo tries a git dependency's download once, and GitHub sometimes cuts it off.
+          for try in 1 2 3; do cargo fetch --locked && break; sleep 10; done
       - uses: ./.github/actions/qapi-schema-copies
         if: startsWith(matrix.platform, 'windows')
       # No Instigator release has a Windows arm64 archive, so xtask builds the pinned source
@@ -83,6 +85,13 @@ jobs:
       - name: Test
         if: matrix.part != 'package'
         run: cargo xtask test ${{ matrix.part && matrix.part != 'tests' && format('--only {0}', matrix.part) || '' }}
+      - uses: actions/upload-artifact@v4
+        if: failure() && runner.os == 'macOS'
+        with:
+          name: crash-reports-${{ matrix.platform }}
+          path: ~/Library/Logs/DiagnosticReports
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Package
         if: matrix.part == 'package' || !matrix.part
         # Not every PC has the Visual C++ runtime. iris's prebuilt CHD library links its DLLs, so compile that too.
@@ -215,7 +224,7 @@ jobs:
           - { runner: macos-26-intel, platform: macos-arm64, target: aarch64-apple-darwin }
           - { runner: macos-26-intel, platform: macos-x86_64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -236,7 +245,17 @@ jobs:
         with:
           key: ${{ matrix.platform }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The Macs' connection sometimes drops for a minute, longer than the action's own retries.
       - uses: actions/download-artifact@v4
+        id: stills
+        continue-on-error: true
+        with:
+          name: stills
+          path: resources/identity/stills
+      - if: steps.stills.outcome == 'failure'
+        run: sleep 60
+      - uses: actions/download-artifact@v4
+        if: steps.stills.outcome == 'failure'
         with:
           name: stills
           path: resources/identity/stills
@@ -439,6 +458,9 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustc -Vv
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: ./.github/actions/qapi-schema-copies
       - uses: actions/setup-go@v5
         with:
@@ -529,12 +551,17 @@ jobs:
             xtask-bin/xtask universal --arm64 $a --x86_64 $b --out dist
           done
           ls -l dist
-      - name: Every Mach-O holds both architectures
+      - name: Verify universal packages
         run: |
           set -eu
           mkdir check
           tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C check
           ditto -x -k dist/origami-*-macos-universal.zip check
+          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' check/Origami.app/Contents/Info.plist)
+          if [ "$minimum" != 15.0 ]; then
+            echo "expected Origami.app to require macOS 15.0, found $minimum" >&2
+            exit 1
+          fi
           count=0
           while IFS= read -r f; do
             if file "$f" | grep -q 'Mach-O'; then

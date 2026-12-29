@@ -147,6 +147,7 @@ data class NetworkSetting(
     val error: NetworkProblem?,
     val outboundAvailable: Boolean = true,
     val blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+    val hasNetwork: Boolean = true,
 )
 
 internal class NetworkSettings {
@@ -176,6 +177,7 @@ internal class NetworkSettings {
         mode: OrigamiNetworkMode,
         outboundAvailable: Boolean = true,
         blockedModes: Map<OrigamiNetworkMode, String> = emptyMap(),
+        hasNetwork: Boolean = true,
     ) {
         if (request != completed) return
         val problem = blockedModes[mode]
@@ -187,7 +189,7 @@ internal class NetworkSettings {
                 NetworkSetting(completed.key, mode, false, null, outboundAvailable, blockedModes)
             mode == OrigamiNetworkMode.USER -> NetworkSetting(completed.key, null, false, NetworkProblem.OutboundUnavailable, false, blockedModes)
             else -> NetworkSetting(completed.key, null, false, NetworkProblem.InvalidMode, outboundAvailable, blockedModes)
-        }
+        }.copy(hasNetwork = hasNetwork)
     }
 
     fun fail(completed: Request, coreMessage: String?): Boolean {
@@ -249,6 +251,7 @@ internal fun MachineLibrary(
     onForceQuit: (String, StopFailure) -> Unit = { _, _ -> },
     onLiveForceQuit: ((String) -> Unit)? = null,
     machineView: OrigamiMachineView? = null,
+    readyLoginHint: String? = null,
     onFailureFix: (String, OrigamiActionKind) -> Unit = { key, _ -> onSettings(key) },
     supportedFailureFixes: Set<OrigamiActionKind> = setOf(OrigamiActionKind.OPEN_SETTINGS),
     onUpgradeMachine: ((String) -> Unit)? = null,
@@ -322,6 +325,7 @@ internal fun MachineLibrary(
                             onForceQuit = onForceQuit,
                             onLiveForceQuit = onLiveForceQuit,
                             machineView = machineView?.takeIf { it.key == selected.key },
+                            readyLoginHint = readyLoginHint,
                             onFailureFix = onFailureFix,
                             supportedFailureFixes = supportedFailureFixes,
                             onUpgradeMachine = onUpgradeMachine,
@@ -626,7 +630,7 @@ private fun MachineDetail(
     removableMedia: @Composable (OrigamiMachineSummary) -> Unit, onAction: (String, String) -> Unit,
     stopFailure: StopFailure?, onForceQuit: (String, StopFailure) -> Unit,
     onLiveForceQuit: ((String) -> Unit)?,
-    machineView: OrigamiMachineView?, onFailureFix: (String, OrigamiActionKind) -> Unit,
+    machineView: OrigamiMachineView?, readyLoginHint: String?, onFailureFix: (String, OrigamiActionKind) -> Unit,
     supportedFailureFixes: Set<OrigamiActionKind>,
     onUpgradeMachine: ((String) -> Unit)?, onReconnectMachine: ((String) -> Unit)?,
     startProblems: Map<String, OrigamiStartProblem>?,
@@ -753,6 +757,10 @@ private fun MachineDetail(
                                 if (action == OrigamiActionKind.TRY_AGAIN) onStart(machine.key)
                                 else onFailureFix(machine.key, action)
                             }
+                        }
+                        readyLoginHint?.let {
+                            Text(it, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         }
                         startProblem?.let {
                             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
@@ -885,6 +893,10 @@ private fun NetworkChoices(
     Column {
         Text(origamiUiString(OrigamiUiString.NETWORK), style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(bottom = 8.dp).semantics { heading() })
+        if (network?.hasNetwork == false && network.mode == OrigamiNetworkMode.NONE) {
+            Text(origamiUiString(OrigamiUiString.MACHINE_HAS_NO_NETWORK))
+            return@Column
+        }
         val pending = network?.pending != false
         Card(Modifier.fillMaxWidth().selectableGroup(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {

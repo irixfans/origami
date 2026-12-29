@@ -121,11 +121,11 @@ pub extern "system" fn Java_fans_irix_origami_SpawnBench_spawnTrue(
     count: i32,
 ) -> i32 {
     STARTED.store(0, Ordering::Release);
-    // The app's service sits in its cache directory, which this process names by its package.
+    // The app's service sits in its no_backup directory, which this process names by its package.
     if let Ok(cmdline) = std::fs::read("/proc/self/cmdline") {
         let package = String::from_utf8_lossy(cmdline.split(|&b| b == 0).next().unwrap_or(&[]));
         origami_machine::spawn_backend::set_service(
-            format!("/data/data/{package}/cache/s/spawn").into(),
+            format!("/data/data/{package}/no_backup/s/spawn").into(),
         );
     }
     for _ in 0..count {

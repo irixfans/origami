@@ -34,6 +34,7 @@ on:
       - 'crates/origami-terminal/**'
       - '.github/workflows/app-android.yml'
       - '.github/actions/**'
+      - '!**.md'
   pull_request:
     branches: [main]
     paths:
@@ -66,6 +67,7 @@ on:
       - 'crates/origami-terminal/**'
       - '.github/workflows/app-android.yml'
       - '.github/actions/**'
+      - '!**.md'
   workflow_dispatch:
   schedule:
     - cron: '11 9 * * *'
@@ -86,7 +88,7 @@ jobs:
       image: docker.io/library/node:22-trixie
     timeout-minutes: 90
     env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_DEBUG: 0
       ANDROID_HOME: /root/android-sdk
     steps:
       - uses: actions/checkout@v4
@@ -300,6 +302,13 @@ jobs:
         with:
           shared-key: app-android
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/app/gradle.lockfile') }}
+          restore-keys: android-gradle-
       # Built apart, as the APK's are: together, iris's native-activity glue reaches the JNI library.
       - name: Lint the runner and the JNI library for Android
         run: |
