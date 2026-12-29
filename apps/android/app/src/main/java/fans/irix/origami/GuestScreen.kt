@@ -402,7 +402,9 @@ internal fun GuestScreen(
         // Capped and counted in the heights above, so the picture keeps room with the keyboard open.
         if (startHelp != null) OrigamiBanner(
             startHelp, R.drawable.ic_info,
-            Modifier.onSizeChanged { startHelpHeightPx = it.height }.heightIn(max = availableHeight * 0.4f)
+            Modifier.onSizeChanged { startHelpHeightPx = it.height }
+                .windowInsetsPadding(WindowInsets.displayCutout.only(if (immersive) WindowInsetsSides.Horizontal + WindowInsetsSides.Top else WindowInsetsSides.Horizontal))
+                .heightIn(max = (availableHeight - safeBottomHeight).coerceAtLeast(0.dp) * 0.4f)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
             actionLabel = origamiUiString(OrigamiUiString.CLOSE), onAction = onHideStartHelp,
         )

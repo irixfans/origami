@@ -2514,7 +2514,8 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     input = input ?: inactiveInput,
-                    extraKeysEnabled = preferences.extraKeys,
+                    // Such a machine's start-up screen waits for Esc, which phone keyboards don't have.
+                    extraKeysEnabled = preferences.extraKeys || machineView.canSendCtrlAltDel,
                     hardwareMousePresent = mousePresent,
                     machineStateWord = origamiStateLabel(machineView.shown).word,
                     surfaceAnnouncement = surfaceAnnouncement.takeIf { surfaceAnnouncementKey == active.key },
