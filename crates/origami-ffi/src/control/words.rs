@@ -220,6 +220,7 @@ mirror!(
     ThisComputer,
     ThisMachineHasNoCdDrive,
     ThisMachineHasNoScreen,
+    ThisMachineHasNoScreenInOrigamiYet,
     ThisMachineIsRunningHardware,
     TwoTimes,
     TypeIt,

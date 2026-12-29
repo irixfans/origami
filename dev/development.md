@@ -31,7 +31,7 @@ where `<version>` is the description without the `v` (`0.4.1`, or
 
 The product is a Cargo workspace. It builds neither QEMU nor Instigator: it
 pins their published releases in `runtime.lock` (a QEMU release from
-[qemu-sgi-origami](https://github.com/jamesbraid/qemu-sgi-origami/releases)
+[qemu-sgi-origami](https://github.com/irixfans/qemu-sgi-origami/releases)
 and an Instigator release from
 [instigator](https://github.com/jamesbraid/instigator/releases)), and a
 small task runner, `xtask`, downloads, verifies and lays them out. Install a
@@ -796,7 +796,7 @@ Environment variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_
 `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE`.
 The Entra app's federated credential subject must be the one GitHub presents,
 which for this repository carries immutable IDs:
-`repo:jamesbraid@251628/origami@1396565476:environment:release`. A login that
+`repo:irixfans@371550097/origami@1396565476:environment:release`. A login that
 fails with AADSTS700213 prints the subject it saw. The app needs the Artifact
 Signing Certificate Profile Signer role. Only PE files with no signature yet
 are signed, which leaves Microsoft's own DLLs alone.
@@ -836,7 +836,7 @@ candidate. The signing receipt is printed in the job's log.
 ### F-Droid repository
 
 After `publish`, the `fdroid` job in `release.yml` rebuilds Origami's F-Droid repository from scratch
-and `fdroid-deploy` publishes it with GitHub Pages at `https://jamesbraid.github.io/origami/fdroid/repo`.
+and `fdroid-deploy` publishes it with GitHub Pages at `https://irixfans.github.io/origami/fdroid/repo`.
 No APK is kept in git. Like `tap` the job runs in the `release` environment and only for an
 unsuffixed `v*` tag, so a release candidate leaves the repository alone.
 `.github/scripts/update-fdroid.sh` (tested by `build/tests/test_update_fdroid.py`) takes the newest

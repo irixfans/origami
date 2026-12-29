@@ -16,7 +16,7 @@ Files referred to below sit beside this one in share/origami/licenses:
 
 QEMU as a whole is distributed under the GNU GPL version 2. Its source code,
 including the patched libslirp and other bundled subprojects, is available
-from the QEMU source repository (jamesbraid/qemu-sgi-origami) at the release tag
+from the QEMU source repository (irixfans/qemu-sgi-origami) at the release tag
 named in this product's runtime.lock and in QEMU_SOURCE.txt.
 
 QEMU statically links GLib, pixman, SDL 2 and the libraries they need, built

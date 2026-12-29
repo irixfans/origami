@@ -136,7 +136,14 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         }
     }
 
-    for product in ["altix330", "altix350", "altix450", "altix4700", "altix3000"] {
+    for product in [
+        "altix330",
+        "altix350",
+        "altix450",
+        "altix4700",
+        "altix3000",
+        "prism",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
             machines.machines.truncate(1);

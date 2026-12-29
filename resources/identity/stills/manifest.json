@@ -32,6 +32,7 @@
     "altix450": "altix450",
     "altix4700": "altix4700",
     "altix3000": "altix3300",
+    "prism": "prism",
     "visws320": "vw320",
     "visws540": "vw540"
   },
@@ -143,6 +144,10 @@
     "altix3300": {
       "name": "Altix 3300 (short rack)",
       "colour": "#5e5e5a"
+    },
+    "prism": {
+      "name": "Prism 2U compute module (Power and Team configurations)",
+      "colour": "#b8b9ba"
     },
     "vw320": {
       "name": "SGI Visual Workstation 320",
