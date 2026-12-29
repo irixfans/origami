@@ -2488,6 +2488,14 @@ fn new_machine_dialog(
             else {
                 return;
             };
+            // Picking the chosen machine again keeps its boot PROM and disk.
+            if chosen.get()
+                && engine.selected() == engine_at as u32
+                && combo.selected() == model_at as u32
+            {
+                suggested_name(&model.product);
+                return;
+            }
             chosen.set(true);
             if engine.selected() == engine_at as u32 {
                 fill(&engine, &combo);
