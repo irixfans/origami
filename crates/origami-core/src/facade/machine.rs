@@ -1005,6 +1005,8 @@ impl Machine {
         self.check_not_removed()?;
         // Refresh OS detection while stopped so can_shut_down stays cached once running.
         let _ = inner.refresh_can_shut_down();
+        // Attaching isn't a start: its guest is past the start-up screen.
+        let attaching = engine.is_none() && super::core::left_running(inner.dir.path());
         let mut run = inner.run.lock().unwrap();
         if run.phase != Phase::Idle || inner.live(&run) {
             let message = if run.phase == Phase::Editing {
@@ -1021,7 +1023,7 @@ impl Machine {
         run.power_button = None;
         run.shut_down_slow = false;
         run.exit_note = None;
-        inner.start_help_hidden.store(false, Ordering::Release);
+        inner.start_help_hidden.store(attaching, Ordering::Release);
         let machine = self.inner.clone();
         let engine = engine.map(str::to_owned);
         let stand_ins = stand_ins.to_vec();

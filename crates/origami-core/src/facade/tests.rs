@@ -2405,8 +2405,10 @@ fn start_attaches_to_a_machine_left_running() {
     let dir = Path::new(machine.key());
     let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
     origami_machine::control::write(dir, &Default::default()).unwrap();
+    machine.set_ctrl_alt_del_for_test(true);
     let ended = machine.start().unwrap().wait(Some(WAIT));
     assert!(matches!(ended, OperationState::Succeeded), "{ended:?}");
+    assert_eq!(machine.view().start_help, None);
 }
 
 #[test]
