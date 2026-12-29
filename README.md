@@ -13,9 +13,11 @@ Inspired by [Iris](https://github.com/techomancer/iris), and nostalgia for the
 SGI systems I cut my teeth on. This became an adventure in burning tokens.
 Somehow, IRIX boots.
 
+**[Download Origami](#download)** for Windows, Mac, Linux or Android.
+
 * [A website also stuck in the late ’90s](https://origami.irix.fans) ·
-* [User guide](docs/usage.md) ·
 * [The app](docs/app.md) ·
+* [Command-line guide](docs/usage.md) ·
 * [Gallery](docs/gallery.md) ·
 * [Contributing](.github/CONTRIBUTING.md)
 
@@ -24,7 +26,7 @@ Somehow, IRIX boots.
 My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what I built.
 
 - **SN0:** Origin 200, Origin 2000, Onyx2.
-- **SN1:** Origin 300, Origin 3200, 3400 and 3900, Onyx 3000, Onyx 350, Fuel, Tezro.
+- **SN1:** Origin 300, Origin 3200, 3400 and 3900, Onyx 3000 and 3400, Onyx 350, Fuel, Tezro.
 - **Other:** Octane / Octane2, O2.
 - **On iris only:** Indy, Indigo2.
 - **Itanium, running Linux:** Altix 330, Altix 350.
@@ -32,7 +34,7 @@ My personal SGI era is the post-Indy, Origin/Octane/Onyx systems. So that's what
 | Hardware | Emulated bits |
 |---|---|
 | Configurations | Deskside, rack and GIGAchannel; SMP, multiple nodes and NUMA |
-| CPUs | R10000, R12000, R14000 and R16000 |
+| CPUs | R4400, R4600, R5000, R10000, R12000, R14000, R16000 and Itanium 2 |
 | Graphics | PsiTech RAD1 / RAD4, IMPACT / SI (MGRAS), InfiniteReality (Kona), VPro (Odyssey) |
 | Interconnect | Hub, Bedrock, Crossbow, Bridge, XBridge, routers and CrayLink |
 | I/O boards | BaseIO, BaseIO-G / MediaIO, IO-8, MENET, MSCSI, PCI carriers and shoehorns |
@@ -64,7 +66,7 @@ Some combinations boot to a desktop.  Others are an opportunity to stare at a
 serial console. This is a vibe coded experimental playground. Expect broken
 things and frequent changes.
 
-## Trying it
+## Download
 
 These are preview builds. Download one file from the
 [latest release](https://github.com/jamesbraid/origami/releases/latest), with
@@ -80,17 +82,43 @@ its version number in place of `VERSION`:
 | Phone or tablet, 64-bit Arm | Android 11 or newer, with Vulkan 1.1 | `origami-VERSION-android-arm64.apk` |
 
 The Windows installer adds a Start menu entry and puts `origami` on your PATH.
-On Linux, unpack the archive and run `bin/origami-gtk`. The `origami-cli-` files
-are the command line alone; you don't need them with the app.
+On Linux, unpack the archive, open a terminal in the extracted folder and run
+`./bin/origami-gtk`. The `origami-cli-` files are the command line alone; you
+don't need them with the app.
 
-You don't need to bring firmware: Origami downloads it. For many machines it can
-also download a ready-made disk, from about 200 MB to 1.6 GB, so you don't need
-install discs. You can use your own disk image, or install IRIX on a computer.
-[The app guide](docs/app.md) covers the first start, and the
-[user guide](docs/usage.md) the `origami` command.
+Most Windows PCs are Intel or AMD. To check, open Settings, System, About and
+read "System type".
 
-The Android app runs the machines that fit the device's memory
-([the Android guide](docs/app.md#android)).
+On a Mac, open the .zip and drag Origami into Applications. On Android, open the
+downloaded file in Files; Android asks you to allow installing from that app the
+first time.
+
+### Your first machine
+
+1. Open Origami and choose **New machine**.
+2. Choose a machine, then **Ready-made IRIX disk**. Not every machine has one.
+3. Press **Create**. The machine's page says how to sign in. Note it now, because
+   it's hidden while the machine runs.
+4. Press **Start**. At the IRIX sign-in screen, sign in.
+
+For some of the disks offered for an Origin 200 or 2000, the machine's page doesn't
+say how to sign in. On the other ready-made IRIX
+disks, sign in as `root`; there is no password.
+
+A first start can take many minutes. We have seen 7 on a Linux computer. It can
+take a long time on a phone.
+
+You don't need to bring firmware: Origami downloads it. A ready-made disk is a
+download of about 200 MB to 1.8 GB. Origami keeps it and gives the machine its
+own copy, so allow twice the download in disk space, plus what you add later.
+On Linux, macOS and Windows the app asks before starting a machine that needs
+more memory than is free. You can also use your own disk image, or install IRIX
+on a computer. [The app guide](docs/app.md) covers the first start, and the
+[command-line guide](docs/usage.md) the `origami` command.
+
+The Android app runs the machines that fit the device's memory, except those
+built from modules, such as an Origin 3400, which need a computer ([the Android
+guide](docs/app.md#android)).
 
 On Android, add Origami's F-Droid repository to F-Droid: `https://jamesbraid.github.io/origami/fdroid/repo`, index fingerprint `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`.
 
