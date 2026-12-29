@@ -202,6 +202,10 @@ impl ScreenSource for DisplayBridge {
         c.on.then_some((c.x, c.y))
     }
 
+    fn takes_positions(&self, head: u32) -> bool {
+        self.attached.viewer().takes_positions(head)
+    }
+
     fn send_input(&self, events: &[InputEvent]) -> Result<(), String> {
         for event in events {
             let InputEvent::PointerAt { head, .. } = event else {
