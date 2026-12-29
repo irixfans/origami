@@ -1,6 +1,6 @@
 //! Windows detection across NTFS boot sectors and FAT ARC/PC system volumes.
 
-use crate::fat::FatVol;
+use crate::fat::{FatEntry, FatVol};
 use crate::Detected;
 use disk_rofs::{Part, ReadAt};
 
@@ -38,7 +38,11 @@ fn ntfs_has_boot_marker(part: &Part) -> bool {
 
 fn version_from_hint(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
-    if lower.contains("windows 2000") || lower.contains("win2000") || lower.contains("w2k") {
+    if lower.contains("windows 2000")
+        || lower.contains("win2000")
+        || lower.contains("w2k")
+        || lower.contains("winnt50")
+    {
         Some("2000".into())
     } else if lower.contains("winnt40") || lower.contains("windows nt 4") {
         Some("NT 4.0".into())
@@ -49,7 +53,16 @@ fn version_from_hint(text: &str) -> Option<String> {
     }
 }
 
-fn detect_fat_windows(vol: &FatVol) -> Option<Option<String>> {
+/// The folders to look in on one disk, of the many that a made-up image can have.
+const MAX_FOLDERS: usize = 64;
+
+fn named<'a>(entries: &'a [FatEntry], name: &str) -> Option<&'a FatEntry> {
+    let mut entries = entries.iter();
+    entries.find(|entry| entry.name.eq_ignore_ascii_case(name))
+}
+
+/// `left` is how many more folders to look in.
+fn detect_fat_windows(vol: &FatVol, left: &mut usize) -> Option<Option<String>> {
     // VisWS ARC boot files live on a FAT16 SYSTEM volume (without requiring boot.ini).
     let arc_root =
         vol.exists("osloader.exe") || vol.exists("arcldr.exe") || vol.exists("arcsetup.exe");
@@ -57,9 +70,10 @@ fn detect_fat_windows(vol: &FatVol) -> Option<Option<String>> {
     let mut os_arc = false;
     let mut version = None;
     if let Some(os_entries) = vol.read_dir("os") {
-        for e in os_entries.iter().filter(|e| e.is_dir) {
+        for e in os_entries.iter().filter(|e| e.is_dir).take(*left) {
+            *left -= 1;
             let lower = e.name.to_ascii_lowercase();
-            let sub_loader = vol.exists(&format!("os/{}/osloader.exe", e.name));
+            let sub_loader = named(&vol.list(e), "osloader.exe").is_some();
             if sub_loader || lower.starts_with("winnt") || lower.starts_with("win2000") {
                 os_arc = true;
                 if version.is_none() {
@@ -88,6 +102,71 @@ fn detect_fat_windows(vol: &FatVol) -> Option<Option<String>> {
     None
 }
 
+/// Windows as SGI's Visual Workstation firmware starts it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArcWindows {
+    /// `NT 4.0` or `2000`, when the loader's folder says.
+    pub version: Option<String>,
+    /// The loader's folder and name, such as `\os\winnt40\arcldr.exe`; none
+    /// when each of several Windows has its own.
+    pub loader: Option<String>,
+    /// The partitions holding the loader and Windows, counted from 1 as the
+    /// firmware does: primary ones, then logical ones.
+    pub loader_partition: usize,
+    /// None when no partition, or more than one, could have Windows.
+    pub windows_partition: Option<usize>,
+}
+
+/// `left` is how many more folders to look in.
+fn arc_loader(vol: &FatVol, left: &mut usize) -> Option<(Option<String>, Option<String>)> {
+    let loader = |entries: &[FatEntry]| {
+        let mut names = ["arcldr.exe", "osloader.exe"].into_iter();
+        names.find(|name| named(entries, name).is_some())
+    };
+    let root = vol.read_dir("")?;
+    let os = named(&root, "os").filter(|os| os.is_dir);
+    let folders = os.map_or_else(Vec::new, |os| vol.list(os));
+    let mut found = None;
+    for entry in folders.iter().filter(|entry| entry.is_dir).take(*left) {
+        *left -= 1;
+        if let Some(name) = loader(&vol.list(entry)) {
+            let folder = entry.name.to_ascii_lowercase();
+            if found.is_some() {
+                return Some((None, None));
+            }
+            let path = format!("\\os\\{folder}\\{name}");
+            found = Some((version_from_hint(&folder), Some(path)));
+        }
+    }
+    found.or_else(|| loader(&root).map(|name| (None, Some(format!("\\{name}")))))
+}
+
+pub fn arc_windows(parts: &[Part]) -> Option<ArcWindows> {
+    let volumes: Vec<_> = parts
+        .iter()
+        .map(|part| FatVol::open(part.clone()))
+        .collect();
+    let mut loaders = volumes.iter().enumerate();
+    let mut left = MAX_FOLDERS;
+    let (at, (version, loader)) =
+        loaders.find_map(|(at, vol)| Some((at, arc_loader(vol.as_ref()?, &mut left)?)))?;
+    let has_windows = |vol: &Option<FatVol>| {
+        let vol = vol.as_ref();
+        vol.is_some_and(|vol| vol.exists("winnt/system32"))
+    };
+    // NTFS is not read, so of several nothing says which has Windows.
+    let windows = volumes.iter().position(has_windows).or_else(|| {
+        let mut ntfs = (0..parts.len()).filter(|at| is_ntfs(&parts[*at]));
+        ntfs.next().filter(|_| ntfs.next().is_none())
+    });
+    Some(ArcWindows {
+        version,
+        loader,
+        loader_partition: at + 1,
+        windows_partition: windows.map(|at| at + 1),
+    })
+}
+
 pub fn probe_fs_name(part: &Part) -> Option<&'static str> {
     if is_ntfs(part) {
         return Some("ntfs");
@@ -96,6 +175,7 @@ pub fn probe_fs_name(part: &Part) -> Option<&'static str> {
 }
 
 pub fn detect(parts: &[Part]) -> Option<Detected> {
+    let mut left = MAX_FOLDERS;
     let mut saw_system_fat = false;
     let mut ntfs_count = 0usize;
     let mut saw_ntfs_boot = false;
@@ -109,7 +189,7 @@ pub fn detect(parts: &[Part]) -> Option<Detected> {
             continue;
         }
         if let Some(fat) = FatVol::open(part.clone()) {
-            if let Some(version) = detect_fat_windows(&fat) {
+            if let Some(version) = detect_fat_windows(&fat, &mut left) {
                 return Some(Detected::Windows { version });
             }
             if fat
