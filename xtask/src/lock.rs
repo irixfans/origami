@@ -13,7 +13,7 @@ pub const PLATFORMS: [&str; 6] = [
     "windows-arm64",
 ];
 pub const QEMU_ANDROID_PLATFORM: &str = "android-arm64";
-pub const QEMU_REPO: &str = "jamesbraid/qemu-sgi-origami";
+pub const QEMU_REPO: &str = "irixfans/qemu-sgi-origami";
 pub const INSTIGATOR_REPO: &str = "jamesbraid/instigator";
 
 #[derive(Debug, Deserialize, PartialEq)]

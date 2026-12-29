@@ -27,11 +27,11 @@ panel, Settings, the Install IRIX assistant and About.
 Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
 Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
 install with [Homebrew](https://brew.sh):
-`brew install --cask jamesbraid/origami/origami`.
+`brew install --cask irixfans/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
 `origami-<version>-windows-arm64-setup.exe` from the
-[release page](https://github.com/jamesbraid/origami/releases). It installs
+[release page](https://github.com/irixfans/origami/releases). It installs
 for you alone under `%LocalAppData%\Programs\Origami` without asking for
 administrator rights (the first page offers all users), adds Origami to the
 Start menu and the `origami` command to PATH (untick the box to skip that),
@@ -619,14 +619,14 @@ or tablet with a 64-bit ARM processor. It is built on the same core as the deskt
 The `origami` command and the Install IRIX assistant are not part of it.
 
 To install it, download `origami-<version>-android-arm64.apk` from the
-[release page](https://github.com/jamesbraid/origami/releases) and open it in
+[release page](https://github.com/irixfans/origami/releases) and open it in
 Files. Android asks you to allow installing from that app the first time.
 Releases are signed with one key, so a newer APK installs over an older one and
 keeps your machines. Android may show a warning for an app that is not from a
 store.
 
 Or add Origami's F-Droid repository to F-Droid (Settings, Repositories):
-`https://jamesbraid.github.io/origami/fdroid/repo`, with the index fingerprint
+`https://irixfans.github.io/origami/fdroid/repo`, with the index fingerprint
 `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`. It carries the
 newest three full releases (not release candidates), the same APKs as the release
 page, so either source updates the other. The fingerprint is of the
@@ -793,7 +793,7 @@ Choose **Pause**, and **Resume** when you want it back.
 
 ### Report a problem
 
-Open [an issue on GitHub](https://github.com/jamesbraid/origami/issues) with:
+Open [an issue on GitHub](https://github.com/irixfans/origami/issues) with:
 
 1. What you did, what you saw and what you expected.
 2. The report: **Diagnostics**, with the machine selected, then **Copy report**.

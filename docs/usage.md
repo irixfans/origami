@@ -8,10 +8,10 @@ Put the version you downloaded in place of `VERSION` in the examples.
 
 ## Install the archive
 
-On macOS, `brew install jamesbraid/origami/origami-cli` installs the command.
+On macOS, `brew install irixfans/origami/origami-cli` installs the command.
 
 Download the command-line archive for your host from the
-[release page](https://github.com/jamesbraid/origami/releases): the one named
+[release page](https://github.com/irixfans/origami/releases): the one named
 `origami-cli-<version>-<platform>`, with `<platform>` one of `linux-x86_64`,
 `linux-arm64`, `macos-universal` (Apple silicon and Intel), `windows-x86_64`
 or `windows-arm64`.
