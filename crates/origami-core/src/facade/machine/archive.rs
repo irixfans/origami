@@ -24,7 +24,10 @@ const TRANSIENT_STATE: &[&str] = &[
 impl Machine {
     /// Copy a stopped machine into a new directory under an app-owned staging parent.
     pub fn export_snapshot(&self, destination: &Path) -> CoreResult<Operation> {
-        self.inner.claim_edit()?;
+        self.inner.claim_edit_or(&format!(
+            "{} is running. Power off to export it.",
+            self.inner.name
+        ))?;
         let inner = self.inner.clone();
         let destination = destination.to_owned();
         Ok(self.spawn("Export machine", true, move |control| {
@@ -589,6 +592,17 @@ mod tests {
         assert_eq!(
             fs::read(std::path::Path::new(machine.key()).join("notes.txt")).unwrap(),
             b"keep"
+        );
+    }
+
+    #[test]
+    fn exporting_a_running_machine_says_to_power_it_off() {
+        let (root, _core, machine) = fixture();
+        machine.start().unwrap().wait(None);
+        let refused = machine.export_snapshot(&root.path().join("staged/Indy"));
+        assert_eq!(
+            refused.err().unwrap().message,
+            "Indy is running. Power off to export it."
         );
     }
 

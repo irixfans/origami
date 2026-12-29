@@ -442,6 +442,8 @@ public sealed class UniffiCoreClient : ICoreClient
         }).ToList();
     }
 
+    public Task<string?> ReadyLoginHintAsync(string key) => Task.Run(() => M(key).ReadyLoginHint());
+
     public MachineStatus Status(string key)
     {
         if (TryView(key) is not { } v)

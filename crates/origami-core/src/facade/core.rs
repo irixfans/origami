@@ -1032,8 +1032,8 @@ impl Core {
                     _ => None,
                 };
                 #[cfg(unix)]
-                let desktop_ready_chd = ready_disk.as_ref().filter(|(path, _, _)| {
-                    !atomic && engine.info().id == "qemu" && origami_machine::is_chd(path)
+                let desktop_ready_chd = ready_disk.as_ref().filter(|disk| {
+                    !atomic && engine.info().id == "qemu" && origami_machine::is_chd(&disk.path)
                 });
                 #[cfg(unix)]
                 let private_ready =
@@ -1041,8 +1041,8 @@ impl Core {
                 #[cfg(not(unix))]
                 let private_ready = false;
                 let system_disk = match &ready_disk {
-                    Some((file, _, _)) => Some(SystemDisk::Image {
-                        file: file.clone(),
+                    Some(disk) => Some(SystemDisk::Image {
+                        file: disk.path.clone(),
                         copy: true,
                         overlay: true,
                     }),
@@ -1136,23 +1136,29 @@ impl Core {
                             copy: true,
                             overlay,
                         }) => {
+                            let copy = || {
+                                if let Some(disk) = &ready_disk {
+                                    super::disks::copy_ready_disk(
+                                        file,
+                                        &dir,
+                                        control,
+                                        &disk.sha256,
+                                        #[cfg(unix)]
+                                        private_ready,
+                                    )
+                                } else {
+                                    super::disks::copy_into(file, &dir, control)
+                                }
+                            };
                             #[cfg(unix)]
                             let copied = if atomic {
-                                let checksum = ready_disk.as_ref().map(|(_, _, sha)| sha.as_str());
+                                let checksum = ready_disk.as_ref().map(|disk| disk.sha256.as_str());
                                 super::disks::copy_private_disk(file, &dir, control, checksum)?
-                            } else if let Some((_, _, sha)) = desktop_ready_chd {
-                                super::disks::copy_ready_chd(
-                                    file,
-                                    &dir,
-                                    control,
-                                    sha,
-                                    private_ready,
-                                )?
                             } else {
-                                super::disks::copy_into(file, &dir, control)?
+                                copy()?
                             };
                             #[cfg(not(unix))]
-                            let copied = super::disks::copy_into(file, &dir, control)?;
+                            let copied = copy()?;
                             if atomic {
                                 check_media(&copied)?;
                                 if control.is_cancelled() {
@@ -1162,12 +1168,12 @@ impl Core {
                                     ));
                                 }
                             }
-                            crate::apply_change(
-                                engine.as_ref(),
-                                &dir,
-                                &crate::Change::AttachDrive(system_disk_request(&copied, *overlay)),
-                            )
-                            .map_err(CoreError::machine)?;
+                            let request = system_disk_request(&copied, *overlay);
+                            if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
+                                super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
+                            }
+                            crate::apply_change(engine.as_ref(), &dir, &crate::Change::AttachDrive(request))
+                                .map_err(CoreError::machine)?;
                             Ok(())
                         }
                         _ => Ok(()),
@@ -1467,6 +1473,8 @@ impl Core {
             machine_model,
             engine,
             Shared {
+                #[cfg(unix)]
+                cache_dir: self.inner.config.cache_dir.clone(),
                 engines: self.inner.engines.clone(),
                 slot: self.inner.dispatcher.slot(Some(key)),
                 next_operation: self.inner.next_operation.clone(),
@@ -2411,8 +2419,10 @@ mod altix_tests {
                 assert_eq!(
                     disk.login_hint.as_deref(),
                     Some(
-                        format!("At the console, sign in as {user}. There is no password.")
-                            .as_str()
+                        format!(
+                            "At the console, sign in as {user}. The disk came with no password."
+                        )
+                        .as_str()
                     )
                 );
             }

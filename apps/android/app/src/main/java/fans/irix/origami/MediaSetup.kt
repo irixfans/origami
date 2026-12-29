@@ -264,10 +264,10 @@ internal fun MediaSetup(
     val selectedMemory = currentMemoryPerNodeMib ?: selected?.memoryDefaultMib
     val memoryAllowed = memoryChoices.isEmpty() || selectedMemory != null &&
         memoryChoices.firstOrNull { it.mib == selectedMemory }?.allowed == true
-    val diskOfflineReason = if (chooser?.offline == true && ready?.disks.isNullOrEmpty()) origamiUiString(
-        if (selected != null && !chooser.firmwareOffline &&
+    val offlineNotice = if (chooser?.offline == true) origamiUiString(
+        if (selected != null && ready?.disks.isNullOrEmpty() && !chooser.firmwareOffline &&
             readyDiskKeys?.contains(selected.setupKey()) == true && selected.firmware != OrigamiFirmwareSource.BUNDLED)
-            OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_FIRMWARE else OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK
+            OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_FIRMWARE else OrigamiUiString.CONNECT_TO_REFRESH_READY_MADE_DISKS
     ) else null
     var diskExpanded by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(selected?.setupKey(), readyDiskKeys) {
@@ -286,7 +286,8 @@ internal fun MediaSetup(
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
     val offeringProblem = selected?.let(::androidSetupProblem)
-    val diskImageNote = selected?.let { setupDiskImageNote(it, readyDiskKeys, hasLocalDisk) }
+    val diskImageNote = selected?.takeUnless { chooser?.offline == true }
+        ?.let { setupDiskImageNote(it, readyDiskKeys, hasLocalDisk) }
     val canCreate = offeringProblem == null && diskImageNote == null && identityReady && nameProblem == null &&
         !nameValidationPending && memoryAllowed && !loading &&
         catalogueError == null && selectedDiskProblem == null && firmwareProblem == null &&
@@ -371,8 +372,11 @@ internal fun MediaSetup(
                         Text(catalogueError, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
                         TextButton(onClick = onRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
                     }
-                    if (chooser.offline || readyCatalogueError != null) {
-                        TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
+                    (readyCatalogueError ?: offlineNotice)?.let { notice ->
+                        Text(notice, Modifier.padding(horizontal = 16.dp))
+                        TextButton(onClick = onReadyRetry, enabled = !readyCatalogueLoading) {
+                            Text(origamiUiString(OrigamiUiString.CHECK_AGAIN))
+                        }
                     }
                     BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, Modifier.weight(1f))
                 } else if (busy) {
@@ -469,9 +473,13 @@ internal fun MediaSetup(
                         if (ready?.loading == true || readyCatalogueLoading) {
                             Text(origamiUiString(OrigamiUiString.CHECKING_READY_MADE_DISKS), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        (readyCatalogueError ?: ready?.error)?.let { problem ->
-                            Text(problem, color = MaterialTheme.colorScheme.error)
-                            TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
+                        val readyProblem = readyCatalogueError ?: ready?.error
+                        (readyProblem ?: offlineNotice)?.let { notice ->
+                            Text(notice, color = if (readyProblem != null) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = onReadyRetry, enabled = !readyCatalogueLoading) {
+                                Text(origamiUiString(OrigamiUiString.CHECK_AGAIN))
+                            }
                         }
                         val expandedDisk = chooser == null || diskExpanded || selectedDiskChoice != OrigamiDiskChoice.READY
                         if (!expandedDisk) {
@@ -500,17 +508,9 @@ internal fun MediaSetup(
                                             onClick = { chooseDisk(option.choice) }),
                                         leadingContent = { RadioButton(selected = chosen, onClick = null, enabled = enabled) },
                                         headlineContent = { Text(option.title) },
-                                        supportingContent = {
-                                            Column {
-                                                Text(if (enabled) option.caption else diskOfflineReason
-                                                    ?: origamiUiString(OrigamiUiString.CHECK_AGAIN))
-                                            }
-                                        },
+                                        supportingContent = if (enabled) ({ Text(option.caption) }) else null,
                                     )
                                 }
-                            }
-                            if (diskOfflineReason != null && readyCatalogueError == null) {
-                                TextButton(onClick = onReadyRetry) { Text(origamiUiString(OrigamiUiString.CHECK_AGAIN)) }
                             }
                             if (selectedDiskChoice == OrigamiDiskChoice.READY) {
                                 if (ready != null && ready.disks.isNotEmpty()) {

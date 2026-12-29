@@ -92,7 +92,7 @@ internal fun BrowseSetupMachines(
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
     val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, note = { offering ->
-        setupDiskImageNote(offering, readyKeys, hasLocalDisk)
+        setupDiskImageNote(offering, readyKeys, hasLocalDisk).takeUnless { chooser.offline }
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
                 chooser.offline && !hasLocalDisk && readyKeys?.contains(offering.setupKey()) == true &&
                     offering.setupKey() !in chooser.offlineReadyKeys
