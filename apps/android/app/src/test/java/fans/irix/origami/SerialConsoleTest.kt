@@ -310,6 +310,16 @@ class SerialConsoleTest {
         assertEquals("hell\bhell\bo ", wire.received)
     }
 
+    @Test fun aWordChangedAfterAKeySentItIsNotTypedAgain() {
+        val wire = ConsoleWire()
+        wire.input.compose("hell")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.input.compose("hel")
+        wire.input.compose("help")
+        wire.commit("help ")
+        assertEquals("hell\t ", wire.received)
+    }
+
     @Test fun deletingSurroundingTextErasesBeforeTheComposingWord() {
         val wire = ConsoleWire()
         wire.commit("ab ")

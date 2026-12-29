@@ -40,8 +40,8 @@ Changed:
   missing.
 
 Fixes:
-- Android: the console no longer sends a word twice, and Enter, Tab, Esc and
-  Ctrl-C pressed in mid-word arrive after the word.
+- Android: Enter, Tab, Esc and Ctrl-C pressed in mid-word in the console arrive
+  after the word.
 - Linux: when Origami can't draw a machine's screen, it now says so and offers
   the console and Power off, instead of staying on "Starting up the system…".
 - O2 and O2+ on QEMU: sound playback drops out less often.

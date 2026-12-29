@@ -339,7 +339,7 @@ internal class ConsoleInput {
         private set
 
     fun compose(text: String) {
-        if (text.isEmpty() || !(text.startsWith(sent) || sent.startsWith(text))) sent = ""
+        if (text.isEmpty()) sent = ""
         composing = unsent(text)
     }
 
@@ -384,11 +384,7 @@ internal class ConsoleInput {
         forward(text, send)
     }
 
-    private fun unsent(text: String) = when {
-        text.startsWith(sent) -> text.substring(sent.length)
-        sent.startsWith(text) -> ""
-        else -> text
-    }
+    private fun unsent(text: String) = text.drop(sent.length)
 
     private fun show(text: String) { value = TextFieldValue(text, TextRange(text.length)) }
 
