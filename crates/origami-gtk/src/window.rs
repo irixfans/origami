@@ -1992,9 +1992,8 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         };
     }
     match id {
-        "machine.capture-mouse" => running && !own_pointer(&m),
-        "machine.pointer-follow" => m.is_some(),
-        "machine.pointer-capture" => m.is_some() && !own_pointer(&m),
+        "machine.capture-mouse" => running && has_pointer_choice(&m),
+        "machine.pointer-follow" | "machine.pointer-capture" => has_pointer_choice(&m),
         "machine.unmute" => m
             .as_ref()
             .is_some_and(|m| m.machine.view().host_audio_muted),
@@ -2004,8 +2003,9 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     }
 }
 
-fn own_pointer(m: &Option<Rc<MachineUi>>) -> bool {
-    m.as_ref().is_some_and(|m| m.entry.borrow().own_pointer())
+fn has_pointer_choice(m: &Option<Rc<MachineUi>>) -> bool {
+    m.as_ref()
+        .is_some_and(|m| m.entry.borrow().has_pointer_choice())
 }
 
 fn any_captured(app: &App) -> bool {

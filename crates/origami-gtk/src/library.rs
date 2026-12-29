@@ -43,6 +43,12 @@ impl Entry {
         self.summary.as_ref().is_some_and(|m| m.own_pointer)
     }
 
+    /// Whether Follow and Capture can be picked. Picking one saves it for the
+    /// machine's next disk too.
+    pub fn has_pointer_choice(&self) -> bool {
+        !self.own_pointer()
+    }
+
     /// How the machine's page takes the mouse when it opens.
     pub fn pointer(&self, prefs: &Prefs) -> PointerMode {
         match self.own_pointer() {
@@ -170,6 +176,7 @@ mod tests {
         let mut prefs = Prefs::load(&dir);
         prefs.set_pointer_for(&e.dir, Some(PointerMode::Capture));
         assert_eq!(e.pointer(&prefs), PointerMode::Capture);
+        assert!(e.has_pointer_choice());
         e.summary = Some(MachineSummary {
             key: "m".into(),
             name: "m".into(),
@@ -191,6 +198,10 @@ mod tests {
             own_pointer: true,
         });
         assert_eq!(e.pointer(&prefs), PointerMode::Follow);
+        // Neither can be picked, so the saved choice is there for another disk.
+        assert!(!e.has_pointer_choice());
+        e.summary = None;
+        assert_eq!(e.pointer(&prefs), PointerMode::Capture);
         let _ = std::fs::remove_dir_all(dir);
     }
 
