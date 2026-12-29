@@ -281,6 +281,8 @@ Windows follows it, because Origami can't always show Windows 2000's own pointer
 Capture is off for these machines. On Android, touch goes where your finger is and
 the trackpad is off too. Press and hold for a right click. Some of Windows's own
 pointer shapes, such as the hand over a link, can appear as well as yours.
+Windows follows your pointer once it has started. If it never does, remove the disk
+in Settings, add it again and give the other answer for which Windows it is.
 
 A machine keeps the pointer that fitted its disk when you added the disk. If you
 change the Windows on it, remove the disk in Settings and add it again.
