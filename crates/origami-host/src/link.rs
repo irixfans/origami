@@ -15,7 +15,7 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -30,6 +30,8 @@ pub struct Link {
     /// Where the serial log stood when the runner began: later bytes are the
     /// guest's and reach the ring on first connect.
     log_from: u64,
+    /// Something other than a terminal's cursor report was sent to the guest.
+    typed: AtomicBool,
     inner: Mutex<Inner>,
 }
 
@@ -102,6 +104,7 @@ impl Link {
             log,
             attached,
             log_from: len,
+            typed: AtomicBool::new(false),
             inner: Mutex::new(Inner {
                 writer: None,
                 stream: None,
@@ -229,8 +232,21 @@ impl Link {
         }
     }
 
+    /// Whether anything has been typed to the guest, or was tried.
+    pub(crate) fn typed(&self) -> bool {
+        self.typed.load(Ordering::Acquire)
+    }
+
     /// Send `data` to the guest; connects first if need be.
-    fn write(&self, data: &[u8], timeout: Duration) -> io::Result<()> {
+    pub(crate) fn write(&self, data: &[u8], timeout: Duration) -> io::Result<()> {
+        if !only_cursor_reports(data) {
+            self.typed.store(true, Ordering::Release);
+        }
+        self.send_untyped(data, timeout)
+    }
+
+    /// As [`Link::write`], for what Origami sends at each start: it is not typing.
+    pub(crate) fn send_untyped(&self, data: &[u8], timeout: Duration) -> io::Result<()> {
         self.ensure()?;
         let mut stream = match self.lock().stream.as_ref().map(Stream::try_clone) {
             Some(s) => s?,
@@ -238,6 +254,20 @@ impl Link {
         };
         stream.write_input(data, timeout)
     }
+}
+
+/// Whether `data` is only the cursor reports a terminal sends unasked by its user. In row 1,
+/// columns 2 to 16 look like a modified F3, so those count as typed.
+fn only_cursor_reports(data: &[u8]) -> bool {
+    let number = |text: &str| text.parse::<u16>().ok();
+    std::str::from_utf8(data).is_ok_and(|text| {
+        text.split_inclusive('R').all(|one| {
+            one.strip_prefix("\x1b[")
+                .and_then(|one| one.strip_suffix('R')?.split_once(';'))
+                .and_then(|(row, column)| Some((number(row)?, number(column)?)))
+                .is_some_and(|(row, column)| row != 1 || !(2..=16).contains(&column))
+        })
+    })
 }
 
 /// A console stream that copies what it reads to the serial log.

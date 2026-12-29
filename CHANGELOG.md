@@ -52,6 +52,8 @@ Fixes:
 - Android: the Hide keyboard button now hides the keyboard.
 - Android: an old red "Stopped" card goes away once a later run of the machine
   has ended.
+- Altix: when Linux stops halfway through its login prompt, Origami presses
+  Return for you, unless you have already typed something.
 
 ## 0.11.1 - 2026-12-29
 
