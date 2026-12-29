@@ -38,6 +38,13 @@ internal object ReadyDownloadJob {
         return builder.build()
     }
 
+    /** Whether to reschedule. A lost network leaves the run going: a disk copy needs none. */
+    fun stopped(reason: Int, cancel: () -> Unit): Boolean {
+        if (reason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY) return true
+        cancel()
+        return false
+    }
+
     fun runId(params: JobParameters): String? = params.extras.getString(RUN_ID)
     fun notificationId(params: JobParameters): Int = params.extras.getInt(NOTIFICATION_ID)
 
@@ -95,11 +102,9 @@ internal class ReadyDownloadJobService : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         val id = ReadyDownloadJob.runId(params)
-        if (id != null && currentId == id) {
-            currentId = null
-            controller.cancel(id)
-        }
-        return false
+        if (id == null || currentId != id) return false
+        currentId = null
+        return ReadyDownloadJob.stopped(params.stopReason) { controller.cancel(id) }
     }
 
     override fun onDestroy() {

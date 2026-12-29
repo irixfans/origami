@@ -1,5 +1,6 @@
 package fans.irix.origami
 
+import android.app.job.JobParameters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -256,5 +257,14 @@ class MachineImportStateTest {
         assertFalse(state.consume(completed))
         assertEquals(MachineImportStatus.Idle, state.status.value)
         assertTrue(state.begin())
+    }
+
+    @Test fun aJobStoppedForALostNetworkKeepsCreating() {
+        val state = MachineImportState()
+        assertTrue(state.begin("run"))
+        assertTrue(ReadyDownloadJob.stopped(JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY) { state.cancel("run") })
+        assertTrue(state.canCancel())
+        assertFalse(ReadyDownloadJob.stopped(JobParameters.STOP_REASON_USER) { state.cancel("run") })
+        assertEquals(MachineImportStatus.Cancelling, state.status.value)
     }
 }
