@@ -1182,15 +1182,17 @@ fn a_machine_lists_the_network_modes_its_host_offers_and_starts() {
 fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking() {
     use crate::NetworkMode as M;
     let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(QemuTestEngine::with_engine("qemu", "visws320"));
     let open = |profile| {
         let mut config = Config::new(root.path());
         config.profile = profile;
-        let engine = Arc::new(QemuTestEngine::with_engine("qemu", "visws320"));
-        Core::new(config, vec![engine], None).unwrap()
+        Core::new(config, vec![engine.clone()], None).unwrap()
     };
     let desktop = open(HostProfile::for_platform(crate::facade::Platform::Macos));
     let image = root.path().join("disk.img");
     std::fs::write(&image, vec![0u8; 1 << 16]).unwrap();
+    let second = root.path().join("second.img");
+    std::fs::copy(&image, &second).unwrap();
     let op = desktop
         .create_machine(CreateRequest {
             name: "m".into(),
@@ -1200,6 +1202,7 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
                 copy: true,
                 overlay: false,
             }),
+            windows: Some(crate::WindowsRelease::Nt40),
             ..Default::default()
         })
         .unwrap();
@@ -1208,8 +1211,65 @@ fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking(
     let machine = desktop.open_machine(&key).unwrap();
     let drives = machine.settings().unwrap().drives;
     assert_eq!((drives[0].bus, drives[0].target), (0, 0));
-    let flash = std::fs::read(Path::new(&key).join("state/boot-prom.raw")).unwrap();
-    assert!(flash[0x7a000..].starts_with(b"console=g\0\0\xff"));
+
+    // The firmware starts the Windows on the disk, and on one that is attached
+    // later. Settings changes a disk in two edits.
+    let settings = || {
+        let flash = std::fs::read(Path::new(&key).join("state/boot-prom.raw")).unwrap();
+        flash[0x7a000..0x7c000].to_vec()
+    };
+    let nt40 = include_bytes!("../../../tests/data/visws/nt40.bin");
+    let w2k = include_bytes!("../../../tests/data/visws/w2k.bin");
+    assert_eq!(settings(), nt40);
+    let swap = |windows| {
+        let name = machine.settings().unwrap().drives[0].name.clone();
+        machine.apply_change(&Change::DetachDrive(name)).unwrap();
+        let at = crate::ScsiAddress { bus: 0, target: 0 };
+        machine
+            .apply_change(&Change::AttachDrive(crate::DriveRequest {
+                windows,
+                ..crate::DriveRequest::new(&second, crate::DriveKind::Disk, at)
+            }))
+            .unwrap();
+    };
+    swap(None);
+    assert_eq!(settings(), nt40);
+    swap(Some(crate::WindowsRelease::Windows2000));
+    assert_eq!(settings(), w2k);
+    let download = engine.embedded_prom.path().join("prom.bin");
+    assert_eq!(std::fs::read(download).unwrap(), [0; 16]);
+
+    // Another disk chosen for a missing one is set up too.
+    std::fs::remove_file(&second).unwrap();
+    let found = root.path().join("found.img");
+    std::fs::write(&found, crate::facade::tests::visws_disk()).unwrap();
+    let name = machine.missing_disk_for_repair().unwrap().unwrap();
+    let repair = || {
+        let repair = machine.repair_missing_disk(&found, &name).unwrap();
+        repair.wait(Some(WAIT))
+    };
+    // Saved changes that need another disk stop the repair, and the entry stays.
+    let set_overlay = |overlay| {
+        let mut file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        file.drive[0].overlay = overlay;
+        origami_machine::write_machine(Path::new(&key), &file).unwrap();
+    };
+    let saved = Path::new(&key)
+        .join("state/overlays")
+        .join(origami_machine::sha256_hex(b"0:0"));
+    std::fs::create_dir_all(&saved).unwrap();
+    set_overlay(true);
+    let OperationState::Failed(error) = repair() else {
+        panic!("the repair was not refused");
+    };
+    assert!(error.message.contains("original CHD"), "{}", error.message);
+    assert_eq!(settings(), w2k);
+    std::fs::remove_dir(&saved).unwrap();
+    set_overlay(false);
+    assert_eq!(repair(), OperationState::Succeeded);
+    let loader = b"OSLoader=\\arcldr.exe;\0";
+    let found = settings();
+    assert!(found.windows(loader.len()).any(|part| part == loader));
     assert!(!machine.shares_policy().unwrap().can_add);
 
     let usable = |machine: &super::super::Machine| {

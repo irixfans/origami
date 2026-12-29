@@ -375,6 +375,15 @@ impl Machine {
                     });
                     crate::inspect::check(machine.engine().as_ref(), dir, &check_file)
                         .map_err(CoreError::machine)?;
+                    let system = file.system_drive();
+                    let start_up = if system.is_some_and(|system| system.name == drive) {
+                        let machines = machine.engine().describe().map_err(CoreError::engine)?;
+                        let build = machines.build(&file.machine).map_err(CoreError::machine)?;
+                        crate::start_up::prepare(dir, &build, system, None)
+                            .map_err(CoreError::machine)?
+                    } else {
+                        None
+                    };
                     let mut overlay_done = false;
                     if original.drive[index].overlay {
                         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -404,6 +413,11 @@ impl Machine {
                         control.publish(|| {
                             origami_machine::write_machine(dir, &file).map_err(CoreError::machine)
                         })?;
+                    }
+                    // Last, so that a failed repair keeps the old disk's entry.
+                    if let Some((path, firmware)) = start_up {
+                        origami_machine::nvram::write_store(&path, &firmware)
+                            .map_err(CoreError::machine)?;
                     }
                     if remaining_missing {
                         machine.shared.slot.raise(&[EventKind::Library]);

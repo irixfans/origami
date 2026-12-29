@@ -325,6 +325,7 @@ impl OrigamiCore {
             engine: request.engine,
             emu_id: request.identity.as_ref().and_then(|i| i.emu_id.clone()),
             mac: request.identity.and_then(|i| i.mac),
+            windows: None,
             system_disk: request.system_disk.map(|d| match d {
                 OrigamiSystemDisk::Empty { gb } => f::SystemDisk::Empty { gb },
                 OrigamiSystemDisk::Image {

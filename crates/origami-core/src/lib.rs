@@ -44,6 +44,7 @@ pub use spec::{
     DriveKind, DriveRequest, FirmwareRequest, GraphicsRequest, IdentityRequest, MachineSpec,
     NetworkChange, NetworkMode, ProductRequest, Protocol, ScsiAddress,
 };
+pub use start_up::WindowsRelease;
 pub use status::Status;
 pub use upgrade::upgrade;
 

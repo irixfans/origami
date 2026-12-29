@@ -536,8 +536,9 @@ origami run -m my-visws
 ```
 
 `create` downloads the firmware and gives the machine 256 MB of memory. The
-firmware's settings are kept in the machine's own copy of it. The disks are IDE:
-bus 0 and, on the 320, bus 1 each take targets 0 and 1.
+firmware's settings are kept in the machine's own copy of it. Attaching the disk
+sets the firmware to start the Windows on it, when the disk says which it is. The
+disks are IDE: bus 0 and, on the 320, bus 1 each take targets 0 and 1.
 
 ## Install IRIX
 

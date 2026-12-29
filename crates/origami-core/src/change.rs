@@ -193,6 +193,7 @@ pub(crate) fn apply_changes_with(
         for change in changes {
             staged.step(change)?;
         }
+        staged.set_start_up(&original, changes)?;
         ready()?;
         staged.commit()
     })();
@@ -249,7 +250,7 @@ struct Staged<'a> {
     /// The NVRAM and the machine it was read as, opened by the first step that
     /// changes it and saved last.
     store: Option<(nvram::Store, Build)>,
-    /// The stores that hold the machine's new address.
+    /// The stores that hold the machine's new address or start-up entry.
     addressed: Vec<(PathBuf, Vec<u8>)>,
     /// Files made on the way, removed if a later step fails.
     created: Vec<PathBuf>,
@@ -992,6 +993,31 @@ impl Staged<'_> {
         });
         self.report.result(format!("created {}", path.display()));
         self.dirty = true;
+        Ok(())
+    }
+
+    /// Have a Visual Workstation's firmware start its new system disk.
+    fn set_start_up(&mut self, original: &MachineFile, changes: &[Change]) -> Result<()> {
+        let image = |file: &MachineFile| file.system_drive().map(|drive| drive.image.clone());
+        let swapped = changes.iter().any(|change| {
+            matches!(
+                change,
+                Change::AttachDrive(_) | Change::DetachDrive(_) | Change::CreateDisk { .. }
+            )
+        });
+        let windows = vocabulary::get().runs_windows(&self.file.machine.product);
+        if !windows || !swapped || image(original) == image(&self.file) {
+            return Ok(());
+        }
+        let chosen = changes.iter().find_map(|change| match change {
+            Change::AttachDrive(request) => request.windows,
+            _ => None,
+        });
+        let machines = self.check()?;
+        let build = self.build(&machines)?;
+        let drive = self.file.system_drive();
+        let firmware = crate::start_up::prepare(self.dir, &build, drive, chosen)?;
+        self.addressed.extend(firmware);
         Ok(())
     }
 

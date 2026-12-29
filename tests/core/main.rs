@@ -117,6 +117,7 @@ fn a_failing_step_leaves_machine_toml_and_the_stores_untouched() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         })
     };
     let nvram = Change::SetNvram(vec![("console".into(), "d".into())]);

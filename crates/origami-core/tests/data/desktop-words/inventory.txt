@@ -1773,6 +1773,20 @@
 "Option::is_none"
 
 == origami-core/src/start_up.rs
+"AutoLoad=Yes"
+"CountDown=3"
+"LoadIdentifier="
+"LoadIdentifier={name};"
+"NT 4.0"
+"OSLoadFilename=\\WINNT;"
+"OSLoadOptions={options};"
+"OSLoadPartition={windows};"
+"OSLoader={loader};"
+"SystemPartition={system};"
+"Windows 2000"
+"Windows 2000 Professional"
+"Windows NT"
+"Windows NT Workstation Version 4.00"
 "the machine's firmware is too short to hold its settings"
 
 == origami-core/src/status.rs

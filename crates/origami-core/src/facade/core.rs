@@ -333,6 +333,8 @@ pub struct CreateRequest {
     pub boot_prom: Option<PathBuf>,
     pub io_prom: Option<PathBuf>,
     pub system_disk: Option<SystemDisk>,
+    /// The Windows on the image, when the person was asked.
+    pub windows: Option<crate::WindowsRelease>,
     /// The machine's ID as typed, 1 to 2999; empty or none takes the lowest free one.
     pub emu_id: Option<String>,
     /// The Ethernet address; without it the one the ID makes.
@@ -366,11 +368,17 @@ fn altix_accepts_system_disk(disk: Option<&SystemDisk>, copy_required: bool) -> 
     }
 }
 
-fn system_disk_request(product: &str, file: &Path, overlay: bool) -> crate::DriveRequest {
+fn system_disk_request(
+    product: &str,
+    file: &Path,
+    overlay: bool,
+    windows: Option<crate::WindowsRelease>,
+) -> crate::DriveRequest {
     let target = vocabulary::get().system_target(product);
     let at = crate::ScsiAddress { bus: 0, target };
     crate::DriveRequest {
         overlay: overlay && origami_machine::is_chd(file),
+        windows,
         ..crate::DriveRequest::new(file, crate::DriveKind::Disk, at)
     }
 }
@@ -1106,7 +1114,7 @@ impl Core {
                     overlay,
                 }) = &system_disk
                 {
-                    spec.drives.push(system_disk_request(&offering.product, file, *overlay));
+                    spec.drives.push(system_disk_request(&offering.product, file, *overlay, request.windows));
                 }
                 let mut stage = if atomic {
                     let stage = CreationStage::reserve(&dir)?;
@@ -1185,7 +1193,7 @@ impl Core {
                                 }
                             }
                             let request =
-                                system_disk_request(&offering.product, &copied, *overlay);
+                                system_disk_request(&offering.product, &copied, *overlay, request.windows);
                             if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
                                 super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
                             }

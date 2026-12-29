@@ -43,6 +43,7 @@ fn a_missing_disk_is_repaired_from_a_private_copy_without_reordering_drives() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let before = origami_machine::read_machine(Path::new(&key))
@@ -116,6 +117,7 @@ fn repairs_two_missing_disks_one_at_a_time() {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                windows: None,
             }))
             .unwrap();
     }
@@ -183,6 +185,7 @@ fn cancellation_before_publication_preserves_the_missing_disk_setting() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let before = std::fs::read(Path::new(&key).join("machine.toml")).unwrap();

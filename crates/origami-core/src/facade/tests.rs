@@ -1440,6 +1440,31 @@ fn shares_policy_and_mount_lines_adapt_to_irix_linux_and_windows() {
     assert_eq!(err.message, win_policy.note);
 }
 
+/// A disk whose only partition, FAT16, has a Visual Workstation's loader in its root.
+pub(super) fn visws_disk() -> Vec<u8> {
+    let fat_secs = 20usize;
+    let fat_tot = 1 + 2 * fat_secs + 1 + 4100;
+    let mut disk = vec![0u8; (1 + fat_tot) * 512];
+    disk[446 + 4] = 0x06;
+    disk[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+    disk[446 + 12..446 + 16].copy_from_slice(&(fat_tot as u32).to_le_bytes());
+    disk[510..512].copy_from_slice(&[0x55, 0xAA]);
+    let p = 512;
+    disk[p..p + 3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+    disk[p + 11..p + 13].copy_from_slice(&512u16.to_le_bytes());
+    disk[p + 13] = 1;
+    disk[p + 14..p + 16].copy_from_slice(&1u16.to_le_bytes());
+    disk[p + 16] = 2;
+    disk[p + 17..p + 19].copy_from_slice(&16u16.to_le_bytes());
+    disk[p + 19..p + 21].copy_from_slice(&(fat_tot as u16).to_le_bytes());
+    disk[p + 22..p + 24].copy_from_slice(&(fat_secs as u16).to_le_bytes());
+    disk[p + 510..p + 512].copy_from_slice(&[0x55, 0xAA]);
+    let root_off = p + (1 + 2 * fat_secs) * 512;
+    disk[root_off..root_off + 11].copy_from_slice(b"ARCLDR  EXE");
+    disk[root_off + 11] = 0x20;
+    disk
+}
+
 #[test]
 fn share_guest_os_detects_windows_and_gpt_linux_disks() {
     use super::disks;
@@ -1504,27 +1529,7 @@ fn share_guest_os_detects_windows_and_gpt_linux_disks() {
     gpt_disk[(ext_lba as usize) * 512..(ext_lba as usize) * 512 + ext2.len()]
         .copy_from_slice(&ext2);
 
-    // Minimal MBR + FAT16 SYSTEM volume with VisWS ARCLDR.EXE.
-    let fat_secs = 20usize;
-    let fat_tot = 1 + 2 * fat_secs + 1 + 4100;
-    let mut visws_disk = vec![0u8; (1 + fat_tot) * 512];
-    visws_disk[446 + 4] = 0x06;
-    visws_disk[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
-    visws_disk[446 + 12..446 + 16].copy_from_slice(&(fat_tot as u32).to_le_bytes());
-    visws_disk[510..512].copy_from_slice(&[0x55, 0xAA]);
-    let p = 512;
-    visws_disk[p..p + 3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
-    visws_disk[p + 11..p + 13].copy_from_slice(&512u16.to_le_bytes());
-    visws_disk[p + 13] = 1;
-    visws_disk[p + 14..p + 16].copy_from_slice(&1u16.to_le_bytes());
-    visws_disk[p + 16] = 2;
-    visws_disk[p + 17..p + 19].copy_from_slice(&16u16.to_le_bytes());
-    visws_disk[p + 19..p + 21].copy_from_slice(&(fat_tot as u16).to_le_bytes());
-    visws_disk[p + 22..p + 24].copy_from_slice(&(fat_secs as u16).to_le_bytes());
-    visws_disk[p + 510..p + 512].copy_from_slice(&[0x55, 0xAA]);
-    let root_off = p + (1 + 2 * fat_secs) * 512;
-    visws_disk[root_off..root_off + 11].copy_from_slice(b"ARCLDR  EXE");
-    visws_disk[root_off + 11] = 0x20;
+    let visws_disk = visws_disk();
 
     let root = tempfile::tempdir().unwrap();
     let (core, _) = altix_core(root.path(), false);
@@ -2930,6 +2935,7 @@ fn an_image_is_attached_with_progress_and_refused_while_running() {
         product: None,
         serial: None,
         vendor_specific: None,
+        windows: None,
     };
     let op = machine.import_drive(request.clone(), true).unwrap();
     assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
@@ -2964,6 +2970,7 @@ fn the_cd_is_swapped_and_ejected_on_a_stopped_machine() {
         product: None,
         serial: None,
         vendor_specific: None,
+        windows: None,
     };
     machine.apply_change(&Change::AttachDrive(cd(&a))).unwrap();
     machine.change_media("cdrom4", Some(&b)).unwrap();
@@ -3090,6 +3097,7 @@ fn the_cd_is_swapped_and_ejected_on_a_running_machine_through_its_session() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let machine = f.core.start_machine(&key).unwrap();
@@ -4489,6 +4497,7 @@ fn a_machine_moves_to_the_trash_unless_it_runs() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     // The alert asks first, so the plan is known before anything moves.
@@ -4789,6 +4798,7 @@ fn the_drives_list_titles_each_drive_and_says_what_is_in_it() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let rows = machine.drive_rows().unwrap();
@@ -6237,6 +6247,7 @@ fn ejecting_a_copied_cd_preserves_shared_and_symlinked_files() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     machine.change_media("cdrom4", None).unwrap();
