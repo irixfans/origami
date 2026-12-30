@@ -205,8 +205,7 @@ alone, `emulator` (the emulator, platform tools and the API 34 x86-64 system ima
 the pinned toolchain rustup's default, which CI does and a developer's machine should be
 asked for. `--check` installs nothing and names each missing package, exiting non-zero.
 The release signing job installs the build tools with a few lines of shell reading the
-same pins, and Rust only after the keystore is removed, so no cargo build script runs
-while it is on disk. The `apps/android` directory has the Gradle 9.3.1 wrapper.
+same pins. It has no Rust, so no cargo build script runs beside the keystore. The `apps/android` directory has the Gradle 9.3.1 wrapper.
 
 ### Building in a container
 
@@ -796,10 +795,10 @@ Signing Certificate Profile Signer role. Only PE files with no signature yet
 are signed, which leaves Microsoft's own DLLs alone.
 
 The Android APK is signed by the `sign-android` job in `build.yml`, which
-downloads the unsigned APK, signs it with `build/sign/android-sign.sh`, checks
-it with `build/sign/android-verify.sh` and re-uploads it. The keystore secrets are
-in the signing step alone, which runs no Cargo, so no dependency's build script
-sees them; the check that builds xtask gets only the certificate fingerprint.
+downloads the unsigned APK, signs it with `build/sign/android-sign.sh` and
+re-uploads it. The job runs no Cargo, so no dependency's build script sees the
+keystore. `verify-android` then checks the APK with `build/sign/android-verify.sh`,
+which builds xtask and gets only the certificate fingerprint.
 The `release` environment holds the secrets
 `ANDROID_KEYSTORE_BASE64` (the release keystore, base64 encoded) and
 `ANDROID_KEYSTORE_PASSWORD`. The repository variable `ANDROID_CERT_SHA256`
@@ -815,7 +814,7 @@ A release candidate is optional. A `-rcN` tag publishes as a prerelease with the
 `## X.Y.Z` section of `CHANGELOG.md`, so write that section before the first candidate.
 `build/sign/android-previous.sh` downloads the last release's APK to check the new one can update
 it. It fails on any `gh` or network error: only a release listing no APK counts as having none. The
-signing receipt is printed in the job's log.
+signing receipt is printed in the `verify-android` job's log.
 
 ### F-Droid repository
 

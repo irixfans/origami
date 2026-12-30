@@ -763,8 +763,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # In shell, from the pins `cargo xtask setup android` reads: no cargo, whose build scripts
-      # and proc macros could change PATH or the unsigned APK, runs before the keystore is gone.
+      # In shell, from the pins `cargo xtask setup android` reads: cargo's build scripts could read the keystore.
       - name: Android build tools
         if: steps.sign-android.outputs.sign == 'true'
         run: |
@@ -781,11 +780,6 @@ jobs:
           fi
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
           "$manager" --sdk_root="$ANDROID_HOME" "build-tools;$build_tools" > /dev/null
-      - name: The last release's APK
-        if: steps.sign-android.outputs.sign == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: build/sign/android-previous.sh
       # The keystore secrets are in this step alone, which runs no cargo.
       - name: Sign the APK
         if: steps.sign-android.outputs.sign == 'true'
@@ -796,14 +790,13 @@ jobs:
       - name: Remove the keystore
         if: always() && steps.sign-android.outputs.sign == 'true'
         run: build/sign/android-cleanup.sh
-      - name: Rust, for verify-apk
+      - uses: actions/upload-artifact@v4
         if: steps.sign-android.outputs.sign == 'true'
-        run: cargo xtask setup android --default rust
-      - name: Verify the signed APK
-        if: steps.sign-android.outputs.sign == 'true'
-        env:
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: build/sign/android-verify.sh dist/origami-*-android-arm64.apk
+        with:
+          name: apk-unsigned
+          path: ${{ runner.temp }}/origami-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: steps.sign-android.outputs.sign == 'true'
         with:
@@ -812,6 +805,39 @@ jobs:
           overwrite: true
           if-no-files-found: error
           retention-days: 3
+
+  # Its own job, since it runs cargo and must not share a machine with the keystore.
+  verify-android:
+    needs: sign-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: origami-app-android-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unsigned
+          path: ${{ runner.temp }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: The last release's APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: build/sign/android-previous.sh
+      - name: Android build tools and Rust
+        run: cargo xtask setup android --default build-tools rust
+      - name: Verify the signed APK
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: build/sign/android-verify.sh dist/origami-*-android-arm64.apk
 
   # Built from the signed zips; a manual run has unsigned zips and gets unsigned installers.
   installer-windows:
