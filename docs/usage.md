@@ -524,7 +524,7 @@ console lines hide the prompt, press Return to show it again.
 Shut Linux down from its console before you stop the machine: sign in as root,
 run `poweroff` and wait for “Power down”. An Altix can stay on after that
 message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
-the machine. Nobody has tested `reboot` on a 3700 Bx2.
+the machine.
 
 On a desktop you can choose **No disk** to start without a system disk.
 

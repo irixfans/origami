@@ -249,8 +249,7 @@ through the [console](#the-console): sign in as `root`; there is no password.
 On Android none of them has a network. All have
 Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 "Power down", then press Power off. An Altix can stay on after that message,
-and may print "BUG: soft lockup". Your disk is safe by then. Nobody has
-tested `reboot` on a 3700 Bx2.
+and may print "BUG: soft lockup". Your disk is safe by then.
 Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
