@@ -336,6 +336,10 @@ impl Machine {
                 let mut marker = private_file(&folder.join("owner"))?;
                 marker.write_all(OWNER)?;
                 marker.sync_all()?;
+                #[cfg_attr(
+                    not(any(target_os = "linux", target_os = "android")),
+                    allow(unused_mut)
+                )]
                 let mut published = false;
                 let result = (|| -> CoreResult<()> {
                     let named = copy_disk(&source, &folder, format, control)?;
@@ -375,6 +379,22 @@ impl Machine {
                     });
                     crate::inspect::check(machine.engine().as_ref(), dir, &check_file)
                         .map_err(CoreError::machine)?;
+                    let system = file.system_drive();
+                    let start_up = if system.is_some_and(|system| system.name == drive) {
+                        let machines = machine.engine().describe().map_err(CoreError::engine)?;
+                        let build = machines.build(&file.machine).map_err(CoreError::machine)?;
+                        crate::start_up::prepare(dir, &build, system, None)
+                            .map_err(CoreError::machine)?
+                    } else {
+                        None
+                    };
+                    if let Some(start_up) = &start_up {
+                        file.machine.windows = start_up.windows;
+                    }
+                    #[cfg_attr(
+                        not(any(target_os = "linux", target_os = "android")),
+                        allow(unused_mut)
+                    )]
                     let mut overlay_done = false;
                     if original.drive[index].overlay {
                         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -400,8 +420,20 @@ impl Machine {
                             "Repairing saved disk changes is unavailable on this platform.",
                         ));
                     }
-                    if !overlay_done {
+                    let write_start_up = || match &start_up {
+                        Some(start_up) => {
+                            origami_machine::nvram::write_store(&start_up.path, &start_up.firmware)
+                                .map_err(CoreError::machine)
+                        }
+                        None => Ok(()),
+                    };
+                    if overlay_done {
+                        write_start_up()?;
+                    } else {
+                        // Before the machine file, so that after a failure the disk is
+                        // still missing and can be repaired again.
                         control.publish(|| {
+                            write_start_up()?;
                             origami_machine::write_machine(dir, &file).map_err(CoreError::machine)
                         })?;
                     }

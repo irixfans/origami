@@ -5306,6 +5306,7 @@ dependencies = [
  "disk-detect",
  "dunce",
  "libc",
+ "mach2",
  "origami-engine",
  "origami-machine",
  "origami-media",

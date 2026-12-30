@@ -418,6 +418,7 @@ struct MachineSettings: View {
         HStack {
             Button(ui(.addADiskImage)) {
                 let choice = ImageChoice(core: { [model] in model.coreHost.core }, machine: model.record.key)
+                (choice.product, choice.place) = (model.record.productName, diskTarget)
                 choice.choose()
                 if choice.path != nil { adding = choice }
             }.disabled(diskTarget == nil || edit.working)
@@ -491,12 +492,14 @@ struct MachineSettings: View {
                 }
             } else { loadingRow }
         case .input:
-            Picker(ui(.pointer), selection: $model.pointerMode) {
+            Picker(ui(.pointer), selection: Binding(get: { model.pointerMode }, set: { model.choosePointer($0) })) {
                 Text(ui(.followMyMouse)).tag(PointerMode.follow)
                 Text(ui(.captureOnClick)).tag(PointerMode.capture)
             }
             .pickerStyle(.radioGroup)
-            Text("Press ⌃⌥ to give the mouse back after a capture.").foregroundStyle(.secondary)
+            .disabled(model.record.summary.ownPointer)
+            Text(model.record.summary.ownPointer ? origamiOwnPointerNote(platform: .macos) : "Press ⌃⌥ to give the mouse back after a capture.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

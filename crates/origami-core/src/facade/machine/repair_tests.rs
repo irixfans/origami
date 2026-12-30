@@ -1,7 +1,6 @@
 use super::*;
 use crate::facade::{Config, Core, CreateRequest, OperationState};
 use origami_engine::fake::FakeEngine;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,6 +42,7 @@ fn a_missing_disk_is_repaired_from_a_private_copy_without_reordering_drives() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let before = origami_machine::read_machine(Path::new(&key))
@@ -116,6 +116,7 @@ fn repairs_two_missing_disks_one_at_a_time() {
                 product: None,
                 serial: None,
                 vendor_specific: None,
+                windows: None,
             }))
             .unwrap();
     }
@@ -183,6 +184,7 @@ fn cancellation_before_publication_preserves_the_missing_disk_setting() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let before = std::fs::read(Path::new(&key).join("machine.toml")).unwrap();
@@ -197,7 +199,9 @@ fn cancellation_before_publication_preserves_the_missing_disk_setting() {
     assert!(source.exists());
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 struct ChdFake(FakeEngine);
+#[cfg(any(target_os = "linux", target_os = "android"))]
 impl Engine for ChdFake {
     fn info(&self) -> origami_engine::EngineInfo {
         let mut info = self.0.info();
@@ -236,7 +240,7 @@ impl Engine for ChdFake {
     ) -> origami_engine::Result<()> {
         self.0.prepare_stores(offering, proms, state)
     }
-    fn create_disk(&self, stem: &Path, size: u64) -> origami_engine::Result<PathBuf> {
+    fn create_disk(&self, stem: &Path, size: u64) -> origami_engine::Result<std::path::PathBuf> {
         self.0.create_disk(stem, size)
     }
     fn plan(

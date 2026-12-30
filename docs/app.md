@@ -179,6 +179,8 @@ start with) and opens the install assistant, a disk image you already have
 An Altix runs Linux and has no install assistant:
 its choices are a ready-made Linux disk, your own image, or no disk. See
 [Altix](#altix).
+A Visual Workstation runs Windows: its choices are your own image or no disk. See
+[Visual Workstation](#visual-workstation).
 Use a disk made for the same kind of machine. An image is copied into the
 machine's folder, which keeps your original safe and the machine in one
 place, or used where it is. A CHD keeps its changes apart from your file
@@ -240,27 +242,61 @@ now", choose Power off.
 
 ### Altix
 
-The Altix 330, 350, 450, 4700 and 3300 are Itanium computers that run Linux.
-The app offers the 330 and 350 with one processor, the 450 and 4700 with one
-blade of two, the 3300 with two nodes of two processors and 2 GB each, and
-downloads their firmware. It also offers the Prism, with two such nodes; the
-Prism has no screen in Origami yet, and what this section says about the Altix
-machines goes for it too. Choose **Ready-made Linux
+The Altix 330, 350, 450, 4700, 3300 and 3700 Bx2 are Itanium computers that run
+Linux. The app offers the 330 and 350 with one processor, the 450 and 4700 with
+one blade of two, the 3300 with two nodes of two processors and 2 GB each, the
+3700 Bx2 with four such nodes, and downloads their firmware. It also offers the
+Prism, with two such nodes; the Prism has no screen in Origami yet, and what
+this section says about the Altix machines goes for it too. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-The 330 has no network, and on Android none of them has. All have
+On Android none of them has a network. All have
 Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 "Power down", then press Power off. An Altix can stay on after that message,
 and may print "BUG: soft lockup". Your disk is safe by then.
-On an Altix 450 or 4700, `reboot` doesn't bring the machine back: it stops
-partway through its start-up messages. To restart one, shut Linux down as above,
-then press Start. If you have
-already typed `reboot`, press Power off, then Start. A Prism sometimes stops
-there too. If nothing new appears for
-ten minutes after `reboot`, press Power off, then Start.
 Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
+
+### Visual Workstation
+
+The Visual Workstation 320 and 540 are SGI's Windows PCs. The app offers each with
+one processor and 256 MB of memory, and downloads the firmware. There is no
+ready-made disk and no Windows installer: choose **Use a disk image I already have**
+and pick a disk that already has Windows NT 4.0 or Windows 2000 installed for that
+model. Windows from an ordinary PC won't start, because these machines have SGI's own
+chipset and firmware instead of a PC BIOS. On a computer you can choose **No disk**
+to look at the firmware.
+
+Origami sets the firmware to start the Windows on the disk, and does so again when
+you change the system disk in Settings, which clears the firmware's other saved
+settings. If it can't tell which Windows that is, New machine and Settings ask. If it
+finds no Visual Workstation Windows it says so, and you can still use the disk.
+
+The mouse depends on the Windows.
+
+With NT 4.0, a click on the picture captures the mouse. Press Ctrl+Alt
+(Control+Option on a Mac) to get it back, or choose *Follow my mouse* instead. On
+Android, touch starts as a trackpad, and a click captures a connected mouse. For now
+the pointer isn't drawn while it is over text.
+
+With Windows 2000, your computer's own pointer stays in view over the picture and
+Windows follows it, because Origami can't always show Windows 2000's own pointer.
+Capture is off for these machines. On Android, touch goes where your finger is and
+the trackpad is off too. Press and hold for a right click. Some of Windows's own
+pointer shapes, such as the hand over a link, can appear as well as yours.
+Windows follows your pointer once it has started. If it never does, remove the disk
+in Settings, add it again and give the other answer for which Windows it is.
+
+A machine keeps the pointer that fitted its disk when you added the disk. If you
+change the Windows on it, remove the disk in Settings and add it again.
+
+They can use **Shared (NAT)** networking or none, and have no shared folders. On
+Android they have no network yet.
+
+Shut Windows down before you choose Power off. Windows 2000 then turns the machine
+off by itself. NT 4.0 stops at "It is now safe to turn off your computer", and
+waits for you to choose Power off.
 
 ## Start it
 
@@ -754,7 +790,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- The Altix 330 has no network. On Android, no Altix has.
+- On Android, no Altix and no Visual Workstation has a network.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console

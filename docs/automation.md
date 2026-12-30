@@ -120,7 +120,8 @@ origami attach -m my-o200
 
 `input move --relative` sends mouse motion as given, for guests or screens
 where Origami cannot place the cursor. The guest's pointer acceleration
-applies to it. A button stays down after `input button down` until `input
+applies to it. It fails when the guest has a tablet, which takes only
+positions. A button stays down after `input button down` until `input
 button up`, or a `click` or `drag` with the same button.
 
 `origami attach` opens the machine in the desktop app. Choose Keep running

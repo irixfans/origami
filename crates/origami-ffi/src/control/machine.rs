@@ -343,7 +343,17 @@ pub fn origami_suggest_share_name(dir: String) -> String {
 /// The modes this computer can run, in picker order.
 #[uniffi::export]
 pub fn origami_host_network_modes() -> Vec<OrigamiNetworkChoice> {
-    f::host_network_modes()
+    network_choices_to_ffi(f::host_network_modes())
+}
+
+/// The modes of `origami_host_network_modes` that `product` can use.
+#[uniffi::export]
+pub fn origami_network_modes_for(product: String) -> Vec<OrigamiNetworkChoice> {
+    network_choices_to_ffi(f::network_modes_for(&product))
+}
+
+fn network_choices_to_ffi(choices: Vec<f::NetworkChoice>) -> Vec<OrigamiNetworkChoice> {
+    choices
         .into_iter()
         .map(|c| OrigamiNetworkChoice {
             mode: c.mode.into(),

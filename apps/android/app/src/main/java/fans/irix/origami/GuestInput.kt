@@ -344,6 +344,8 @@ class GuestInput(
                 field = value
             }
         }
+    /** Android's pointer stays over the picture: the guest's own can't always be shown. */
+    internal var ownPointer = false
     internal var mouseMode: AndroidMouseMode = AndroidMouseMode.FOLLOW
         set(value) {
             if (field != value) {
@@ -1031,7 +1033,7 @@ class GuestInput(
     }
 
     private fun setCursorHidden(hidden: Boolean) {
-        (view as? FrameSurface)?.setGuestCursorHidden(hidden)
+        (view as? FrameSurface)?.setGuestCursorHidden(hidden && !ownPointer)
     }
 
     private fun isTouchpad(event: MotionEvent) = event.isFromSource(InputDevice.SOURCE_TOUCHPAD)

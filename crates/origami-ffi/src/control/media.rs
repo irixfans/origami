@@ -117,6 +117,90 @@ pub struct OrigamiDiskImageCheck {
     pub used_by: Option<String>,
     /// Why the file cannot be attached, in the core's words.
     pub problem: Option<String>,
+    pub windows: OrigamiWindowsOnDisk,
+}
+
+/// Whether a disk has Windows for a Visual Workstation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OrigamiWindowsOnDisk {
+    NotFound,
+    /// It has, and does not say which.
+    Unnamed,
+    Found,
+}
+
+impl From<f::WindowsOnDisk> for OrigamiWindowsOnDisk {
+    fn from(windows: f::WindowsOnDisk) -> Self {
+        match windows {
+            f::WindowsOnDisk::NotFound => Self::NotFound,
+            f::WindowsOnDisk::Unnamed => Self::Unnamed,
+            f::WindowsOnDisk::Found => Self::Found,
+        }
+    }
+}
+
+impl From<OrigamiWindowsOnDisk> for f::WindowsOnDisk {
+    fn from(windows: OrigamiWindowsOnDisk) -> Self {
+        match windows {
+            OrigamiWindowsOnDisk::NotFound => Self::NotFound,
+            OrigamiWindowsOnDisk::Unnamed => Self::Unnamed,
+            OrigamiWindowsOnDisk::Found => Self::Found,
+        }
+    }
+}
+
+/// What to say and ask about the Windows on a chosen image.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiWindowsQuestion {
+    pub warning: Option<String>,
+    /// Ask which Windows it is, and wait with Create or Add for the answer.
+    pub ask: bool,
+}
+
+impl From<f::WindowsQuestion> for OrigamiWindowsQuestion {
+    fn from(question: f::WindowsQuestion) -> Self {
+        Self {
+            warning: question.warning.map(Into::into),
+            ask: question.ask,
+        }
+    }
+}
+
+/// The Windows on the image behind an open descriptor, which stays the caller's.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[uniffi::export]
+pub fn origami_windows_on_descriptor(fd: i32) -> OrigamiWindowsOnDisk {
+    if fd < 0 {
+        return OrigamiWindowsOnDisk::NotFound;
+    }
+    // SAFETY: the caller holds the descriptor open for this call.
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    let file = fd.try_clone_to_owned().map(std::fs::File::from);
+    file.map_or(OrigamiWindowsOnDisk::NotFound, |file| {
+        f::WindowsOnDisk::in_file(file).into()
+    })
+}
+
+#[uniffi::export]
+pub fn origami_windows_question(
+    product: String,
+    windows: OrigamiWindowsOnDisk,
+) -> OrigamiWindowsQuestion {
+    f::windows_question(&product, windows.into()).into()
+}
+
+/// The same for a disk that Settings adds at `target`.
+#[uniffi::export]
+pub fn origami_windows_question_at(
+    product: String,
+    windows: OrigamiWindowsOnDisk,
+    target: OrigamiScsiAddress,
+) -> OrigamiWindowsQuestion {
+    let at = origami_core::ScsiAddress {
+        bus: target.bus,
+        target: target.target,
+    };
+    f::windows_question_at(&product, windows.into(), at).into()
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -154,6 +238,7 @@ pub fn origami_image_verdict(check: OrigamiDiskImageCheck, copy: bool) -> Origam
             free_bytes: check.free_bytes,
             used_by: check.used_by,
             problem: check.problem,
+            windows: check.windows.into(),
         },
         copy,
     );
@@ -196,6 +281,7 @@ impl OrigamiCore {
             free_bytes: c.free_bytes,
             used_by: c.used_by,
             problem: c.problem,
+            windows: c.windows.into(),
         })
     }
 
@@ -323,6 +409,7 @@ impl OrigamiMachine {
 
     /// Add a disk image to the stopped machine, using the file or copying it
     /// into the machine's folder. Long: a copy reports `fraction` and can be cancelled.
+    /// `windows` is the person's answer, when `origami_windows_question_at` asks.
     pub fn import_drive(
         &self,
         path: String,
@@ -330,8 +417,12 @@ impl OrigamiMachine {
         target: OrigamiScsiAddress,
         overlay: bool,
         copy: bool,
+        windows: Option<OrigamiWindowsRelease>,
     ) -> Res<Arc<OrigamiOperation>> {
-        let request = drive_request(path, kind, target, overlay);
+        let request = origami_core::DriveRequest {
+            windows: windows.map(Into::into),
+            ..drive_request(path, kind, target, overlay)
+        };
         Ok(Arc::new(OrigamiOperation(
             self.0.import_drive(request, copy)?,
         )))

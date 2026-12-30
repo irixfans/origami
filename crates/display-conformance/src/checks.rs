@@ -41,7 +41,8 @@ pub type Check = fn(&Ctx) -> R<()>;
 
 pub(crate) const SEED: u64 = 0xC0FFEE;
 pub(crate) const WAIT: Duration = Duration::from_secs(5);
-const QUIET: Duration = Duration::from_millis(250);
+/// How long nothing may follow what the producer has already acted on: several refreshes.
+const QUIET: Duration = Duration::from_millis(100);
 
 pub const CHECKS: &[(&str, Check)] = &[
     ("framing/fragmented-and-coalesced", framing_split),
@@ -263,7 +264,7 @@ fn framing_split(c: &Ctx) -> R<()> {
             Instant::now() < end,
             "no READY after a one-byte-at-a-time HELLO"
         );
-        r.read(ms(50))?;
+        r.read_some(ms(50))?;
     }
     let req = wire::Request {
         head: 0,
@@ -276,10 +277,19 @@ fn framing_split(c: &Ctx) -> R<()> {
     let mut two = req.clone();
     two.extend_from_slice(&req);
     r.send(&two)?;
+    raw_frame(&mut r, "for two coalesced requests")
+}
+
+/// Wait for a `FRAME`, which must come with no `ERROR` before it.
+pub(crate) fn raw_frame(r: &mut Raw, what: &str) -> R<()> {
     let end = Instant::now() + WAIT;
     while r.count(|m| matches!(m, ToViewer::Frame(_))) == 0 {
-        ensure!(Instant::now() < end, "no FRAME for two coalesced requests");
-        r.read(ms(50))?;
+        ensure!(
+            r.count(|m| matches!(m, ToViewer::Error(_))) == 0,
+            "an ERROR came instead of a FRAME {what}"
+        );
+        ensure!(Instant::now() < end && !r.closed, "no FRAME {what}");
+        r.read_some(ms(50))?;
     }
     Ok(())
 }
@@ -309,16 +319,7 @@ fn framing_unknown(c: &Ctx) -> R<()> {
         r.send(&m.finish())?;
     }
     r.send(&plain_request())?;
-    r.read(ms(1000))?;
-    ensure!(
-        r.count(|m| matches!(m, ToViewer::Frame(_))) > 0,
-        "no FRAME after unknown optional types"
-    );
-    ensure!(
-        r.count(|m| matches!(m, ToViewer::Error(_))) == 0,
-        "unknown optional type caused an ERROR"
-    );
-    Ok(())
+    raw_frame(&mut r, "after unknown optional types")
 }
 
 fn framing_must(c: &Ctx) -> R<()> {
@@ -377,16 +378,7 @@ fn framing_reserved(c: &Ctx) -> R<()> {
     r.send(&k)?;
     r.send(&wire::key(0, 30, 0))?;
     r.send(&plain_request())?;
-    r.read(ms(1000))?;
-    ensure!(
-        r.count(|m| matches!(m, ToViewer::Error(_))) == 0,
-        "reserved field caused an ERROR"
-    );
-    ensure!(
-        r.count(|m| matches!(m, ToViewer::Frame(_))) > 0,
-        "no FRAME after reserved fields"
-    );
-    Ok(())
+    raw_frame(&mut r, "after reserved fields")
 }
 
 fn framing_tail(c: &Ctx) -> R<()> {
@@ -477,13 +469,13 @@ fn handles_window(c: &Ctx) -> R<()> {
     let mut hello = Raw::hello(4);
     hello.features |= wire::feat::RW_PIXELS;
     r.send(&hello.encode())?;
-    r.read(ms(500))?;
+    r.ready()?;
     let mut ctl = V::connect(&c.t, &Opts::default().no_input())?;
     let mut added = vec![];
     for _ in 0..9 {
         let before = r.reader.handles_parsed;
         let Ok(h) = add_head(&mut ctl) else { break };
-        r.read(ms(100))?;
+        r.read_some(ms(100))?;
         added.push(h);
         if r.reader.handles_parsed == before && r.reader.handles_parsed >= 32 {
             break;
@@ -501,11 +493,14 @@ fn handles_window(c: &Ctx) -> R<()> {
         ))
     } else {
         r.send(&wire::handles_seen(parsed))?;
-        r.read(ms(500))?;
-        ensure!(
-            r.reader.handles_parsed > parsed,
-            "no further handles after HANDLES_SEEN"
-        );
+        let end = Instant::now() + WAIT;
+        while r.reader.handles_parsed == parsed {
+            ensure!(
+                Instant::now() < end && !r.closed,
+                "no further handles after HANDLES_SEEN"
+            );
+            r.read_some(ms(50))?;
+        }
         Ok(())
     };
     for h in added.into_iter().rev() {
@@ -579,7 +574,7 @@ fn handles_orphans(c: &Ctx) -> R<()> {
     let end = Instant::now() + WAIT;
     while b.count(|m| matches!(m, ToViewer::Ready)) == 0 {
         ensure!(Instant::now() < end, "no READY");
-        b.read(ms(50))?;
+        b.read_some(ms(50))?;
     }
     let got = b
         .received
@@ -745,7 +740,7 @@ fn regions_seals(c: &Ctx) -> R<()> {
         let end = Instant::now() + WAIT;
         while r.count(|m| matches!(m, ToViewer::Ready)) == 0 {
             ensure!(Instant::now() < end, "no READY");
-            r.read(ms(50))?;
+            r.read_some(ms(50))?;
         }
         let mut slots = 0;
         for (m, _, _, fd) in &r.received {
@@ -828,11 +823,11 @@ fn credit_ceiling(c: &Ctx) -> R<()> {
         step += 1;
         v.pat(0, pattern::SOLID, SEED, step)?;
         v.s.request(0, false).map_err(|e| e.to_string())?;
-        for f in v.collect(ms(120))? {
-            held.push(f);
+        if held.len() < 2 {
+            held.push(v.frame_or_fail("with credit left")?);
         }
-        ensure!(held.len() <= 2, "{} leases held with credit 2", held.len());
     }
+    v.quiet(QUIET, "both credits are held")?;
     ensure!(
         held.len() == 2,
         "expected 2 frames, received {}",
@@ -1004,7 +999,7 @@ fn flow_no_unchanged(c: &Ctx) -> R<()> {
     std::thread::sleep(ms(30));
     let s0 = v.stats()?;
     v.s.request(0, true).map_err(|e| e.to_string())?;
-    v.quiet(ms(400), "SAMPLE_NOW with nothing changed")?;
+    v.quiet(QUIET, "SAMPLE_NOW with nothing changed")?;
     let s1 = v.stats()?;
     ensure!(
         s1.publishes == s0.publishes,
@@ -1085,7 +1080,7 @@ fn sn_bound(c: &Ctx) -> R<()> {
         if credit == 2 {
             a.s.request(0, false).map_err(|e| e.to_string())?;
         }
-        a.quiet(ms(300), "SAMPLE_NOW while its sample is held")?;
+        a.quiet(QUIET, "SAMPLE_NOW while its sample is held")?;
         ensure!(
             ctl.control(op::RELEASE_SAMPLE, 0, 0, 0)? == 0,
             "no sample was held"
@@ -1104,7 +1099,8 @@ fn sn_bound(c: &Ctx) -> R<()> {
     let s0 = ctl.stats()?;
     a.pat(0, pattern::SOLID, SEED, 5)?;
     a.s.request(0, true).map_err(|e| e.to_string())?;
-    std::thread::sleep(ms(250));
+    a.sync()?;
+    std::thread::sleep(QUIET);
     let s1 = ctl.stats()?;
     ensure!(
         s1.samples == s0.samples,
@@ -1113,7 +1109,7 @@ fn sn_bound(c: &Ctx) -> R<()> {
     );
     ensure!(ctl.control(op::HOLD_SAMPLE, 0, 0, 0)? == 0, "hold refused");
     held.release();
-    a.quiet(ms(300), "the bound sample is held")?;
+    a.quiet(QUIET, "the bound sample is held")?;
     ctl.control(op::RELEASE_SAMPLE, 0, 0, 0)?;
     let f = a.frame_or_fail("after credit freed and the sample completed")?;
     let (step, _) = verify(&f, pattern::SOLID, SEED)?;
@@ -1284,7 +1280,7 @@ fn sets_head_resets_nothing(c: &Ctx) -> R<()> {
     a.sync()?;
     a.quiet(QUIET, "nothing changed")?;
     let _b = V::connect(&c.t, &Opts::default().credit(2).no_input())?;
-    a.quiet(ms(500), "a second viewer joined and resized the set")?;
+    a.quiet(QUIET, "a second viewer joined and resized the set")?;
     Ok(())
 }
 
@@ -1435,7 +1431,7 @@ fn heads_mode(c: &Ctx) -> R<()> {
         ctl.stim(0, kind::MODE, nw as u64 | (nh as u64) << 16, 0, 0)?;
         ctl.sync()?;
         v.s.request(0, false).map_err(|e| e.to_string())?;
-        v.quiet(ms(300), "the new mode's first sample is held")?;
+        v.quiet(QUIET, "the new mode's first sample is held")?;
         ensure!(
             ctl.control(op::RELEASE_SAMPLE, 0, 0, 0)? == 0,
             "no sample held"
@@ -1471,7 +1467,7 @@ fn heads_mode(c: &Ctx) -> R<()> {
     b.s.request(hn, false).map_err(|e| e.to_string())?;
     a.stim(hn, kind::HEAD, 0, 0, 0)?;
     a.sync()?;
-    b.quiet(ms(300), "the head was removed")?;
+    b.quiet(QUIET, "the head was removed")?;
     Ok(())
 }
 
@@ -1485,7 +1481,7 @@ fn heads_mode_too_large(c: &Ctx) -> R<()> {
         for (w, h) in [(20_000u64, 8u64), (8, 20_000)] {
             ctl.stim(0, kind::MODE, w | h << 16, 0, 0)?;
             ctl.sync()?;
-            v.collect(ms(150))?;
+            v.sync()?;
             let head = v.head(0)?;
             ensure!(
                 head.width <= 16384 && head.height <= 16384,
@@ -1519,7 +1515,7 @@ fn heads_removal_frees(c: &Ctx) -> R<()> {
         let before = v.stats()?.retained_bytes;
         a.stim(hn, kind::HEAD, 0, 0, 0)?;
         a.sync()?;
-        v.collect(ms(200))?;
+        v.sync()?;
         ensure!(
             v.head(hn)?.flags & wire::HEAD_PRESENT == 0,
             "the head is still present"
@@ -1691,7 +1687,7 @@ fn cursor_all(c: &Ctx) -> R<()> {
     ctl.stim(0, kind::CURSOR_MOVE, 0x0020_0020, 0, 1)?;
     ctl.sync()?;
     ensure!(
-        v.item(ms(300), |i| matches!(i, Item::CursorNotify { .. })
+        v.item(QUIET, |i| matches!(i, Item::CursorNotify { .. })
             .then_some(()))?
             .is_none(),
         "a second notify without a new request"
@@ -2019,12 +2015,12 @@ fn input_owner(c: &Ctx) -> R<()> {
     b.send(&wire::key(0, 40, 1))?;
     b.send(&wire::sync(0, 0))?;
     b.sync()?;
-    a.collect(ms(100))?;
+    a.sync()?;
     a.echoes();
     a.send(&wire::key(0, 41, 1))?;
     let mut ctl = V::connect(&c.t, &Opts::default().no_input())?;
     let hn = add_head(&mut ctl)?;
-    a.collect(ms(100))?;
+    a.sync()?;
     a.send(&wire::key(hn, 42, 1))?;
     a.ack(2)?;
     let e = a.echoes();
@@ -2039,7 +2035,7 @@ fn input_owner(c: &Ctx) -> R<()> {
     // Owner change releases what the old owner held.
     b.send(&wire::input_claim(true))?;
     b.ack(3)?;
-    a.collect(ms(300))?;
+    a.sync()?;
     let e = a.echoes();
     ensure!(
         e.iter()

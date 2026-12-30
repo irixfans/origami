@@ -541,6 +541,7 @@ impl OldMachine {
             rtc: self.rtc,
             inputs,
             bios: None,
+            windows: None,
         })
     }
 }

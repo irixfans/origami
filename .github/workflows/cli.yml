@@ -1,13 +1,12 @@
 name: CLI tests
 
-# docs/usage.md counts because a test runs its examples.
+# The parts of the tests that need Linux, iris or QEMU. The fast check covers the rest of a pull request.
 on:
-  push:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
   pull_request:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
+    branches: [main, 'release-*']
+    paths: ['crates/origami-iris/**', 'runtime.lock', '.github/workflows/cli.yml', '.github/scripts/check-ghostty-pin.sh', '!**.md']
+  schedule:
+    - cron: '11 6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -18,26 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A pull request merged unchanged puts a commit on main whose checks have passed. The jobs that
-  # save no cache for pull requests skip it.
-  passed:
-    if: github.server_url != 'https://github.com' && github.event_name == 'push'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 10
-    outputs:
-      checks: ${{ steps.passed.outputs.checks }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: passed
-        uses: ./.github/actions/already-passed
-        with:
-          token: ${{ github.token }}
-
   test:
-    needs: passed
-    if: ${{ !cancelled() && github.server_url != 'https://github.com' && !contains(fromJSON(needs.passed.outputs.checks || '[]'), 'CLI tests / test (pull_request)') }}
+    if: github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
@@ -72,7 +53,6 @@ jobs:
         run: cargo test --locked --features iris --test iris --test iris_ports
       - name: Test the iris engine crate
         run: cargo test --locked -p origami-iris --features runner
-      # The Mac and GitHub run these only after a merge.
       - name: Start every preset on the pinned QEMU
         run: |
           apt-get install -y --no-install-recommends libpulse0 libasound2t64

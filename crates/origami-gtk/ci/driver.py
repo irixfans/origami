@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, fcntl, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -1388,7 +1388,14 @@ def modules():
         moved = a.wait("the move", lambda: 'at = "001i17"' in read() and row("001i17"), 60, 0.5)
         check("and moved", moved and "001i11" not in read(), read())
         act("cable.add")
-        act("cable.from 001c04/")
+        add = lambda: a.req("widget module.done").get("sensitive")
+        a.wait("the dialog", lambda: a.req("widget cable.to").get("mapped"), 10, 0.2)
+        shot("modules-cable")
+        opened = add()
+        act("cable.from 001i14/")
+        half = add()
+        act("cable.to 001i14/")
+        check("Add waits until both ends of a cable are chosen", [opened, half, add()] == [False, False, True], [opened, half, add()])
         act("module.done")
         texts = lambda: [r["subtitle"] for r in a.req("rows module.row").get("rows", [])]
         said = a.wait("the refusal", lambda: any("cable" in text or "itself" in text for text in texts()), 60, 0.5)
@@ -1813,6 +1820,7 @@ def forms():
     """New machine, Settings and the shortcuts window as the redesign lays them out, through the real controls."""
     create_machine("octane2")
     create_machine("altix", "altix330")
+    create_machine("visws", "visws320")
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
@@ -1857,6 +1865,26 @@ def forms():
         create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
         name = a.req("widget new.name").get("text") or ""
         check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
+        # An open of a leased file waits for the lease, so the app stays at reading the second image.
+        images = [os.path.join(work, n) for n in ("read.img", "held.img")]
+        for path in images:
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        a.req("activate new.disk.image")
+        a.req("pick " + images[0])
+        a.req("activate new.image")
+        read = a.wait("the first image", create, 30, 0.2)
+        signal.signal(signal.SIGIO, signal.SIG_IGN)
+        with open(images[1], "rb+") as held:
+            fcntl.fcntl(held, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            a.req("pick " + images[1])
+            a.req("activate new.image")
+            time.sleep(1)
+            busy = fcntl.fcntl(held, fcntl.F_GETLEASE) != fcntl.F_WRLCK
+            off = create() is False
+        check("Create is off while another image is read, and on after", read and busy and off and a.wait("Create", create, 30, 0.2), [read, busy, off, create()])
+        a.req("activate new.disk.none")
         note = lambda: a.req("widget new.screen-note").get("mapped") and a.req("activate new.screen-note").get("text")
         check("a machine with a screen has no note under it", not note(), note())
         for product, want in (("Altix 330", "This machine has no screen. It runs Linux, not IRIX."), ("Origin 200", "This machine has no screen.")):
@@ -1869,6 +1897,34 @@ def forms():
         check("a ready-made disk, when offered, is first", "new.disk-row.ready" not in disk or list(disk)[0] == "new.disk-row.ready", list(disk))
         time.sleep(3)
         shot("forms-new-machine")
+        a.req("activate new.dialog")
+        a.wait("the dialog to close", lambda: not a.req("widget new.dialog").get("found"), 30, 0.2)
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        chosen = choose_new_machine(a, "Visual Workstation 320")
+        a.req("activate new.disk-details open")
+        a.wait("the image choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        picked = lambda: [a.req("widget disk.windows." + w).get("active") for w in ("nt40", "2000")]
+        # The answer is about one disk, so another disk asks again.
+        for blank in ("one", "two"):
+            path = os.path.join(work, blank + ".img")
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+            a.req("pick " + path)
+            a.req("activate new.image")
+            asked = a.wait("the question", lambda: a.req("widget disk.windows").get("mapped"), 30, 0.5)
+            check("disk %s: no Windows is picked and Create is off" % blank, chosen and asked and picked() == [False, False] and create() is False, [picked(), create()])
+            a.req("activate disk.windows.2000")
+            check("disk %s: picking a Windows turns Create on" % blank, a.wait("Create", create, 10, 0.2) and picked() == [False, True], [picked(), create()])
+        shot("forms-new-machine-windows")
+        a.req("activate new.dialog")
+        a.wait("the dialog to close", lambda: not a.req("widget new.dialog").get("found"), 30, 0.2)
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        choose_octane2()
+        a.req("activate new.disk-details open")
+        a.wait("No disk choice", lambda: a.req("widget new.disk-row.none").get("mapped"), 30, 0.5)
         a.req("activate new.name octane2")
         a.req("activate new.disk.none")
         a.wait("Create", lambda: a.req("activate new.create").get("ok"), 20, 0.5)
@@ -1900,6 +1956,32 @@ def forms():
         check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
         a.req("activate settings.dialog")
         time.sleep(1)
+        a.req("invoke machine.settings visws")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("pick " + os.path.join(work, "one.img"))
+        a.wait("Add a disk image", lambda: a.req("activate drive.add-image").get("ok"), 30, 0.5)
+        asked = a.wait("the question", lambda: a.req("widget disk.windows").get("mapped"), 30, 0.5)
+        add = lambda: a.req("widget disk.add").get("sensitive")
+        check("Settings: no Windows is picked and Add disk is off", asked and picked() == [False, False] and add() is False, [picked(), add()])
+        a.req("activate disk.windows.nt40")
+        check("Settings: picking a Windows turns Add disk on", a.wait("Add disk", add, 10, 0.2) and picked() == [True, False], [picked(), add()])
+        shot("forms-settings-windows")
+        a.req("activate settings.dialog")
+        time.sleep(1)
+        a.stop()
+        with open(os.path.join(lib, "visws", "machine.toml"), "r+") as f:
+            text = f.read().replace("\nprocessors", '\nwindows = "2000"\nprocessors', 1)
+            f.seek(0)
+            f.write(text)
+        a = App()
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open visws")
+        a.req("invoke machine.start visws")
+        up = a.wait("up", lambda: a.machine("visws")["state"] in ("Starting", "Running") and a.machine("visws")["size"][0] > 0, 120, 0.5)
+        r = a.req("invoke machine.capture-mouse visws")
+        check("Windows 2000 keeps the person's pointer from Capture mouse", up and r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
+        a.req("invoke machine.force-quit visws")
+        a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
     finally:
         a.stop()
 

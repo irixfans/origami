@@ -1,14 +1,13 @@
 name: Mac
 
-# On our one Apple silicon Mac: the unit tests and the app build before a pull request merges,
-# the tests that start a real QEMU after. GitHub's Macs build the packages and test on Intel.
+# On our one Apple silicon Mac: the app build for a pull request that changes the app, and
+# the tests that start a real QEMU nightly. GitHub's Intel Macs build and start the packages.
 on:
-  push:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/mac.yml', '!docs/**', '!**.md', '!apps/**']
   pull_request:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/mac.yml', '!docs/**', '!**.md', '!apps/android/**', '!apps/windows/**']
+    branches: [main, 'release-*']
+    paths: ['apps/macos/**', '.github/workflows/mac.yml', '.github/actions/ghostty-build/**', '!**.md']
+  schedule:
+    - cron: '41 8 * * *'
   workflow_dispatch:
 
 permissions:
@@ -19,8 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    if: github.server_url != 'https://github.com' && github.event_name != 'push'
+  app:
+    if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -34,8 +33,6 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-      - name: Unit tests
-        run: cargo xtask test --only unit
       - name: Build the app on the fake engine
         run: APP_OUT="$RUNNER_TEMP/Origami.app" ORIGAMI_FFI_FEATURES=fake apps/macos/build.sh
 

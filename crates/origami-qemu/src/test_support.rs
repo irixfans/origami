@@ -24,7 +24,10 @@ pub fn fake_runtime(root: &Path) -> PathBuf {
         String::from("printf '%s\\n' \"$@\" > \"$0.args\"\nfor dir; do :; done\ncase \"$2\" in\n");
     for build in crate::test_machines().builds {
         let arguments = crate::launch_data(&build).unwrap().init_arguments;
-        let stores = build.stores.iter().filter(|store| !store.is_prom());
+        let stores = build
+            .stores
+            .iter()
+            .filter(|store| !crate::init::is_prom_image(store));
         let items: Vec<_> = stores.map(|s| format!("{}:{}", s.name, s.size)).collect();
         writeln!(tool, "'{}') items='{}' ;;", arguments[1], items.join(" ")).unwrap();
     }
@@ -142,9 +145,11 @@ mod tests {
                 });
             }
             let _stop = Stop(&stop);
-            for i in 0..200 {
+            // Large, so that a write from this process would last while the others fork.
+            let body = format!("exit 0\n{}", "#".repeat(4 << 20));
+            for i in 0..20 {
                 let tool = dir.path().join(format!("tool{i}"));
-                script(&tool, "exit 0");
+                script(&tool, &body);
                 assert!(Command::new(&tool).status().unwrap().success());
             }
         });

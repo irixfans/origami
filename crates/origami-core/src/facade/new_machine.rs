@@ -419,6 +419,7 @@ pub(super) fn machine_family(product: &str) -> &'static str {
         "o2" | "o2plus" | "octane" | "octane2" => "O2 and Octane",
         "fuel" | "tezro" | "tezro-rack" => "Fuel and Tezro",
         product if product.starts_with("altix") || product == "prism" => "Altix and Prism (Linux)",
+        "visws320" | "visws540" => "Visual Workstation (Windows)",
         product if product.starts_with("origin") => "Origin servers",
         product if product.starts_with("onyx") => "Onyx graphics systems",
         _ => "Other machines",
@@ -640,7 +641,7 @@ mod tests {
             let not_yet = vocabulary.screen_not_yet(product);
             screen_note(has_display, vocabulary.runs_irix(product), not_yet)
         };
-        for altix in ["altix330", "altix350", "altix3000"] {
+        for altix in ["altix330", "altix350", "altix3000", "altix3700bx2"] {
             assert_eq!(
                 note(altix, false).as_deref(),
                 Some("This machine has no screen. It runs Linux, not IRIX.")

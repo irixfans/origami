@@ -330,6 +330,7 @@ fn a_create_may_name_an_engine() {
                 engine: engine.map(Into::into),
                 system_disk: None,
                 identity: None,
+                windows: None,
             })
             .unwrap()
             .wait(Some(10_000))
@@ -363,6 +364,7 @@ fn a_create_with_an_unknown_ready_disk_fails_and_leaves_no_machine() {
                 name: "irix/none.chd".into(),
             }),
             identity: None,
+            windows: None,
         })
         .unwrap()
         .wait(Some(10_000));

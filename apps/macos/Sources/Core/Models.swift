@@ -133,18 +133,36 @@ final class MachineModel: ObservableObject, Identifiable {
     init(summary: OrigamiMachineSummary, host: CoreHost, defaultPointer: PointerMode) {
         record = MachineRecord(summary)
         self.host = host
-        pointerMode = defaultPointer
+        pointerMode = Self.pointer(for: summary, default: defaultPointer)
         consolePanel = AppModel.defaults.bool(forKey: "consolePanel:\(summary.key)")
         let saved = AppModel.defaults.double(forKey: "consolePanelHeight:\(summary.key)")
         if saved > 0 { panelHeight = CGFloat(saved) }
         refresh(summary: summary)
     }
 
+    /// The person's choice for the machine, else its own start, else the app's default. A machine that uses the
+    /// Mac's own pointer can only follow it.
+    private static func pointer(for summary: OrigamiMachineSummary, default mode: PointerMode) -> PointerMode {
+        if summary.ownPointer { return .follow }
+        let chosen = AppModel.defaults.string(forKey: "pointerMode:\(summary.key)").flatMap(PointerMode.init(rawValue:))
+        return chosen ?? (summary.captureFirst ? .capture : mode)
+    }
+
+    /// Set the mode for this machine, and keep it between launches.
+    func choosePointer(_ mode: PointerMode) {
+        AppModel.defaults.set(mode.rawValue, forKey: "pointerMode:\(record.key)")
+        pointerMode = mode
+    }
+
+    func defaultPointerChanged(to mode: PointerMode) { pointerMode = Self.pointer(for: record.summary, default: mode) }
+
     // MARK: state
 
     /// Take in a library summary: what the machine was before this app opened it.
     func refresh(summary: OrigamiMachineSummary) {
+        let ownPointer = record.summary.ownPointer
         record = MachineRecord(summary)
+        if ownPointer != summary.ownPointer { pointerMode = Self.pointer(for: summary, default: pointerMode) }
         if summary.needsUpgrade { set(.needsUpgrade); return }
         if state == .needsUpgrade { set(.stopped) }
         if session == nil {
@@ -1079,8 +1097,8 @@ final class AppModel: ObservableObject {
         rescanNow()
     }
 
-    /// The Input preference changed: every machine follows it at once.
-    func defaultPointerChanged() { for m in models { m.pointerMode = defaultPointer } }
+    /// The Input preference changed: every machine without a choice of its own follows it at once.
+    func defaultPointerChanged() { for m in models { m.defaultPointerChanged(to: defaultPointer) } }
 
     // MARK: commands
 
@@ -1099,8 +1117,8 @@ final class AppModel: ObservableObject {
         case .resume: return m?.state == .paused
         case .mute: return m?.isUp ?? false
         case .screenshot: return (m?.state == .running || m?.state == .paused) && m?.busy == nil
-        case .captureInput: return m?.state == .running && !(m?.captured ?? false)
-        case .followMouse: return m != nil
+        case .captureInput: return m?.state == .running && !(m?.captured ?? false) && m?.record.summary.ownPointer == false
+        case .followMouse: return m?.record.summary.ownPointer == false
         case .sendCtrlAltDel: return (m?.canSendCtrlAltDel ?? false) && m?.state == .running
         case .settings: return m != nil && m?.state != .needsUpgrade
         case .installIrix: return m?.record.runsIrix == true && (m?.state == .stopped || m?.state == .stoppedUnexpectedly)
@@ -1175,7 +1193,7 @@ final class AppModel: ObservableObject {
         case .captureInput: if let k = keyMonitor { k.view.beginCapture() } else { m?.capture() }
         case .followMouse:
             if let m {
-                m.pointerMode = m.pointerMode == .follow ? .capture : .follow
+                m.choosePointer(m.pointerMode == .follow ? .capture : .follow)
                 if m.pointerMode == .follow { m.release() }
             }
         case .diagnostics: openWindow?("diagnostics")

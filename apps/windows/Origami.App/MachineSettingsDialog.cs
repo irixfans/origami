@@ -178,7 +178,10 @@ public static class MachineSettingsDialog
                         modes.SelectedIndex = host.PointerModeFor(key) == PointerMode.Capture ? 1 : 0;
                         AutomationProperties.SetAutomationId(modes, "settings.pointer");
                         modes.SelectionChanged += (_, _) => host.SetPointerMode(key, modes.SelectedIndex == 1 ? PointerMode.Capture : PointerMode.Follow);
+                        var own = host.OwnPointer(key);
+                        modes.IsEnabled = !own;
                         body.Children.Add(Card(modes));
+                        if (own) body.Children.Add(Text(OrigamiFfiMethods.OrigamiOwnPointerNote(OrigamiPlatform.Windows)));
                         var release = OrigamiFfiMethods.OrigamiShortcutGroups(OrigamiPlatform.Windows).First().Items.First();
                         body.Children.Add(Row(release.Label, null, Value(release.Keys)));
                         break;
@@ -408,6 +411,7 @@ public static class MachineSettingsDialog
             adds.Children.Add(Button(Ui.T(OrigamiUiString.AddADiskImage), "settings.addimage", diskTarget is not null, async () =>
             {
                 var picked = new ImagePanel(core, key);
+                picked.SetPlace(core.Machines().FirstOrDefault(m => m.Key == key)?.Product ?? "", diskTarget!);
                 await picked.ChooseAsync();
                 adding = picked.Choice.Path is null ? null : picked;
                 await Rebuild();
@@ -429,7 +433,7 @@ public static class MachineSettingsDialog
                 var go = Button("Add disk", "settings.adddisk", panel.Choice.Ready && diskTarget is not null, async () =>
                 {
                     var progress = new Progress<CopyProgress>(p => { bar.Visibility = line.Visibility = stop.Visibility = Visibility.Visible; bar.Value = p.Fraction; line.Text = p.Text; });
-                    try { await core.ImportDriveAsync(key, panel.Choice.Path!, diskTarget!, panel.Choice.Overlay, panel.Choice.Copy, progress, copy.Token); adding = null; }
+                    try { await core.ImportDriveAsync(key, panel.Choice.Path!, diskTarget!, panel.Choice.Overlay, panel.Choice.Copy, panel.Choice.Answer, progress, copy.Token); adding = null; }
                     catch (OperationCanceledException) { adding = null; }
                     catch (Exception e) { ShowNote(core.ProblemOf(e).Message); }
                     await Rebuild();
@@ -451,7 +455,7 @@ public static class MachineSettingsDialog
                 body.Children.Add(none);
                 return;
             }
-            var choices = core.NetworkModes();
+            var choices = core.NetworkModes(core.Machines().FirstOrDefault(m => m.Key == key)?.Product ?? "");
             var setup = core.HostBridgedSetup();
             static bool IsHost(string mode) => mode is "tap" or "vmnet";
             var at = choices.ToList().FindIndex(c => c.Mode == s.Network.Mode);

@@ -141,7 +141,7 @@ public sealed class UniffiCoreClient : ICoreClient
         if (_core.ListMachines().Length > 0) return;
         foreach (var name in new[] { "Octane2 (fake)", "O2 (fake)" })
         {
-            var op = _core.CreateMachine(new OrigamiCreateRequest(name, "fake.1", null, null, prom, null, null, null, null));
+            var op = _core.CreateMachine(new OrigamiCreateRequest(name, "fake.1", null, null, prom, null, null, null, null, null));
             if (op.Wait(30_000) is not OrigamiOperationState.Succeeded) throw new InvalidOperationException("could not create " + name);
         }
         ReadCore(true);
@@ -163,7 +163,7 @@ public sealed class UniffiCoreClient : ICoreClient
     public string CreateFrom(string name, string product, string? graphics = null)
     {
         var o = _core.Catalogue().First(x => x.Product.Contains(product, StringComparison.OrdinalIgnoreCase));
-        var op = _core.CreateMachine(new OrigamiCreateRequest(name, o.Id, null, graphics, null, null, null, null, null));
+        var op = _core.CreateMachine(new OrigamiCreateRequest(name, o.Id, null, graphics, null, null, null, null, null, null));
         if (op.Wait(300_000) is not OrigamiOperationState.Succeeded) throw new InvalidOperationException("create failed: " + op.State());
         var made = op.ResultMachine() ?? "";
         ReadCore(true);
@@ -213,7 +213,8 @@ public sealed class UniffiCoreClient : ICoreClient
             SystemDisk.Ready r => new OrigamiSystemDisk.Ready(r.Name),
             _ => null,
         };
-        var op = _core.CreateMachine(new OrigamiCreateRequest(name, offeringId, null, null, prom, null, engine, system, identity is null ? null : new OrigamiIdentityRequest(identity.EmuId, identity.Mac)));
+        var op = _core.CreateMachine(new OrigamiCreateRequest(name, offeringId, null, null, prom, null, engine, system, identity is null ? null : new OrigamiIdentityRequest(identity.EmuId, identity.Mac),
+            ToFfi((disk as SystemDisk.Image)?.Windows)));
         var reg = ct.Register(() => op.Cancel());
         try
         {
@@ -251,7 +252,12 @@ public sealed class UniffiCoreClient : ICoreClient
     public Task<DiskImageCheck> CheckDiskImageAsync(string path, string? machineKey) => Task.Run(() =>
     {
         var c = _core.CheckDiskImage(path, machineKey);
-        return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem);
+        return new DiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, c.Windows switch
+        {
+            OrigamiWindowsOnDisk.Found => WindowsOnDisk.Found,
+            OrigamiWindowsOnDisk.Unnamed => WindowsOnDisk.Unnamed,
+            _ => WindowsOnDisk.NotFound,
+        });
     });
 
     static ReadyDisk ToReadyDisk(OrigamiReadyDisk d) => new(d.Name, d.Version, d.Bytes, d.Cached, d.Label, d.LoginHint, d.SpaceRequired);
@@ -276,8 +282,34 @@ public sealed class UniffiCoreClient : ICoreClient
     public Task<IReadOnlyList<DriveRow>> DriveRowsAsync(string key) => Task.Run<IReadOnlyList<DriveRow>>(() => M(key).DriveRows().Select(r => new DriveRow(r.Name, r.Title, r.Caption)).ToList());
     public ImageVerdict Verdict(DiskImageCheck c, bool copy)
     {
-        var v = OrigamiFfiMethods.OrigamiImageVerdict(new OrigamiDiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem), copy);
+        var v = OrigamiFfiMethods.OrigamiImageVerdict(new OrigamiDiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, ToFfi(c.Windows)), copy);
         return new ImageVerdict(v.Note, v.Warning, v.Ready);
+    }
+
+    static OrigamiWindowsOnDisk ToFfi(WindowsOnDisk windows) => windows switch
+    {
+        WindowsOnDisk.Found => OrigamiWindowsOnDisk.Found,
+        WindowsOnDisk.Unnamed => OrigamiWindowsOnDisk.Unnamed,
+        _ => OrigamiWindowsOnDisk.NotFound,
+    };
+
+    static OrigamiWindowsRelease? ToFfi(WindowsRelease? windows) => windows switch
+    {
+        WindowsRelease.Nt40 => OrigamiWindowsRelease.Nt40,
+        WindowsRelease.Windows2000 => OrigamiWindowsRelease.Windows2000,
+        _ => null,
+    };
+
+    public WindowsQuestion AskWindows(string product, WindowsOnDisk windows)
+    {
+        var q = OrigamiFfiMethods.OrigamiWindowsQuestion(product, ToFfi(windows));
+        return new WindowsQuestion(q.Warning, q.Ask);
+    }
+
+    public WindowsQuestion AskWindowsAt(string product, WindowsOnDisk windows, ScsiAddress target)
+    {
+        var q = OrigamiFfiMethods.OrigamiWindowsQuestionAt(product, ToFfi(windows), new(target.Bus, target.Target));
+        return new WindowsQuestion(q.Warning, q.Ask);
     }
 
     public DiskLabels Labels()
@@ -288,10 +320,10 @@ public sealed class UniffiCoreClient : ICoreClient
 
     public string SizeLabel(ulong bytes) => OrigamiFfiMethods.OrigamiSizeLabel(bytes);
 
-    public Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, IProgress<CopyProgress>? progress = null, CancellationToken ct = default) =>
+    public Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, WindowsRelease? windows, IProgress<CopyProgress>? progress = null, CancellationToken ct = default) =>
         Run(() =>
         {
-            var op = M(key).ImportDrive(path, OrigamiDriveKind.Disk, new(target.Bus, target.Target), overlay, copy);
+            var op = M(key).ImportDrive(path, OrigamiDriveKind.Disk, new(target.Bus, target.Target), overlay, copy, ToFfi(windows));
             Watch(op, progress);
             return op;
         }, ct);
@@ -370,7 +402,7 @@ public sealed class UniffiCoreClient : ICoreClient
         p.Cables.Select(c => new CableRow(c.One, c.Other, c.Title, c.Detail, c.Refused, c.Remove)).ToList(),
         p.Kinds.Select(k => new ModuleKind(k.Id, k.Name, k.HasBoards)).ToList(), p.FreePorts.ToList(), p.StandardCables, p.CanAddCable, p.Problem, p.Notes.ToList());
 
-    public IReadOnlyList<NetworkChoice> NetworkModes() => OrigamiFfiMethods.OrigamiHostNetworkModes().Select(c => new NetworkChoice(ModeName(c.Mode), c.Label, c.Detail)).ToList();
+    public IReadOnlyList<NetworkChoice> NetworkModes(string product = "") => OrigamiFfiMethods.OrigamiNetworkModesFor(product).Select(c => new NetworkChoice(ModeName(c.Mode), c.Label, c.Detail)).ToList();
 
     public BridgedSetup HostBridgedSetup()
     {
@@ -458,7 +490,7 @@ public sealed class UniffiCoreClient : ICoreClient
             var display = m.HasDisplay || (has && v!.Heads.Length > 0);
             return new MachineSummary(m.Key, m.Name, m.Product, m.ProductLabel, m.Topology, (int)m.Nodes, (int)m.MemoryPerNodeMib,
                 m.NeedsUpgrade ? MachineState.NeedsUpgrade : Settle(m.Key, state), m.Problem, display, m.NeedsUpgrade, m.SystemDisk, m.RunsIrix,
-                m.Cards.Select(c => new SummaryCard(c.Title, c.Value)).ToList(), m.UpgradeWarning);
+                m.Cards.Select(c => new SummaryCard(c.Title, c.Value)).ToList(), m.UpgradeWarning, m.CaptureFirst, m.OwnPointer);
         }).ToList();
     }
 

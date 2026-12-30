@@ -26,7 +26,7 @@ mod labels;
 mod lease;
 mod machine;
 mod modules;
-mod network;
+pub(crate) mod network;
 mod new_machine;
 mod operation;
 mod osview;
@@ -63,8 +63,8 @@ pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{
     classify_drop, disk_labels, disk_options, disk_options_for, disk_options_for_machine,
-    drop_caption, image_verdict, size_label, DiskChoice, DiskImageCheck, DiskLabels, DiskOption,
-    DropKind, ImageVerdict,
+    drop_caption, image_verdict, size_label, windows_question, windows_question_at, DiskChoice,
+    DiskImageCheck, DiskLabels, DiskOption, DropKind, ImageVerdict, WindowsOnDisk, WindowsQuestion,
 };
 pub use error::{CoreError, CoreResult, ErrorFix, ErrorKind};
 pub use event::{Event, EventKind, Observer};
@@ -94,8 +94,8 @@ pub use machine::{
 };
 pub use modules::{CableRow, ModuleAction, ModuleEntry, ModuleKind, ModulePane, ModuleRow};
 pub use network::{
-    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for, BridgedSetup,
-    IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
+    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for,
+    network_modes_for, BridgedSetup, IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
 };
 pub use new_machine::{
     host_problem, model_choice, CpuChoice, DiskChoiceState, FormField, FormProblem,
@@ -124,10 +124,10 @@ pub use ui_text::{
     android_closed_origami, battery_low, capture_hint, close_other_apps, device_is_hot, every_text,
     exported, free_left, function_key, key_locked, key_on, machine_id_caption, machine_ready,
     machines_running, mib, model_with_memory, new_machine_network_notice, no_machine_matches,
-    not_enough_memory, paused_to_cool, port_forward_summary, power_off_progress, screen_name,
-    screen_stopped, screenshot_file_name, stopped_by_android, title_and_value, title_with_colon,
-    version_line, AlertText, AndroidError, DiagnosticsLabel, GuestLabel, KeyName, LibraryLabel,
-    SettingsLabel, TransferLabel, UiString,
+    not_enough_memory, own_pointer_note, paused_to_cool, port_forward_summary, power_off_progress,
+    screen_name, screen_stopped, screenshot_file_name, stopped_by_android, title_and_value,
+    title_with_colon, version_line, AlertText, AndroidError, DiagnosticsLabel, GuestLabel, KeyName,
+    LibraryLabel, SettingsLabel, TransferLabel, UiString,
 };
 pub use versions::{
     app_version, component_lines, components, details_with_versions, instigator_version,

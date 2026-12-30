@@ -102,11 +102,13 @@ pub struct MachineFile {
 }
 
 impl MachineFile {
-    /// The primary system disk drive (`0:1`), or the first disk drive.
+    /// The primary system disk drive (`0:1`, `0:0` on a Visual Workstation), or
+    /// the first disk drive.
     pub fn system_drive(&self) -> Option<&Drive> {
+        let target = vocabulary::get().system_target(&self.machine.product);
         let disks = || self.drive.iter().filter(|d| d.kind == "disk");
         disks()
-            .find(|d| d.bus == 0 && d.target == 1)
+            .find(|d| d.bus == 0 && d.target == target)
             .or_else(|| disks().next())
     }
 }
@@ -394,6 +396,17 @@ pub struct Machine {
     pub rtc: Option<String>,
     pub inputs: std::collections::BTreeMap<String, String>,
     pub bios: Option<describe::Bios>,
+    /// The Windows on a Visual Workstation's system disk, where known.
+    pub windows: Option<WindowsRelease>,
+}
+
+/// The Windows releases that run on a Visual Workstation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub enum WindowsRelease {
+    #[serde(rename = "nt-4.0")]
+    Nt40,
+    #[serde(rename = "2000")]
+    Windows2000,
 }
 
 impl Machine {

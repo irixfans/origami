@@ -65,6 +65,13 @@ impl QemuTestEngine {
             build.memory.accepted = vec![64, 128];
             let fake_data = build.engine.remove("fake").unwrap();
             build.engine = [(engine_id.into(), fake_data)].into();
+            if product == "visws320" {
+                build.scsi_buses[0].targets = vec![0, 1];
+                let mut flash = build.stores[1].clone();
+                flash.name = "boot-prom".into();
+                flash.size = 512 * 1024;
+                build.stores.push(flash);
+            }
             build
         };
         machines.builds = products.into_iter().map(build).collect();
@@ -81,6 +88,9 @@ impl QemuTestEngine {
         let mut model = model.clone();
         model.engine.id = "fake".into();
         model.product = "fake".into();
+        for drive in &mut model.drives {
+            drive.target = drive.target.max(1);
+        }
         model
     }
 }
@@ -98,6 +108,10 @@ impl Engine for QemuTestEngine {
 
     fn describe(&self) -> Result<Arc<Description>> {
         Ok(self.machines.clone())
+    }
+
+    fn rebind_imported_overlay(&self, _: &Path, _: &Path, _: &Path) -> Result<()> {
+        Ok(())
     }
 
     fn private_launch_problem(&self, build: &Build) -> Option<String> {
@@ -1165,6 +1179,188 @@ fn a_machine_lists_the_network_modes_its_host_offers_and_starts() {
     let modes: Vec<_> = rows(&machine).into_iter().map(|r| r.0).collect();
     assert_eq!(modes, [M::User, M::Private, M::Vmnet, M::None]);
     assert!(rows(&machine).iter().all(|r| r.2));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_visual_workstation_boots_the_first_ide_disk_and_has_only_shared_networking() {
+    use crate::NetworkMode as M;
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(QemuTestEngine::with_engine("qemu", "visws320"));
+    let open = |profile| {
+        let mut config = Config::new(root.path());
+        config.profile = profile;
+        Core::new(config, vec![engine.clone()], None).unwrap()
+    };
+    let desktop = open(HostProfile::for_platform(crate::facade::Platform::Macos));
+    let image = root.path().join("disk.img");
+    std::fs::write(&image, vec![0u8; 1 << 16]).unwrap();
+    let second = root.path().join("second.img");
+    std::fs::copy(&image, &second).unwrap();
+    let op = desktop
+        .create_machine(CreateRequest {
+            name: "m".into(),
+            offering: "visws320.1".into(),
+            system_disk: Some(super::super::SystemDisk::Image {
+                file: image,
+                copy: true,
+                overlay: false,
+            }),
+            windows: Some(crate::WindowsRelease::Nt40),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let machine = desktop.open_machine(&key).unwrap();
+    let drives = machine.settings().unwrap().drives;
+    assert_eq!((drives[0].bus, drives[0].target), (0, 0));
+    // Windows 2000 has a tablet and keeps the person's pointer. The rest capture the mouse.
+    let has = |windows| {
+        let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        assert_eq!(file.machine.windows, windows);
+        let row = &desktop.list_machines().unwrap()[0];
+        let own = windows == Some(crate::WindowsRelease::Windows2000);
+        assert_eq!((row.own_pointer, row.capture_first), (own, !own));
+    };
+    has(Some(crate::WindowsRelease::Nt40));
+
+    // The firmware starts the Windows on the disk, and on one that is attached
+    // later. Settings changes a disk in two edits.
+    let settings = || {
+        let flash = std::fs::read(Path::new(&key).join("state/boot-prom.raw")).unwrap();
+        flash[0x7a000..0x7c000].to_vec()
+    };
+    let nt40 = include_bytes!("../../../tests/data/visws/nt40.bin");
+    let w2k = include_bytes!("../../../tests/data/visws/w2k.bin");
+    assert_eq!(settings(), nt40);
+    let swap = |windows| {
+        let name = machine.settings().unwrap().drives[0].name.clone();
+        machine.apply_change(&Change::DetachDrive(name)).unwrap();
+        let at = crate::ScsiAddress { bus: 0, target: 0 };
+        machine
+            .apply_change(&Change::AttachDrive(crate::DriveRequest {
+                windows,
+                ..crate::DriveRequest::new(&second, crate::DriveKind::Disk, at)
+            }))
+            .unwrap();
+    };
+    swap(None);
+    assert_eq!(settings(), nt40);
+    has(Some(crate::WindowsRelease::Nt40));
+    swap(Some(crate::WindowsRelease::Windows2000));
+    assert_eq!(settings(), w2k);
+    has(Some(crate::WindowsRelease::Windows2000));
+    let download = engine.embedded_prom.path().join("prom.bin");
+    assert_eq!(std::fs::read(download).unwrap(), [0; 16]);
+
+    // Another disk chosen for a missing one is set up too.
+    std::fs::remove_file(&second).unwrap();
+    let found = root.path().join("found.img");
+    std::fs::write(&found, crate::facade::tests::visws_disk()).unwrap();
+    let name = machine.missing_disk_for_repair().unwrap().unwrap();
+    let repair = || {
+        let repair = machine.repair_missing_disk(&found, &name).unwrap();
+        repair.wait(Some(WAIT))
+    };
+    // Saved changes that need another disk stop the repair, and the entry stays.
+    let set_overlay = |overlay| {
+        let mut file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        file.drive[0].overlay = overlay;
+        origami_machine::write_machine(Path::new(&key), &file).unwrap();
+    };
+    let saved = Path::new(&key)
+        .join("state/overlays")
+        .join(origami_machine::sha256_hex(b"0:0"));
+    std::fs::create_dir_all(&saved).unwrap();
+    set_overlay(true);
+    let OperationState::Failed(error) = repair() else {
+        panic!("the repair was not refused");
+    };
+    assert!(error.message.contains("original CHD"), "{}", error.message);
+    assert_eq!(settings(), w2k);
+    std::fs::remove_dir(&saved).unwrap();
+    set_overlay(false);
+    // A firmware file that cannot be written leaves the disk to repair again.
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } != 0 {
+        use std::os::unix::fs::PermissionsExt;
+        let state = Path::new(&key).join("state");
+        let mode =
+            |mode| std::fs::set_permissions(&state, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o500);
+        assert!(matches!(repair(), OperationState::Failed(_)));
+        mode(0o700);
+        assert_eq!(settings(), w2k);
+        assert!(machine.missing_disk_for_repair().unwrap().is_some());
+    }
+    assert_eq!(repair(), OperationState::Succeeded);
+    has(Some(crate::WindowsRelease::Windows2000));
+    let loader = b"OSLoader=\\arcldr.exe;\0";
+    let found = settings();
+    assert!(found.windows(loader.len()).any(|part| part == loader));
+
+    // So is one that keeps its saved changes. This disk names no Windows or loader.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        let chd = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../origami-qemu/tests/fixtures/synthetic.chd");
+        let (original, copy) = (root.path().join("original.chd"), root.path().join("copy"));
+        std::fs::copy(&chd, &original).unwrap();
+        std::fs::copy(&chd, &copy).unwrap();
+        let mut file = origami_machine::read_machine(Path::new(&key)).unwrap();
+        file.drive[0].image = original.display().to_string();
+        file.drive[0].overlay = true;
+        origami_machine::write_machine(Path::new(&key), &file).unwrap();
+        let base = origami_machine::protected_media::BaseIdentity::read(&original).unwrap();
+        std::fs::create_dir(&saved).unwrap();
+        std::fs::write(saved.join("base.json"), serde_json::to_vec(&base).unwrap()).unwrap();
+        std::fs::write(saved.join("disk.qcow2"), b"guest writes").unwrap();
+        std::fs::remove_file(&original).unwrap();
+        let repair = machine.repair_missing_disk(&copy, &name).unwrap();
+        assert_eq!(repair.wait(Some(WAIT)), OperationState::Succeeded);
+        let kept = std::fs::read(saved.join("disk.qcow2")).unwrap();
+        assert_eq!(kept, b"guest writes");
+        assert_eq!(settings(), w2k);
+        has(Some(crate::WindowsRelease::Windows2000));
+    }
+    assert!(!machine.shares_policy().unwrap().can_add);
+
+    let usable = |machine: &super::super::Machine| {
+        let mut choices = machine.network_choices().unwrap();
+        choices.retain(|choice| choice.enabled);
+        choices.iter().map(|c| c.choice.mode).collect::<Vec<_>>()
+    };
+    assert_eq!(usable(&machine), [M::User, M::None]);
+    let refused = machine.set_network(M::Vmnet, "", None, None).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "This machine can't use Private or Bridged networking."
+    );
+    // The command line makes the change itself.
+    let refused = machine
+        .apply_change(&crate::Change::SetNetwork(crate::NetworkChange {
+            mode: M::Private,
+            endpoint: None,
+            interface: None,
+            share_address: None,
+            subnet: None,
+            mac: None,
+        }))
+        .unwrap_err();
+    assert!(refused
+        .message
+        .contains("can't use Private or Bridged networking"));
+
+    let android = open(HostProfile::android());
+    android.set_android_memory_info(host_memory());
+    let machine = android.open_machine(&key).unwrap();
+    assert_eq!(usable(&machine), [M::None]);
+    let refused = machine.set_network(M::User, "", None, None).unwrap_err();
+    assert_eq!(
+        refused.message,
+        "This machine has no network on Android yet."
+    );
 }
 
 #[test]

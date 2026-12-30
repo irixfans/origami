@@ -49,6 +49,37 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
               want.allSatisfy { m.rowDescription.contains($0) } && !m.rowDescription.contains("Status"), ["description": m.rowDescription])
     }
 
+    // A Visual Workstation starts captured until the person chooses, and the choice outlives the app.
+    do {
+        var summary = syntheticSummary("capturetest")
+        summary.captureFirst = true
+        let saved = "pointerMode:\(summary.key)"
+        AppModel.defaults.removeObject(forKey: saved)
+        defer { AppModel.defaults.removeObject(forKey: saved) }
+        let m = MachineModel(summary: summary, host: host, defaultPointer: .follow)
+        let start = m.pointerMode
+        m.choosePointer(.follow)
+        m.defaultPointerChanged(to: .capture)
+        let next = MachineModel(summary: summary, host: host, defaultPointer: .capture).pointerMode
+        check("a-captured-start-lasts-until-the-person-chooses", start == .capture && m.pointerMode == .follow && next == .follow,
+              ["start": start.rawValue, "chosen": m.pointerMode.rawValue, "next": next.rawValue])
+    }
+
+    // With Windows 2000 the Mac's own pointer stays, whatever the person chose, and a swap to NT 4.0 gives capture back.
+    do {
+        var summary = syntheticSummary("ownpointertest")
+        let saved = "pointerMode:\(summary.key)"
+        AppModel.defaults.set(PointerMode.capture.rawValue, forKey: saved)
+        defer { AppModel.defaults.removeObject(forKey: saved) }
+        summary.ownPointer = true
+        let m = MachineModel(summary: summary, host: host, defaultPointer: .capture)
+        let own = m.pointerMode
+        summary.ownPointer = false
+        m.refresh(summary: summary)
+        check("a-machine-with-the-mac's-pointer-never-captures", own == .follow && m.pointerMode == .capture,
+              ["own": own.rawValue, "after": m.pointerMode.rawValue])
+    }
+
     // Cancel start is offered only while a machine starts, and Power off is not.
     do {
         let m = MachineModel(summary: syntheticSummary("starttest"), host: host, defaultPointer: .follow)

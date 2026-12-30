@@ -32,7 +32,10 @@
     "altix450": "altix450",
     "altix4700": "altix4700",
     "altix3000": "altix3300",
-    "prism": "prism"
+    "altix3700bx2": "altix3700-bx2",
+    "prism": "prism",
+    "visws320": "vw320",
+    "visws540": "vw540"
   },
   "stills": {
     "fuel": {
@@ -143,9 +146,21 @@
       "name": "Altix 3300 (short rack)",
       "colour": "#5e5e5a"
     },
+    "altix3700-bx2": {
+      "name": "Altix 3700 Bx2",
+      "colour": "#b5b6b7"
+    },
     "prism": {
       "name": "Prism 2U compute module (Power and Team configurations)",
       "colour": "#b8b9ba"
+    },
+    "vw320": {
+      "name": "SGI Visual Workstation 320",
+      "colour": "#334d83"
+    },
+    "vw540": {
+      "name": "SGI Visual Workstation 540",
+      "colour": "#314c82"
     },
     "o2plus": {
       "name": "O2+ (R12000A, RM7000)",

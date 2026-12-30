@@ -234,7 +234,10 @@ mirror!(
     Versions,
     WatchFor,
     WhereShouldTheDiscsComeFrom,
-    WhereShouldTheDiskLive
+    WhereShouldTheDiskLive,
+    WhichWindowsIsOnThisDisk,
+    WindowsNt40,
+    Windows2000
 );
 
 #[uniffi::export]

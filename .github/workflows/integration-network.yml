@@ -184,12 +184,12 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
-          name: origami-macos-arm64
+          name: origami-macos-universal
           path: ${{ runner.temp }}/archive
       - name: Unpack the product
         run: |
           mkdir -p "$ORIGAMI_PRODUCT"
-          tar -xzf "$RUNNER_TEMP"/archive/origami-*-macos-arm64.tar.gz \
+          tar -xzf "$RUNNER_TEMP"/archive/origami-*-macos-universal.tar.gz \
             --strip-components=1 -C "$ORIGAMI_PRODUCT"
       - name: Start socket_vmnet and install dnsmasq
         run: |

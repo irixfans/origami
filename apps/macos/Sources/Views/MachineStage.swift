@@ -19,6 +19,7 @@ struct MachineDisplay: NSViewRepresentable {
 
     func updateNSView(_ view: MachineView, context: Context) {
         view.absolutePointer = model.pointerMode == .follow
+        view.ownPointer = model.record.summary.ownPointer
         if model.pointerMode == .follow && view.captured { view.endCapture() }
     }
 
@@ -38,6 +39,7 @@ extension MachineModel {
         self.view = view
         view.onCaptureChange = { [weak self] on in self?.captureChanged(on) }
         view.absolutePointer = pointerMode == .follow
+        view.ownPointer = record.summary.ownPointer
         return view
     }
 }
@@ -109,7 +111,7 @@ struct MachineStage: View {
     }
 }
 
-/// What to do at a start-up screen and how to sign in, in the core's words.
+/// How to sign in, in the core's words.
 struct StartHelpBar: View {
     let text: String
     let close: () -> Void

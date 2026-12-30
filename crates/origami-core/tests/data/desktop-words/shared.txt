@@ -229,6 +229,9 @@ Versions: "Versions"
 WatchFor: "Watch for"
 WhereShouldTheDiscsComeFrom: "Where should the discs come from?"
 WhereShouldTheDiskLive: "Where should the disk live?"
+WhichWindowsIsOnThisDisk: "Which Windows is on this disk?"
+WindowsNt40: "Windows NT 4.0"
+Windows2000: "Windows 2000"
 
 == machine states
 Stopped label: StateLabel {

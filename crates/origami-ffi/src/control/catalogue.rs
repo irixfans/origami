@@ -305,6 +305,13 @@ pub struct OrigamiMachineSummary {
     /// Shown before upgrading when older Origami releases cannot open the result.
     #[uniffi(default = None)]
     pub upgrade_warning: Option<String>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    #[uniffi(default = false)]
+    pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; `origami_own_pointer_note` says why.
+    #[uniffi(default = false)]
+    pub own_pointer: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -353,6 +360,24 @@ pub struct OrigamiCreateRequest {
     pub system_disk: Option<OrigamiSystemDisk>,
     /// The ID and Ethernet address to give the machine instead of the next free ones.
     pub identity: Option<OrigamiIdentityRequest>,
+    /// The Windows on the image, when the person was asked.
+    #[uniffi(default = None)]
+    pub windows: Option<OrigamiWindowsRelease>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OrigamiWindowsRelease {
+    Nt40,
+    Windows2000,
+}
+
+impl From<OrigamiWindowsRelease> for origami_core::WindowsRelease {
+    fn from(windows: OrigamiWindowsRelease) -> Self {
+        match windows {
+            OrigamiWindowsRelease::Nt40 => Self::Nt40,
+            OrigamiWindowsRelease::Windows2000 => Self::Windows2000,
+        }
+    }
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -416,6 +441,7 @@ impl OrigamiCore {
             engine: request.engine,
             emu_id: request.identity.as_ref().and_then(|i| i.emu_id.clone()),
             mac: request.identity.and_then(|i| i.mac),
+            windows: request.windows.map(Into::into),
             system_disk: request.system_disk.map(|d| match d {
                 OrigamiSystemDisk::Empty { gb } => f::SystemDisk::Empty { gb },
                 OrigamiSystemDisk::Image {
@@ -576,6 +602,8 @@ impl OrigamiCore {
                 system_disk: m.system_disk,
                 start_problem: m.start_problem.map(Into::into),
                 network_mode: m.network_mode.map(Into::into),
+                capture_first: m.capture_first,
+                own_pointer: m.own_pointer,
                 upgrade_warning: m.upgrade_warning,
             })
             .collect())

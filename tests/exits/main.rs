@@ -6,7 +6,7 @@
 mod support;
 
 use origami_core::facade::{
-    Config, Core, Event, ExitReason, Machine, MachineState, Observer, StopKind,
+    Config, Core, Event, EventKind, ExitReason, Machine, MachineState, Observer, StopKind,
 };
 use origami_qemu::{RunnerEngine, Runtime};
 use std::io::{BufRead, BufReader, Write};
@@ -30,7 +30,7 @@ fn guest_powers_off(_: &Machine, dir: &Path) {
 }
 
 fn stop(machine: &Machine, _: &Path) {
-    machine.stop(StopKind::Clean).unwrap().wait(None);
+    machine.stop(StopKind::Clean).unwrap();
 }
 
 fn force(machine: &Machine, _: &Path) {
@@ -49,6 +49,23 @@ fn killed(_: &Machine, dir: &Path) {
         Command::new("kill").args(["-9", &pid]).status()
     };
     assert!(killed.unwrap().success());
+}
+
+/// Let QEMU finish folding once the display has found QMP silent.
+fn finish_fold(machine: &Machine, events: &mpsc::Receiver<Event>, folded: &Path) {
+    loop {
+        let event = events
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the display never saw QEMU go");
+        if event.machine.as_deref() == Some(machine.key())
+            && event.kinds.contains(&EventKind::Display)
+        {
+            break;
+        }
+    }
+    let state = machine.view().state;
+    std::fs::write(folded, "").unwrap();
+    assert_ne!(state, MachineState::Exited, "ended while folding");
 }
 
 type Ending = fn(&Machine, &Path);
@@ -96,8 +113,8 @@ fn each_ending_reads_the_same_in_the_core_and_in_status() {
     // One test, so the environment the runner inherits is set once.
     std::env::set_var("ORIGAMI_RUNTIME_DIR", support::fake_runtime(root));
     std::env::set_var("ORIGAMI_CACHE_DIR", root.join("cache"));
-    // Long enough for the display thread to find QMP silent before QEMU exits.
-    std::env::set_var("ORIGAMI_FAKE", "fold=6000");
+    let folded = root.join("folded");
+    std::env::set_var("ORIGAMI_FAKE", format!("fold-until={}", folded.display()));
     let engine = RunnerEngine::new(Runtime::locate().unwrap(), support::ORIGAMI.into());
     let (tx, events) = mpsc::channel();
     let observer = Arc::new(Notified(Mutex::new(tx)));
@@ -124,7 +141,11 @@ fn each_ending_reads_the_same_in_the_core_and_in_status() {
         let machine = core.start_machine(dir.to_str().unwrap()).unwrap();
         let exited = runner_exit(&dir);
         while events.try_recv().is_ok() {}
+        let _ = std::fs::remove_file(&folded);
         end(&machine, &dir);
+        if matches!(name, "guest" | "stop") {
+            finish_fold(&machine, &events, &folded);
+        }
         if name == "guest" {
             let shown = notified_exit(&machine, &events);
             let late = shown.saturating_duration_since(exited.join().unwrap());

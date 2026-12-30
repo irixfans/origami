@@ -465,13 +465,13 @@ public sealed partial class DisplayView : UserControl
             case WM_SETFOCUS: return false;
             case WM_CAPTURECHANGED when l != hwnd: LiftButtons(); return false;
             case WM_KILLFOCUS: LoseFocus(); return false;
-            case WM_MOUSEMOVE: Move((short)(l.ToInt64() & 0xFFFF), (short)((l.ToInt64() >> 16) & 0xFFFF)); return true;
-            case WM_LBUTTONDOWN: Button(hwnd, 0, true); return true;
-            case WM_LBUTTONUP: Button(hwnd, 0, false); return true;
-            case WM_MBUTTONDOWN: Button(hwnd, 1, true); return true;
-            case WM_MBUTTONUP: Button(hwnd, 1, false); return true;
-            case WM_RBUTTONDOWN: Button(hwnd, 2, true); return true;
-            case WM_RBUTTONUP: Button(hwnd, 2, false); return true;
+            case WM_MOUSEMOVE: Move(l); return true;
+            case WM_LBUTTONDOWN: Button(hwnd, l, 0, true); return true;
+            case WM_LBUTTONUP: Button(hwnd, l, 0, false); return true;
+            case WM_MBUTTONDOWN: Button(hwnd, l, 1, true); return true;
+            case WM_MBUTTONUP: Button(hwnd, l, 1, false); return true;
+            case WM_RBUTTONDOWN: Button(hwnd, l, 2, true); return true;
+            case WM_RBUTTONUP: Button(hwnd, l, 2, false); return true;
             case WM_MOUSEWHEEL:
                 {
                     _wheel += (short)((w.ToInt64() >> 16) & 0xFFFF);
@@ -513,8 +513,9 @@ public sealed partial class DisplayView : UserControl
         }
     }
 
-    void Move(int x, int y)
+    void Move(IntPtr l)
     {
+        int x = (short)(l.ToInt64() & 0xFFFF), y = (short)((l.ToInt64() >> 16) & 0xFFFF);
         Win32.GetClientRect(_hwnd, out var rc);
         InputEvent? ev;
         if (_ptr.Captured)
@@ -526,12 +527,14 @@ public sealed partial class DisplayView : UserControl
         if (ev != null) _core!.SendInput(_key, ev.Value);
     }
 
-    void Button(IntPtr hwnd, int b, bool down)
+    void Button(IntPtr hwnd, IntPtr l, int b, bool down)
     {
         if (down) Win32.SetFocus(hwnd);
         // Keep the mouse while a button is down so its release cannot be missed outside the window.
         if (!down) { _buttonsDown &= ~(1 << b); if (_buttonsDown == 0) Win32.ReleaseCapture(); }
         if (!down && b == _swallowButton) { _swallowButton = -1; return; } // the release of the click that captured
+        // A pointer that has not moved since the guest took to a tablet has yet to send its place.
+        if (down && !_ptr.Captured) Move(l);
         var ev = _ptr.OnButton(b, down, out var grab);
         if (grab) { _swallowButton = b; BeginCapture(); }
         if (ev != null) _core!.SendInput(_key, ev.Value);

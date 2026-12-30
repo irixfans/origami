@@ -26,13 +26,14 @@ const LIBS: &str = "lib/arm64-v8a";
 
 /// Every native library a release APK carries, and which of them Android
 /// starts as programs rather than loads.
-const NATIVE: [(&str, bool); 8] = [
+const NATIVE: [(&str, bool); 9] = [
     ("libc++_shared.so", false),
     ("libjnidispatch.so", false),
     ("liborigami_ffi.so", false),
     ("liborigami.so", true),
     ("libqemu-system-mips64.so", true),
     ("libqemu-system-ia64.so", true),
+    ("libqemu-system-i386.so", true),
     ("libqemu-img.so", true),
     ("libqemu-sgi-machine-init.so", true),
 ];
@@ -41,7 +42,7 @@ const NATIVE: [(&str, bool); 8] = [
 const DEPENDENCY_LIBS: [&str; 1] = ["libandroidx.graphics.path.so"];
 
 /// Where each file of the QEMU archive goes in the APK.
-const QEMU_FILES: [(&str, &str); 6] = [
+const QEMU_FILES: [(&str, &str); 8] = [
     (
         "bin/qemu-system-mips64",
         "lib/arm64-v8a/libqemu-system-mips64.so",
@@ -50,12 +51,20 @@ const QEMU_FILES: [(&str, &str); 6] = [
         "bin/qemu-system-ia64",
         "lib/arm64-v8a/libqemu-system-ia64.so",
     ),
+    (
+        "bin/qemu-system-i386",
+        "lib/arm64-v8a/libqemu-system-i386.so",
+    ),
     ("bin/qemu-img", "lib/arm64-v8a/libqemu-img.so"),
     (
         "bin/qemu-sgi-machine-init",
         "lib/arm64-v8a/libqemu-sgi-machine-init.so",
     ),
     ("lib/libc++_shared.so", "lib/arm64-v8a/libc++_shared.so"),
+    (
+        "share/qemu/pxe-eepro100.rom",
+        "assets/qemu/pxe-eepro100.rom",
+    ),
     (
         "android-build-receipt.json",
         "assets/qemu/android-build-receipt.json",
@@ -264,6 +273,7 @@ impl Qemu {
         for (program, key) in [
             ("libqemu-system-mips64.so", "qemu-system-mips64"),
             ("libqemu-system-ia64.so", "qemu-system-ia64"),
+            ("libqemu-system-i386.so", "qemu-system-i386"),
             ("libqemu-img.so", "qemu-img"),
             (
                 "libqemu-sgi-machine-init.so",
@@ -576,83 +586,17 @@ fn check_rises(before: u64, now: u64) -> Result<()> {
     Ok(())
 }
 
-/// The toolchain each Rust-built library records in its `.comment` section.
-fn toolchain(image: &[u8]) -> Result<String> {
-    let elf = Elf::parse(image)?;
-    let comment = elf
-        .section_headers
-        .iter()
-        .find(|h| elf.shdr_strtab.get_at(h.sh_name) == Some(".comment"))
-        .ok_or("no .comment section")?;
-    let range = comment.file_range().ok_or("empty .comment section")?;
-    Ok(String::from_utf8_lossy(&image[range])
-        .split('\0')
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("; "))
-}
-
-/// The libraries built from this repository, which embed the version text
-/// and so differ between a release candidate and its release.
-const VERSIONED: [&str; 2] = ["liborigami.so", "liborigami_ffi.so"];
-
-/// Fails unless `qualified` is signed by `cert` alone and `apk` carries its native
-/// libraries byte for byte, or for the versioned ones, built by the same toolchain.
-fn check_qualified(apk: &Path, qualified: &Path, tools: &Path, cert: &str) -> Result<()> {
-    if !signed_by_alone(&signers(qualified, tools)?, cert) {
-        return Err(format!(
-            "the release candidate {} is not signed by the release certificate alone",
-            qualified.display()
-        )
-        .into());
-    }
-    let read = |path: &Path| -> Result<BTreeMap<String, Vec<u8>>> {
-        let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
-        let mut libs = BTreeMap::new();
-        for i in 0..zip.len() {
-            let mut file = zip.by_index(i)?;
-            if let Some(name) = file.name().strip_prefix(&format!("{LIBS}/")) {
-                let name = name.to_string();
-                let mut data = Vec::new();
-                file.read_to_end(&mut data)?;
-                libs.insert(name, data);
-            }
-        }
-        Ok(libs)
-    };
-    let (ours, theirs) = (read(apk)?, read(qualified)?);
-    if ours.keys().ne(theirs.keys()) {
-        return Err("the APK's native libraries are not the release candidate's".into());
-    }
-    for (name, data) in &ours {
-        if VERSIONED.contains(&name.as_str()) {
-            let (ours, theirs) = (toolchain(data)?, toolchain(&theirs[name])?);
-            if ours != theirs {
-                return Err(format!(
-                    "{name} was built by another Rust toolchain than the qualified release \
-                     candidate's ({ours} and {theirs}); both builds use apps/android/ci/rust-version"
-                )
-                .into());
-            }
-        } else if *data != theirs[name] {
-            return Err(format!("{name} differs from the qualified release candidate's").into());
-        }
-    }
-    Ok(())
-}
-
 pub struct Signed<'a> {
     pub apk: &'a Path,
     pub cert: &'a str,
     pub unsigned: Option<&'a Path>,
     pub previous: Option<&'a Path>,
-    pub qualified: Option<&'a Path>,
     /// A local QEMU build's archive in place of the pinned one.
     pub qemu_archive: Option<&'a Path>,
 }
 
 /// Checks a signed release APK passes the build's checks, is signed by the
-/// release certificate alone, updates `previous` and carries `qualified`'s libraries.
+/// release certificate alone and updates `previous`.
 pub fn verify(signed: &Signed, version: &str) -> Result<serde_json::Value> {
     let tools = build_tools()?;
     let cert = signed.cert.replace(':', "").to_lowercase();
@@ -700,10 +644,6 @@ pub fn verify(signed: &Signed, version: &str) -> Result<serde_json::Value> {
         check_rises(before.version_code, found.version_code)?;
         receipt["previous_apk_sha256"] = archive::sha256_file(previous)?.into();
         receipt["previous_version_code"] = before.version_code.into();
-    }
-    if let Some(qualified) = signed.qualified {
-        check_qualified(apk, qualified, &tools, &cert)?;
-        receipt["qualified_apk_sha256"] = archive::sha256_file(qualified)?.into();
     }
     Ok(receipt)
 }
@@ -1484,9 +1424,11 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             ("android-build-receipt.json", receipt.as_bytes()),
             ("bin/qemu-system-mips64", emulator),
             ("bin/qemu-system-ia64", b"ia64"),
+            ("bin/qemu-system-i386", b"i386"),
             ("bin/qemu-img", b"img"),
             ("bin/qemu-sgi-machine-init", b"init"),
             ("lib/libc++_shared.so", b"c++"),
+            ("share/qemu/pxe-eepro100.rom", b"rom"),
             ("licenses/qemu.COPYING", b"GPL"),
         ];
         files.extend(extra);
@@ -1510,6 +1452,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             "programs": {
                 "qemu-system-mips64": { "stripped_sha256": sha(emulator) },
                 "qemu-system-ia64": { "stripped_sha256": sha(b"ia64") },
+                "qemu-system-i386": { "stripped_sha256": sha(b"i386") },
                 "qemu-img": { "stripped_sha256": sha(b"img") },
                 "tools/sgi/qemu-sgi-machine-init": { "stripped_sha256": sha(b"init") },
             },
@@ -1540,6 +1483,7 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
         let emulator = emulator();
         let qemu = Qemu::read(&qemu_archive(&emulator, receipt(&emulator), &[])).unwrap();
         assert!(qemu.files.contains_key("assets/qemu/licenses/qemu.COPYING"));
+        assert!(qemu.files.contains_key("assets/qemu/pxe-eepro100.rom"));
     }
 
     #[test]
@@ -1700,14 +1644,6 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
         path
     }
 
-    fn apk_with(dir: &Path, name: &str, libs: &[(&str, &[u8])]) -> PathBuf {
-        let files: Vec<_> = libs
-            .iter()
-            .map(|(lib, data)| (format!("{LIBS}/{lib}"), data.to_vec()))
-            .collect();
-        write_apk(dir, name, &files)
-    }
-
     fn scratch(name: &str) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1836,167 +1772,6 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
             Image::new(PAGE).build(),
         ));
         assert!(contents_error(&files, &qemu).contains("arm64-v8a"));
-    }
-
-    /// Write an executable script from a child, so no fork by another test thread can inherit
-    /// a write descriptor and make running it fail with "Text file busy".
-    #[cfg(unix)]
-    fn executable(path: &Path, body: &str) {
-        use std::io::Write;
-        use std::process::Stdio;
-        let mut writer = Command::new("sh")
-            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
-            .arg(path)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        write!(writer.stdin.take().unwrap(), "#!/bin/sh\n{body}").unwrap();
-        assert!(writer.wait().unwrap().success());
-    }
-
-    /// An `apksigner` that prints the certificates listed in `<apk>.certs`.
-    #[cfg(unix)]
-    fn fake_tools(dir: &Path) -> PathBuf {
-        let tools = dir.join("tools");
-        fs::create_dir_all(&tools).unwrap();
-        executable(&tools.join("apksigner"), "cat \"$3.certs\"\n");
-        tools
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_script_runs_while_other_threads_fork() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        struct Stop<'a>(&'a AtomicBool);
-        impl Drop for Stop<'_> {
-            fn drop(&mut self) {
-                self.0.store(true, Ordering::Relaxed);
-            }
-        }
-        let dir = scratch("busy");
-        let stop = AtomicBool::new(false);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    while !stop.load(Ordering::Relaxed) {
-                        Command::new("true").status().unwrap();
-                    }
-                });
-            }
-            let _stop = Stop(&stop);
-            for i in 0..200 {
-                let tool = dir.join(format!("tool{i}"));
-                executable(&tool, "exit 0\n");
-                assert!(Command::new(&tool).status().unwrap().success());
-            }
-        });
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_release_carries_its_candidates_native_files() {
-        let dir = scratch("qualified");
-        let tools = fake_tools(&dir);
-        let cert = "ab".repeat(32);
-        let signed = |apk: PathBuf, who: &str| {
-            fs::write(format!("{}.certs", apk.display()), certs(&[who])).unwrap();
-            apk
-        };
-        let rc = signed(
-            apk_with(
-                &dir,
-                "rc.apk",
-                &[("libc++_shared.so", b"c++"), ("libqemu-img.so", b"img")],
-            ),
-            &cert,
-        );
-        let same = apk_with(
-            &dir,
-            "same.apk",
-            &[("libc++_shared.so", b"c++"), ("libqemu-img.so", b"img")],
-        );
-        let other = apk_with(
-            &dir,
-            "other.apk",
-            &[("libc++_shared.so", b"c++"), ("libqemu-img.so", b"new")],
-        );
-        let fewer = apk_with(&dir, "fewer.apk", &[("libc++_shared.so", b"c++")]);
-        check_qualified(&same, &rc, &tools, &cert).unwrap();
-        let error = check_qualified(&other, &rc, &tools, &cert)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("libqemu-img.so differs"), "{error}");
-        assert!(check_qualified(&fewer, &rc, &tools, &cert).is_err());
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_candidate_signed_by_another_certificate_does_not_qualify() {
-        let dir = scratch("qualified-signer");
-        let tools = fake_tools(&dir);
-        let cert = "ab".repeat(32);
-        let libs: [(&str, &[u8]); 1] = [("libc++_shared.so", b"c++")];
-        let apk = apk_with(&dir, "apk.apk", &libs);
-        let rc = apk_with(&dir, "rc.apk", &libs);
-        for who in [
-            certs(&["cd".repeat(32).as_str()]),
-            certs(&[cert.as_str(), "cd"]),
-        ] {
-            fs::write(format!("{}.certs", rc.display()), who).unwrap();
-            let error = check_qualified(&apk, &rc, &tools, &cert)
-                .unwrap_err()
-                .to_string();
-            assert!(
-                error.contains("not signed by the release certificate"),
-                "{error}"
-            );
-        }
-        fs::write(format!("{}.certs", rc.display()), certs(&[&cert])).unwrap();
-        check_qualified(&apk, &rc, &tools, &cert).unwrap();
-        fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_candidate_from_another_toolchain_is_named_as_that() {
-        let dir = scratch("qualified-toolchain");
-        let tools = fake_tools(&dir);
-        let cert = "ab".repeat(32);
-        let built_by = |comment| {
-            Image {
-                comment: Some(comment),
-                ..Image::new(PAGE)
-            }
-            .build()
-        };
-        let apk = apk_with(
-            &dir,
-            "apk.apk",
-            &[("liborigami.so", &built_by("rustc 1.100.1"))],
-        );
-        let rc = apk_with(
-            &dir,
-            "rc.apk",
-            &[("liborigami.so", &built_by("rustc 1.101.0"))],
-        );
-        fs::write(format!("{}.certs", rc.display()), certs(&[&cert])).unwrap();
-        let error = check_qualified(&apk, &rc, &tools, &cert)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("another Rust toolchain"), "{error}");
-        assert!(
-            error.contains("1.100.1") && error.contains("1.101.0"),
-            "{error}"
-        );
-        // The same toolchain passes though the images differ, as the embedded version text does.
-        let same = apk_with(
-            &dir,
-            "same.apk",
-            &[("liborigami.so", &built_by("rustc 1.101.0"))],
-        );
-        check_qualified(&same, &rc, &tools, &cert).unwrap();
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

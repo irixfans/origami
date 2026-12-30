@@ -110,7 +110,7 @@ final class NewMachineModel: ObservableObject {
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }
-            if disk == .image { height += 150 }
+            if disk == .image { height += image.question?.ask == true ? 250 : 150 }
         }
         if advancedOpen { height += 316 }
         return height
@@ -174,12 +174,13 @@ final class NewMachineModel: ObservableObject {
         let now = resolve(offering.product, exact)
         choice = now?.choice
         configurations = now?.all ?? []
-        if !offering.hasDisplay { diskExpanded = true }
         if name.isEmpty || name == suggestedName {
             suggestedName = core.suggestedMachineName(model: offering.product)
             name = suggestedName
         }
         loadReady()
+        // With no ready-made disk the person has to choose one.
+        if !offering.hasDisplay || !options.contains(where: { $0.choice == .ready }) { diskExpanded = true }
         refreshIdentity()
     }
 
@@ -210,6 +211,7 @@ final class NewMachineModel: ObservableObject {
         asked += 1
         let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
         let preferred = preservingSelection ? readyDisk?.name : nil
+        image.product = offering.product
         readyDisks = []
         readyPick = 0
         readyProblem = nil
@@ -377,7 +379,7 @@ final class NewMachineModel: ObservableObject {
         }
         let request = OrigamiCreateRequest(name: trimmedName, offering: offerings[selected].id, memoryPerNodeMib: nil,
                                            graphics: nil, bootProm: bootProm, ioProm: nil, engine: offerings[selected].engine,
-                                           systemDisk: systemDisk, identity: identityRequest)
+                                           systemDisk: systemDisk, identity: identityRequest, windows: disk == .image ? image.answer : nil)
         creating = true; error = nil
         DispatchQueue.global(qos: .userInitiated).async {
             var key: String?

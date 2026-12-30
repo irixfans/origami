@@ -641,7 +641,7 @@ impl MachineUi {
     pub fn new(app: &Rc<App>, entry: Entry, machine: Machine) -> Rc<MachineUi> {
         let (pointer, panel) = {
             let prefs = app.prefs.borrow();
-            (prefs.pointer_for(&entry.dir), prefs.panel_for(&entry.dir))
+            (entry.pointer(&prefs), prefs.panel_for(&entry.dir))
         };
         let view = HeadView::new(
             &machine,

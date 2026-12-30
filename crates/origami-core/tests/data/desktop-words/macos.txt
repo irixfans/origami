@@ -754,6 +754,7 @@ console in new window: "Console in New Window"
 console panel shown=false: "Show Console Panel"
 console panel shown=true: "Hide Console Panel"
 capture hint: "Mouse captured. Press ⌃⌥ to release."
+own pointer: "Origami can't always show Windows 2000's pointer, so this machine uses yours and can't capture the mouse."
 display keys: "⌥⌘P"
 network modes: [
     NetworkChoice {

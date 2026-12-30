@@ -389,11 +389,12 @@ struct PowerControl: View {
 struct PointerControl: View {
     @ObservedObject var model: MachineModel
     var body: some View {
-        Toggle(isOn: Binding(get: { model.pointerMode == .capture }, set: { model.pointerMode = $0 ? .capture : .follow })) {
+        Toggle(isOn: Binding(get: { model.pointerMode == .capture }, set: { model.choosePointer($0 ? .capture : .follow) })) {
             Label(ui(.captureMouse), systemImage: "cursorarrow.click.2")
         }
         .toggleStyle(.button)
-        .help(CommandID.captureInput.tooltip ?? "")
+        .disabled(model.record.summary.ownPointer)
+        .help(model.record.summary.ownPointer ? origamiOwnPointerNote(platform: .macos) : CommandID.captureInput.tooltip ?? "")
     }
 }
 

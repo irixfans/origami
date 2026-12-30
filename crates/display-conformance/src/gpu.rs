@@ -4,7 +4,7 @@
 // Without a side socket (Windows) most of these rows do not run, and what only they use goes idle.
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
-use crate::checks::{Ctx, SEED, WAIT};
+use crate::checks::{raw_frame, Ctx, SEED, WAIT};
 use crate::client::*;
 use crate::ensure;
 use origami_display::v4::sys::Passed;
@@ -55,7 +55,7 @@ impl G {
         let end = Instant::now() + WAIT;
         while r.count(|m| matches!(m, ToViewer::Ready | ToViewer::Error(_))) == 0 {
             ensure!(Instant::now() < end && !r.closed, "no READY");
-            r.read(ms(50))?;
+            r.read_some(ms(50))?;
         }
         let w = r
             .received
@@ -193,7 +193,7 @@ impl G {
         let end = Instant::now() + WAIT;
         while !f(self) {
             ensure!(Instant::now() < end && !self.r.closed, "no {what}");
-            self.r.read(ms(50))?;
+            self.r.read_some(ms(50))?;
         }
         Ok(())
     }
@@ -414,7 +414,8 @@ pub fn no_extension(c: &Ctx) -> R<()> {
         }
         .encode(),
     )?;
-    r.read(ms(400))?;
+    raw_frame(&mut r, "for a viewer that offered nothing")?;
+    r.read(ms(100))?;
     ensure!(
         r.count(|m| matches!(m, ToViewer::Error(_))) == 0,
         "an ERROR reached a viewer that offered nothing"
@@ -800,19 +801,21 @@ pub fn mode_change_path(c: &Ctx) -> R<()> {
         0,
         0,
     )?;
-    let res = g.wait_for("a second PATH", |g| g.paths().len() == 2);
+    let res = g
+        .wait_for("a second PATH", |g| g.paths().len() == 2)
+        .and_then(|()| {
+            let at = g.paths()[1].0;
+            g.wait_for("slot REGION after the PATH at the mode change", |g| {
+                g.slots().iter().any(|(i, _)| *i > at)
+            })
+        });
     ctl.restore(0, kind::MODE, c.w as u64 | (c.h as u64) << 16, 0, 0);
     res?;
     let paths = g.paths();
-    let (at, p) = &paths[1];
+    let (_, p) = &paths[1];
     ensure!(
         p.kind == gb::KIND_AHB && p.reason == 0 && p.path_seq == 2,
         "PATH at the mode change {p:?}"
-    );
-    let regions = g.slots();
-    ensure!(
-        regions.iter().any(|(i, _)| i > at),
-        "no slot REGION follows the PATH at the mode change"
     );
     ensure!(
         g.available().is_empty() && g.id != 0,

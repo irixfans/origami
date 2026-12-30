@@ -472,6 +472,7 @@ public static class NewMachineDialog
             picked = next;
             var offering = next.Offering;
             ShowChoices();
+            picture.SetProduct(offering.Product);
             modelTitle.Text = offering.ProductName;
             AutomationProperties.SetName(all, modelTitle.Text);
             Show(diskStatus, null);

@@ -36,7 +36,12 @@ pub fn init_arguments(
 
 /// The store that is the boot PROM's own image, which the init tool leaves out.
 fn kept_prom(build: &Build) -> Option<&Store> {
-    build.stores.iter().find(|store| store.is_prom())
+    build.stores.iter().find(|store| is_prom_image(store))
+}
+
+pub(crate) fn is_prom_image(store: &Store) -> bool {
+    let flash = |bind: &serde_json::Value| bind["kind"] == "pflash";
+    store.is_prom() || store.bind.as_ref().is_some_and(flash)
 }
 
 /// Run QEMU's init tool, which writes every storage file or nothing.

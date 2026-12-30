@@ -1,5 +1,5 @@
 name: Build the Android release APK
-description: Set up the Gradle cache, then run the release's own `cargo xtask dist`. Run it after Java, `cargo xtask setup android` and the cargo cache. The Release build and the main-branch cache job share it, so both use the same cache keys.
+description: Set up the Gradle cache, then run the release's own `cargo xtask dist`. Run it after Java, `cargo xtask setup android` and the cargo cache.
 inputs:
   save:
     description: "'true' saves the Gradle cache when the job ends; anything else only restores it. Only main saves, so a tag run cannot crowd main's caches out of the repository's 10 GB."

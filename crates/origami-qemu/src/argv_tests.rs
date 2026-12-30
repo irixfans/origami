@@ -12,7 +12,7 @@ use std::path::Path;
 
 const RECORD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/argv.txt");
 
-fn drive(bus: u32, target: u32) -> Drive {
+fn drive(bus: u32, target: u32, ide: bool) -> Drive {
     Drive {
         name: format!("disk{bus}"),
         kind: "disk".into(),
@@ -21,7 +21,7 @@ fn drive(bus: u32, target: u32) -> Drive {
         image: format!("drives/disk{bus}.raw"),
         read_only: false,
         overlay: false,
-        vendor: Some("SGI".into()),
+        vendor: (!ide).then(|| "SGI".into()),
         product: None,
         serial: Some("S1".into()),
         vendor_specific: None,
@@ -88,7 +88,7 @@ fn launches(machines: &Description, name: &str, build: &Build) -> String {
         .scsi_buses
         .iter()
         .enumerate()
-        .map(|(bus, adapter)| drive(bus as u32, adapter.targets[0]))
+        .map(|(bus, adapter)| drive(bus as u32, adapter.targets[0], adapter.is_ide()))
         .collect();
     machine.console = origami_machine::serial::console_choices(build)
         .pop()
@@ -110,7 +110,7 @@ fn every_configuration_keeps_its_command_line() {
         .flat_map(forms)
         .map(|(name, build)| launches(&machines, &name, &build))
         .collect();
-    assert_eq!(all.len(), 75);
+    assert_eq!(all.len(), 78);
     all.sort();
     let text = all.concat();
     if std::env::var_os("ORIGAMI_UPDATE_SNAPSHOT").is_some() {

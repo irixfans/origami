@@ -234,6 +234,7 @@ pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
         "altix330" | "altix350" => Some((1, "snprom")),
         "altix4700" | "altix450" => Some((2, "snprom-shub2")),
         "altix3000" => Some((4, "snprom")),
+        "altix3700bx2" => Some((8, "snprom")),
         // Built from the same SN2 parts, so managed the same way.
         "prism" => Some((4, "snprom")),
         _ => None,
@@ -270,6 +271,7 @@ pub(super) fn catalogue_firmware(
     if (build.target != "ia64" && vocabulary.unlisted(&build.product))
         || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
         || altix_model(&build.product).is_some_and(|(cpus, _)| build.cpus != cpus)
+        || (vocabulary.runs_windows(&build.product) && build.cpus != 1)
     {
         return None;
     }
@@ -310,6 +312,11 @@ pub struct MachineSummary {
     pub start_problem: Option<super::StartProblem>,
     /// The machine's network mode, none where its file cannot be read.
     pub network_mode: Option<crate::NetworkMode>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; [`own_pointer_note`](super::own_pointer_note) says why.
+    pub own_pointer: bool,
 }
 
 /// What [`Core::remove_machine`] left behind.
@@ -336,6 +343,8 @@ pub struct CreateRequest {
     pub boot_prom: Option<PathBuf>,
     pub io_prom: Option<PathBuf>,
     pub system_disk: Option<SystemDisk>,
+    /// The Windows on the image, when the person was asked.
+    pub windows: Option<crate::WindowsRelease>,
     /// The machine's ID as typed, 1 to 2999; empty or none takes the lowest free one.
     pub emu_id: Option<String>,
     /// The Ethernet address; without it the one the ID makes.
@@ -369,10 +378,17 @@ fn altix_accepts_system_disk(disk: Option<&SystemDisk>, copy_required: bool) -> 
     }
 }
 
-fn system_disk_request(file: &Path, overlay: bool) -> crate::DriveRequest {
-    let at = crate::ScsiAddress { bus: 0, target: 1 };
+fn system_disk_request(
+    product: &str,
+    file: &Path,
+    overlay: bool,
+    windows: Option<crate::WindowsRelease>,
+) -> crate::DriveRequest {
+    let target = vocabulary::get().system_target(product);
+    let at = crate::ScsiAddress { bus: 0, target };
     crate::DriveRequest {
         overlay: overlay && origami_machine::is_chd(file),
+        windows,
         ..crate::DriveRequest::new(file, crate::DriveKind::Disk, at)
     }
 }
@@ -736,6 +752,8 @@ impl Core {
                         .then(|| super::one_way_upgrade_warning().to_owned());
                     MachineSummary {
                         runs_irix: vocabulary::get().runs_irix(&file.machine.product),
+                        capture_first: capture_first(&file),
+                        own_pointer: own_pointer(&file),
                         key,
                         name,
                         cards: super::summary_cards(
@@ -781,6 +799,8 @@ impl Core {
                         problem: Some(error.message),
                         start_problem: None,
                         network_mode: None,
+                        capture_first: false,
+                        own_pointer: false,
                     }
                 }
             });
@@ -899,6 +919,7 @@ impl Core {
             free_bytes,
             used_by,
             problem,
+            windows: super::disks::WindowsOnDisk::of(disk_detect::arc_windows(path)),
         })
     }
 
@@ -1117,7 +1138,7 @@ impl Core {
                     overlay,
                 }) = &system_disk
                 {
-                    spec.drives.push(system_disk_request(file, *overlay));
+                    spec.drives.push(system_disk_request(&offering.product, file, *overlay, request.windows));
                 }
                 let mut stage = if atomic {
                     let stage = CreationStage::reserve(&dir)?;
@@ -1195,7 +1216,8 @@ impl Core {
                                     ));
                                 }
                             }
-                            let request = system_disk_request(&copied, *overlay);
+                            let request =
+                                system_disk_request(&offering.product, &copied, *overlay, request.windows);
                             if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
                                 super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
                             }
@@ -1466,6 +1488,7 @@ impl Core {
     }
 
     /// A format 4 file reads, but its machine should be upgraded first.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(in crate::facade) fn is_legacy(dir: &Path) -> bool {
         is_legacy(dir)
     }
@@ -1668,7 +1691,20 @@ fn is_legacy(dir: &Path) -> bool {
         == Some(i64::from(origami_machine::FORMAT_WITH_QEMU_TABLE))
 }
 
-/// The disk a machine boots from: the one on target 1, else the first disk.
+/// Windows on a Visual Workstation hides its pointer's place over text, so its
+/// relative mouse cannot be led to where the person points.
+fn capture_first(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product) && !own_pointer(file)
+}
+
+/// Windows 2000 gets a tablet, which takes positions only, and its own pointer
+/// is not always drawn.
+fn own_pointer(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product)
+        && file.machine.windows == Some(crate::WindowsRelease::Windows2000)
+}
+
+/// The disk a machine boots from: the one at the system target, else the first disk.
 pub(crate) fn system_drive(file: &origami_machine::MachineFile) -> Option<&origami_machine::Drive> {
     file.system_drive()
 }
@@ -2232,7 +2268,7 @@ mod altix_tests {
             disk.machines = vec![model.to_ascii_uppercase()];
             assert!(fits(&disk));
 
-            build.product = "altix3700bx2".into();
+            build.product = "altix3700".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
             build.product = model.into();
             build.target = "mips64".into();
@@ -2593,26 +2629,72 @@ mod altix_tests {
     }
 
     #[test]
+    fn new_machine_offers_a_visual_workstation_with_one_processor() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "visws320".into();
+            machine.target = "i386".into();
+            machines.machines.push(machine);
+            for cpus in [1, 2] {
+                let mut build = machines.builds[0].clone();
+                build.cpus = cpus;
+                build.id = format!("visws320.{cpus}").parse().unwrap();
+                build.product = "visws320".into();
+                build.target = "i386".into();
+                build.firmware = vec![origami_machine::describe::Firmware {
+                    name: "boot-prom".into(),
+                    kind: "visws-prom".into(),
+                    size: Some(512 * 1024),
+                    required: true,
+                    property: None,
+                }];
+                machines.builds.push(build);
+            }
+        }));
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::new(temp.path().join("library"));
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "visws320");
+        let [offer] = &offered[..] else {
+            panic!("expected one Visual Workstation 320");
+        };
+        assert_eq!(offer.product_label, "Visual Workstation 320");
+        assert_eq!(offer.cpus, 1);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert_eq!(offer.family, "Visual Workstation (Windows)");
+        assert!(!offer.runs_irix && offer.has_display && offer.screen_note.is_none());
+        let ready = core.chooser_disks(&offer.id, "qemu", None).unwrap();
+        assert!(ready.entries.is_empty() && ready.fetched);
+    }
+
+    #[test]
     fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
         // The disk list uses the SGI name, not the machine's id.
-        offers_a_large_altix("altix3000", "Altix 3300", "altix3300");
+        offers_a_large_altix("altix3000", "Altix 3300", "altix3300", 2);
     }
 
     #[test]
     fn new_machine_offers_the_prism_with_its_ready_disk() {
-        offers_a_large_altix("prism", "Prism", "prism");
+        offers_a_large_altix("prism", "Prism", "prism", 2);
     }
 
-    /// One fixed size of two nodes, two processors and 2 GB each.
-    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str) {
+    #[test]
+    fn new_machine_offers_the_altix_3700_bx2_with_its_ready_disk() {
+        offers_a_large_altix("altix3700bx2", "Altix 3700 Bx2", "altix3700bx2", 4);
+    }
+
+    /// One fixed size of `nodes` nodes, two processors and 2 GB each.
+    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str, nodes: u32) {
         let engine = Arc::new(FakeEngine::second("qemu", move |machines| {
             let mut machine = machines.machines[0].clone();
             machine.name = product.into();
             machine.target = "ia64".into();
             machines.machines.push(machine);
             let mut build = machines.builds[0].clone();
-            (build.nodes, build.cpus) = (2, 4);
-            build.id = format!("{product}.2-2").parse().unwrap();
+            (build.nodes, build.cpus) = (nodes, 2 * nodes);
+            let id = format!("{product}.{}", vec!["2"; nodes as usize].join("-"));
+            build.id = id.parse().unwrap();
             build.product = product.into();
             build.target = "ia64".into();
             build.memory.accepted = vec![2048];
@@ -2657,7 +2739,7 @@ mod altix_tests {
         };
         assert_eq!(offer.product_label, label);
         assert_eq!(core.suggested_machine_name(&offer.product), listed);
-        assert_eq!((offer.nodes, offer.cpus), (2, 4));
+        assert_eq!((offer.nodes, offer.cpus), (nodes, 2 * nodes));
         assert_eq!(offer.memory_accepted_mib, [2048]);
         assert_eq!(offer.firmware, FirmwareSource::Downloaded);
         assert!(!offer.runs_irix && !offer.has_display);

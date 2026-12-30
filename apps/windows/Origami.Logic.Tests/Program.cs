@@ -49,6 +49,21 @@ Test("keyboard: repeat is not a new press; release all lifts each key once", () 
     Eq(true, up.All(e => e.Kind == InputKind.Key && !e.Down));
 });
 
+Test("settings: a machine that starts captured follows once the person says so", () =>
+{
+    var s = new AppSettings();
+    Eq(PointerMode.Capture, s.ModeFor("visws", true));
+    s.PointerModeByMachine["visws"] = PointerMode.Follow;
+    Eq(PointerMode.Follow, s.ModeFor("visws", true));
+});
+
+Test("settings: a machine with the person's own pointer never captures", () =>
+{
+    var s = new AppSettings { DefaultPointerMode = PointerMode.Capture };
+    s.PointerModeByMachine["visws"] = PointerMode.Capture;
+    Eq(PointerMode.Follow, s.ModeFor("visws", ownPointer: true));
+});
+
 Test("settings: a renamed machine keeps what was chosen for it", () =>
 {
     var s = new AppSettings();
@@ -488,6 +503,19 @@ Test("input readiness: with several problems the desktop refusing input comes fi
     Eq(true, InputReadiness.Problem(all with { Accepted = true }, true)!.Contains("pointer did not move"), "no move");
     Eq(true, InputReadiness.Problem(all with { Accepted = true, CursorMoved = true }, true)!.Contains("covers"), "cover");
     Eq(true, InputReadiness.Problem(all with { Accepted = true, CursorMoved = true, PointsAreOurs = true }, true)!.Contains("foreground"), "foreground");
+});
+
+Test("an image waits for the Windows on it only when the core asks", () =>
+{
+    var image = new ImageChoice { Path = "disk.img", Verdict = new ImageVerdict(null, false, true) };
+    Eq(true, image.Ready, "not asked");
+    image.Question = new WindowsQuestion(null, true);
+    Eq(false, image.Ready, "asked");
+    image.Windows = WindowsRelease.Nt40;
+    Eq(new SystemDisk.Image("disk.img", true, false, WindowsRelease.Nt40), image.System as SystemDisk.Image, "answered");
+    image.Question = new WindowsQuestion(null, false);
+    Eq(new SystemDisk.Image("disk.img", true, false), image.System as SystemDisk.Image, "an old answer");
+    Eq(null, image.Answer, "an old answer for Settings");
 });
 
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");

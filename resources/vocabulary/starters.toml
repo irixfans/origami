@@ -214,8 +214,29 @@ processor = "madison-1600-3m"
 engine = "qemu"
 
 [[starter]]
+id = "altix3700bx2"
+product = "altix3700bx2"
+processors = [2, 2, 2, 2]
+processor = "madison-1600-3m"
+engine = "qemu"
+
+[[starter]]
 id = "prism"
 product = "prism"
 processors = [2, 2]
 processor = "madison-1600-3m"
+engine = "qemu"
+
+[[starter]]
+id = "visws320"
+product = "visws320"
+processors = [1]
+processor = "pentium2"
+engine = "qemu"
+
+[[starter]]
+id = "visws540"
+product = "visws540"
+processors = [1]
+processor = "pentium3"
 engine = "qemu"

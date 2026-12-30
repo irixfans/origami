@@ -323,6 +323,7 @@ fn shared() -> String {
         free_bytes: 1_000,
         used_by: used_by.map(Into::into),
         problem: problem.map(Into::into),
+        windows: Default::default(),
     };
     for (what, c) in [
         ("fits", check(500, None, None)),
@@ -644,6 +645,7 @@ fn platform(p: Platform) -> String {
         );
     }
     w.item("capture hint", capture_hint(p));
+    w.item("own pointer", own_pointer_note(p));
     w.item("display keys", display_keys(p, "Alt+Cmd+P"));
     w.item("network modes", host_network_modes_for(p));
     w.item("bridged setup", bridged_setup_for(p, None));

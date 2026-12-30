@@ -1,7 +1,9 @@
-//! `cargo xtask universal`: one macOS package from the arm64 and x86_64 ones.
-//! Mach-O files are joined with `lipo`; any other file must match in both.
+//! `cargo xtask universal`: the macOS app and command-line packages, each for both
+//! architectures. `--platform` builds one architecture's part, so two Macs can share the work.
+//! `--join` puts the parts together: Mach-O files with `lipo`; any other file must match in both.
 
 use crate::archive::{self, Result};
+use crate::{app, lock, notices, root, run, target_dir};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,17 +17,9 @@ fn is_thin_macho(bytes: &[u8]) -> bool {
     )
 }
 
-fn run(mut command: Command) -> Result<()> {
-    let status = command.status()?;
-    if !status.success() {
-        return Err(format!("{command:?} failed: {status}").into());
-    }
-    Ok(())
-}
-
 /// Signs a Mach-O file or bundle ad hoc, since `lipo` drops signatures and
-/// Apple silicon refuses unsigned code. A real identity goes here.
-pub fn sign(path: &Path) -> Result<()> {
+/// Apple silicon refuses unsigned code. `build/sign/macos-sign.sh` replaces it.
+fn sign(path: &Path) -> Result<()> {
     let mut codesign = Command::new("codesign");
     codesign
         .args(["--force", "--deep", "--sign", "-"])
@@ -87,74 +81,71 @@ fn merge(a: &Path, b: &Path, out: &Path) -> Result<Vec<PathBuf>> {
     Ok(joined)
 }
 
-fn only_child(dir: &Path) -> Result<PathBuf> {
-    let mut children = fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
-    match children.as_slice() {
-        [one] => Ok(one.path()),
-        _ => {
-            children.sort_by_key(|c| c.file_name());
-            Err(format!("{} should hold one entry", dir.display()).into())
-        }
-    }
-}
+const MACS: [(&str, &str); 2] = [
+    ("macos-arm64", "aarch64-apple-darwin"),
+    ("macos-x86_64", "x86_64-apple-darwin"),
+];
 
-fn universal_name(file: &Path) -> Result<String> {
-    let name = file.file_name().unwrap().to_string_lossy();
-    if !name.contains("macos-arm64") {
-        return Err(format!("{name} is not a macos-arm64 package").into());
-    }
-    Ok(name.replace("macos-arm64", "macos-universal"))
-}
-
-/// `arm64` and `x86_64` are archives of one package kind: a `.tar.gz`
-/// command-line package, or the zipped `Origami.app`.
-pub fn run_universal(arm64: &Path, x86_64: &Path, out: &Path) -> Result<()> {
-    let name = universal_name(arm64)?;
-    let scratch = out.join("universal-work");
-    if scratch.exists() {
-        fs::remove_dir_all(&scratch)?;
-    }
-    let (dir_a, dir_b, dir_out) = (
-        scratch.join("arm64"),
-        scratch.join("x86_64"),
-        scratch.join("out"),
-    );
-    let target = out.join(&name);
+/// Builds one architecture's app and command-line tree into `out` as `<platform>.tar.gz`.
+pub fn part(platform: &str, out: &Path) -> Result<()> {
+    let Some((_, target)) = MACS.iter().find(|(p, _)| *p == platform) else {
+        return Err(format!("{platform} is not a Mac platform").into());
+    };
+    // This Mac's own architecture needs no --target, which would build shared crates twice.
+    let target = (platform != lock::host_platform()?).then_some(*target);
+    let version = crate::embed_version();
+    crate::stills::run()?;
+    let base = fs::read_to_string(root().join("THIRD_PARTY_NOTICES"))?;
+    let cli_notices = notices::cli(&base, notices::triple(platform, None))?;
+    let stage = crate::lay_out(platform, None, &cli_notices)?;
+    let product = app::Product {
+        platform,
+        version: &version,
+        stage: &stage,
+        out,
+    };
+    let app = app::macos_bundle(&product, target)?;
+    // The app has its longer copy, so the stage is now the command-line package's.
+    fs::write(stage.join(notices::FILE), &cli_notices)?;
     fs::create_dir_all(out)?;
-    if name.ends_with(".zip") {
-        for (file, dir) in [(arm64, &dir_a), (x86_64, &dir_b)] {
-            fs::create_dir_all(dir)?;
-            let mut unzip = Command::new("ditto");
-            unzip.args(["-x", "-k"]).arg(file).arg(dir);
-            run(unzip)?;
-        }
-        let (app_a, app_b) = (only_child(&dir_a)?, only_child(&dir_b)?);
-        let app_out = dir_out.join(app_a.file_name().unwrap());
-        merge(&app_a, &app_b, &app_out)?;
-        // After the merge and before the zip, so a signing identity slots in here.
-        sign(&app_out)?;
-        let _ = fs::remove_file(&target);
-        let mut zip = Command::new("ditto");
-        zip.args(["-c", "-k", "--keepParent"])
-            .arg(&app_out)
-            .arg(&target);
-        run(zip)?;
-    } else {
-        archive::unpack(arm64, &dir_a)?;
-        archive::unpack(x86_64, &dir_b)?;
-        let (top_a, top_b) = (only_child(&dir_a)?, only_child(&dir_b)?);
-        let top_out = dir_out.join(top_a.file_name().unwrap());
-        for file in merge(&top_a, &top_b, &top_out)? {
-            sign(&file)?;
-        }
-        archive::pack(
-            &top_out,
-            &top_a.file_name().unwrap().to_string_lossy(),
-            &target,
-        )?;
+    let file = out.join(format!("{platform}.tar.gz"));
+    archive::pack(app.parent().unwrap(), platform, &file)?;
+    println!("{}", file.display());
+    Ok(())
+}
+
+/// Joins the two parts in `parts` into the universal packages in `out`, compiling nothing.
+pub fn join(parts: &Path, out: &Path) -> Result<()> {
+    let version = crate::describe();
+    let work = target_dir().join("dist/macos-universal");
+    let _ = fs::remove_dir_all(&work);
+    for (platform, _) in MACS {
+        let part = parts.join(format!("{platform}.tar.gz"));
+        archive::unpack(&part, &work.join(platform))?;
     }
-    fs::remove_dir_all(&scratch)?;
-    println!("{}", target.display());
+    // Each archive holds one directory, named for its platform.
+    let [arm64, x86_64] = MACS.map(|(platform, _)| work.join(platform).join(platform));
+
+    let bundle = work.join("Origami.app");
+    merge(
+        &arm64.join("Origami.app"),
+        &x86_64.join("Origami.app"),
+        &bundle,
+    )?;
+    sign(&bundle)?;
+    app::zip_macos(
+        &bundle,
+        &out.join(format!("origami-{version}-macos-universal.zip")),
+    )?;
+
+    let tree = work.join("tree");
+    for file in merge(&arm64.join("tree"), &x86_64.join("tree"), &tree)? {
+        sign(&file)?;
+    }
+    let top = format!("origami-cli-{version}");
+    let file = out.join(format!("{top}-macos-universal.tar.gz"));
+    archive::pack(&tree, &top, &file)?;
+    println!("{}", file.display());
     Ok(())
 }
 
@@ -168,16 +159,6 @@ mod tests {
         assert!(!is_thin_macho(&[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]));
         assert!(!is_thin_macho(b"#!/bin/sh\n"));
         assert!(!is_thin_macho(&[]));
-    }
-
-    #[test]
-    fn the_universal_name_replaces_the_arm64_platform() {
-        let file = Path::new("dist/origami-0.6.1-macos-arm64.zip");
-        assert_eq!(
-            universal_name(file).unwrap(),
-            "origami-0.6.1-macos-universal.zip"
-        );
-        assert!(universal_name(Path::new("origami-0.6.1-linux-arm64.zip")).is_err());
     }
 
     #[test]

@@ -3,6 +3,13 @@
 ## Unreleased
 
 Features:
+- Visual Workstation 320 and 540: SGI's Windows PCs, in all four apps. Choose a
+  disk image that already has Windows NT 4.0 or Windows 2000 installed for one;
+  Windows from an ordinary PC won't start. Origami downloads the firmware. They
+  have no network on Android yet. In Windows, sign in with the Ctrl+Alt+Del button
+  (on Android: Send Ctrl+Alt+Del in the ⋮ menu). With Windows 2000 your own
+  pointer stays in view and the mouse is never captured. With NT 4.0 a click
+  captures the mouse, and for now its pointer disappears while it is over text.
 - Altix 450 and 4700: two more Itanium machines that run Linux, in all four
   apps. Each has one blade with two processors and no screen. Origami downloads
   their firmware.
@@ -10,6 +17,9 @@ Features:
   2 GB each. It runs Linux.
 - Prism: New Machine offers it, with two nodes of two processors and 2 GB each.
   It runs Linux and has no screen in Origami yet.
+- Altix 3700 Bx2: New Machine offers it, with four nodes of two processors and
+  2 GB each. It runs Linux.
+- Altix 330: it has a network now.
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.

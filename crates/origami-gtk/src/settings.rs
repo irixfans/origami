@@ -15,7 +15,9 @@ use crate::{input, window};
 use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::NetworkSetting;
-use origami_core::facade::{empty_state, engine_name, AlertKind, EmptyKind, UiString};
+use origami_core::facade::{
+    empty_state, engine_name, own_pointer_note, AlertKind, EmptyKind, Platform, UiString,
+};
 use origami_core::facade::{
     model_choice, CreateRequest, DiskChoice, EngineRow, ErrorKind, IdentityField, Listed,
     ModelChoice, ModelWanted, ModulePane, Named, OfferingSummary, OperationState, SystemDisk,
@@ -227,7 +229,7 @@ fn reopen_with(
     notes: Vec<Line>,
     modules: Option<ModulePane>,
 ) {
-    *m.entry.borrow_mut() = library::fresh(&app.core, &m.dir);
+    window::set_entry(app, m, library::fresh(&app.core, &m.dir));
     // The core drops this one when the machine changes.
     if m.machine.view().start_error.is_none() {
         m.error
@@ -791,7 +793,7 @@ fn build_machine_dialog(
             if !notes.is_empty() {
                 net.add(&notes_group(&notes, dialog.dialog.upcast_ref()));
             }
-            network_groups(app, parent, m, &dialog, &net, &l.network, running);
+            network_groups(app, parent, m, &dialog, &net, l, running);
             let fg = adw::PreferencesGroup::builder()
                 .title(UiString::PortForwards.text())
                 .build();
@@ -936,11 +938,15 @@ fn build_machine_dialog(
         .title(UiString::Input.text())
         .icon_name("input-mouse-symbolic")
         .build();
+    let own_pointer = m.entry.borrow().own_pointer();
     let g = adw::PreferencesGroup::builder()
         .title(UiString::Pointer.text())
-        .description(
-            "How the mouse reaches the guest. This machine overrides the default in Preferences.",
-        )
+        .description(match own_pointer {
+            true => own_pointer_note(Platform::Linux),
+            false => {
+                "How the mouse reaches the guest. This machine overrides the default in Preferences."
+            }
+        })
         .build();
     let combo = adw::ComboRow::builder()
         .title(UiString::Mode.text())
@@ -948,6 +954,7 @@ fn build_machine_dialog(
             "Follow my mouse",
             "Capture on click",
         ]))
+        .sensitive(!own_pointer)
         .build();
     combo.set_selected(if m.pointer.get() == PointerMode::Follow {
         0
@@ -1245,10 +1252,11 @@ fn network_groups(
     m: &Rc<MachineUi>,
     dialog: &Prefs,
     page: &adw::PreferencesPage,
-    n: &NetworkSetting,
+    l: &Loaded,
     running: bool,
 ) {
-    let choices = origami_core::facade::host_network_modes();
+    let n = &l.network;
+    let choices = origami_core::facade::network_modes_for(&l.file.machine.product);
     let setup = origami_core::facade::bridged_setup();
     let is_bridged = |mode: NetworkMode| matches!(mode, NetworkMode::Tap | NetworkMode::Vmnet);
     let current = choices.iter().position(|c| c.mode == n.mode);
@@ -1597,7 +1605,10 @@ fn add_image(
     };
     let (dialog, go, bar, line, stop, err) =
         edit_dialog("Add a disk image", "Add disk", &[&form.group]);
+    go.set_widget_name("disk.add");
     *go_ok.borrow_mut() = Some(go.clone());
+    let summary = m.entry.borrow().summary.clone();
+    form.set_place(&summary.map_or_else(String::new, |m| m.product), target);
     form.choose(parent);
     let present_on = settings.clone();
     let (app, parent, m, settings) = (app.clone(), parent.clone(), m.clone(), settings.clone());
@@ -1610,6 +1621,7 @@ fn add_image(
             go.set_sensitive(false);
             let request = origami_core::DriveRequest {
                 overlay,
+                windows: form.windows(),
                 ..origami_core::DriveRequest::new(file, origami_core::DriveKind::Disk, target)
             };
             match m.machine.import_drive(request, copy) {
@@ -2821,7 +2833,7 @@ fn new_machine_dialog(
         })
     };
     let apply_disk_options = {
-        let (radios, disk_words) = (radios.clone(), disk_words.clone());
+        let (radios, disk_words, form) = (radios.clone(), disk_words.clone(), form.clone());
         Rc::new(
             move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
                 let options = origami_core::facade::disk_options_for_machine(
@@ -2840,6 +2852,7 @@ fn new_machine_dialog(
                     }
                 }
                 *disk_words.borrow_mut() = options;
+                form.set_product(&offering.product);
             },
         )
     };
@@ -3104,6 +3117,9 @@ fn new_machine_dialog(
                             }),
                         DiskChoice::NoDisk => None,
                     },
+                    windows: (choice.get() == DiskChoice::Image)
+                        .then(|| form.windows())
+                        .flatten(),
                     boot_prom: prom.borrow().clone(),
                     ..Default::default()
                 };

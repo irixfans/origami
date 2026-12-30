@@ -1045,6 +1045,7 @@ console in new window: "Console in new window"
 console panel shown=false: "Show console panel"
 console panel shown=true: "Hide console panel"
 capture hint: "Mouse captured. Press Ctrl+Alt to release."
+own pointer: "Origami can't always show Windows 2000's pointer. Touch goes where your finger is, and a connected mouse keeps its own pointer. Trackpad and capture are off."
 display keys: "Alt+Cmd+P"
 network modes: [
     NetworkChoice {

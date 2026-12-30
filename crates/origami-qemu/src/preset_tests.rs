@@ -41,6 +41,18 @@ fn a_standard_machine_is_asked_for_by_its_size() {
 }
 
 #[test]
+fn a_visual_workstation_is_offered_with_memory_its_windows_fits_in() {
+    let machines = test_machines();
+    let build = &preset(&machines, "visws320").unwrap();
+    assert_eq!(build.memory.accepted, [256, 512, 1024]);
+    assert_eq!(file(build).machine.memory_per_node, "256MiB");
+    let build = &preset(&machines, "visws540").unwrap();
+    let sizes = &build.memory.accepted;
+    assert_eq!((sizes.first(), sizes.last()), (Some(&128), Some(&2048)));
+    assert_eq!(file(build).machine.memory_per_node, "256MiB");
+}
+
+#[test]
 fn a_listed_machine_is_asked_for_module_by_module() {
     let machines = test_machines();
     let build = machines.builds.iter();

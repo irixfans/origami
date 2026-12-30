@@ -225,7 +225,14 @@ fn disks_are_imported_swapped_and_named() {
     let check = lab.core.check_disk_image(path.clone(), None).unwrap();
     assert_eq!((check.bytes, check.used_by), (512, None));
     let op = machine
-        .import_drive(path.clone(), OrigamiDriveKind::Disk, at(2), false, true)
+        .import_drive(
+            path.clone(),
+            OrigamiDriveKind::Disk,
+            at(2),
+            false,
+            true,
+            None,
+        )
         .unwrap();
     assert_eq!(op.wait(Some(WAIT_MS)), OrigamiOperationState::Succeeded);
     assert_eq!(op.fraction(), Some(1.0));
@@ -289,6 +296,7 @@ fn copying_a_chd_with_a_diff_through_ffi_keeps_the_diff() {
                 overlay: true,
             }),
             identity: None,
+            windows: None,
         })
         .unwrap();
     assert_eq!(
@@ -303,7 +311,7 @@ fn copying_a_chd_with_a_diff_through_ffi_keeps_the_diff() {
 
     let machine = lab.core.open_machine(key.clone()).unwrap();
     let import_op = machine
-        .import_drive(chd_str, OrigamiDriveKind::Disk, at(2), true, true)
+        .import_drive(chd_str, OrigamiDriveKind::Disk, at(2), true, true, None)
         .unwrap();
     assert_eq!(
         import_op.wait(Some(WAIT_MS)),

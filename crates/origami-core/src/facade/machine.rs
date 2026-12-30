@@ -685,6 +685,12 @@ impl Machine {
         file: &origami_machine::MachineFile,
         mode: &str,
     ) -> CoreResult<Option<String>> {
+        let profile = &self.inner.shared.profile;
+        let refused = crate::NetworkMode::parse(mode)
+            .and_then(|mode| super::network::mode_problem(profile, &file.machine.product, mode));
+        if refused.is_some() {
+            return Ok(refused.map(Into::into));
+        }
         let engine = self.inner.engine();
         if !self.inner.shared.android_memory.enforces(&engine.info().id) {
             return Ok(None);
@@ -1005,7 +1011,7 @@ impl Machine {
         self.check_not_removed()?;
         // Refresh OS detection while stopped so can_shut_down stays cached once running.
         let _ = inner.refresh_can_shut_down();
-        // Attaching isn't a start: its guest is past the start-up screen.
+        // Attaching isn't a start: its guest is already up.
         let attaching = engine.is_none() && super::core::left_running(inner.dir.path());
         let mut run = inner.run.lock().unwrap();
         if run.phase != Phase::Idle || inner.live(&run) {

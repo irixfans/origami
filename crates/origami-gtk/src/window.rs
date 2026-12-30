@@ -16,10 +16,10 @@ use gtk::{gio, glib};
 use origami_core::facade::console_panel_title;
 use origami_core::facade::{
     classify_drop, details_with_versions, drop_caption, empty_state, in_own_window,
-    library_line_for, machine_card, monitors, no_drawing_card, row_in_own_window, show_in_label,
-    showing, state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole,
-    CoreError, DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform, RunProblem,
-    ShownState, StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
+    library_line_for, machine_card, monitors, no_drawing_card, own_pointer_note, row_in_own_window,
+    show_in_label, showing, state_label, status_bar, toast as core_toast, ActionKind, AlertKind,
+    ButtonRole, CoreError, DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform,
+    RunProblem, ShownState, StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
 };
 use origami_core::Change;
 use origami_engine::Control;
@@ -1869,14 +1869,27 @@ pub fn screenshot(
 pub fn default_pointer_changed(app: &Rc<App>) {
     let open: Vec<_> = app.machines.borrow().clone();
     for m in open {
-        let mode = app.prefs.borrow().pointer_for(&m.dir);
-        if m.pointer.get() != mode {
-            input::release_all(app, &m);
-            m.pointer.set(mode);
-            rebuild_hero(&m);
-        }
+        reset_pointer(app, &m);
     }
     refresh(app);
+}
+
+fn reset_pointer(app: &Rc<App>, m: &Rc<MachineUi>) {
+    let mode = m.entry.borrow().pointer(&app.prefs.borrow());
+    if m.pointer.get() != mode {
+        input::release_all(app, m);
+        m.pointer.set(mode);
+        rebuild_hero(m);
+    }
+}
+
+/// Take what the library says about an open machine now. Its Windows may have changed,
+/// and with it how the mouse works.
+pub fn set_entry(app: &Rc<App>, m: &Rc<MachineUi>, entry: Entry) {
+    let old = m.entry.replace(entry);
+    if old.own_pointer() != m.entry.borrow().own_pointer() {
+        reset_pointer(app, m);
+    }
 }
 
 fn set_pointer(app: &Rc<App>, m: &Rc<MachineUi>, mode: PointerMode) {
@@ -1909,10 +1922,6 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     let m = current(app, w);
     let st = m.as_ref().map(|m| m.state.get());
     let up = st.is_some_and(State::is_up);
-    let running = matches!(
-        st,
-        Some(State::Running | State::NoPicture | State::NotDrawn)
-    );
     let selected = m.is_some() || w.list.selected_row().is_some();
     if m.as_ref().is_some_and(|m| m.busy.get())
         && matches!(
@@ -1962,6 +1971,7 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             "machine.send-ctrl-alt-del" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_send_ctrl_alt_del)
             }
+            "machine.capture-mouse" => when.holds(core_state) && has_pointer_choice(&m),
             "machine.force-quit" => up,
             "machine.mute" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| !v.host_audio_muted)
@@ -1985,8 +1995,7 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         };
     }
     match id {
-        "machine.capture-mouse" => running,
-        "machine.pointer-follow" | "machine.pointer-capture" => m.is_some(),
+        "machine.pointer-follow" | "machine.pointer-capture" => has_pointer_choice(&m),
         "machine.unmute" => m
             .as_ref()
             .is_some_and(|m| m.machine.view().host_audio_muted),
@@ -1994,6 +2003,11 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         id if id.starts_with("window.show-machine-") => w.has_library,
         _ => true,
     }
+}
+
+fn has_pointer_choice(m: &Option<Rc<MachineUi>>) -> bool {
+    m.as_ref()
+        .is_some_and(|m| m.entry.borrow().has_pointer_choice())
 }
 
 fn any_captured(app: &App) -> bool {
@@ -2168,6 +2182,12 @@ pub fn refresh(app: &Rc<App>) {
                 w.pointer_btn
                     .set_active(m.pointer.get() == crate::prefs::PointerMode::Capture);
                 w.syncing.set(false);
+                let own = m.entry.borrow().own_pointer();
+                w.pointer_btn.set_sensitive(!own);
+                w.pointer_btn.set_tooltip_text(Some(match own {
+                    true => own_pointer_note(Platform::Linux),
+                    false => command_tip(app, "machine.capture-mouse"),
+                }));
                 w.pause_btn.set_tooltip_text(Some(command_tip(
                     app,
                     if paused {

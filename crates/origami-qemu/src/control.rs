@@ -1350,6 +1350,7 @@ pub(crate) mod private_qmp_tests {
 
     /// QEMU behind a QMP socket that takes one client: each connection is
     /// served to its end before the next is accepted. A quit frees the lock.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     struct OneClientQemu {
         connections: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         quits: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -1357,6 +1358,7 @@ pub(crate) mod private_qmp_tests {
         thread: std::thread::JoinHandle<()>,
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     impl OneClientQemu {
         fn start(dir: &Path, lock: Option<origami_machine::control::EditLock>) -> Self {
             use std::io::{BufRead, BufReader};
@@ -1430,6 +1432,7 @@ pub(crate) mod private_qmp_tests {
     }
 
     /// What a fake runner does with a stop.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     enum Stopping {
         /// Quit QEMU over the QMP connection it holds, and say so.
         Quit,
@@ -1440,12 +1443,14 @@ pub(crate) mod private_qmp_tests {
     }
 
     /// A runner's control socket that counts the stops it is told.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     struct FakeRunner {
         held: std::sync::Mutex<Option<Qmp>>,
         stops: std::sync::Arc<std::sync::atomic::AtomicUsize>,
         how: Stopping,
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     impl FakeRunner {
         fn new(held: Option<Qmp>, how: Stopping) -> Self {
             Self {
@@ -1456,6 +1461,7 @@ pub(crate) mod private_qmp_tests {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     impl origami_protocol::Handler for FakeRunner {
         fn engine(&self) -> String {
             "fake".into()

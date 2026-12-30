@@ -78,11 +78,13 @@ impl Prefs {
         }
     }
 
-    pub fn pointer_for(&self, dir: &Path) -> PointerMode {
-        self.machine_pointer
-            .get(&dir.display().to_string())
-            .copied()
-            .unwrap_or(self.pointer)
+    /// The person's choice for the machine, else its own start, else the default.
+    pub fn pointer_for(&self, dir: &Path, capture_first: bool) -> PointerMode {
+        let chosen = self.machine_pointer.get(&dir.display().to_string());
+        chosen.copied().unwrap_or(match capture_first {
+            true => PointerMode::Capture,
+            false => self.pointer,
+        })
     }
 
     pub fn set_pointer_for(&mut self, dir: &Path, mode: Option<PointerMode>) {
@@ -116,11 +118,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("origami-gtk-prefs-{}", std::process::id()));
         let mut p = Prefs::load(&dir);
         let m = Path::new("/lib/o2");
-        assert_eq!(p.pointer_for(m), PointerMode::Follow);
+        assert_eq!(p.pointer_for(m, false), PointerMode::Follow);
+        assert_eq!(p.pointer_for(m, true), PointerMode::Capture);
         p.set_pointer_for(m, Some(PointerMode::Capture));
-        assert_eq!(Prefs::load(&dir).pointer_for(m), PointerMode::Capture);
+        assert_eq!(
+            Prefs::load(&dir).pointer_for(m, false),
+            PointerMode::Capture
+        );
+        p.set_pointer_for(m, Some(PointerMode::Follow));
+        assert_eq!(p.pointer_for(m, true), PointerMode::Follow);
         p.set_pointer_for(m, None);
-        assert_eq!(Prefs::load(&dir).pointer_for(m), PointerMode::Follow);
+        assert_eq!(Prefs::load(&dir).pointer_for(m, false), PointerMode::Follow);
         let _ = std::fs::remove_dir_all(dir);
     }
 

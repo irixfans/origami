@@ -52,7 +52,7 @@ class ControlBindingTest {
                 assertTrue(empty.canInsert)
                 assertEquals(null, machine.startProblem())
                 val target = requireNotNull(empty.target)
-                machine.importDrive(first.absolutePath, OrigamiDriveKind.CDROM, target, false, true).use {
+                machine.importDrive(first.absolutePath, OrigamiDriveKind.CDROM, target, false, true, null).use {
                     assertEquals(OrigamiOperationState.Succeeded, it.wait(10_000uL))
                 }
                 val held = machine.cdChange()

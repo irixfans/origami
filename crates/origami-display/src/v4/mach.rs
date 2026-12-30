@@ -215,7 +215,6 @@ mod tests {
     use super::*;
     use mach2::message::MACH_MSG_TYPE_MAKE_SEND_ONCE;
     use std::sync::atomic::{AtomicU32, Ordering};
-    use std::time::Duration;
 
     static RELEASED: AtomicU32 = AtomicU32::new(0);
     fn count(p: u32) {

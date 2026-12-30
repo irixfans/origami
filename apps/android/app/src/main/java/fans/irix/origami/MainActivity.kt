@@ -114,7 +114,12 @@ import uniffi.origami_ffi.OrigamiBootConsole
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.origamiShowInLabel
+import uniffi.origami_ffi.OrigamiWindowsOnDisk
+import uniffi.origami_ffi.OrigamiWindowsQuestion
+import uniffi.origami_ffi.OrigamiWindowsRelease
+import uniffi.origami_ffi.origamiOwnPointerNote
 import uniffi.origami_ffi.origamiUiString
+import uniffi.origami_ffi.origamiWindowsQuestion
 import uniffi.origami_ffi.origamiDiskLabels
 import uniffi.origami_ffi.origamiStateLabel
 import uniffi.origami_ffi.origamiShortcutGroups
@@ -254,22 +259,27 @@ internal fun localNetworkResumeDecision(key: String, selected: String?, loading:
 }
 
 @Composable
-internal fun ChdDiskChoiceDialog(runId: String, onChoose: (String, Boolean) -> Unit, onCancel: () -> Unit) {
+internal fun DiskChoiceDialog(
+    runId: String, onChoose: (String, Boolean, OrigamiWindowsRelease?) -> Unit, onCancel: () -> Unit,
+    isChd: Boolean = true, question: OrigamiWindowsQuestion? = null,
+) {
     var keepApart by rememberSaveable(runId) { mutableStateOf(true) }
+    var windows by rememberSaveable(runId) { mutableStateOf<OrigamiWindowsRelease?>(null) }
     val labels = origamiDiskLabels().keep
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(origamiUiString(OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT)) },
-        text = { Column {
-            listOf(true, false).forEachIndexed { index, apart ->
+        title = { Text(origamiUiString(if (isChd) OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT else OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK)) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (isChd) listOf(true, false).forEachIndexed { index, apart ->
                 Row(Modifier.fillMaxWidth().selectable(selected = keepApart == apart, role = Role.RadioButton,
                     onClick = { keepApart = apart }), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     RadioButton(selected = keepApart == apart, onClick = null)
                     Text(labels[index])
                 }
             }
+            question?.let { WindowsChoice(it, windows, enabled = true, heading = isChd) { release -> windows = release } }
         } },
-        confirmButton = { TextButton(onClick = { onChoose(runId, keepApart) }) { Text(origamiUiString(OrigamiUiString.CONTINUE)) } },
+        confirmButton = { TextButton(onClick = { onChoose(runId, isChd && keepApart, windows) }, enabled = question?.ask != true || windows != null) { Text(origamiUiString(OrigamiUiString.CONTINUE)) } },
         dismissButton = { TextButton(onClick = onCancel) { Text(origamiUiString(OrigamiUiString.CANCEL)) } },
     )
 }
@@ -311,6 +321,8 @@ class MainActivity : ComponentActivity() {
     private var identityGeneration = 0L
     private var promUri: Uri? by mutableStateOf(null)
     private var diskUri: Uri? by mutableStateOf(null)
+    private var windowsOnDisk by mutableStateOf<OrigamiWindowsOnDisk?>(null)
+    private var setupWindows by mutableStateOf<OrigamiWindowsRelease?>(null)
     private val readyDisks = ReadyDiskSelection()
     private var readyLookup: LookupCancellation? = null
     private var readyCatalogue by mutableStateOf<Map<String, List<OrigamiReadyDisk>>?>(null)
@@ -337,7 +349,7 @@ class MainActivity : ComponentActivity() {
     private var archiveExportName: String? = null
     private var archiveImportPending = false
     private var transferVisible by mutableStateOf(false)
-    private var diskChoiceRequest by mutableStateOf<String?>(null)
+    private var diskChoiceRequest by mutableStateOf<MachineImportStatus.AwaitingDiskChoice?>(null)
     private val chooseArchiveFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             val key = archiveExportKey
@@ -373,6 +385,7 @@ class MainActivity : ComponentActivity() {
     private val chooseDisk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             diskUri = uri
+            setupWindows = null
             diskProblem = null
         }
     }
@@ -1184,6 +1197,9 @@ class MainActivity : ComponentActivity() {
         return offering.memoryChoices.firstOrNull { it.mib == selected }?.allowed == true
     }
 
+    private fun windowsQuestion(offering: OrigamiOffering) =
+        origamiWindowsQuestion(offering.product, windowsOnDisk ?: OrigamiWindowsOnDisk.NOT_FOUND)
+
     private fun createMachine() {
         val offering = selectedOffering ?: return
         if (session == null || importing || setupLoading || setupCatalogueError != null || newName.isBlank() || nameValidationPending || nameProblem != null ||
@@ -1193,6 +1209,9 @@ class MainActivity : ComponentActivity() {
         val key = offering.engine + ":" + offering.id
         val staged = externalSelection?.takeIf { externalForSetup }
         val noDisk = setupDiskChoice == OrigamiDiskChoice.NO_DISK
+        val asksWindows = setupDiskChoice == OrigamiDiskChoice.IMAGE && windowsQuestion(offering).ask
+        if (asksWindows && setupWindows == null) return
+        val windows = setupWindows.takeIf { asksWindows }
         if (noDisk && !offering.canCreateWithoutDisk()) return
         if (!noDisk && readyCatalogue?.containsKey(key) == false &&
             !hasSetupDiskImage(diskUri, staged?.id, diskProblem, setupDiskChoice == OrigamiDiskChoice.IMAGE)) return
@@ -1201,7 +1220,7 @@ class MainActivity : ComponentActivity() {
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val started = try {
                 machineImport.startExternalMachine(newName, offering.id, offering.engine, prom, staged.id,
-                    identityRequest(), setupMemoryMib)
+                    identityRequest(), setupMemoryMib, windows)
             } catch (failure: Exception) {
                 error = failureText(failure, OrigamiAndroidError.COULD_NOT_TRANSFER_THE_MACHINE)
                 false
@@ -1226,7 +1245,7 @@ class MainActivity : ComponentActivity() {
         } else {
             val rom = if (offering.needsLocalProm()) promUri ?: return else null
             val disk = if (noDisk) null else diskUri ?: return
-            importing = machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib)
+            importing = machineImport.start(newName, offering.id, offering.engine, rom, disk, identityRequest(), setupMemoryMib, windows)
             if (importing) {
                 setupProgress = null
                 setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
@@ -1259,7 +1278,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 machineImport.status.collect { status ->
                     importing = status.active
-                    diskChoiceRequest = (status as? MachineImportStatus.AwaitingDiskChoice)?.runId
+                    diskChoiceRequest = status as? MachineImportStatus.AwaitingDiskChoice
                     if (status == MachineImportStatus.Cancelling) {
                         setupProgress = null
                         setupMessage = origamiTransferLabel(OrigamiTransferLabel.CANCELLING)
@@ -1431,6 +1450,7 @@ class MainActivity : ComponentActivity() {
         setupMemoryMib = null
         promUri = null
         diskUri = null
+        setupWindows = null
         setupMessage = null
     }
 
@@ -2235,7 +2255,15 @@ class MainActivity : ComponentActivity() {
                 delay(250)
             }
         }
+        val setupExternal = externalSelection?.id?.takeIf { externalForSetup }
+        LaunchedEffect(diskUri, setupExternal) {
+            windowsOnDisk = null
+            if (diskUri != null || setupExternal != null)
+                windowsOnDisk = withContext(Dispatchers.IO) { machineImport.windowsOn(diskUri.takeIf { setupExternal == null }) }
+        }
         MediaSetup(offerings, selectedOffering, newName, promUri, diskUri, importing, setupMessage,
+            windowsQuestion = selectedOffering?.let(::windowsQuestion), windowsRead = windowsOnDisk != null,
+            windows = setupWindows, onWindows = { setupWindows = it },
             onSelect = ::selectSetupOffering, onName = { setupNameEdited = true; newName = it },
             nameProblem = nameProblem, nameValidationPending = nameValidationPending,
             diskProblem = diskProblem, firmwareProblem = firmwareProblem,
@@ -2488,8 +2516,11 @@ class MainActivity : ComponentActivity() {
         val monitor = machineView.monitors.run { firstOrNull { it.head.toInt() == chosen } ?: firstOrNull { it.shown } }
         val head = machineView.heads.firstOrNull { it.active && if (monitor != null) it.index == monitor.head else it.shown }
         val saving = machineView.shown == OrigamiShownState.SAVING
-        val pointer = preferences.touchModeFor(touchOverride(active.key))
-        val mouseMode = mouseOverride(active.key) ?: preferences.mouseMode
+        val summary = machines.firstOrNull { it.key == active.key }
+        val captureFirst = summary?.captureFirst == true
+        val ownPointer = summary?.ownPointer == true
+        val pointer = preferences.touchModeFor(touchOverride(active.key), captureFirst, ownPointer)
+        val mouseMode = preferences.mouseModeFor(mouseOverride(active.key), captureFirst, ownPointer)
         val statusBar = active.machine.statusBar(mouseMode == AndroidMouseMode.FOLLOW && !pointerCaptured, pointerCaptured, OrigamiPlatform.ANDROID)
         val paused = machineView.shown == OrigamiShownState.PAUSED
         val cd = cdDetails?.takeIf { it.key == active.key && it.name != null && it.change.canInsert }
@@ -2515,7 +2546,7 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     input = input ?: inactiveInput,
-                    // Such a machine's start-up screen waits for Esc, which phone keyboards don't have.
+                    // Windows needs Esc, Tab and Ctrl, which phone keyboards don't have.
                     extraKeysEnabled = preferences.extraKeys || machineView.canSendCtrlAltDel,
                     hardwareMousePresent = mousePresent,
                     machineStateWord = origamiStateLabel(machineView.shown).word,
@@ -2552,10 +2583,14 @@ class MainActivity : ComponentActivity() {
                     }) else null,
                     pointerMode = pointer,
                     mouseMode = mouseMode,
+                    ownPointer = ownPointer,
                     pictureStatus = monitor?.picture ?: statusBar?.picture,
                     pointerStatus = statusBar?.pointer,
                     captureHint = captureHint,
-                    onPointerModeChange = { setTouchOverride(active.key, it) },
+                    onPointerModeChange = {
+                        if (ownPointer) lifecycleScope.launch { snackbars.showSnackbar(origamiOwnPointerNote(OrigamiPlatform.ANDROID)) }
+                        else setTouchOverride(active.key, it)
+                    },
                     guestWidth = head?.width?.toInt() ?: 0,
                     guestHeight = head?.height?.toInt() ?: 0,
                     guestHead = head?.index?.toInt() ?: 0,
@@ -2578,7 +2613,7 @@ class MainActivity : ComponentActivity() {
                     onConsoleWindow = if (supportsConsoleWindow() && commandEnabled("window.console", machineView.state)) ({ openConsoleWindow(active.key) }) else null,
                     onChangeCd = cd?.name?.let { drive -> { chooseCdFor(active.key, drive) } },
                     onEjectCd = cd?.name?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
-                    onCaptureMouse = if (mousePresent && input != null && !pointerCaptured &&
+                    onCaptureMouse = if (mousePresent && input != null && !pointerCaptured && !ownPointer &&
                         commandEnabled("machine.capture-mouse", machineView.state)) ({
                         screenView?.requestFocus()
                         input?.requestPointerCapture()
@@ -2750,6 +2785,7 @@ class MainActivity : ComponentActivity() {
                             onDetachCd = { name -> editCd(page.key) { it.changeMedia(name, null) } },
                             touchMode = touchOverride(page.key), onTouchMode = { setTouchOverride(page.key, it) },
                             mouseMode = mouseOverride(page.key), onMouseMode = { setMouseOverride(page.key, it) },
+                            ownPointer = machines.firstOrNull { it.key == page.key }?.ownPointer == true,
                             onShareFolder = { name -> addSharedFolder(page.key, name) },
                             sharesPolicy = page.sharesPolicy,
                             localNetworkAvailable = localNetworkGranted,
@@ -2944,6 +2980,7 @@ class MainActivity : ComponentActivity() {
                         externalDestinationOpen = false
                         openSetup()
                         externalForSetup = true
+                        setupWindows = null
                         setupDiskChoice = OrigamiDiskChoice.IMAGE
                         diskChoiceTouched = true
                         diskUri = null
@@ -3156,9 +3193,9 @@ class MainActivity : ComponentActivity() {
             }) { Text(origamiLibraryLabel(OrigamiLibraryLabel.IMPORT_A_MACHINE)) } },
             dismissButton = { TextButton(onClick = { archiveNameDialog = false }) { Text(origamiUiString(OrigamiUiString.CANCEL)) } },
         )
-        diskChoiceRequest?.let { runId ->
-            ChdDiskChoiceDialog(runId, onChoose = { id, apart -> machineImport.chooseDiskOverlay(id, apart) },
-                onCancel = { machineImport.cancel(runId) })
+        diskChoiceRequest?.let { request ->
+            DiskChoiceDialog(request.runId, onChoose = { id, apart, windows -> machineImport.chooseDiskOverlay(id, apart, windows) },
+                onCancel = { machineImport.cancel(request.runId) }, isChd = request.isChd, question = request.question)
         }
         if (transferVisible && importing && diskChoiceRequest == null) {
             var progress by remember { mutableStateOf<Pair<Float?, String>?>(null) }
@@ -3496,6 +3533,7 @@ class MainActivity : ComponentActivity() {
         )
         promUri = savedInstanceState?.getString("setup-prom")?.let(Uri::parse)
         diskUri = savedInstanceState?.getString("setup-disk")?.let(Uri::parse)
+        setupWindows = savedInstanceState?.getString("setup-windows")?.let(OrigamiWindowsRelease::valueOf)
         setupBrowse = savedInstanceState?.getBoolean("setup-browse") ?: false
         setupSearch = savedInstanceState?.getString("setup-search").orEmpty()
         setupNameEdited = savedInstanceState?.getBoolean("setup-name-edited") ?: false
@@ -3785,6 +3823,7 @@ class MainActivity : ComponentActivity() {
         outState.putString("identity-address", identityDraft.address)
         outState.putString("setup-prom", promUri?.toString())
         outState.putString("setup-disk", diskUri?.toString())
+        outState.putString("setup-windows", setupWindows?.name)
         outState.putBoolean("setup-browse", setupBrowse)
         outState.putString("setup-search", setupSearch)
         outState.putBoolean("setup-name-edited", setupNameEdited)

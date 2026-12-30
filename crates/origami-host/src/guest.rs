@@ -28,7 +28,9 @@ const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_STEP: Duration = Duration::from_millis(150);
 /// `ps` keeps a one-CPU guest busy, so starting a desktop is not polled any faster.
-const DESKTOP_POLL: Duration = Duration::from_secs(1);
+const DESKTOP_POLL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1000 });
+/// How long a desktop must stay unchanged to count as settled.
+pub(crate) const DESKTOP_QUIET_MS: u64 = if cfg!(test) { 250 } else { 2500 };
 /// How long a typed key may take to show, at first and after misses.
 const ECHO_TIMEOUT: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 1000 });
 const ECHO_TIMEOUT_MAX: Duration = Duration::from_secs(10);

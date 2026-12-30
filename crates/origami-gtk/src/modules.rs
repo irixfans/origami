@@ -234,13 +234,15 @@ impl Page {
 
     fn cable_dialog(self: &Rc<Self>, ports: &[String]) {
         let g = adw::PreferencesGroup::new();
-        let names: Vec<&str> = ports.iter().map(String::as_str).collect();
+        // A ComboRow always has an item selected, so the first is no port.
+        let names: Vec<&str> = std::iter::once(UiString::Choose.text())
+            .chain(ports.iter().map(String::as_str))
+            .collect();
         let end = |name: &str, title: UiString| {
             let row = adw::ComboRow::builder()
                 .title(title.text())
                 .enable_search(true)
                 .model(&gtk::StringList::new(&names))
-                .selected(gtk::INVALID_LIST_POSITION)
                 .build();
             row.set_widget_name(name);
             g.add(&row);
@@ -251,7 +253,10 @@ impl Page {
         let (page, ports) = (self.clone(), ports.to_vec());
         let (from, to) = (one.clone(), other.clone());
         let done = move || {
-            let port = |row: &adw::ComboRow| ports.get(row.selected() as usize).cloned();
+            let port = |row: &adw::ComboRow| {
+                let at = (row.selected() as usize).checked_sub(1)?;
+                ports.get(at).cloned()
+            };
             if let (Some(one), Some(other)) = (port(&one), port(&other)) {
                 page.change(ModuleAction::Connect([one, other]));
             }
@@ -259,7 +264,7 @@ impl Page {
         let add = edit_dialog(&self.dialog, UiString::AddACable, UiString::Add, &g, done);
         let check = {
             let (from, to) = (from.clone(), to.clone());
-            let chosen = |row: &adw::ComboRow| row.selected() != gtk::INVALID_LIST_POSITION;
+            let chosen = |row: &adw::ComboRow| row.selected() != 0;
             Rc::new(move || add.set_sensitive(chosen(&from) && chosen(&to)))
         };
         check();

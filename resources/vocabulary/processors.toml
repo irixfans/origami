@@ -482,3 +482,17 @@ family = "RM7000A"
 mhz = 350
 cache-kib = 1024
 source = "QEMU's SGI machine descriptions"
+
+[[processor]]
+id = "pentium2"
+family = "Pentium II"
+mhz = 450
+cache-kib = 0
+source = "QEMU's SGI machine descriptions"
+
+[[processor]]
+id = "pentium3"
+family = "Pentium III"
+mhz = 600
+cache-kib = 0
+source = "QEMU's SGI machine descriptions"

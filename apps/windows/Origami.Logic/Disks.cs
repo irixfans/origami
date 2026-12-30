@@ -1,7 +1,15 @@
 namespace Origami.Logic;
 
 /// <summary>What the core says about a disk image file.</summary>
-public sealed record DiskImageCheck(ulong Bytes, bool IsChd, ulong FreeBytes, string? UsedBy, string? Problem);
+public sealed record DiskImageCheck(ulong Bytes, bool IsChd, ulong FreeBytes, string? UsedBy, string? Problem, WindowsOnDisk Windows = WindowsOnDisk.NotFound);
+
+/// <summary>Whether a disk has Windows for a Visual Workstation; <c>Unnamed</c> has, and does not say which.</summary>
+public enum WindowsOnDisk { NotFound, Unnamed, Found }
+
+public enum WindowsRelease { Nt40, Windows2000 }
+
+/// <summary>What New Machine says and asks about the Windows on a chosen image; the core words it.</summary>
+public sealed record WindowsQuestion(string? Warning, bool Ask);
 
 /// <summary>What to say under the choices for an image, and whether it can be added; the core words it.</summary>
 public sealed record ImageVerdict(string? Note, bool Warning, bool Ready);
@@ -25,8 +33,8 @@ public sealed record CopyProgress(double Fraction, string Text);
 public abstract record SystemDisk
 {
     public sealed record Empty(uint Gb) : SystemDisk;
-    /// <summary>The file used where it is, or copied into the machine's folder; <c>Overlay</c> keeps a CHD's changes apart.</summary>
-    public sealed record Image(string Path, bool Copy, bool Overlay) : SystemDisk;
+    /// <summary>The file used where it is, or copied into the machine's folder; <c>Overlay</c> keeps a CHD's changes apart. <c>Windows</c> is what the person said is on it, when asked.</summary>
+    public sealed record Image(string Path, bool Copy, bool Overlay, WindowsRelease? Windows = null) : SystemDisk;
     /// <summary>A <see cref="ReadyDisk.Name"/>: downloaded and checked first if needed, then copied in with its changes kept apart.</summary>
     public sealed record Ready(string Name) : SystemDisk;
 }
@@ -47,10 +55,19 @@ public sealed class ImageChoice
     /// <summary>Set by the panel from the core each time the choice changes.</summary>
     public ImageVerdict? Verdict { get; set; }
 
-    public bool Ready => Verdict?.Ready ?? false;
+    /// <summary>Set by the panel with the verdict.</summary>
+    public WindowsQuestion? Question { get; set; }
+    public WindowsRelease? Windows { get; set; }
+
+    bool Asked => Question?.Ask ?? false;
+
+    /// <summary>The person's answer, when the core asks.</summary>
+    public WindowsRelease? Answer => Asked ? Windows : null;
+
+    public bool Ready => (Verdict?.Ready ?? false) && (!Asked || Windows is not null);
 
     public bool Overlay => Apart && (Check?.IsChd ?? false);
 
     /// <summary>The system disk for a new machine; null until the image can be added.</summary>
-    public SystemDisk? System => Ready && Path is { } p ? new SystemDisk.Image(p, Copy, Overlay) : null;
+    public SystemDisk? System => Ready && Path is { } p ? new SystemDisk.Image(p, Copy, Overlay, Answer) : null;
 }

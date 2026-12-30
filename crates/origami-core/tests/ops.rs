@@ -141,6 +141,7 @@ fn attach(image: &Path, target: u32) -> Change {
         product: None,
         serial: None,
         vendor_specific: None,
+        windows: None,
     })
 }
 

@@ -682,6 +682,7 @@ mod tests {
                 engine: None,
                 system_disk: None,
                 identity: None,
+                windows: None,
             })
             .unwrap();
         assert_eq!(op.wait(Some(60_000)), OrigamiOperationState::Succeeded);
@@ -842,6 +843,7 @@ mod tests {
                 engine: None,
                 system_disk: None,
                 identity: None,
+                windows: None,
             })
             .unwrap();
         assert_eq!(op.wait(Some(60_000)), OrigamiOperationState::Succeeded);

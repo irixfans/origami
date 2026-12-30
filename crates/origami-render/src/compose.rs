@@ -15,7 +15,9 @@ pub struct Compose {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// The same lines drawn from a hardware buffer's texture.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     texture_pipeline: wgpu::RenderPipeline,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     texture_layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     /// The bind groups of the planes drawn lately: a plane stays put for many

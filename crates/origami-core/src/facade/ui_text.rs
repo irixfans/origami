@@ -278,6 +278,9 @@ ui_strings! {
     WatchFor => "Watch for",
     WhereShouldTheDiscsComeFrom => "Where should the discs come from?",
     WhereShouldTheDiskLive => "Where should the disk live?",
+    WhichWindowsIsOnThisDisk => "Which Windows is on this disk?",
+    WindowsNt40 => "Windows NT 4.0",
+    Windows2000 => "Windows 2000",
 }
 
 // Keys on the on-screen keyboard and the console's key row: the cap, and the name a screen reader says.
@@ -610,10 +613,15 @@ pub fn machine_id_caption(next: u32) -> String {
     format!("Sets the machine's serial number, host ID and Ethernet address. {next} is the next free ID.")
 }
 
-pub fn new_machine_network_notice(platform: super::Platform) -> Option<&'static str> {
-    super::HostProfile::for_platform(platform)
-        .offline_by_default
-        .then_some("This machine starts with networking off.")
+pub fn new_machine_network_notice(
+    platform: super::Platform,
+    product: &str,
+) -> Option<&'static str> {
+    let profile = super::HostProfile::for_platform(platform);
+    profile.offline_by_default.then(|| {
+        super::network::mode_problem(&profile, product, crate::NetworkMode::User)
+            .unwrap_or("This machine starts with networking off.")
+    })
 }
 
 /// The pointer hint over the picture while the mouse is captured.
@@ -626,22 +634,29 @@ pub fn capture_hint(platform: super::Platform) -> String {
     format!("Mouse captured. Press {keys} to release.")
 }
 
+/// Why a machine with Windows 2000 keeps the person's own pointer.
+pub fn own_pointer_note(platform: super::Platform) -> &'static str {
+    match platform {
+        super::Platform::Android => {
+            "Origami can't always show Windows 2000's pointer. Touch goes where your finger is, \
+             and a connected mouse keeps its own pointer. Trackpad and capture are off."
+        }
+        _ => {
+            "Origami can't always show Windows 2000's pointer, so this machine uses yours and \
+             can't capture the mouse."
+        }
+    }
+}
+
 /// The help above a starting Windows machine's picture; `name` is the product's.
 pub fn start_help(platform: super::Platform, name: &str) -> String {
-    let (esc, sign_in) = if platform == super::Platform::Android {
-        (
-            "tap Esc once",
-            "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again",
-        )
+    let sign_in = if platform == super::Platform::Android {
+        "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again"
     } else {
-        (
-            "click the picture and press Esc once",
-            "click Ctrl+Alt+Del. If nothing happens, click it again",
-        )
+        "click Ctrl+Alt+Del. If nothing happens, click it again"
     };
     format!(
-        "If a start-up screen waits, {esc}.\n\
-         If Windows never appears, this disk may not be for a {name}.\n\
+        "If Windows never appears, this disk may not be for a {name}.\n\
          To sign in, {sign_in}."
     )
 }
@@ -691,11 +706,15 @@ mod tests {
     fn new_machine_network_notice_matches_the_host_default() {
         use super::super::Platform;
         assert_eq!(
-            new_machine_network_notice(Platform::Android),
+            new_machine_network_notice(Platform::Android, "octane"),
             Some("This machine starts with networking off.")
         );
+        assert_eq!(
+            new_machine_network_notice(Platform::Android, "visws320"),
+            Some("This machine has no network on Android yet.")
+        );
         for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
-            assert_eq!(new_machine_network_notice(platform), None);
+            assert_eq!(new_machine_network_notice(platform, "visws320"), None);
         }
     }
 
@@ -726,15 +745,13 @@ mod tests {
         for desktop in [Platform::Linux, Platform::Windows, Platform::Macos] {
             assert_eq!(
                 start_help(desktop, "Fuel"),
-                "If a start-up screen waits, click the picture and press Esc once.\n\
-                 If Windows never appears, this disk may not be for a Fuel.\n\
+                "If Windows never appears, this disk may not be for a Fuel.\n\
                  To sign in, click Ctrl+Alt+Del. If nothing happens, click it again."
             );
         }
         assert_eq!(
             start_help(Platform::Android, "Fuel"),
-            "If a start-up screen waits, tap Esc once.\n\
-             If Windows never appears, this disk may not be for a Fuel.\n\
+            "If Windows never appears, this disk may not be for a Fuel.\n\
              To sign in, choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again."
         );
     }

@@ -113,6 +113,8 @@ impl Harness for IrisHarness {
             "octane2.1" => "mw 0x900000000ff00000 0x400000 d",
             _ => "mw 0xffffffffbfa00000 0x200 w",
         };
+        // For a running CPU, iris resumes it after the store, and that can deadlock with the reset.
+        monitor(dir, "cpu stop");
         monitor(dir, store);
         true
     }
@@ -132,6 +134,7 @@ impl Harness for IrisHarness {
         if self.build == "octane2.1" {
             return false;
         }
+        monitor(dir, "cpu stop");
         monitor(dir, "mw 0xffffffffbfbd9850 0 w");
         true
     }
