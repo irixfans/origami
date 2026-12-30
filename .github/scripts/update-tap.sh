@@ -24,6 +24,12 @@ cli_sum=$(sum "$cli")
 
 cask=$tap/Casks/origami.rb
 formula=$tap/Formula/origami-cli.rb
+# Running an old release's job again must not take the tap back to it.
+have=$(sed -n 's/^  version "\(.*\)"/\1/p' "$cask")
+if [ "$(printf '%s\n' "$have" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+  echo "the tap has $have, which is newer than $version"
+  exit 0
+fi
 sed -i.bak \
   -e "s/^  version \".*\"/  version \"$version\"/" \
   -e "s/^  sha256 \".*\"/  sha256 \"$app_sum\"/" \

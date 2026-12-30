@@ -830,7 +830,8 @@ publishes only after three checks: both jars are signed by the key pinned in
 `FDROID_INDEX_CERT_SHA256`, the index lists exactly those releases, and each is signed by
 `ANDROID_CERT_SHA256`. The triggering tag must be among them, and an older release drops out when a
 newer one arrives. Each run replaces the whole Pages site of this repository, so anything else
-published there would have to join the same artifact.
+published there would have to join the same artifact. If the tap or F-Droid job fails, run that job
+again: neither touches the release, and an older release's tap job leaves a newer tap alone.
 
 Pages deploys only for the repository whose workflow runs, so the site is this repository's.
 The repository's `config.yml`, category and anti-feature definitions and app description
