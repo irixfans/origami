@@ -145,8 +145,12 @@ successful one shows a brief toast naming the machine.
 
 Choose New machine (the `+` above the library, or Ctrl+N, Cmd+N on macOS).
 The dialog has a machine, a disk and a name. The machine entry opens **All
-machines**, grouped by family, which you can search by name, processor or
-board. **Advanced** holds the engine and what most machines leave alone.
+machines**, one entry for each model, grouped by family, which you can search
+by name, processor or board. The line under the chosen model, such as "1 CPU ·
+R10000 195 MHz · QEMU", opens to its processor, number of CPUs and engine.
+**Advanced** holds what most machines leave alone. Its **Model** menu has every
+way the model can be built, including the same number of CPUs on more node
+boards.
 
 ![The Engine list open in the New machine dialog, offering QEMU (Origami) and Iris](images/app/linux-engine.png)
 
@@ -638,8 +642,8 @@ uninstall or move to a new phone, power off each machine and **Export** it, then
 **Import** it afterwards.
 
 In **New Machine**, open **All
-machines** to search by model, processor, or board. Where a model has several
-configurations or engines, choose among them under **Advanced**.
+machines** to search by model, processor, or board. Tap the line under the
+chosen model to change its processor, number of CPUs or engine.
 
 A configuration
 the device cannot run stays visible under **Unavailable for setup**. A model
