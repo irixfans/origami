@@ -103,8 +103,23 @@ jobs:
           cargo xtask universal --platform ${{ matrix.platform }} --out parts
           cp target/debug/xtask parts/xtask-${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
+        id: part
+        timeout-minutes: 5
+        continue-on-error: true
         with:
           name: macos-part-${{ matrix.platform }}
+          path: parts
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+      - if: steps.part.outcome == 'failure'
+        run: sleep 60
+      # Under another name, as an upload that broke off can keep its own taken. The join takes either.
+      - uses: actions/upload-artifact@v4
+        if: steps.part.outcome == 'failure'
+        timeout-minutes: 5
+        with:
+          name: macos-part-${{ matrix.platform }}-again
           path: parts
           overwrite: true
           if-no-files-found: error

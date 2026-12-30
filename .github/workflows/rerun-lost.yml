@@ -33,11 +33,11 @@ jobs:
           while IFS=$'\t' read -r id conclusion name; do
             [ -n "$id" ] || continue
             notes=$(gh api "$repo/check-runs/$id/annotations" --jq '.[].message')
-            if grep -qE 'lost communication with the server|exceeded the maximum execution time|(Install Rust|download-artifact@v4). has timed out|was not acquired by Runner' <<< "$notes"; then
+            if grep -qE 'lost communication with the server|exceeded the maximum execution time|(Install Rust|(down|up)load-artifact@v4). has timed out|was not acquired by Runner' <<< "$notes"; then
               echo "lost: $name"
               lost=$((lost + 1))
             elif [ "$conclusion" = failure ] && gh api "$repo/actions/jobs/$id/logs" > log &&
-              grep -m1 -B30 -F '##[error]' log | grep -qE 'RPC failed; curl|Recv failure|Failed to make request after|ETIMEDOUT|ECONNRESET'; then
+              grep -m1 -B30 -F '##[error]' log | grep -qE 'RPC failed; curl|Recv failure|Failed to make request after|ETIMEDOUT|ECONNRESET|ENOTFOUND'; then
               echo "lost its connection: $name"
               lost=$((lost + 1))
             elif [ "$conclusion" != cancelled ]; then
