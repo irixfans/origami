@@ -1,12 +1,9 @@
 name: package-windows
 
 # The Windows runner has no compiler: Rust is cross-built on Linux, the zip is
-# made on Windows. Needs apps/windows, so it runs by hand and for app/windows.
+# made on Windows. Needs apps/windows, so it runs by hand.
 on:
   workflow_dispatch:
-  push:
-    branches: [app/windows]
-    paths: ['xtask/**', '.github/workflows/package-windows.yml']
 
 permissions:
   contents: read
