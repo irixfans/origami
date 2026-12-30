@@ -389,7 +389,9 @@ internal class ConsoleInput {
 
     private fun show(text: String) { value = TextFieldValue(text, TextRange(text.length)) }
 
-    private fun forward(text: String, send: (SerialKeyStroke) -> Boolean) {
+    private fun forward(typed: String, send: (SerialKeyStroke) -> Boolean) {
+        // Counting off what a key sent can cut a rewritten emoji in half.
+        val text = typed.dropWhile(Char::isLowSurrogate)
         if (text.isEmpty()) return
         val line = text.replace("\r\n", "\r").replace('\n', '\r')
         if (!blocked && send(SerialKeyStroke(OrigamiTerminalKey.Text(line)))) return
