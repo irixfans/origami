@@ -10,7 +10,7 @@
 //! cargo xtask container [--image REF] [--cache DIR] [--pids-limit N] [--memory-gib N] -- ARGS...
 //! cargo xtask ndk-cargo SUBCOMMAND [ARGS...]
 //! cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qemu-archive FILE]
-//! cargo xtask universal [--out DIR]
+//! cargo xtask universal --platform P | --join DIR [--out DIR]
 //! cargo xtask bump    qemu|instigator TAG
 //! cargo xtask stills
 //! cargo xtask tokens [--check]
@@ -81,6 +81,7 @@ struct Options {
     target: Option<String>,
     prebuild: Option<PathBuf>,
     prebuilt: Option<PathBuf>,
+    join: Option<PathBuf>,
     cert: Option<String>,
     unsigned: Option<PathBuf>,
     previous: Option<PathBuf>,
@@ -107,6 +108,7 @@ fn parse(args: &[String]) -> Result<Options> {
             "--target" => options.target = Some(value("--target")?),
             "--prebuild" => options.prebuild = Some(value("--prebuild")?.into()),
             "--prebuilt" => options.prebuilt = Some(value("--prebuilt")?.into()),
+            "--join" => options.join = Some(value("--join")?.into()),
             "--cert" => options.cert = Some(value("--cert")?),
             "--unsigned" => options.unsigned = Some(value("--unsigned")?.into()),
             "--previous" => options.previous = Some(value("--previous")?.into()),
@@ -815,7 +817,12 @@ fn main() {
             }
             "universal" => {
                 let out = options.out.clone();
-                universal::dist(&out.unwrap_or_else(|| target_dir().join("dist")))
+                let out = out.unwrap_or_else(|| target_dir().join("dist"));
+                match (&options.platform, &options.join) {
+                    (Some(platform), None) => universal::part(platform, &out),
+                    (None, Some(parts)) => universal::join(parts, &out),
+                    _ => Err("usage: cargo xtask universal --platform P | --join DIR [--out DIR]".into()),
+                }
             }
             "selftest" if options.display => selftest::run_display(options.out.clone()),
             "selftest" => Err("usage: cargo xtask selftest --display [--out DIR]".into()),

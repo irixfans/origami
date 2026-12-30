@@ -1,8 +1,9 @@
 //! `cargo xtask universal`: the macOS app and command-line packages, each for both
-//! architectures. Mach-O files are joined with `lipo`; any other file must match in both.
+//! architectures. `--platform` builds one architecture's part, so two Macs can share the work.
+//! `--join` puts the parts together: Mach-O files with `lipo`; any other file must match in both.
 
 use crate::archive::{self, Result};
-use crate::{app, cargo, lock, notices, root, run, target_dir};
+use crate::{app, lock, notices, root, run, target_dir};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -85,52 +86,52 @@ const MACS: [(&str, &str); 2] = [
     ("macos-x86_64", "x86_64-apple-darwin"),
 ];
 
-/// Builds both architectures on this Mac and writes the two universal packages into `out`.
-pub fn dist(out: &Path) -> Result<()> {
-    let host = lock::host_platform()?;
-    if !host.starts_with("macos") {
-        return Err(format!("universal builds on a Mac, not {host}").into());
-    }
+/// Builds one architecture's app and command-line tree into `out` as `<platform>.tar.gz`.
+pub fn part(platform: &str, out: &Path) -> Result<()> {
+    let Some((_, target)) = MACS.iter().find(|(p, _)| *p == platform) else {
+        return Err(format!("{platform} is not a Mac platform").into());
+    };
+    // This Mac's own architecture needs no --target, which would build shared crates twice.
+    let target = (platform != lock::host_platform()?).then_some(*target);
     let version = crate::embed_version();
     crate::stills::run()?;
-
-    let triple = notices::triple("macos-arm64", None);
     let base = fs::read_to_string(root().join("THIRD_PARTY_NOTICES"))?;
-    let cli_notices = notices::cli(&base, triple)?;
-    let app_notices = cli_notices.clone()
-        + &app::app_notices(
-            "Rust crates (app)",
-            &["origami-ffi"],
-            triple,
-            &root().join("Cargo.toml"),
-        )?;
+    let cli_notices = notices::cli(&base, notices::triple(platform, None))?;
+    let stage = crate::lay_out(platform, None, &cli_notices)?;
+    let product = app::Product {
+        platform,
+        version: &version,
+        stage: &stage,
+        out,
+    };
+    let app = app::macos_bundle(&product, target)?;
+    // The app has its longer copy, so the stage is now the command-line package's.
+    fs::write(stage.join(notices::FILE), &cli_notices)?;
+    fs::create_dir_all(out)?;
+    let file = out.join(format!("{platform}.tar.gz"));
+    archive::pack(app.parent().unwrap(), platform, &file)?;
+    println!("{}", file.display());
+    Ok(())
+}
+
+/// Joins the two parts in `parts` into the universal packages in `out`, compiling nothing.
+pub fn join(parts: &Path, out: &Path) -> Result<()> {
+    let version = crate::describe();
     let work = target_dir().join("dist/macos-universal");
     let _ = fs::remove_dir_all(&work);
-    fs::create_dir_all(&work)?;
-    // One path for both architectures: a new one would rebuild the credits and all that links them.
-    let shown = work.join("THIRD_PARTY_NOTICES");
-    fs::write(&shown, &app_notices)?;
-    app::show_in_app(&shown);
-    run(cargo(&app::macos_build_args(&MACS.map(|(_, t)| t))))?;
-
-    let mut stages = Vec::new();
-    let mut apps = Vec::new();
-    for (platform, target) in MACS {
-        let stage = crate::lay_out(platform, None, &app_notices)?;
-        let product = app::Product {
-            platform,
-            version: &version,
-            stage: &stage,
-            out,
-        };
-        apps.push(app::macos_bundle(&product, Some(target))?);
-        // The app has its copy, so the stage is now the command-line package's.
-        fs::write(stage.join(notices::FILE), &cli_notices)?;
-        stages.push(stage);
+    for (platform, _) in MACS {
+        let part = parts.join(format!("{platform}.tar.gz"));
+        archive::unpack(&part, &work.join(platform))?;
     }
+    // Each archive holds one directory, named for its platform.
+    let [arm64, x86_64] = MACS.map(|(platform, _)| work.join(platform).join(platform));
 
     let bundle = work.join("Origami.app");
-    merge(&apps[0], &apps[1], &bundle)?;
+    merge(
+        &arm64.join("Origami.app"),
+        &x86_64.join("Origami.app"),
+        &bundle,
+    )?;
     sign(&bundle)?;
     app::zip_macos(
         &bundle,
@@ -138,7 +139,7 @@ pub fn dist(out: &Path) -> Result<()> {
     )?;
 
     let tree = work.join("tree");
-    for file in merge(&stages[0], &stages[1], &tree)? {
+    for file in merge(&arm64.join("tree"), &x86_64.join("tree"), &tree)? {
         sign(&file)?;
     }
     let top = format!("origami-cli-{version}");

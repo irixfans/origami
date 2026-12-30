@@ -719,11 +719,12 @@ Windows, whose Rust parts are cross-built with MinGW on Linux first. An
 `app-android` job runs `cargo xtask dist --app --platform android-arm64` and
 uploads the unsigned `origami-app-android-arm64` APK, with the Rust toolchain
 pinned in `apps/android/ci/rust-version`.
-It calls `package-macos.yml` for macOS. One job on an Intel Mac runs `cargo xtask universal`,
-which compiles both architectures, joins every Mach-O with `lipo`, signs ad hoc and writes the app
-zip and the command-line archive. A second job, which compiles nothing, signs, notarizes and starts them
-and uploads `origami-macos-universal`. To try the build job alone, run
-`gh workflow run package-macos.yml --ref BRANCH`, which signs nothing.
+It calls `package-macos.yml` for macOS. Two jobs on Intel Macs run
+`cargo xtask universal --platform P --out parts`, one for each architecture. A third runs
+`cargo xtask universal --join parts`, which compiles nothing, joins every Mach-O with `lipo`, signs ad hoc
+and writes the app zip and the command-line archive. The last signs, notarizes and starts them
+and uploads `origami-macos-universal`. To try it without signing, run
+`gh workflow run package-macos.yml --ref BRANCH`.
 The Rust tests run on our Apple silicon Mac (`mac.yml`) and on no Intel Mac; the nightly `functional`
 workflow boots IRIX with the x86_64 half. A release has `SHA256SUMS` only, no per-file checksums.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub

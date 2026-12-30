@@ -26,7 +26,7 @@ impl Krate {
 
 /// The cargo target a platform's package is built for. Both Mac packages
 /// name both Mac targets, comma-separated, so the two list the same crates
-/// and `xtask universal` writes them once.
+/// and `xtask universal` can join them.
 pub fn triple<'a>(platform: &str, target: Option<&'a str>) -> &'a str {
     if platform.starts_with("macos-") {
         return "aarch64-apple-darwin,x86_64-apple-darwin";

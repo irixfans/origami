@@ -68,7 +68,13 @@ pub fn dist(product: &Product, options: &crate::Options) -> Result<()> {
     crate::stills::run()?;
     match product.platform {
         "linux-x86_64" | "linux-arm64" => linux(product),
-        "macos-arm64" | "macos-x86_64" => macos(product, options.target.as_deref()),
+        "macos-arm64" | "macos-x86_64" => zip_macos(
+            &macos_bundle(product, options.target.as_deref())?,
+            &product.out.join(format!(
+                "origami-{}-{}.zip",
+                product.version, product.platform
+            )),
+        ),
         "windows-x86_64" | "windows-arm64" => windows(product, options),
         other => Err(format!("no app for {other}").into()),
     }
@@ -150,7 +156,9 @@ fn linux(product: &Product) -> Result<()> {
     pack_app(product, product.stage)
 }
 
-fn macos(product: &Product, target: Option<&str>) -> Result<()> {
+/// Adds the runner and the app's notices to the stage and wraps it all in `Origami.app`,
+/// returning its path.
+pub(crate) fn macos_bundle(product: &Product, target: Option<&str>) -> Result<PathBuf> {
     require("apps/macos/build.sh", "the macOS app")?;
     let triple = notices::triple(product.platform, None);
     let manifest = root().join("Cargo.toml");
@@ -159,21 +167,9 @@ fn macos(product: &Product, target: Option<&str>) -> Result<()> {
         &app_notices("Rust crates (app)", &["origami-ffi"], triple, &manifest)?,
     )?;
     show_in_app(&product.stage.join(notices::FILE));
-    run(cargo(&macos_build_args(target.as_slice())))?;
-    let app = macos_bundle(product, target)?;
-    zip_macos(
-        &app,
-        &product.out.join(format!(
-            "origami-{}-{}.zip",
-            product.version, product.platform
-        )),
-    )
-}
-
-/// One command builds the app's library and its runner, which hosts iris machines,
-/// so the crates they share build once for each of `targets`.
-pub(crate) fn macos_build_args<'a>(targets: &[&'a str]) -> Vec<&'a str> {
-    let mut args = vec![
+    // The runner hosts iris machines, which the command-line package's does not.
+    // One command builds it and the app's library, so the crates they share build once.
+    let mut build = cargo(&[
         "build",
         "--release",
         "--locked",
@@ -186,13 +182,9 @@ pub(crate) fn macos_build_args<'a>(targets: &[&'a str]) -> Vec<&'a str> {
         "origami",
         "--features",
         "origami-ffi/iris,origami/iris",
-    ];
-    args.extend(targets.iter().flat_map(|t| ["--target", t]));
-    args
-}
-
-/// Puts the built runner in the stage and wraps it all in `Origami.app`, returning its path.
-pub(crate) fn macos_bundle(product: &Product, target: Option<&str>) -> Result<PathBuf> {
+    ]);
+    build.args(target.iter().flat_map(|t| ["--target", t]));
+    run(build)?;
     let built = target_dir()
         .join(target.unwrap_or_default())
         .join("release");

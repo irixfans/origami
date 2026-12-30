@@ -1,8 +1,8 @@
 name: package-macos
 
-# The universal macOS app and command-line packages: one job builds them without any secret, another
-# signs and starts them. build.yml calls it. By hand, nothing is signed. Each job can be
-# run again alone, so uploads replace those of an earlier attempt.
+# The universal macOS app and command-line packages: a job builds each architecture and another joins
+# them, without any secret, then the last signs and starts them. build.yml calls it. By hand, nothing
+# is signed. Each job can be run again alone, so uploads replace those of an earlier attempt.
 on:
   workflow_call:
     inputs:
@@ -44,13 +44,19 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  build:
+  # Named and keyed as main's saved Rust caches are.
+  app-macos:
     if: github.server_url == 'https://github.com'
     needs: stills
-    # GitHub drops one Apple silicon job in four for want of a Mac, so an Intel Mac builds both.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64, target: aarch64-apple-darwin }
+          - { platform: macos-x86_64, target: x86_64-apple-darwin }
+    # GitHub drops one Apple silicon job in four for want of a Mac, so Intel Macs build both.
     runs-on: macos-26-intel
-    # Without a cache the compiling alone takes up to 45 minutes.
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       # Full history so the version can describe the nearest v* tag.
       - uses: actions/checkout@v4
@@ -65,12 +71,13 @@ jobs:
       - name: Install Rust
         timeout-minutes: 10
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
           rustc -Vv
       # Only main saves; a tag's cache would be unreadable by the next tag.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ matrix.platform }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The Macs' connection sometimes drops for a minute, longer than the action's own retries.
       - uses: actions/download-artifact@v4
@@ -92,7 +99,39 @@ jobs:
       - name: Package
         env:
           ORIGAMI_STILLS_PREBUILT: '1'
-        run: cargo xtask universal --out dist
+        run: |
+          cargo xtask universal --platform ${{ matrix.platform }} --out parts
+          cp target/debug/xtask parts/xtask-${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-part-${{ matrix.platform }}
+          path: parts
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+
+  join:
+    if: github.server_url == 'https://github.com'
+    needs: app-macos
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      # Full history so the version can describe the nearest v* tag.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 5
+        with:
+          pattern: macos-part-*
+          merge-multiple: true
+          path: parts
+      # The builders ran on this architecture too, so their xtask starts here and nothing compiles.
+      - name: Join the two architectures
+        run: |
+          chmod +x parts/xtask-macos-x86_64
+          parts/xtask-macos-x86_64 universal --join parts --out dist
       - name: Verify universal packages
         run: |
           set -eu
@@ -127,7 +166,7 @@ jobs:
   # On macOS 15, the oldest that Origami supports. mac-release.yml starts a published release on Apple silicon.
   sign:
     if: github.server_url == 'https://github.com'
-    needs: build
+    needs: join
     runs-on: macos-15-intel
     # A release notarizes twice, each given up to 150 minutes.
     timeout-minutes: ${{ inputs.sign && 330 || 30 }}
