@@ -86,6 +86,15 @@ class NewMachineChooserTest {
         compose.onNodeWithText(origamiEngineName("iris"), substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @Test fun pickingTheChosenModelAgainKeepsItUnlessTheReadyDiskFilterHidesIt() {
+        val chosen = indy.copy(id = "indy.2", cpus = 2u)
+        val ready = setOf(indy.setupKey())
+        fun row(onlyReady: Boolean) =
+            androidBrowseRows(listOf(indy, chosen), "", onlyReady, ready, chosen) { null }.map { it.offering }
+        assertEquals(listOf(chosen), row(false))
+        assertEquals(listOf(indy), row(true))
+    }
+
     @Test fun noMachineSelectedLeavesCreateDisabledEvenWithAName() {
         var name by mutableStateOf("")
         compose.setContent {

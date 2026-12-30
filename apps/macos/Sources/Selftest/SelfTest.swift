@@ -874,6 +874,7 @@ func runSelfTest(library: String, out: String) {
         let before = lines.hasSelection ? lines.offerings[lines.selected].cpus : 0
         let other = lines.choice?.cpus.first { $0.problem == nil && $0.cpus != before }?.cpus
         if let other { lines.change(cpus: other); lines.change(cpus: other) }
+        lines.chooseModel(several)  // Picking the same model again keeps its choices.
         check("new-machine-cpus-menu-changes-the-configuration-and-says-the-line-once",
               quiet && other != nil && lines.hasSelection && lines.offerings[lines.selected].cpus == other
               && lines.offerings[lines.selected].product == several && said == [lines.choice?.spoken ?? ""],

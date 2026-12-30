@@ -63,7 +63,7 @@ internal data class AndroidBrowseRow(val offering: OrigamiOffering, val problem:
 
 internal fun androidBrowseRows(
     offerings: List<OrigamiOffering>, query: String, onlyReady: Boolean,
-    readyKeys: Set<String>?, note: (OrigamiOffering) -> String? = { null },
+    readyKeys: Set<String>?, selected: OrigamiOffering? = null, note: (OrigamiOffering) -> String? = { null },
     problem: (OrigamiOffering) -> String?,
 ): List<AndroidBrowseRow> {
     val terms = query.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
@@ -76,6 +76,9 @@ internal fun androidBrowseRows(
             }
         }
         if (!matches) return@mapNotNull null
+        // Picking the chosen model again keeps its choices.
+        usable.firstOrNull { it.setupKey() == selected?.setupKey() }
+            ?.let { return@mapNotNull AndroidBrowseRow(it, problem(it), note(it)) }
         // Not only the search matches, so a search never changes where a model starts.
         origamiModelChoice(usable, product, OrigamiModelWanted(), readyKeys.orEmpty().toList())?.let {
             val start = usable[it.offering.toInt()]
@@ -100,10 +103,10 @@ internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffe
 @Composable
 internal fun BrowseSetupMachines(
     chooser: AndroidChooser, offerings: List<OrigamiOffering>, readyKeys: Set<String>?,
-    hasLocalDisk: Boolean, modifier: Modifier = Modifier,
+    hasLocalDisk: Boolean, modifier: Modifier = Modifier, selected: OrigamiOffering? = null,
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
-    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, note = { offering ->
+    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, selected, note = { offering ->
         setupDiskImageNote(offering, readyKeys, hasLocalDisk).takeUnless { chooser.offline }
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
                 chooser.offline && !hasLocalDisk && readyKeys?.contains(offering.setupKey()) == true &&

@@ -2031,6 +2031,8 @@ def model_line():
             time.sleep(0.5)
             check("Tab does not stop on a plain value", not widget("new.choice.engine.only").get("focused"), widget("new.choice.engine.only"))
 
+            check("picking the same model again keeps its choices", choose("origin3900") and line() == changed, line())
+
         check("O2 is chosen", choose("o2"))
         time.sleep(1)
         check("another model closes the line", not widget("new.choice.processor").get("mapped"), line())
@@ -2045,7 +2047,8 @@ def model_line():
         if mode == "x11":
             a.req("activate new.choice.processor")
             time.sleep(1)
-            check("every Processor entry reads in full", not a.req("audit new.choice.processor").get("ellipsized"), a.req("audit new.choice.processor"))
+            menu = a.req("audit new.choice.processor")
+            check("every Processor entry reads in full", sum("MHz" in l for l in menu.get("labels", [])) > 2 and not menu.get("ellipsized"), menu)
             shot("model-line-processor-menu")
             key("Escape")
             time.sleep(1)
