@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.origami_ffi.OrigamiOffering
 import uniffi.origami_ffi.OrigamiUiString
+import uniffi.origami_ffi.origamiEngineName
 import uniffi.origami_ffi.origamiUiString
 
 class NewMachineChooserTest {
@@ -67,6 +68,24 @@ class NewMachineChooserTest {
         compose.runOnIdle { assertEquals(indy, chosen) }
     }
 
+    @Test fun aModelHasOneRowThatAnyOfItsProcessorsFinds() {
+        val r4400 = indy.copy(processor = "R4400 150 MHz, 1 MB cache")
+        val r5000 = indy.copy(id = "indy.2", label = "Indy, 2 CPUs", cpus = 2u,
+            processor = "R5000 180 MHz", searchTerms = "R5000")
+        val rows = androidBrowseRows(listOf(r5000, r4400), "r5000", false, null) { null }
+        assertEquals(listOf(r4400), rows.map { it.offering })
+
+        compose.setContent {
+            BrowseSetupMachines(
+                AndroidChooser(true, "", {}, {}, {}, {}, offline = false, firmwareOffline = false),
+                listOf(r4400, r5000), emptySet(), hasLocalDisk = true,
+            )
+        }
+        compose.onNodeWithText("Indy").assertIsDisplayed()
+        compose.onNodeWithText(r4400.label, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(origamiEngineName("iris"), substring = true, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     @Test fun noMachineSelectedLeavesCreateDisabledEvenWithAName() {
         var name by mutableStateOf("")
         compose.setContent {
@@ -97,7 +116,7 @@ class NewMachineChooserTest {
             query = null
             selected = indy
         }
-        compose.onNodeWithText(indy.label).assertIsDisplayed().performClick()
+        compose.onNodeWithText(indy.topologyName).assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("", query) }
     }
 }
