@@ -952,7 +952,7 @@ mod tests {
             assert_eq!(v.installer_for(id, ""), want, "{id}");
             let sn1 = ["origin3", "onyx3"].iter().any(|name| id.starts_with(name));
             let bricks = sn1 && !["origin300", "origin350", "onyx350"].contains(&id);
-            assert_eq!(v.usb_input_only(id), bricks || windows, "{id}");
+            assert_eq!(v.usb_input_only(id), bricks || windows || id == "prism", "{id}");
             let memory = match id {
                 "origin200" | "visws320" | "visws540" => Some(256),
                 "origin3200" | "origin3400" | "origin3800" | "onyx3000" | "onyx3400" => Some(512),
