@@ -801,19 +801,21 @@ pub fn mode_change_path(c: &Ctx) -> R<()> {
         0,
         0,
     )?;
-    let res = g.wait_for("a second PATH", |g| g.paths().len() == 2);
+    let res = g
+        .wait_for("a second PATH", |g| g.paths().len() == 2)
+        .and_then(|()| {
+            let at = g.paths()[1].0;
+            g.wait_for("slot REGION after the PATH at the mode change", |g| {
+                g.slots().iter().any(|(i, _)| *i > at)
+            })
+        });
     ctl.restore(0, kind::MODE, c.w as u64 | (c.h as u64) << 16, 0, 0);
     res?;
     let paths = g.paths();
-    let (at, p) = &paths[1];
+    let (_, p) = &paths[1];
     ensure!(
         p.kind == gb::KIND_AHB && p.reason == 0 && p.path_seq == 2,
         "PATH at the mode change {p:?}"
-    );
-    let regions = g.slots();
-    ensure!(
-        regions.iter().any(|(i, _)| i > at),
-        "no slot REGION follows the PATH at the mode change"
     );
     ensure!(
         g.available().is_empty() && g.id != 0,
