@@ -1117,9 +1117,10 @@ mod tcp_tests {
     /// Sends frames 0.. with an idle gap before each, then a burst.
     fn send_across_gaps(mut to: TcpStream, count: u32) {
         for n in 0..count {
-            // Around the poll interval, so arrivals meet its expiry.
-            let gap = if n < 24 { 238 + n as u64 } else { 0 };
-            thread::sleep(Duration::from_millis(gap));
+            // Around the interval at which Windows' readers poll, so arrivals meet its expiry.
+            if cfg!(windows) && n < 24 {
+                thread::sleep(Duration::from_millis(238 + n as u64));
+            }
             to.write_all(&numbered_frame(n)).unwrap();
         }
     }
