@@ -634,22 +634,8 @@ jobs:
       - name: The QEMU in the package starts under the hardened runtime
         if: startsWith(github.ref, 'refs/tags/v')
         run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
-      - name: Start the extracted packages and check the signature
-        run: |
-          set -eu
-          uname -m
-          root="$RUNNER_TEMP/origami extract"
-          mkdir -p "$root"
-          ditto -x -k dist/origami-*-macos-universal.zip "$root"
-          app="$root/Origami.app"
-          codesign --verify --deep --strict "$app"
-          out=$("$app/Contents/MacOS/origami" --version)
-          echo "$out"
-          case $out in *unavailable*) exit 1 ;; esac
-          tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C "$root"
-          out=$("$root"/origami-cli-*/bin/origami --version)
-          echo "$out"
-          case $out in *unavailable*) exit 1 ;; esac
+      - name: Start the packages and check the signature
+        run: build/sign/macos-start.sh dist
 
   # A release signs the four Windows zips here, so that signing and the installers do not wait for the Macs.
   sign-windows:
