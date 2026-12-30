@@ -65,8 +65,7 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
           rustup default stable
           rustc -Vv
-          # Cargo tries a git dependency's download once, and GitHub sometimes cuts it off.
-          for try in 1 2 3; do cargo fetch --locked && break; sleep 10; done
+          .github/scripts/cargo-fetch.sh
       - uses: ./.github/actions/qapi-schema-copies
         if: startsWith(matrix.platform, 'windows')
       # No Instigator release has a Windows arm64 archive, so xtask builds the pinned source
@@ -167,6 +166,7 @@ jobs:
           v=$(git describe --tags --match 'v[0-9]*' --always)
           echo "$v"
           test -n "$v" && test "$v" != unknown
+      - run: .github/scripts/cargo-fetch.sh
       - name: Package
         run: cargo xtask dist --app --out dist
       - name: Start the extracted package
@@ -202,6 +202,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      - run: .github/scripts/cargo-fetch.sh
       - name: Scale the pictures
         run: cargo xtask stills
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -314,6 +315,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnu
           rustup default 1.100.1
           rustc -Vv
+          .github/scripts/cargo-fetch.sh
       # The runner must not import libstdc++-6.dll, which a user's machine lacks: put only the
       # static archives where the linker looks first, so -lstdc++ and -lwinpthread resolve to them.
       - name: Static MinGW runtime
@@ -359,6 +361,7 @@ jobs:
           java-version: '21'
       - name: Android SDK, NDK and Rust
         run: |
+          .github/scripts/cargo-fetch.sh
           cargo xtask setup android --default
           rustc -Vv
       # On main this job and the two macOS app jobs save caches; the rest only restore. More would
@@ -797,7 +800,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: build/sign/android-previous.sh
       - name: Android build tools and Rust
-        run: cargo xtask setup android --default build-tools rust
+        run: |
+          .github/scripts/cargo-fetch.sh
+          cargo xtask setup android --default build-tools rust
       - name: Verify the signed APK
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
