@@ -4,7 +4,7 @@
 // Without a side socket (Windows) most of these rows do not run, and what only they use goes idle.
 #![cfg_attr(not(unix), allow(dead_code, unused_imports))]
 
-use crate::checks::{Ctx, SEED, WAIT};
+use crate::checks::{raw_frame, Ctx, SEED, WAIT};
 use crate::client::*;
 use crate::ensure;
 use origami_display::v4::sys::Passed;
@@ -55,7 +55,7 @@ impl G {
         let end = Instant::now() + WAIT;
         while r.count(|m| matches!(m, ToViewer::Ready | ToViewer::Error(_))) == 0 {
             ensure!(Instant::now() < end && !r.closed, "no READY");
-            r.read(ms(50))?;
+            r.read_some(ms(50))?;
         }
         let w = r
             .received
@@ -193,7 +193,7 @@ impl G {
         let end = Instant::now() + WAIT;
         while !f(self) {
             ensure!(Instant::now() < end && !self.r.closed, "no {what}");
-            self.r.read(ms(50))?;
+            self.r.read_some(ms(50))?;
         }
         Ok(())
     }
@@ -414,7 +414,8 @@ pub fn no_extension(c: &Ctx) -> R<()> {
         }
         .encode(),
     )?;
-    r.read(ms(400))?;
+    raw_frame(&mut r, "for a viewer that offered nothing")?;
+    r.read(ms(100))?;
     ensure!(
         r.count(|m| matches!(m, ToViewer::Error(_))) == 0,
         "an ERROR reached a viewer that offered nothing"
