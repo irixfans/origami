@@ -604,12 +604,13 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: build/sign/macos-sign.sh dist/origami-cli-*-macos-universal.tar.gz dist/origami-*-macos-universal.zip
+      # No program from the packages runs before this.
+      - name: Remove the signing keys
+        if: always() && steps.sign-mac.outputs.sign == 'true'
+        run: build/sign/macos-cleanup.sh
       - name: The signed QEMU starts under the hardened runtime
         if: steps.sign-mac.outputs.sign == 'true'
         run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
-      - name: Remove the signing keychain
-        if: always() && steps.sign-mac.outputs.sign == 'true'
-        run: build/sign/macos-cleanup.sh
       - uses: actions/upload-artifact@v4
         with:
           name: origami-macos-universal

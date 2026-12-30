@@ -1,4 +1,4 @@
-"""The macOS signing helpers refuse a package with a missing part."""
+"""The macOS signing helpers refuse a package with a missing part and a key that stays behind."""
 import os
 import subprocess
 import tempfile
@@ -43,6 +43,18 @@ class MacosSign(unittest.TestCase):
         self.assertNotEqual(missing.returncode, 0)
         self.assertIn("no Instigator", missing.stderr)
         self.assertNotEqual(self.start(VERSION.replace("Iris 189b6c6\n", ""), VERSION).returncode, 0)
+
+    def test_cleanup_fails_when_the_keychain_stays(self):
+        keychain, key = self.dir / "origami-signing.keychain-db", self.dir / "AuthKey_X.p8"
+        script(self.dir / "bin/security", 'rm -f "$2"\n')
+        self.assertEqual(self.run_script("macos-cleanup.sh").returncode, 0)
+        keychain.touch()
+        key.touch()
+        self.assertEqual(self.run_script("macos-cleanup.sh").returncode, 0)
+        self.assertFalse(keychain.exists() or key.exists())
+        script(self.dir / "bin/security", "exit 1\n")
+        keychain.touch()
+        self.assertNotEqual(self.run_script("macos-cleanup.sh").returncode, 0)
 
 
 if __name__ == "__main__":
