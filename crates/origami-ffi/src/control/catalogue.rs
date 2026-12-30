@@ -151,6 +151,10 @@ pub struct OrigamiCpuChoice {
 pub struct OrigamiModelChoice {
     /// An index into the catalogue given.
     pub offering: u32,
+    /// Such as `1 CPU · R10000 195 MHz · QEMU`.
+    pub line: String,
+    /// The line for a screen reader, with commas.
+    pub spoken: String,
     pub processors: Vec<String>,
     pub cpus: Vec<OrigamiCpuChoice>,
     /// Engine ids.
@@ -192,6 +196,8 @@ pub fn origami_model_choice(
     let index = |i: usize| i as u32;
     Some(OrigamiModelChoice {
         offering: index(choice.offering),
+        line: choice.line,
+        spoken: choice.spoken,
         processors: choice.processors,
         cpus: choice
             .cpus

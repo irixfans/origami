@@ -252,6 +252,10 @@ pub struct CpuChoice {
 pub struct ModelChoice {
     /// An index into the catalogue given.
     pub offering: usize,
+    /// Such as `1 CPU · R10000 195 MHz · QEMU`.
+    pub line: String,
+    /// The line for a screen reader, with commas.
+    pub spoken: String,
     pub processors: Vec<String>,
     /// The counts the chosen processor comes with.
     pub cpus: Vec<CpuChoice>,
@@ -372,8 +376,22 @@ pub fn model_choice(
     engines.sort_by_key(|e| (*e != "qemu", *e));
     engines.dedup();
 
+    // The cache size stays in the menu.
+    let short = chosen.processor.split(',').next().unwrap_or_default();
+    let count = match chosen.cpus {
+        1 => "1 CPU".to_owned(),
+        n => format!("{n} CPUs"),
+    };
+    let parts = [
+        count,
+        short.to_owned(),
+        super::labels::component_name(chosen.engine),
+    ];
+
     Some(ModelChoice {
         offering,
+        line: parts.join(" · "),
+        spoken: parts.join(", "),
         processors: processors.into_iter().map(str::to_owned).collect(),
         cpus,
         engines: engines.into_iter().map(str::to_owned).collect(),
@@ -502,11 +520,14 @@ mod tests {
             listed("qemu", "e", R14K, 2),
             listed("iris", "e", R14K, 2),
         ];
-        assert_eq!(choose(&catalogue, wanted(R14K, 2, "iris"), &[]).0, 6);
+        let (at, choice) = choose(&catalogue, wanted(R14K, 2, "iris"), &[]);
+        assert_eq!(at, 6);
+        assert_eq!(choice.spoken, "2 CPUs, R14000 600 MHz, Iris");
         // R12000 has no 2 CPUs: its fewest, on the engine that has them.
         let (at, choice) = choose(&catalogue, wanted(R12K, 2, "qemu"), &[]);
         assert_eq!(at, 3);
         assert_eq!(choice.engines, ["iris"]);
+        assert_eq!(choice.line, "1 CPU · R12000 360 MHz · Iris");
         assert_eq!(choice.processors, [R10K, R12K, R14K]);
         assert_eq!(choice.configurations, [0, 1, 2, 3, 4, 5, 6]);
         // One CPU is QEMU only, so the engine moves.

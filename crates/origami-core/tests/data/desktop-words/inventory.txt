@@ -989,6 +989,7 @@
 "{name} already uses ID {id}. Choose another."
 
 == origami-core/src/facade/new_machine.rs
+"1 CPU"
 "Altix and Prism (Linux)"
 "Choose a disk."
 "Choose a machine."
@@ -1003,6 +1004,7 @@
 "This machine does not take that memory size."
 "This memory size is not available."
 "{note} {}"
+"{n} CPUs"
 
 == origami-core/src/facade/operation.rs
 "an operation thread starts"
