@@ -27,6 +27,10 @@ public interface ICoreClient : IDisposable
 
     /// <summary>What can be created. The first call may start an engine's program: call it off the UI thread.</summary>
     IReadOnlyList<Offering> Catalogue();
+    /// <summary>The configuration of a model for what its menus want, from the last catalogue. <paramref name="ready"/> is from <see cref="ReadyMachinesAsync"/>.</summary>
+    ModelChoice? Choose(string product, ModelWanted wanted, IReadOnlyList<string> ready);
+    /// <summary><c>engine:id</c> of each configuration with a ready-made disk; asks the disk server.</summary>
+    Task<IReadOnlyList<string>> ReadyMachinesAsync();
     Task<string> SuggestedMachineNameAsync(string model);
     Task<string?> MachineNameProblemAsync(string name);
     /// <summary>Creates a machine from an offering and returns its key; the core fetches any firmware. <paramref name="engine"/> null takes the first engine that offers it.</summary>

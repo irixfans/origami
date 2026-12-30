@@ -279,7 +279,7 @@ public static class Selftest
 
         // --- new machine: the catalogue, a create, and the core's refusal of a bad name ---
         var offers = core.Catalogue();
-        Check("new machine: the catalogue offers machines", offers.Count > 0, string.Join(",", offers.Select(NewMachine.Label)));
+        Check("new machine: the catalogue offers machines", offers.Count > 0, string.Join(",", offers.Select(o => o.Label)));
         var made = await core.CreateMachineAsync("Selftest created", Octane2(offers).Id);
         w.Reload();
         Check("new machine: create returns a key and the library lists the machine", made.Length > 0 && w.LibraryCount == 3 && core.Machines().Any(m => m.Key == made && m.Name == "Selftest created"), $"key={made} count={w.LibraryCount}");
@@ -292,7 +292,7 @@ public static class Selftest
         var viaEngine = await core.CreateMachineAsync("Selftest engine", offers[0].Id, eng);
         string noEngine = "";
         try { await core.CreateMachineAsync("Selftest nowhere", offers[0].Id, "no-such-engine"); } catch (Exception e) { noEngine = e.Message; }
-        Check("engine: a create names its engine; an unknown engine is refused", viaEngine.Length > 0 && noEngine.Length > 0 && NewMachine.EnginesFor(offers, offers[0].Id).Contains(eng), $"engine={eng} refused='{noEngine}'");
+        Check("engine: a create names its engine; an unknown engine is refused", viaEngine.Length > 0 && noEngine.Length > 0 && offers.Any(o => o.Id == offers[0].Id && o.Engine == eng), $"engine={eng} refused='{noEngine}'");
 
         // --- settings: read, edit, save, and the core's refusal while running ---
         var st0 = await core.SettingsAsync(made);
@@ -440,7 +440,7 @@ public static class Selftest
         async Task PickNewModel(Button all, Offering? offering = null)
         {
             Press(all);
-            var model = "new.model." + (offering ?? Octane2(offers)).Id;
+            var model = "new.model." + (offering ?? Octane2(offers)).Product;
             await Until(() => FindOpen<Button>(w, model) != null, 2000);
             Press(FindOpen<Button>(w, model));
         }
@@ -778,13 +778,24 @@ public static class Selftest
             Check("new machine: a valid name clears the refusal and enables Create",
                 await Until(() => FindOpen<TextBlock>(w, "new.name.error") is { Visibility: Visibility.Collapsed }
                     && FindButton(w, "Create") is { IsEnabled: true }, 5000), availableName);
+            // The line under the model: closed, then its three menus, a value with no other as text.
+            var summary = FindOpen<Expander>(w, "new.choices");
+            Check("new machine: a closed line sums up the choices", summary is { IsExpanded: false, Header: string { Length: > 0 } header } && header.Contains("CPU"), summary?.Header as string ?? "none");
+            if (summary != null) summary.IsExpanded = true;
+            await Until(() => FindOpen<ComboBox>(w, "new.engine") != null, 2000);
+            foreach (var menu in new[] { "new.processor", "new.cpus", "new.engine" })
+            {
+                var box = FindOpen<ComboBox>(w, menu);
+                var value = FindOpen<TextBlock>(w, menu + ".value");
+                Check($"new machine: {menu} is a menu only with a choice", box is { Visibility: Visibility.Visible, Items.Count: > 1 } || box is { Visibility: Visibility.Collapsed } && value is { Text.Length: > 0 }, $"{box?.Items.Count} {value?.Text}");
+            }
             // Advanced open, with a machine ID the core refuses, its sentence under the field.
             var adv = FindOpen<Expander>(w, "new.advanced")!;
             adv.IsExpanded = true;
-            await Until(() => FindOpen<ComboBox>(w, "new.engine") != null, 2000);
-            var enginePicker = FindOpen<ComboBox>(w, "new.engine");
-            Check("new machine: Advanced shows Engine when the model offers multiple engines",
-                enginePicker is not null && (enginePicker.Visibility == Visibility.Visible) == (enginePicker.Items.Count > 1));
+            await Until(() => FindOpen<ComboBox>(w, "new.configuration") != null, 2000);
+            var models = FindOpen<ComboBox>(w, "new.configuration");
+            var configurations = offers.Count(o => o.Product == Octane2(offers).Product);
+            Check("new machine: Advanced lists only the chosen model's configurations", models?.Items.Count == configurations, $"{models?.Items.Count} of {configurations}");
             FindOpen<TextBox>(w, "new.name")!.Text = "";
             if (FindOpen<TextBox>(w, "new.id") is { } idBox) idBox.Text = "0";
             await Until(() => FindOpen<TextBlock>(w, "new.id.error") is { Visibility: Visibility.Visible }, 5000);
@@ -796,6 +807,29 @@ public static class Selftest
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
             Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
+            // The list has a row per model; the CPUs menu and the Model menu each move the line.
+            var several = NewMachine.Models(offers).FirstOrDefault(m => core.Choose(m.Product, new ModelWanted(), Array.Empty<string>()) is { Cpus.Count: > 1 });
+            Check("new machine: the catalogue has a model with several CPU counts", several is not null);
+            if (several is not null && FindOpen<Button>(w, "new.all") is { } severalAll)
+            {
+                Press(severalAll);
+                await Until(() => FindOpen<Button>(w, "new.model." + several.Product) != null, 2000);
+                var modelRows = AllOpen<Button>(w).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("new.model.")).Select(b => b.Content as string).ToList();
+                Check("new machine: the list has one row per model, by name", modelRows.Order().SequenceEqual(NewMachine.Models(offers).Select(m => m.ProductName).Order()), string.Join(",", modelRows));
+                await PickNewModel(severalAll, several);
+                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text == several.ProductName, 3000);
+                var closed = FindOpen<Expander>(w, "new.choices")!;
+                closed.IsExpanded = true;
+                await Until(() => FindOpen<ComboBox>(w, "new.cpus") != null, 2000);
+                var wasHeader = closed.Header as string;
+                if (FindOpen<ComboBox>(w, "new.cpus") is { Items.Count: > 1 } counts) counts.SelectedIndex = counts.SelectedIndex == 0 ? 1 : 0;
+                Check("new machine: the CPUs menu changes the line and keeps a name", closed.Header as string != wasHeader
+                    && await Until(() => FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000), $"{wasHeader} -> {closed.Header}");
+                var menu = FindOpen<ComboBox>(w, "new.configuration")!;
+                wasHeader = closed.Header as string;
+                for (var i = 0; i < menu.Items.Count && closed.Header as string == wasHeader; i++) menu.SelectedIndex = i;
+                Check("new machine: the Model menu changes the line", closed.Header as string != wasHeader, $"{wasHeader} -> {closed.Header}");
+            }
             var screenless = offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product).ToList();
             Check("new machine: the catalogue has a machine with no screen", screenless.Count > 0);
             foreach (var headless in screenless)

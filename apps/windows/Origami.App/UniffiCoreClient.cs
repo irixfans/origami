@@ -171,8 +171,29 @@ public sealed class UniffiCoreClient : ICoreClient
     }
 #endif
 
-    public IReadOnlyList<Offering> Catalogue() => _core.Catalogue()
-        .Select(o => new Offering(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms, o.ScreenNote)).ToList();
+    IReadOnlyList<OrigamiOffering> _offered = Array.Empty<OrigamiOffering>();
+
+    static Offering ToOffering(OrigamiOffering o) =>
+        new(o.Id, o.Engine, o.Product, o.Topology, (int)o.Nodes, (int)o.Cpus, o.RunsIrix, o.Label, o.Firmware == OrigamiFirmwareSource.UserSupplied, o.Family, o.SearchTerms, o.ScreenNote, o.TopologyName, o.Processor);
+
+    public IReadOnlyList<Offering> Catalogue()
+    {
+        _offered = _core.Catalogue();
+        return _offered.Select(ToOffering).ToList();
+    }
+
+    public ModelChoice? Choose(string product, ModelWanted wanted, IReadOnlyList<string> ready)
+    {
+        var model = _offered.Where(o => o.Product == product).ToList();
+        var want = new OrigamiModelWanted(wanted.Processor, (uint?)wanted.Cpus, wanted.Engine, wanted.Id);
+        if (OrigamiFfiMethods.OrigamiModelChoice(model.ToArray(), product, want, ready.ToArray()) is not { } c) return null;
+        return new ModelChoice(ToOffering(model[(int)c.Offering]), c.Line, c.Spoken, c.Processors,
+            c.Cpus.Select(n => new CpuChoice((int)n.Cpus, n.Problem)).ToList(), c.Engines,
+            c.Configurations.Select(i => ToOffering(model[(int)i])).ToList());
+    }
+
+    public Task<IReadOnlyList<string>> ReadyMachinesAsync() => Task.Run<IReadOnlyList<string>>(() =>
+        _core.ReadyCatalogue().Select(r => r.Engine + ":" + r.Offering).ToList());
 
     public Task<string> SuggestedMachineNameAsync(string model) => Task.Run(() => _core.SuggestedMachineName(model));
 

@@ -111,8 +111,8 @@ public static class Selftest
             }
             // New Machine opens with no machine chosen.
             Press(FindOpen<UIC.Button>("new.all"));
-            await Until(() => FindOpen<UIC.Button>("new.model.octane2.1") is { ActualHeight: > 0 }, 3000);
-            Press(FindOpen<UIC.Button>("new.model.octane2.1"));
+            await Until(() => FindOpen<UIC.Button>("new.model.octane2") is { ActualHeight: > 0 }, 3000);
+            Press(FindOpen<UIC.Button>("new.model.octane2"));
             if (await Until(() => FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
                 && FindOpen<UIC.ContentDialog>(null) is { IsPrimaryButtonEnabled: true }, 30_000))
             {

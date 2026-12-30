@@ -222,16 +222,15 @@ Test("new machine: labels and when Create is offered", () =>
 {
     var a = new Offering("indy-r4400", "qemu", "Indy", "ip24", 1, 1, Label: "Indy, 1 CPU");
     var b = new Offering("octane2-vpro", "qemu", "Octane2", "ip30", 1, 2, Label: "Octane2, 2 CPUs");
-    Eq("Indy, 1 CPU", NewMachine.Label(a), "the core's label");
-    Eq("Octane2, 2 CPUs", NewMachine.Label(b), "not rebuilt from the id");
-    Eq(false, NewMachine.CanCreate("   ", 0), "blank name");
-    Eq(false, NewMachine.CanCreate("x", -1), "no model");
-    Eq(true, NewMachine.CanCreate(" x ", 0), "name and model");
-    Eq(false, NewMachine.CanCreate("x", 0, needsProm: true), "no PROM");
-    Eq(true, NewMachine.CanCreate("x", 0, needsProm: true, prom: "ip12.bin"), "PROM picked");
-    var indigo = new[] { new Offering("indigo", "qemu", "Indigo", "", 1, 1, NeedsProm: true), new Offering("indigo", "iris", "Indigo", "", 1, 1) };
-    Eq(true, NewMachine.NeedsProm(indigo, "indigo", "qemu"), "QEMU's Indigo needs a PROM");
-    Eq(false, NewMachine.NeedsProm(indigo, "indigo", "iris"), "iris carries its own");
+    Eq("Indy, 1 CPU", NewMachine.ConfigurationLabel(a, new[] { a }, e => e), "the core's label");
+    Eq("Octane2, 2 CPUs", NewMachine.ConfigurationLabel(b, new[] { b }, e => e), "not rebuilt from the id");
+    var iris = b with { Engine = "iris" };
+    Eq("Octane2, 2 CPUs, Iris", NewMachine.ConfigurationLabel(iris, new[] { b, iris }, _ => "Iris"), "two engines told apart");
+    Eq(false, NewMachine.CanCreate("   ", true), "blank name");
+    Eq(false, NewMachine.CanCreate("x", false), "no model");
+    Eq(true, NewMachine.CanCreate(" x ", true), "name and model");
+    Eq(false, NewMachine.CanCreate("x", true, needsProm: true), "no PROM");
+    Eq(true, NewMachine.CanCreate("x", true, needsProm: true, prom: "ip12.bin"), "PROM picked");
 });
 
 Test("settings: editable only when stopped, add rules, share name", () =>
@@ -254,15 +253,16 @@ Test("new machine: search combines terms from the catalogue", () =>
     Eq(0, NewMachine.Search(new[] { indy, octane }, "indy vpro").Count());
 });
 
-Test("new machine: one model per id, engines that offer it", () =>
+Test("new machine: one row per model, found by any of its configurations", () =>
 {
-    var a = new Offering("x", "qemu", "P", "t", 1, 1);
-    var b = new Offering("x", "iris", "P", "t", 1, 1);
-    var c = new Offering("y", "qemu", "P", "t", 1, 1);
-    var all = new[] { a, b, c };
-    Eq(2, NewMachine.Models(all).Count, "models");
-    Eq("qemu,iris", string.Join(",", NewMachine.EnginesFor(all, "x")), "engines of x");
-    Eq("qemu", string.Join(",", NewMachine.EnginesFor(all, "y")), "engines of y");
+    var one = new Offering("x.1", "qemu", "x", "x", 1, 1, ProductName: "X", SearchTerms: "R12000");
+    var two = new Offering("x.2", "iris", "x", "x", 1, 2, ProductName: "X", SearchTerms: "R16000", Processor: "R16000 700 MHz");
+    var other = new Offering("y.1", "qemu", "y", "y", 1, 1, ProductName: "Y", SearchTerms: "R12000");
+    var all = new[] { one, two, other };
+    Eq("X,Y", string.Join(",", NewMachine.Models(all).Select(o => o.ProductName)), "models");
+    Eq("X", string.Join(",", NewMachine.Search(all, "r16000").Select(o => o.ProductName)), "a later configuration's processor");
+    Eq(0, NewMachine.Search(all, "r12000 r16000").Count(), "the words of one configuration");
+    Eq(new ModelWanted("R16000 700 MHz", 2, "iris", "x.2"), NewMachine.Wanted(two), "the Model menu's pick");
 });
 
 Test("terminal palette: ansi, cube, greys, true colour, default", () =>

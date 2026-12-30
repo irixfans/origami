@@ -45,6 +45,73 @@ public static class NewMachineDialog
         }
     }
 
+    /// <summary>One of the three menus under the model; a value with no other is plain text, with no Tab stop.</summary>
+    sealed class Menu : StackPanel
+    {
+        readonly ComboBox _box;
+        readonly StackPanel _only;
+        readonly TextBlock _value = new() { TextWrapping = TextWrapping.Wrap };
+        readonly string _name;
+        string _filled = "";
+        bool _filling;
+        public event Action<int>? Picked;
+        public Menu(string name, string id)
+        {
+            _name = name;
+            _box = new ComboBox { Header = name, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var header = new TextBlock { Text = name };
+            AutomationProperties.SetAccessibilityView(header, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+            _only = new StackPanel { Children = { header, _value } };
+            AutomationProperties.SetAutomationId(_box, id);
+            AutomationProperties.SetAutomationId(_value, id + ".value");
+            _box.SelectionChanged += (_, _) => { if (!_filling && _box.SelectedIndex >= 0) Picked?.Invoke(_box.SelectedIndex); };
+            Children.Add(_box); Children.Add(_only);
+        }
+        /// <summary>The list is refilled only when it differs, so the menu just used keeps focus.</summary>
+        public void Fill(IReadOnlyList<(string Label, string? Problem)> items, int at)
+        {
+            _filling = true;
+            var filled = string.Join("\n", items);
+            if (filled != _filled)
+            {
+                _filled = filled;
+                _box.Items.Clear();
+                foreach (var (label, problem) in items)
+                {
+                    var text = problem is null ? label : $"{label}: {problem}";
+                    var item = new ComboBoxItem { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsEnabled = problem is null };
+                    AutomationProperties.SetName(item, text);
+                    _box.Items.Add(item);
+                }
+            }
+            _box.SelectedIndex = at;
+            _filling = false;
+            var one = items.Count == 1;
+            _box.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
+            _only.Visibility = one ? Visibility.Visible : Visibility.Collapsed;
+            _value.Text = one ? items[0].Label : "";
+            AutomationProperties.SetName(_value, $"{_name}, {_value.Text}");
+        }
+    }
+
+    static void Say(FrameworkElement on, string text) =>
+        (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(on)
+            ?? Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(on))?.RaiseNotificationEvent(
+            Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.ActionCompleted,
+            Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.ImportantAll, text, "new.choices");
+
+    /// <summary>An Expander names its header button only when it is first drawn, so name that button too.</summary>
+    static void NameLine(Expander line, string name)
+    {
+        AutomationProperties.SetName(line, name);
+        var open = new Queue<DependencyObject>(new[] { (DependencyObject)line });
+        while (open.TryDequeue(out var at))
+        {
+            if (at is FrameworkElement { Name: "ExpanderHeader" } header) { AutomationProperties.SetName(header, name); return; }
+            for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(at); i++) open.Enqueue(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(at, i));
+        }
+    }
+
     static TextBlock Heading(string t) => new() { Text = t, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 8, 0, 0) };
 
     static TextBlock Caption(string id, string text = "") => Note(id, text, Ui.Secondary);
@@ -66,11 +133,20 @@ public static class NewMachineDialog
         catch (Exception e) { await Message(host, "Cannot list the machines", e.Message); return null; }
         if (offerings.Count == 0) { await Message(host, "Cannot list the machines", "No engine offers a machine."); return null; }
 
-        var models = NewMachine.Models(offerings);
-        var modelIndex = -1;
-        var engine = new ComboBox { Header = Labels.NewMachine.Engine, HorizontalAlignment = HorizontalAlignment.Stretch };
-        IReadOnlyList<string> engines = Array.Empty<string>();
+        // The chosen configuration and what its model's menus hold.
+        ModelChoice? picked = null;
+        IReadOnlyList<string> readyMachines = Array.Empty<string>();
+        var processor = new Menu(Labels.NewMachine.Processor, "new.processor");
+        var cpus = new Menu(Labels.NewMachine.Cpus, "new.cpus");
+        var engine = new Menu(Labels.NewMachine.Engine, "new.engine");
+        var choicesLine = new Expander { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Content = new StackPanel { Spacing = 8, Children = { processor, cpus, engine } } };
+        AutomationProperties.SetAutomationId(choicesLine, "new.choices");
+        choicesLine.Loaded += (_, _) => { if (picked is not null) NameLine(choicesLine, picked.Spoken); };
+        var configuration = new ComboBox { Header = Labels.NewMachine.Model, HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(configuration, "new.configuration");
         var switching = false;
+        var sayNoDisk = false;
         var choose = Heading(Ui.T(OrigamiUiString.ChooseAMachine));
         var modelTitle = new TextBlock { Text = Ui.T(OrigamiUiString.SearchMachineCatalogue), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         var disclosure = new FontIcon { Glyph = "\uE76C", FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -103,7 +179,7 @@ public static class NewMachineDialog
         var promRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed, Children = { promFile, promChoose } };
         AutomationProperties.SetAutomationId(promFile, "new.prom");
         AutomationProperties.SetAutomationId(promChoose, "new.prom.choose");
-        bool NeedsProm() => modelIndex >= 0 && engine.SelectedIndex >= 0 && NewMachine.NeedsProm(offerings, models[modelIndex].Id, engines[engine.SelectedIndex]);
+        bool NeedsProm() => picked?.Offering.NeedsProm == true;
         void SetProm(string? path) { prom = path; promFile.Text = Path.GetFileName(path) ?? ""; }
         var name = new TextBox { Header = Labels.NewMachine.Name };
         var nameError = Note("new.name.error", "", Ui.ToneBrush(Tone.Critical));
@@ -127,7 +203,7 @@ public static class NewMachineDialog
         ReadyDisk? SelectedDisk() => release.SelectedIndex >= 0 && release.SelectedIndex < ready.Count ? ready[release.SelectedIndex] : null;
         void FillDisks(OrigamiDiskChoice? choice)
         {
-            var model = modelIndex >= 0 ? models[modelIndex] : null;
+            var model = picked?.Offering;
             var runsIrix = model?.RunsIrix ?? true;
             options = OrigamiFfiMethods.OrigamiDiskOptionsForMachine(
                 ready.Count > 0 || (runsIrix && (diskFault || loadingDisks)),
@@ -151,10 +227,10 @@ public static class NewMachineDialog
         }
         async void SyncReady(bool selectDefault = true)
         {
-            if (modelIndex < 0 || engine.SelectedIndex < 0 || loadingDisks) return;
+            if (picked is null || loadingDisks) return;
             var turn = ++asked;
-            var offering = models[modelIndex].Id;
-            var engineId = engines[engine.SelectedIndex];
+            var offering = picked.Offering.Id;
+            var engineId = picked.Offering.Engine;
             var bootProm = prom;
             loadingDisks = true;
             diskFault = false;
@@ -184,8 +260,11 @@ public static class NewMachineDialog
                 diskDetails.IsExpanded = true;
                 switching = false;
             }
+            var none = !failed && found.Count == 0 && picked!.Offering.RunsIrix;
             Show(diskStatus, failed ? Ui.T(OrigamiUiString.ConnectToRefreshReadyMadeDisks)
-                : found.Count == 0 && models[modelIndex].RunsIrix ? Ui.T(OrigamiUiString.NoReadyMadeDiskForThisMachine) : null);
+                : none ? Ui.T(OrigamiUiString.NoReadyMadeDiskForThisMachine) : null);
+            if (none && sayNoDisk) Say(choicesLine, diskStatus.Text);
+            sayNoDisk = false;
             SyncRetry();
         }
         var size = new NumberBox { Header = Ui.T(OrigamiUiString.DiskSize), Value = labels.DefaultGb, Minimum = 1, Maximum = 2048, Width = 160 };
@@ -206,7 +285,7 @@ public static class NewMachineDialog
         var typed = new TextBox { PlaceholderText = "08:00:69:__:__:__", IsEnabled = false };
         var addressError = Note("new.mac.error", "", Ui.ToneBrush(Tone.Critical));
         var advanced = new Expander { Visibility = Visibility.Collapsed, Header = Labels.NewMachine.Advanced, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel { Spacing = 8, Children = { engine, id, idCaption, idError, address, addressShown, typed, addressError } } };
+            Content = new StackPanel { Spacing = 8, Children = { configuration, id, idCaption, idError, address, addressShown, typed, addressError } } };
         AutomationProperties.SetAutomationId(id, "new.id");
         AutomationProperties.SetAutomationId(custom, "new.mac.custom");
         AutomationProperties.SetAutomationId(typed, "new.mac.entry");
@@ -222,7 +301,6 @@ public static class NewMachineDialog
         AutomationProperties.SetAutomationId(sizeRow, "new.size.row");
         AutomationProperties.SetAutomationId(release, "new.release");
         AutomationProperties.SetAutomationId(stop, "new.cancel");
-        AutomationProperties.SetAutomationId(engine, "new.engine");
         AutomationProperties.SetAutomationId(name, "new.name");
         AutomationProperties.SetAutomationId(diskDetails, "new.disk.change");
         AutomationProperties.SetAutomationId(advanced, "new.advanced");
@@ -233,7 +311,7 @@ public static class NewMachineDialog
         var choices = new StackPanel
         {
             Spacing = 10,
-            Children = { choose, all, screenNote, promRow, diskHeading,
+            Children = { choose, all, choicesLine, screenNote, promRow, diskHeading,
                 diskSummary, diskDetails, diskSpace, diskLoginHint, diskStatus, retry, diskError, name, nameError, advanced },
         };
         var form = new ContentControl { Content = choices, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -260,7 +338,7 @@ public static class NewMachineDialog
         var busy = false;
         void SyncRetry() => retry.Visibility = diskFault ? Visibility.Visible : Visibility.Collapsed;
         void Sync() => dlg.IsPrimaryButtonEnabled = !busy && !identityPending && !namePending && !checkingName && nameProblem is null && choices.Visibility == Visibility.Visible
-            && engine.SelectedIndex >= 0 && NewMachine.CanCreate(name.Text, modelIndex, NeedsProm(), prom) && identityProblem is null
+            && NewMachine.CanCreate(name.Text, picked is not null, NeedsProm(), prom) && identityProblem is null
             && Chosen() is { } choice && (choice != OrigamiDiskChoice.Image || picture.Choice.Ready)
             && (choice != OrigamiDiskChoice.Ready || !loadingDisks && SelectedDisk() is { Name.Length: > 0 });
         int round = 0;
@@ -268,13 +346,13 @@ public static class NewMachineDialog
         string? TypedAddress() => custom.IsChecked == true && typed.Text.Trim() is { Length: > 0 } a ? a : null;
         async void RefreshIdentity()
         {
-            if (modelIndex < 0) return;
+            if (picked is null) return;
             var mine = ++round;
             identityPending = true;
             Sync();
             var wanted = id.Text;
             IdentityPreview p;
-            try { p = await core.PreviewIdentityAsync(models[modelIndex].Id, engine.SelectedIndex >= 0 ? engines[engine.SelectedIndex] : null, wanted, TypedAddress()); }
+            try { p = await core.PreviewIdentityAsync(picked.Offering.Id, picked.Offering.Engine, wanted, TypedAddress()); }
             catch (Exception e) { if (mine == round) { identityPending = false; identityProblem = e.Message; Show(idError, e.Message); Sync(); } return; }
             if (mine != round) return;
             // The next free ID fills an empty field, never one the person has started typing.
@@ -313,8 +391,7 @@ public static class NewMachineDialog
         {
             SetProm(null);
             promRow.Visibility = NeedsProm() ? Visibility.Visible : Visibility.Collapsed;
-            // Each engine answers for its own offering.
-            Show(screenNote, offerings.FirstOrDefault(o => o.Id == models[modelIndex].Id && o.Engine == engines[engine.SelectedIndex])?.ScreenNote);
+            Show(screenNote, picked?.Offering.ScreenNote);
             Sync();
         }
         promChoose.Click += async (_, _) =>
@@ -325,27 +402,6 @@ public static class NewMachineDialog
             loadingDisks = false;
             SyncReady();
             Sync();
-        };
-        engine.SelectionChanged += (_, _) =>
-        {
-            if (switching || engine.SelectedIndex < 0) return;
-            var choice = Chosen();
-            var wasReady = choice == OrigamiDiskChoice.Ready;
-            ++asked;
-            readyLoaded = loadingDisks = diskFault = false;
-            SetReady(Array.Empty<ReadyDisk>(), null);
-            Show(diskStatus, null);
-            FillDisks(wasReady ? null : choice);
-            if (wasReady)
-            {
-                switching = true;
-                diskDetails.IsExpanded = true;
-                switching = false;
-            }
-            if (diskDetails.IsExpanded) SyncReady(selectDefault: false);
-            AskProm();
-            RefreshIdentity();
-            SyncRetry();
         };
         name.TextChanged += async (_, _) =>
         {
@@ -390,23 +446,36 @@ public static class NewMachineDialog
             catch (Exception ex) { if (turn == nameTurn) Show(nameError, core.ProblemOf(ex).Message); }
             finally { if (turn == nameTurn) { namePending = false; Sync(); } }
         }
-        void SelectModel(int index)
+        void ShowChoices()
         {
-            var useImage = image is not null && (modelIndex < 0 || Chosen() == OrigamiDiskChoice.Image);
+            var (chosen, choice) = (picked!.Offering, picked);
+            processor.Fill(choice.Processors.Select(p => (p, (string?)null)).ToList(), choice.Processors.ToList().IndexOf(chosen.Processor));
+            cpus.Fill(choice.Cpus.Select(c => (c.Cpus.ToString(), c.Problem)).ToList(), choice.Cpus.ToList().FindIndex(c => c.Cpus == chosen.Cpus));
+            engine.Fill(choice.Engines.Select(e => (core.EngineName(e), (string?)null)).ToList(), choice.Engines.ToList().IndexOf(chosen.Engine));
+            var was = switching;
             switching = true;
-            modelIndex = index;
-            var offering = models[index];
-            engines = NewMachine.EnginesFor(offerings, offering.Id);
-            engine.ItemsSource = engines.Select(core.EngineName).ToList();
-            engine.SelectedIndex = 0;
-            engine.Visibility = engines.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            modelTitle.Text = NewMachine.Label(offering);
+            var words = choice.Configurations.Select(o => NewMachine.ConfigurationLabel(o, choice.Configurations, core.EngineName)).ToList();
+            // Another model's list only: refilling the one just used would drop focus.
+            if (configuration.ItemsSource is not List<string> shown || !shown.SequenceEqual(words)) configuration.ItemsSource = words;
+            configuration.SelectedIndex = choice.Configurations.ToList().IndexOf(chosen);
+            switching = was;
+            choicesLine.Header = choice.Line;
+            NameLine(choicesLine, choice.Spoken);
+        }
+        void Select(ModelChoice next)
+        {
+            var useImage = image is not null && (picked is null || Chosen() == OrigamiDiskChoice.Image);
+            switching = true;
+            picked = next;
+            var offering = next.Offering;
+            ShowChoices();
+            modelTitle.Text = offering.ProductName;
             AutomationProperties.SetName(all, modelTitle.Text);
             Show(diskStatus, null);
             ++asked;
             readyLoaded = loadingDisks = diskFault = false;
             SetReady(Array.Empty<ReadyDisk>(), null);
-            diskHeading.Visibility = diskDetails.Visibility = advanced.Visibility = Visibility.Visible;
+            diskHeading.Visibility = diskDetails.Visibility = advanced.Visibility = choicesLine.Visibility = Visibility.Visible;
             diskDetails.IsExpanded = useImage;
             FillDisks(useImage ? OrigamiDiskChoice.Image : null);
             switching = false;
@@ -416,6 +485,23 @@ public static class NewMachineDialog
             RefreshIdentity();
             SyncRetry();
         }
+        void Change(ModelWanted wanted)
+        {
+            if (picked is null || core.Choose(picked.Offering.Product, wanted, readyMachines) is not { } next) return;
+            if (next.Offering == picked.Offering) return;
+            var said = picked.Spoken;
+            sayNoDisk = true;
+            Select(next);
+            if (next.Spoken != said) Say(choicesLine, next.Spoken);
+        }
+        ModelWanted Now() => new(picked!.Offering.Processor, picked.Offering.Cpus, picked.Offering.Engine);
+        processor.Picked += i => Change(Now() with { Processor = picked!.Processors[i] });
+        cpus.Picked += i => Change(Now() with { Cpus = picked!.Cpus[i].Cpus });
+        engine.Picked += i => Change(Now() with { Engine = picked!.Engines[i] });
+        configuration.SelectionChanged += (_, _) =>
+        {
+            if (!switching && configuration.SelectedIndex >= 0) Change(NewMachine.Wanted(picked!.Configurations[configuration.SelectedIndex]));
+        };
         void ShowCatalogue(bool show)
         {
             choices.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
@@ -424,24 +510,27 @@ public static class NewMachineDialog
             if (show) search.Focus(FocusState.Programmatic);
             Sync();
         }
-        void PickModel(Offering offering)
+        void PickModel(Offering model)
         {
-            SelectModel(models.ToList().IndexOf(offering));
+            if (core.Choose(model.Product, new ModelWanted(), readyMachines) is not { } next) return;
+            sayNoDisk = false;
+            choicesLine.IsExpanded = false;
+            Select(next);
             ShowCatalogue(false);
             all.Focus(FocusState.Programmatic);
         }
-        IEnumerable<Offering> Matches() => NewMachine.Search(models, search.Text);
+        IEnumerable<Offering> Matches() => NewMachine.Search(offerings, search.Text);
         void ShowMatches()
         {
             results.Children.Clear();
             foreach (var family in Matches().GroupBy(o => o.Family))
             {
                 if (family.Key.Length > 0) results.Children.Add(Heading(family.Key));
-                foreach (var offering in family)
+                foreach (var model in family)
                 {
-                    var row = new Button { Content = NewMachine.Label(offering), HorizontalAlignment = HorizontalAlignment.Stretch };
-                    AutomationProperties.SetAutomationId(row, "new.model." + offering.Id);
-                    row.Click += (_, _) => PickModel(offering);
+                    var row = new Button { Content = model.ProductName, HorizontalAlignment = HorizontalAlignment.Stretch };
+                    AutomationProperties.SetAutomationId(row, "new.model." + model.Product);
+                    row.Click += (_, _) => PickModel(model);
                     results.Children.Add(row);
                 }
             }
@@ -460,13 +549,20 @@ public static class NewMachineDialog
         dlg.KeyboardAccelerators.Add(find);
         stack.CharacterReceived += (_, e) =>
         {
-            if (busy || catalogue.Visibility == Visibility.Visible || FocusManager.GetFocusedElement(host.XamlRootForTest) is TextBox || char.IsControl(e.Character)) return;
+            if (busy || catalogue.Visibility == Visibility.Visible || FocusManager.GetFocusedElement(host.XamlRootForTest) is TextBox or ComboBox || char.IsControl(e.Character) || char.IsWhiteSpace(e.Character)) return;
             ShowCatalogue(true);
             search.Text = e.Character.ToString();
             e.Handled = true;
         };
         dlg.Opened += (_, _) => all.Focus(FocusState.Programmatic);
         ShowMatches();
+        async void LoadReadyMachines()
+        {
+            // Only breaks a tie between processors, so a disk server that cannot be reached leaves it empty.
+            try { readyMachines = await core.ReadyMachinesAsync(); }
+            catch (Exception) { }
+        }
+        LoadReadyMachines();
         retry.Click += (_, _) => SyncReady();
         if (image is not null) await picture.SetAsync(image);
 
@@ -499,7 +595,7 @@ public static class NewMachineDialog
                     line.Text = p.Text;
                 });
                 openInstall = choice == OrigamiDiskChoice.Install;
-                created = await core.CreateMachineAsync(name.Text.Trim(), models[modelIndex].Id, engines[engine.SelectedIndex], attempt.Token, system, progress, new IdentityRequest(id.Text, TypedAddress()), prom);
+                created = await core.CreateMachineAsync(name.Text.Trim(), picked!.Offering.Id, picked.Offering.Engine, attempt.Token, system, progress, new IdentityRequest(id.Text, TypedAddress()), prom);
             }
             catch (OperationCanceledException)
             {
