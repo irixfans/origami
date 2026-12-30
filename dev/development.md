@@ -727,9 +727,9 @@ per-file checksums. The signing step is `universal::sign`, between the join
 and the zip.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub
 release with the ten archives, the two Windows installers, the Android APK and
-`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pushes to `main` on GitHub run
-`build.yml` too, so the native Windows and macOS tests fail on the push that broke them;
-pull requests do not. Running the Release workflow by hand (Actions, or
+`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests and
+pushes to `main` do not run `build.yml`. The nightly `functional` and `integration-network` workflows
+do, and they fill the caches a tag build reads. Running the Release workflow by hand (Actions, or
 `gh workflow run release.yml --ref BRANCH`) is a dry run: it builds every
 package unsigned, checks the ten archives, the installers and the APK are named for `git describe` and
 sums them, and stops before upload, signing, notarization, the tap and the F-Droid repository.

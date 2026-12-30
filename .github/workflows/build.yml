@@ -11,18 +11,9 @@ on:
         type: boolean
         default: false
   workflow_dispatch:
-  # Main runs the native Windows and macOS tests too, so their failures show before a tag does.
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**.md']
 
 permissions:
   contents: read
-
-# On main, one build runs and only the newest push waits behind it. Other runs never wait for each other.
-concurrency:
-  group: build-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || github.run_id }}
-  cancel-in-progress: false
 
 jobs:
   build:
