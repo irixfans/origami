@@ -1086,7 +1086,9 @@ def choose_new_machine(a, product):
     if not a.req("activate new.all-machines open").get("ok"):
         return False
     rows = a.req("rows new.offering").get("rows", [])
-    row = next((row for row in rows if product.lower() in row.get("title", "").lower()), None)
+    # An exact name first: "O2" is also in "Indigo2".
+    row = next((row for row in rows if product.lower() == row.get("title", "").lower()), None) or \
+        next((row for row in rows if product.lower() in row.get("title", "").lower()), None)
     return bool(row and a.req("activate " + row["name"]).get("ok"))
 
 
@@ -2031,6 +2033,9 @@ def model_line():
 
         check("O2 is chosen", choose("o2"))
         time.sleep(1)
+        check("another model closes the line", not widget("new.choice.processor").get("mapped"), line())
+        a.req("activate new.choice open")
+        time.sleep(1)
         check("another model starts on QEMU with one CPU", (line() or "").startswith("1 CPU · ") and line().endswith(" · QEMU"), line())
         check("the Engine menu moves to iris", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" · Iris"), line())
         ready = a.wait("Create after a change", lambda: widget("new.create").get("sensitive"), 60, 0.5)
@@ -2040,7 +2045,7 @@ def model_line():
         a.req("activate new.advanced open")
         time.sleep(1)
         check("the Model menu lists only the chosen model", not a.req("activate new.model Indy").get("ok"), line())
-        check("a configuration from the Model menu sets the line", a.req("activate new.model O2").get("ok") and line().startswith("1 CPU"), line())
+        check("a configuration from the Model menu sets the line", a.req("activate new.model O2").get("ok") and line().endswith(" · QEMU"), line())
 
         check("Origin 2000 deskside is chosen", choose("origin2000-deskside"))
         boards = "Origin 2000 deskside, 2 nodes, 2 CPUs"
@@ -2081,7 +2086,7 @@ def drops():
         check("a CD image dropped on the page is accepted", r.get("ok"), r)
         check("and becomes the machine's CD", a.wait("the file", lambda: "dropped.iso" in toml(), 30, 0.5), toml()[-300:])
         r = a.req("drop library " + img)
-        opened = a.wait("New machine", lambda: a.req("widget new.dialog").get("found"), 30, 0.5)
+        opened = a.wait("New machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
         check("a disk image dropped on the library opens New machine", r.get("ok") and opened, r)
         chooser = a.req("widget new.all-machines")
         check("dropping an image still opens with no model and keeps Create disabled",
@@ -2093,6 +2098,7 @@ def drops():
         offers = a.req("rows new.offering").get("rows", [])
         octane = next((row for row in offers if "Octane2" in row.get("title", "")), None)
         selected = octane and a.req("activate " + octane["name"]).get("ok")
+        a.wait("disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5)
         image = a.req("widget new.disk.image")
         check("choosing a machine after a drop preserves the image and its validation",
               selected and a.req("widget new.disk-group").get("mapped") and image.get("active"), image)
@@ -3541,6 +3547,7 @@ def docs():
         a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
         check("the user picks O2 before changing its engine", choose_new_machine(a, "O2"))
         a.req("activate new.choice open")
+        check("O2 has an Engine menu to show", a.wait("the Engine menu", lambda: a.req("widget new.choice.engine").get("mapped"), 10, 0.5))
         time.sleep(2)
         a.req("activate new.choice.engine")
         time.sleep(1)

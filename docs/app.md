@@ -161,12 +161,13 @@ O2, Octane, Octane2, Origin, Onyx, Fuel and Tezro, though most of them
 have been tried less there than on QEMU. When a model is offered by one engine
 only, the line shows its name instead of a menu.
 
-![New machine with Iris chosen, the Indy model and a name typed](images/app/linux-new-machine.png)
+![New machine with Iris chosen, the O2 model and a name typed](images/app/linux-new-machine.png)
 
 The model is the machine to build: an Octane2, an Origin 200 and so on. It
-starts with the fewest CPUs the model comes with. **Name** is the machine's name and its
-directory name, and is filled in from the model until you type your own. Press
-Create. Creating a machine for the first time downloads its firmware and checks it.
+starts with the fewest CPUs the model comes with. **Name** is the machine's name
+and its directory name, and is filled in from the model until you type your own.
+Press Create. Creating a machine for the first time downloads its firmware and
+checks it.
 This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
 `origami presets` lists the starter machines.
 
