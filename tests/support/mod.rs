@@ -61,7 +61,13 @@ pub fn fake_runtime(root: &Path) -> PathBuf {
         // which a copy would: a child forked meanwhile by another test
         // thread would inherit that descriptor, and running the copy would
         // fail with "Text file busy".
-        match fs::hard_link(fake, &target) {
+        // macOS now and then kills a program run through a new hard link.
+        let linked = if cfg!(target_os = "macos") {
+            link_or_copy(fake, &target)
+        } else {
+            fs::hard_link(fake, &target)
+        };
+        match linked {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(_) => match link_or_copy(fake, &target) {
