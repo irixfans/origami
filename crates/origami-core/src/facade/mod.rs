@@ -98,7 +98,8 @@ pub use network::{
     IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
 };
 pub use new_machine::{
-    DiskChoiceState, FormField, FormProblem, FormProblemKind, NewMachineCheck, NewMachineForm,
+    host_problem, model_choice, CpuChoice, DiskChoiceState, FormField, FormProblem,
+    FormProblemKind, Listed, ModelChoice, ModelWanted, NewMachineCheck, NewMachineForm,
 };
 pub use operation::{InstallFailure, Operation, OperationState};
 pub use osview::{Osview, OsviewBar, OsviewKey, OsviewSegment, CAPTION as OSVIEW_CAPTION};

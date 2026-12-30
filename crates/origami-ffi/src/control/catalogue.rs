@@ -125,6 +125,87 @@ impl From<f::OfferingSummary> for OrigamiOffering {
     }
 }
 
+/// What a model's menus are set to; all none as the model is picked.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiModelWanted {
+    #[uniffi(default = None)]
+    pub processor: Option<String>,
+    #[uniffi(default = None)]
+    pub cpus: Option<u32>,
+    #[uniffi(default = None)]
+    pub engine: Option<String>,
+    /// The configuration picked from the Model menu, or in use now.
+    #[uniffi(default = None)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiCpuChoice {
+    pub cpus: u32,
+    /// Why this host cannot run that many; grey it where set.
+    pub problem: Option<String>,
+}
+
+/// The configuration to use and what each menu holds.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiModelChoice {
+    /// An index into the catalogue given.
+    pub offering: u32,
+    pub processors: Vec<String>,
+    pub cpus: Vec<OrigamiCpuChoice>,
+    /// Engine ids.
+    pub engines: Vec<String>,
+    /// Indexes of every configuration of the model, for the Model menu.
+    pub configurations: Vec<u32>,
+}
+
+/// Choose `model`'s configuration from `catalogue`, which may be just that
+/// model's entries. `ready` holds `engine:id` of those with a ready-made disk.
+#[uniffi::export]
+pub fn origami_model_choice(
+    catalogue: Vec<OrigamiOffering>,
+    model: String,
+    wanted: OrigamiModelWanted,
+    ready: Vec<String>,
+) -> Option<OrigamiModelChoice> {
+    let listed: Vec<f::Listed> = catalogue
+        .iter()
+        .map(|o| f::Listed {
+            id: &o.id,
+            engine: &o.engine,
+            product: &o.product,
+            processor: &o.processor,
+            nodes: o.nodes,
+            cpus: o.cpus,
+            problem: f::host_problem(
+                (o.memory_choices.iter()).map(|c| (c.allowed, c.problem.as_deref())),
+            ),
+        })
+        .collect();
+    let wanted = f::ModelWanted {
+        processor: wanted.processor,
+        cpus: wanted.cpus,
+        engine: wanted.engine,
+        id: wanted.id,
+    };
+    let choice = f::model_choice(&listed, &model, &wanted, &ready)?;
+    let index = |i: usize| i as u32;
+    Some(OrigamiModelChoice {
+        offering: index(choice.offering),
+        processors: choice.processors,
+        cpus: choice
+            .cpus
+            .into_iter()
+            .map(|c| OrigamiCpuChoice {
+                cpus: c.cpus,
+                problem: c.problem,
+            })
+            .collect(),
+        engines: choice.engines,
+        configurations: choice.configurations.into_iter().map(index).collect(),
+    })
+}
+
 /// What the person has chosen in New machine so far.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct OrigamiNewMachineForm {
