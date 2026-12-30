@@ -106,3 +106,7 @@ qapi = { git = "https://github.com/jamesbraid/qapi-rs", rev = "3c80a7769b39bba4e
 # package name in the git source at the same commit.
 winit = { git = "https://github.com/jamesbraid/iris", rev = "189b6c6ef5b805ad186ddfc89ca5b15018a73ebf" }
 block = { git = "https://github.com/jamesbraid/iris", rev = "189b6c6ef5b805ad186ddfc89ca5b15018a73ebf" }
+
+# The iris tests wait for a PROM to boot, and an unoptimised CPU loop makes that a minute.
+[profile.dev.package.iris]
+opt-level = 2
