@@ -733,8 +733,11 @@ pull requests do not. Running the Release workflow by hand (Actions, or
 `gh workflow run release.yml --ref BRANCH`) is a dry run: it builds every
 package unsigned, checks the ten archives, the installers and the APK are named for `git describe` and
 sums them, and stops before upload, signing, notarization, the tap and the F-Droid repository.
-Both runs first check that the QEMU in `runtime.lock` builds its display producer from the
-same tree as this commit (`.github/scripts/check-producer-pin.sh`).
+Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
+QEMU in `runtime.lock` builds its display producer from the same tree as this commit
+(`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
+the tag has a changelog section, is on `main` and is not public yet, and that every signing and
+publishing credential works. All its failures show in one run.
 
 Cut a release candidate only from a commit whose dry run passed, and after starting a
 machine in the dry run's own macOS app, Windows app and APK. A boot through the `origami`
