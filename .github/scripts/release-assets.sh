@@ -8,16 +8,15 @@ cd "$dir"
 # The thin macOS packages feed the universal ones; they are not releases.
 rm -f -- *-macos-arm64.* *-macos-x86_64.*
 ls
-test "$(ls origami-cli-*.tar.gz origami-cli-*.zip | wc -l)" = 5
-test "$(ls origami-*.tar.gz origami-*.zip | grep -vc '^origami-cli-')" = 5
-test "$(ls origami-"$version"-windows-*-setup.exe | wc -l)" = 2
-test -f origami-"$version"-android-arm64.apk
-# A dirty or untagged build would be named for the commit instead.
-for f in origami-*; do
-  case $f in
-    origami-cli-"$version"-* | origami-"$version"-*) ;;
-    *) echo "$f is not named for $version" >&2; exit 1 ;;
-  esac
+# A dirty or untagged build would be named for the commit instead, and so be missing here.
+set -- origami-"$version"-macos-universal.zip origami-cli-"$version"-macos-universal.tar.gz origami-"$version"-android-arm64.apk
+for arch in x86_64 arm64; do
+  set -- "$@" origami-"$version"-windows-$arch-setup.exe
+  for name in origami-"$version" origami-cli-"$version"; do
+    set -- "$@" "$name"-linux-$arch.tar.gz "$name"-windows-$arch.zip
+  done
 done
-sha256sum -- *.tar.gz *.zip *-setup.exe *.apk > SHA256SUMS
+for f; do [ -s "$f" ] || { echo "$f is missing or empty" >&2; exit 1; }; done
+[ "$(ls | wc -l)" = $# ] || { echo "there are files that are not part of a release" >&2; exit 1; }
+sha256sum -- "$@" > SHA256SUMS
 sha256sum --check SHA256SUMS

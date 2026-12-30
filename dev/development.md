@@ -731,7 +731,8 @@ release with the ten archives, the two Windows installers, the Android APK and
 pushes to `main` do not run `build.yml`. The nightly `functional` and `integration-network` workflows
 do, and they fill the caches a tag build reads. Running the Release workflow by hand (Actions, or
 `gh workflow run release.yml --ref BRANCH`) is a rehearsal: it runs the
-release's own jobs, checks the files and writes the release page, and stops before publishing, the tap
+release's own jobs up to `assemble`, which checks that every platform's files are there and writes the
+release page, and stops before publishing, the tap
 and the F-Droid repository. A rehearsal of a branch is unsigned.
 Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
 QEMU in `runtime.lock` builds its display producer from the same tree as this commit
@@ -765,7 +766,7 @@ a branch, forks, the nightly checks) never enter it, build unsigned and say so
 in a notice. A tag build fails if any credential is missing or any signing
 step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
-again before `SHA256SUMS` is computed at publish. macOS is signed once, in the
+again before the `assemble` job computes `SHA256SUMS`. macOS is signed once, in the
 `macos-universal` job after `cargo xtask universal` joins the two builds, so the
 thin per-architecture packages stay ad hoc signed. Windows is signed by
 the four-leg `sign-windows` job in `build.yml`, which re-uploads each Windows
