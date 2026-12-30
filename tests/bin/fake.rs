@@ -181,6 +181,9 @@ struct QemuArgs {
     console: Option<Endpoint>,
     netdevs: Vec<(String, Endpoint)>,
     version: bool,
+    /// The listening socket the display is served on.
+    #[cfg(unix)]
+    display: Option<std::os::fd::RawFd>,
 }
 
 /// A socket address in a `-qmp`, `-chardev` or `-netdev` option.
@@ -252,6 +255,14 @@ fn parse_qemu(args: &[String]) -> Result<QemuArgs, String> {
                 if items.contains_key("stream") {
                     let id = items.get("id").cloned().unwrap_or_default();
                     parsed.netdevs.push((id, stream_endpoint(&items)?));
+                }
+                index += 1;
+            }
+            #[cfg(unix)]
+            ("-device", Some(value)) => {
+                let items = options(value);
+                if items.contains_key("display-shm") {
+                    parsed.display = items.get("fd").and_then(|fd| fd.parse().ok());
                 }
                 index += 1;
             }
@@ -460,10 +471,17 @@ fn qemu(args: &[String]) -> Result<(), String> {
             std::process::exit(70);
         });
     }
+    #[cfg(unix)]
+    let viewers = parsed.display.map(hold_viewers);
     log.line("ready");
     let name = parsed.name.unwrap_or_default();
     let hang = switches.has("hang");
     let fold = || {
+        // QEMU's display goes first, and a viewer then finds QMP silent.
+        #[cfg(unix)]
+        if let Some(viewers) = &viewers {
+            viewers.lock().unwrap().take();
+        }
         thread::sleep(Duration::from_millis(switches.number("fold").unwrap_or(0)));
         if let Some(path) = switches.text("fold-until") {
             while !Path::new(path).exists() {
@@ -698,6 +716,24 @@ fn broadcast(events: &Events, event: Value) {
     for stream in events.lock().unwrap().iter_mut() {
         let _ = writeln!(stream, "{event}");
     }
+}
+
+/// Take the display's viewers and say nothing to them, until the list is taken away.
+#[cfg(unix)]
+fn hold_viewers(fd: std::os::fd::RawFd) -> Arc<Mutex<Option<Vec<UnixStream>>>> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the runner passed this descriptor for QEMU to own.
+    let listener = unsafe { UnixListener::from_raw_fd(fd) };
+    let viewers = Arc::new(Mutex::new(Some(vec![])));
+    let held = viewers.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if let Some(held) = held.lock().unwrap().as_mut() {
+                held.push(stream);
+            }
+        }
+    });
+    viewers
 }
 
 fn qmp_session(
