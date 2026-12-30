@@ -464,7 +464,10 @@ public static class NewMachineDialog
         }
         void Select(ModelChoice next)
         {
-            var useImage = image is not null && (picked is null || Chosen() == OrigamiDiskChoice.Image);
+            // A ready-made disk fits one configuration. Another choice stays with the model, a dropped image always.
+            var keep = image is not null && picked is null ? OrigamiDiskChoice.Image : Chosen();
+            var sameModel = picked?.Offering.Product == next.Offering.Product;
+            if (keep == OrigamiDiskChoice.Ready || !sameModel && !(image is not null && keep == OrigamiDiskChoice.Image)) keep = null;
             switching = true;
             picked = next;
             var offering = next.Offering;
@@ -476,8 +479,8 @@ public static class NewMachineDialog
             readyLoaded = loadingDisks = diskFault = false;
             SetReady(Array.Empty<ReadyDisk>(), null);
             diskHeading.Visibility = diskDetails.Visibility = advanced.Visibility = choicesLine.Visibility = Visibility.Visible;
-            diskDetails.IsExpanded = useImage;
-            FillDisks(useImage ? OrigamiDiskChoice.Image : null);
+            diskDetails.IsExpanded = keep is not null;
+            FillDisks(keep);
             switching = false;
             AskProm();
             SyncReady();
@@ -494,7 +497,8 @@ public static class NewMachineDialog
             Select(next);
             if (next.Spoken != said) Say(choicesLine, next.Spoken);
         }
-        ModelWanted Now() => new(picked!.Offering.Processor, picked.Offering.Cpus, picked.Offering.Engine);
+        // With the ID, a node-board layout from the Model menu survives an engine change.
+        ModelWanted Now() => NewMachine.Wanted(picked!.Offering);
         processor.Picked += i => Change(Now() with { Processor = picked!.Processors[i] });
         cpus.Picked += i => Change(Now() with { Cpus = picked!.Cpus[i].Cpus });
         engine.Picked += i => Change(Now() with { Engine = picked!.Engines[i] });

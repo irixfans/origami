@@ -151,7 +151,8 @@ final class NewMachineModel: ObservableObject {
     func change(processor: String? = nil, cpus: UInt32? = nil, engine: String? = nil) {
         guard hasSelection else { return }
         let now = offerings[selected]
-        let wanted = OrigamiModelWanted(processor: processor ?? now.processor, cpus: cpus ?? now.cpus, engine: engine ?? now.engine)
+        // With the ID, a node-board layout from the Model menu survives an engine change.
+        let wanted = OrigamiModelWanted(processor: processor ?? now.processor, cpus: cpus ?? now.cpus, engine: engine ?? now.engine, id: now.id)
         if let next = resolve(now.product, wanted) { pick(next.index) }
     }
 

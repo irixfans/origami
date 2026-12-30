@@ -499,14 +499,23 @@ mod tests {
         let mut catalogue = [
             listed("qemu", "split", R12K, 2),
             listed("qemu", "one", R12K, 2),
+            listed("iris", "one", R12K, 2),
+            listed("iris", "split", R12K, 2),
         ];
         catalogue[0].nodes = 2;
+        catalogue[3].nodes = 2;
         assert_eq!(choose(&catalogue, ModelWanted::default(), &[]).0, 1);
         let picked = ModelWanted {
             id: Some("split".into()),
             ..wanted(R12K, 2, "qemu")
         };
-        assert_eq!(choose(&catalogue, picked, &[]).0, 0);
+        assert_eq!(choose(&catalogue, picked.clone(), &[]).0, 0);
+        // The other engine makes it too.
+        let engine = Some("iris".into());
+        assert_eq!(
+            choose(&catalogue, ModelWanted { engine, ..picked }, &[]).0,
+            3
+        );
     }
 
     #[test]

@@ -737,15 +737,14 @@ private fun ModelLine(
         choose(OrigamiModelWanted(selected.processor, selected.cpus, selected.engine, selected.id))
     } ?: return
     fun change(processor: String = selected.processor, cpus: UInt = selected.cpus, engine: String = selected.engine) {
-        // Picking the value already shown keeps a configuration chosen from the Model menu.
-        if (processor == selected.processor && cpus == selected.cpus && engine == selected.engine) return
-        choose(OrigamiModelWanted(processor, cpus, engine))?.let { onSelect(model[it.offering.toInt()]) }
+        // With the ID, a node-board layout from the Model menu survives an engine change.
+        choose(OrigamiModelWanted(processor, cpus, engine, selected.id))?.let { onSelect(model[it.offering.toInt()]) }
     }
     TextButton(onClick = { open = !open }, modifier = Modifier.testTag("setup-model-line").semantics {
         liveRegion = LiveRegionMode.Polite
         if (open) collapse { open = false; true } else expand { open = true; true }
     }) {
-        Text(choice.line, Modifier.clearAndSetSemantics { contentDescription = choice.spoken })
+        Text(choice.line, Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = choice.spoken })
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Icon(rememberVectorPainter(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown), null,
             Modifier.size(ButtonDefaults.IconSize))

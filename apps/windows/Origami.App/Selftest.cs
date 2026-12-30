@@ -741,6 +741,7 @@ public static class Selftest
             && core.Machines().All(m => m.Name != offeredName.Text), offeredName?.Text ?? "");
         if (FindOpen<Expander>(w, "new.disk.change") is { } details) details.IsExpanded = true;
         await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
+        var imageTitle = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Image).Title;
         var diskChoice = FindOpen<NewMachineDialog.DiskList>(w, "new.disk");
         if (diskChoice != null)
         {
@@ -821,10 +822,17 @@ public static class Selftest
                 var closed = FindOpen<Expander>(w, "new.choices")!;
                 closed.IsExpanded = true;
                 await Until(() => FindOpen<ComboBox>(w, "new.cpus") != null, 2000);
+                if (FindOpen<Expander>(w, "new.disk.change") is { } severalDisk) severalDisk.IsExpanded = true;
+                await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
+                var severalDisks = FindOpen<NewMachineDialog.DiskList>(w, "new.disk")!;
+                var ownImage = severalDisks.Titles.ToList().IndexOf(imageTitle);
+                severalDisks.SelectedIndex = ownImage;
                 var wasHeader = closed.Header as string;
                 if (FindOpen<ComboBox>(w, "new.cpus") is { Items.Count: > 1 } counts) counts.SelectedIndex = counts.SelectedIndex == 0 ? 1 : 0;
                 Check("new machine: the CPUs menu changes the line and keeps a name", closed.Header as string != wasHeader
                     && await Until(() => FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000), $"{wasHeader} -> {closed.Header}");
+                Check("new machine: another CPU count keeps the person's own disk choice", ownImage >= 0
+                    && severalDisks.SelectedIndex >= 0 && severalDisks.Titles[severalDisks.SelectedIndex] == imageTitle, $"{ownImage} -> {severalDisks.SelectedIndex}");
                 var menu = FindOpen<ComboBox>(w, "new.configuration")!;
                 wasHeader = closed.Header as string;
                 for (var i = 0; i < menu.Items.Count && closed.Header as string == wasHeader; i++) menu.SelectedIndex = i;
@@ -864,7 +872,6 @@ public static class Selftest
                 await Until(() => FindOpen<TextBlock>(w, "disk.file") is { Text: var text } &&
                     text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
                     && dropName.Text == "From my disk", dropName.Text);
-            var imageTitle = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Image).Title;
             Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
         }
         FindOpen<ContentDialog>(w, null)?.Hide();

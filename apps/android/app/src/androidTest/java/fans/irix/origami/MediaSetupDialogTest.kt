@@ -443,14 +443,16 @@ class MediaSetupDialogTest {
         compose.onNodeWithText(chooseRom).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun changingEngineInTheModelLineSelectsThatEnginesConfiguration() {
-        val octane = OrigamiOffering("octane2.1", "Octane2", "qemu", "octane2", "octane2", "Octane2",
-            true, true, 1u, 1u, 128u, listOf(128u))
+    @Test fun changingEngineInTheModelLineKeepsTheConfigurationThatEngineAlsoMakes() {
+        val octane = OrigamiOffering("octane2.1-1", "Octane2", "qemu", "octane2", "octane2", "Octane2",
+            true, true, 2u, 2u, 128u, listOf(128u))
         val irisOctane = octane.copy(engine = "iris")
+        // Fewer node boards, so what the engine would start on.
+        val oneBoard = irisOctane.copy(id = "octane2.2", nodes = 1u)
         val indy = octane.copy(id = "indy.1", label = "Indy", engine = "iris", product = "indy")
         var selected by mutableStateOf(octane)
         compose.setContent {
-            MediaSetup(listOf(octane, indy, irisOctane), selected, "Octane2", null, null, false, null,
+            MediaSetup(listOf(octane, indy, oneBoard, irisOctane), selected, "Octane2", null, null, false, null,
                 onSelect = { selected = it }, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {})
         }
         compose.onNodeWithTag("setup-model-line").performScrollTo().performClick()
