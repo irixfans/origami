@@ -221,16 +221,19 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
         let first = nm.options.first?.choice
         check("new-machine-choice-fills-name-and-defaults-the-disk", !nm.name.isEmpty && first != nil && nm.disk == DiskChoice(first!),
               ["name": nm.name, "first": "\(String(describing: first))"])
-        // The sheet sizes to its content so no disk choice falls below the fold, and the one-engine picker is left out.
+        // The sheet sizes to its content so no disk choice falls below the fold, with the line under the model open or closed.
         let fit = NSHostingView(rootView: NewMachineSheet(model: nm).environmentObject(app))
         fit.layoutSubtreeIfNeeded()
-        check("new-machine-sheet-fits-its-content-and-hides-a-single-engine",
-              fit.fittingSize.height >= min(nm.sheetHeight, NewMachineSheet.screenRoom) - 1 && nm.canPickEngine == (nm.engines.count > 1),
-              ["fitting": "\(fit.fittingSize)", "wanted": nm.sheetHeight, "engines": nm.engines.count])
+        let closed = nm.sheetHeight
+        check("new-machine-sheet-fits-its-content", fit.fittingSize.height >= min(closed, NewMachineSheet.screenRoom) - 1,
+              ["fitting": "\(fit.fittingSize)", "wanted": closed])
+        nm.lineOpen = true; fit.layoutSubtreeIfNeeded()
+        check("new-machine-line-opens-and-the-sheet-grows", nm.sheetHeight > closed, ["closed": closed, "open": nm.sheetHeight])
+        nm.lineOpen = false
         let (_, win) = hosted(NewMachineSheet(model: nm).environmentObject(app), size: CGSize(width: 460, height: 640))
         for dark in [false, true] { _ = snapshotRetina(NewMachineSheet(model: nm).environmentObject(app), size: CGSize(width: 460, height: 640), dark: dark, to: "\(out)/ux-new-machine-\(dark ? "dark" : "light").png") }
         // Every field's label is a core word, never empty; Advanced is a model flag the header toggles.
-        let labels = [Labels.NewMachine.name, Labels.NewMachine.model, ui(.machineId), ui(.ethernetAddress), ui(.diskSize), ui(.fromTheMachineId), ui(.custom)]
+        let labels = [Labels.NewMachine.name, Labels.NewMachine.processor, Labels.NewMachine.cpus, Labels.NewMachine.engine, Labels.NewMachine.model, ui(.machineId), ui(.ethernetAddress), ui(.diskSize), ui(.fromTheMachineId), ui(.custom)]
         check("new-machine-fields-have-core-labels", labels.allSatisfy { !$0.isEmpty }, ["labels": labels])
         nm.advancedOpen.toggle(); spin(0.5)
         check("new-machine-advanced-opens", nm.advancedOpen, ["open": nm.advancedOpen])

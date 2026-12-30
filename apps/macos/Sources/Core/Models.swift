@@ -859,7 +859,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func speak(_ text: String) {
+    static func speak(_ text: String) {
         guard let element = NSApp.mainWindow ?? NSApp.keyWindow else { return }
         NSAccessibility.post(element: element, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

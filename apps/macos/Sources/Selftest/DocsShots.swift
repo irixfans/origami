@@ -124,9 +124,6 @@ private func runDocsShots(out: String) {
             let m = NewMachineModel(app: app)
             m.load()
             _ = waitFor(60) { !m.loading }
-            #if !FAKE
-            m.engine = "qemu"
-            #endif
             if let pick = m.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) ?? m.offerings.indices.first {
                 m.choose(pick)
             }
@@ -191,9 +188,6 @@ private func runDocsShots(out: String) {
         let advWin = window("New machine", NewMachineSheet(model: adv), 460, 560)
         capture(advWin, "macos-new-machine-advanced", after: {
             _ = waitFor(60) { !adv.loading }
-            #if !FAKE
-            adv.engine = "qemu"
-            #endif
             if let pick = adv.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) ?? adv.offerings.indices.first {
                 adv.choose(pick)
             }
@@ -221,7 +215,6 @@ private func runDocsShots(out: String) {
     func choose() {
         _ = waitFor(60) { !nm.loading }
         #if !FAKE
-        nm.engine = "qemu"
         guard let pick = nm.offerings.firstIndex(where: { $0.id.hasPrefix("octane2") && $0.engine == "qemu" }) else {
             fail("the catalogue has no Octane2 on qemu: \(nm.offerings.map(\.id)) (loading \(nm.loading), error \(nm.error ?? "none"))")
         }

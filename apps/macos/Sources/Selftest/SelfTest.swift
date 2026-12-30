@@ -853,23 +853,50 @@ func runSelfTest(library: String, out: String) {
             check("new-machine-retry-keeps-the-ready-made-choice", retried && offline.disk == .ready && !offline.canCreate,
                   ["problem": offline.readyProblem ?? "none"])
         }
-        // Engines: always an explicit one, the catalogue's own; a change keeps the model when the new engine offers it.
-        let engines = nm.engines
-        let explicit = nm.engine != nil && engines.contains(nm.engine ?? "")
         check("new-machine-closed-chooser-names-the-selected-model",
-              nm.offerings.indices.contains(nm.selected) && nm.machinePickerTitle == nm.offerings[nm.selected].label,
+              nm.offerings.indices.contains(nm.selected) && nm.machinePickerTitle == nm.offerings[nm.selected].topologyName,
               ["title": nm.machinePickerTitle])
-        var kept = true, filtered = true
-        for e in engines {
-            let before = nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : ""
-            let offered = nm.offerings.contains { $0.engine == e && $0.id == before }
-            nm.engine = e
-            filtered = filtered && !nm.visible.isEmpty && nm.visible.allSatisfy { nm.offerings[$0].engine == e }
-                && nm.offerings.indices.contains(nm.selected) && nm.offerings[nm.selected].engine == e
-            if offered { kept = kept && nm.offerings[nm.selected].id == before }
+        // One row for each model, found by any of its configurations' words.
+        let lines = NewMachineModel(app: app)
+        var said: [String] = []
+        lines.announce = { said.append($0) }
+        lines.load(); _ = waitFor(30) { !lines.loading && !lines.offerings.isEmpty }
+        let models = Set(lines.offerings.map(\.product))
+        let listed = lines.search("").values.flatMap { $0 }.map { lines.offerings[$0].product }
+        check("new-machine-lists-each-model-once", listed.count == models.count && Set(listed) == models, ["rows": listed])
+        check("new-machine-search-finds-a-model-by-any-configuration", lines.offerings.allSatisfy { o in
+            lines.search(o.label).values.joined().contains { lines.offerings[$0].product == o.product }
+        }, ["labels": lines.offerings.map(\.label)])
+        // A menu on the line moves to another configuration and says the line once; picking a model says nothing.
+        let several = lines.offerings.first { o in lines.offerings.contains { $0.product == o.product && $0.cpus != o.cpus } }?.product ?? ""
+        lines.chooseModel(several)
+        let quiet = said.isEmpty && lines.hasSelection && !lines.lineOpen && !lines.name.isEmpty
+        let before = lines.hasSelection ? lines.offerings[lines.selected].cpus : 0
+        let other = lines.choice?.cpus.first { $0.problem == nil && $0.cpus != before }?.cpus
+        if let other { lines.change(cpus: other); lines.change(cpus: other) }
+        check("new-machine-cpus-menu-changes-the-configuration-and-says-the-line-once",
+              quiet && other != nil && lines.hasSelection && lines.offerings[lines.selected].cpus == other
+              && lines.offerings[lines.selected].product == several && said == [lines.choice?.spoken ?? ""],
+              ["model": several, "said": said, "line": lines.choice?.line ?? "none"])
+        var engined = lines.hasSelection
+        for e in lines.choice?.engines ?? [] {
+            lines.change(engine: e)
+            engined = engined && lines.engine == e && lines.offerings[lines.selected].product == several
         }
-        check("new-machine-engine-is-explicit-and-keeps-the-model", !engines.isEmpty && explicit && filtered && kept && nm.canPickEngine == (engines.count > 1),
-              ["engines": engines, "offerings": nm.offerings.count, "engine": nm.engine ?? "none"])
+        check("new-machine-engine-menu-keeps-the-model", engined, ["engines": lines.choice?.engines ?? [], "engine": lines.engine ?? "none"])
+        if fake {
+            // The Model menu reaches every configuration of the chosen model, and no other.
+            var reached = Set<Int>()
+            for product in models {
+                lines.chooseModel(product)
+                for i in lines.configurations {
+                    lines.pick(i)
+                    if lines.selected == i && lines.offerings[i].product == product { reached.insert(i) }
+                }
+            }
+            check("new-machine-model-menu-reaches-every-configuration", reached.count == lines.offerings.count,
+                  ["reached": reached.count, "offerings": lines.offerings.count])
+        }
         if fake {
             nm.bootProm = library + "/prom.bin"
             var result: Bool?
