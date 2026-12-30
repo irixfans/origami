@@ -1312,10 +1312,11 @@ def settings():
         time.sleep(2)
         shot("new-machine")
         check("New Machine shows a collapsed machine browser", a.req("widget new.all-machines").get("mapped"))
-        a.req("activate new.advanced open")
-        # Opening Advanced moves the keyboard to the machine ID 400 ms later, where Return does nothing.
-        time.sleep(1)
-        check("Advanced can choose Iris", a.req("activate new.engine Iris").get("ok"))
+        a.req("activate new.all-machines open")
+        a.req("activate new.offering.o2")
+        time.sleep(2)
+        a.req("activate new.choice open")
+        check("the line under the model can choose Iris", a.req("activate new.choice.engine Iris").get("ok"))
         a.req("activate new.disk-details open")
         focused = a.wait("the name field", lambda: a.req("focus new.name").get("ok"), 30, 0.5)
         a.req("activate new.name irisbox")
@@ -1967,6 +1968,94 @@ def new_machine_return():
         created = enabled and key("Return") and made("return-address")
         saved = created and "08:00:69:12:34:56" in machine_files(os.path.join(lib, "return-address")).lower()
         check("custom address keeps focus and submits with Return", expanded and custom and shown and focused and typed and created and saved, a.state()["library"])
+    finally:
+        a.stop()
+
+
+def model_line():
+    """New Machine lists each model once, and Processor, CPUs and Engine are on a line under the chosen one."""
+    a = App()
+    try:
+        a.state()
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        widget = lambda n: a.req("widget " + n)
+        line = lambda: widget("new.choice").get("title")
+        words = lambda n: a.req("audit " + n).get("labels", [])
+        listed = lambda: [r["title"] for r in a.req("rows new.offering.").get("rows", []) if widget(r["name"]).get("mapped")]
+        check("no line before a machine is chosen", not widget("new.choice").get("mapped"), widget("new.choice"))
+        a.req("activate new.all-machines open")
+        time.sleep(1)
+        rows = a.req("rows new.offering.").get("rows", [])
+        titles = [r["title"] for r in rows]
+        print("%d rows: %s" % (len(rows), ", ".join(titles)), flush=True)
+        check("the list shows each model once", titles and len(set(titles)) == len(titles), titles)
+        told = [r for r in rows if r["subtitle"] or re.search(r"\bCPUs?\b|MHz|R\d{4,5}|QEMU|Iris", r["title"])]
+        check("no row says a CPU count, processor or engine", not told, told)
+        shot("model-line-list")
+        a.req("focus new.search")
+        type_text("r16000")
+        # The list filters as the word is typed; wait for the last letters to take effect.
+        time.sleep(1)
+        found = listed()
+        check("a processor finds the models that come with it", "Origin 3900" in found and "Tezro" in found and "Indy" not in found, found)
+
+        def choose(model):
+            a.req("activate new.all-machines open")
+            return a.req("activate new.offering." + model).get("ok")
+
+        check("Origin 3900 is chosen", choose("origin3900"))
+        name = a.wait("the name", lambda: widget("new.name").get("text"), 30, 0.5)
+        closed = a.wait("the line", line, 10, 0.5)
+        time.sleep(1)
+        check("one closed line sums up the choice", re.fullmatch(r"\d+ CPUs · R16000 \d+ MHz · QEMU", closed or "") is not None and not widget("new.choice.cpus").get("mapped"), closed)
+        shot("model-line-closed")
+        a.req("activate new.choice open")
+        time.sleep(1)
+        shot("model-line-open")
+        check("one CPU menu, and plain text where there is one choice", widget("new.choice.cpus").get("mapped") and widget("new.choice.engine.only").get("mapped") and not widget("new.choice.engine").get("mapped") and words("new.choice.engine.only") == ["Engine", "QEMU (Origami)"], words("new.choice.engine.only"))
+        if mode == "x11":
+            a.req("focus new.choice.cpus")
+            key("Return")
+            time.sleep(0.5)
+            shot("model-line-cpu-menu")
+            key("Down")
+            key("Return")
+            time.sleep(1)
+            changed = line()
+            check("a CPU count from the keyboard changes the line and keeps the name", changed != closed and widget("new.name").get("text") == name, changed)
+            check("focus stays on the menu after it closes", widget("new.choice.cpus").get("focused"), widget("new.choice.cpus"))
+            key("Tab")
+            time.sleep(0.5)
+            check("Tab does not stop on a plain value", not widget("new.choice.engine.only").get("focused"), widget("new.choice.engine.only"))
+
+        check("O2 is chosen", choose("o2"))
+        time.sleep(1)
+        check("another model starts on QEMU with one CPU", (line() or "").startswith("1 CPU · ") and line().endswith(" · QEMU"), line())
+        check("the Engine menu moves to iris", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" · Iris"), line())
+        ready = a.wait("Create after a change", lambda: widget("new.create").get("sensitive"), 60, 0.5)
+        time.sleep(1)
+        check("the machine can still be created after the change", ready, widget("new.create"))
+        shot("model-line-o2-iris")
+        a.req("activate new.advanced open")
+        time.sleep(1)
+        check("the Model menu lists only the chosen model", not a.req("activate new.model Indy").get("ok"), line())
+        check("a configuration from the Model menu sets the line", a.req("activate new.model O2").get("ok") and line().startswith("1 CPU"), line())
+
+        check("Origin 2000 deskside is chosen", choose("origin2000-deskside"))
+        boards = "Origin 2000 deskside, 2 nodes, 2 CPUs"
+        picked = lambda: widget("new.model").get("selected") or ""
+        check("two node boards are picked from the Model menu", a.req("activate new.model " + boards).get("ok") and picked().startswith(boards), picked())
+        fixture = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tests", "fixtures", "machines", "disk-irix-6.5.30.img"))
+        a.req("activate new.disk-details open")
+        a.wait("the image choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+        a.req("pick " + fixture)
+        a.req("activate new.image")
+        note = a.wait("the image's note", lambda: a.req("activate disk.note").get("text") or None, 90, 0.5)
+        check("the engine changes under a picked layout", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" \u00b7 Iris"), line())
+        time.sleep(3)
+        check("the node boards survive an engine change", picked().startswith(boards), picked())
+        check("and so does the chosen disk image", widget("new.disk.image").get("active") and a.req("activate disk.note").get("text") == note, widget("new.disk.image"))
     finally:
         a.stop()
 
@@ -3450,18 +3539,16 @@ def docs():
         # New Machine: the Engine list open, then iris chosen and a name typed.
         a.req("invoke machine.new")
         a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
-        check("the user picks Octane2 before changing its engine", choose_new_machine(a, "Octane2"))
-        a.req("activate new.advanced open")
+        check("the user picks O2 before changing its engine", choose_new_machine(a, "O2"))
+        a.req("activate new.choice open")
         time.sleep(2)
-        a.req("activate new.engine")
+        a.req("activate new.choice.engine")
         time.sleep(1)
         doc_shot("linux-engine")
         key("Down")
         key("Return")
         time.sleep(1)
-        key("Tab")
-        key("Tab")
-        type_text("indy")
+        a.req("activate new.name o2")
         time.sleep(1)
         doc_shot("linux-new-machine")
         key("Escape")
@@ -3812,7 +3899,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

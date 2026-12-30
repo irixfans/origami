@@ -874,9 +874,13 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             let found = find(a1.unwrap_or(""));
             match found.first() {
                 Some(w) => {
-                    json!({"found": true, "mapped": w.is_mapped(), "sensitive": w.is_sensitive(),
+                    let focus = w.root().and_then(|root| root.focus());
+                    let focused = focus.is_some_and(|f| &f == w || f.is_ancestor(w));
+                    json!({"found": true, "mapped": w.is_mapped(), "sensitive": w.is_sensitive(), "focused": focused,
                                   "title": w.downcast_ref::<adw::PreferencesRow>().map(|r| r.title().to_string()),
                                   "text": w.downcast_ref::<adw::EntryRow>().map(|r| r.text().to_string()),
+                                  "selected": w.downcast_ref::<adw::ComboRow>().and_then(|r| r.selected_item())
+                                      .and_downcast::<gtk::StringObject>().map(|s| s.string().to_string()),
                                   "active": w.downcast_ref::<gtk::CheckButton>().map(|c| c.is_active())
                                       .or_else(|| w.downcast_ref::<adw::SwitchRow>().map(|r| r.is_active()))})
                 }

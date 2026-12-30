@@ -60,6 +60,8 @@ Xvfb, wtype under cage, a virtual pointer under sway):
 - `forms`, `remove`, `shortcuts`, `empty`, `drops`: New machine and Settings as the redesign lays
   them out, removing a machine to a test trash, the Keyboard shortcuts window, the empty states and
   what a dropped file does.
+- `model-line`: one row for each model in New machine, and the Processor, CPUs and Engine line under
+  the chosen one.
 - `install`: the assistant from Release to Finish, with the guide in the sidebar in place of the library.
 - `layout`: Settings (every page) and New Machine at the smallest window; fails on a label cut short
   by an ellipsis, and writes the names the other apps must match.
