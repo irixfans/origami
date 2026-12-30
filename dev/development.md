@@ -361,7 +361,7 @@ The launcher icon's layers in `apps/android/app/src/main/res` are generated from
 the app icon, `resources/linux/icons/hicolor/scalable/apps/fans.irix.Origami.svg`.
 Run `cargo xtask icons` after changing the SVG and commit the result;
 `cargo xtask icons --check` fails when the output is stale. It runs in
-`app-android.yml`, `bindings.yml` and `gtk.yml`, beside `cargo xtask tokens --check`.
+`app-android.yml`, `bindings.yml` and `gtk.yml`, so for most changes only at night.
 
 ### Android cfg guard
 
@@ -375,7 +375,7 @@ unlisted file with a site fails, a count above the list fails, and so does a cou
 whoever removes Android code lowers or deletes that file's line in the same change. Adding a file
 or raising a count needs the review of whoever owns the list. A predicate it cannot parse, or a
 cfg value written with an escape, fails the whole check on purpose: a skipped site could hide
-Android code. The `android-cfg.yml` workflow runs it on every change.
+Android code. The fast check runs it on every pull request.
 
 ### Tests and debug builds
 
@@ -383,7 +383,7 @@ JVM and device tests run from `apps/android` against native files staged
 outside the project: the JNI library built with `cargo xtask ndk-cargo build`,
 and the Kotlin bindings generated from it. `.github/workflows/app-android.yml`
 runs the first three steps below, then the JVM tests and the build of the
-instrumented tests, on Forgejo and on GitHub:
+instrumented tests, on Forgejo:
 
 ```sh
 cargo xtask ndk-cargo build --locked -p origami-ffi --lib --no-default-features \
@@ -416,7 +416,7 @@ fails the run as `STALLED`, and a run past `DEADLINE_SECONDS` fails as `DEADLINE
 `evidence*.txt` (processes, load, emulator log, logcat) beside the results.
 The `instrumented` job of `app-android.yml` does this on
 a phone emulator on Forgejo's `podman-kvm` runner, the only one with
-`/dev/kvm`. On a pull request or a push to `main` it sets `TOGETHER_ONLY=1`, which runs all classes
+`/dev/kvm`. On a pull request it sets `TOGETHER_ONLY=1`, which runs all classes
 in one process and then alone only the tests that skipped; the nightly run and a manual one run both parts. It boots the emulator with `NO_FILE_PICKER=1`, since
 Android's file picker can start the app while a test is starting. The tests that boot a guest (`privateQemu`, `privateIris`,
 `realRuntime`, `privateGuestDisplay`, `overlayProbe`, `realDns`,
@@ -725,12 +725,12 @@ It calls `package-macos.yml` for macOS. Two jobs on Intel Macs run
 and writes the app zip and the command-line archive. The last signs, notarizes and starts them
 and uploads `origami-macos-universal`. To try it without signing, run
 `gh workflow run package-macos.yml --ref BRANCH`.
-The Rust tests run on our Apple silicon Mac (`mac.yml`) and on no Intel Mac; the nightly `functional`
+The Rust tests run on our Apple silicon Mac (`fast.yml`, and `mac.yml` at night) and on no Intel Mac; the nightly `functional`
 workflow boots IRIX with the x86_64 half. A release has `SHA256SUMS` only, no per-file checksums.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub
 release with the ten archives, the two Windows installers, the Android APK and
-`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests and
-pushes to `main` do not run `build.yml`. The nightly `functional` and `integration-network` workflows
+`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests
+do not run `build.yml`, and a merge to `main` starts nothing. The nightly `functional` and `integration-network` workflows
 do, and they fill the caches a tag build reads. Running the Release workflow by hand (Actions, or
 `gh workflow run release.yml --ref BRANCH`) is a rehearsal: it runs the
 release's own jobs up to `assemble`, which checks that every platform's files are there and writes the
@@ -753,7 +753,12 @@ On a Mac, `Origami.app/Contents/MacOS/OrigamiApp --selftest MACHINES OUT` starts
 machine in MACHINES; its `start-returns` and `emulator-up-by-event` steps must pass. Fix
 everything one rehearsal finds before running the next.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
-yourself. `cli.yml` runs formatting, Clippy and `cargo test` on Linux. `app-android.yml` lints the Android Rust with the NDK,
+yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
+default tests. `app-android.yml`, `app-windows.yml`, `gtk.yml`, `gui.yml`, `mac.yml`, `bindings.yml` and
+`cli.yml` run for a pull request only when it changes their own app or crate, and `scripts.yml` when it
+changes a build or release script. All but `scripts.yml` also run every night on `main`. A change to a
+shared crate can therefore break an app's build and show only the next morning: to check first, start
+that app's workflow by hand on the branch. `app-android.yml` lints the Android Rust with the NDK,
 checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml`
 check the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
