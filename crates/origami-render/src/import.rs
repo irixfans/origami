@@ -17,7 +17,6 @@ use origami_display::proto::CAP_METAL;
 #[cfg(any(target_os = "linux", windows))]
 use origami_display::proto::CAP_VULKAN;
 use origami_display::v4::gpu_buffers::KindOffer;
-use origami_display::v4::hardware::USAGE_GPU_SAMPLED;
 use origami_display::v4::regions::GpuSlot;
 use origami_display::v4::wire;
 use origami_display::{GpuImportError, Handle, Importer, Memory};
@@ -372,7 +371,7 @@ impl Importer for GpuImporter {
                     origami_display::v4::gpu_buffers::KIND_AHB,
                     &[wire::FOURCC_AB24],
                 );
-                offer.usage = USAGE_GPU_SAMPLED;
+                offer.usage = origami_display::v4::hardware::USAGE_GPU_SAMPLED;
                 vec![offer]
             }
             #[cfg(windows)]

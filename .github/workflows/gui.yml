@@ -6,12 +6,11 @@ name: GUI
 # QEMU and a virtual display and is run by hand.
 
 on:
-  push:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/gui.yml', '!docs/**', '!**.md', '!apps/**', '!crates/origami-gtk/**', '!crates/origami-ffi/**', '!crates/origami-iris/**', '!crates/display-conformance/**']
   pull_request:
     branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/gui.yml', '!docs/**', '!**.md', '!apps/**', '!crates/origami-gtk/**', '!crates/origami-ffi/**', '!crates/origami-iris/**', '!crates/display-conformance/**']
+    paths: ['crates/origami-gui/**', '.github/workflows/gui.yml', '.github/actions/ghostty-build/**', '.github/scripts/fetch-ghostty.sh', '!**.md']
+  schedule:
+    - cron: '11 7 * * *'
   workflow_dispatch:
 
 permissions:
