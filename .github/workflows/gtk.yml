@@ -12,6 +12,8 @@ on:
   pull_request:
     branches: [main]
     paths: ['**', '!.github/workflows/**', '.github/workflows/gtk.yml', '!docs/**', '!**.md', '!apps/**', '!crates/origami-gui/**', '!crates/origami-ffi/**']
+  schedule:
+    - cron: '41 6 * * *'
   workflow_dispatch:
 
 permissions:

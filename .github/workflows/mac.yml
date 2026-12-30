@@ -1,11 +1,13 @@
 name: Mac
 
 # On our one Apple silicon Mac: the unit tests and the app build before a pull request merges,
-# the tests that start a real QEMU by hand. GitHub's Intel Macs build and start the packages.
+# the tests that start a real QEMU nightly. GitHub's Intel Macs build and start the packages.
 on:
   pull_request:
     branches: [main, 'release-*']
     paths: ['**', '!.github/workflows/**', '.github/workflows/mac.yml', '!docs/**', '!**.md', '!apps/android/**', '!apps/windows/**']
+  schedule:
+    - cron: '41 8 * * *'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +19,7 @@ concurrency:
 
 jobs:
   test:
-    if: github.server_url != 'https://github.com'
+    if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
     runs-on: macos-15
     timeout-minutes: 40
     steps:

@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [main, 'release-*']
     paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
+  schedule:
+    - cron: '11 6 * * *'
   workflow_dispatch:
 
 permissions:
