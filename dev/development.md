@@ -747,11 +747,10 @@ no section: it stands for no version, as in `Cargo.toml`, and is only for rehear
 branch to GitHub as well as to Forgejo, because the mirror copies no branch but `main`.
 
 Cut a release candidate only from a commit whose rehearsal passed, and after starting a
-machine in the rehearsal's own macOS app, Windows app and APK. A boot through the `origami`
-command does not count: the apps hand QEMU their display socket, which the command does not.
-On a Mac, `Origami.app/Contents/MacOS/OrigamiApp --selftest MACHINES OUT` starts the first
-machine in MACHINES; its `start-returns` and `emulator-up-by-event` steps must pass. Fix
-everything one rehearsal finds before running the next.
+machine in the rehearsal's own APK. Fix everything one rehearsal finds before running the next.
+The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
+display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
+the Windows app's `--selftest` in `build.yml`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
 default tests. `app-android.yml`, `app-windows.yml`, `gtk.yml`, `gui.yml`, `mac.yml`, `bindings.yml` and
