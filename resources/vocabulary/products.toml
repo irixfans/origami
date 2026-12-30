@@ -199,7 +199,6 @@ irix = false
 id = "prism"
 name = "Prism"
 irix = false
-usb-input-only = true
 screen-not-yet = true
 
 [[product]]

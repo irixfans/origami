@@ -388,7 +388,6 @@ fn builds_machine_type(build: &origami_machine::Build) -> bool {
 
 /// The machines with no PS/2 ports, which get USB input.
 const USB_ONLY: &[&str] = &[
-    "prism",
     "onyx3000",
     "onyx3400",
     "origin3200",
