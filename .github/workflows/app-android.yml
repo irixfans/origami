@@ -124,12 +124,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: The fake-engine library and pictures, if this Rust was built before
+        id: native
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/native
+          key: android-fake-native-${{ hashFiles('crates/**', 'xtask/**', 'resources/**', 'Cargo.toml', 'Cargo.lock', 'runtime.lock', 'apps/android/ci/**', '.github/workflows/app-android.yml') }}
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
-      - name: JDK, C toolchain, emulator libraries and Rust
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+      - name: C toolchain
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip cmake clang libclang-dev \
+          apt-get install -y --no-install-recommends cmake clang libclang-dev
+      - name: JDK, emulator libraries and Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip \
             libx11-6 libxext6 libxrender1 libxcb1 libpulse0 libnss3 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
             libxfixes3 libxi6 libxtst6 libasound2t64 libfontconfig1 libfreetype6 libbsd0 libxkbfile1 libatomic1
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
@@ -161,10 +173,12 @@ jobs:
           cargo xtask setup android --default sdk emulator rust
           rustup target add x86_64-linux-android
       # The tests need the fake engine and the Vulkan diagnostics, which the release library has not.
-      - name: Fake-engine library for x86_64 and the test APKs
+      - name: Fake-engine library for x86_64
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+        run: apps/android/ci/instrumented-stage.sh "$RUNNER_TEMP/native"
+      - name: The test APKs
+        working-directory: apps/android
         run: |
-          apps/android/ci/instrumented-stage.sh "$RUNNER_TEMP/native"
-          cd apps/android
           ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -PorigamiArtifacts="$RUNNER_TEMP/native" \
             :app:assembleDebug :app:assembleDebugAndroidTest
       # The shared rig directory can hold other AVDs, so only this job's own names are made and removed.
@@ -190,6 +204,7 @@ jobs:
       # The emulator runs the app's arm64 code through a translator, and a child forked from it could hang before
       # exec. This starts children while other threads run cold arm64 code; it builds its own arm64 app.
       - name: Start children under arm64 translation
+        if: github.event_name != 'pull_request'
         timeout-minutes: 10
         env:
           DEADLINE_SECONDS: 540
@@ -216,6 +231,7 @@ jobs:
             ${{ runner.temp }}/instrumented/final.txt
             ${{ runner.temp }}/instrumented/*.instrument.txt
             ${{ runner.temp }}/instrumented/*.crash.txt
+            ${{ runner.temp }}/instrumented/*.times.txt
             ${{ runner.temp }}/instrumented/*.logcat.txt
             ${{ runner.temp }}/instrumented/device.txt
             ${{ runner.temp }}/instrumented/results.txt
