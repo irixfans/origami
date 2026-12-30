@@ -531,7 +531,13 @@ fn keep_writing(path: &Path, first: &str) -> Result<(), String> {
 
 /// `-qmp stdio` with no machine: what it can build, and nothing else.
 fn describe(switches: &Switches) -> Result<(), String> {
-    let mut machines = described(switches.has("schema-5"))?;
+    let edits = ["schema-5", "drop-setting", "onyx350-display"];
+    let as_recorded = !edits.iter().any(|key| switches.has(key));
+    // Nearly every test asks for the list as it was recorded, so that is sent without parsing it.
+    let mut machines = match as_recorded {
+        true => Value::Null,
+        false => described(switches.has("schema-5"))?,
+    };
     if let Some(name) = switches.text("drop-setting") {
         let named = |setting: &Value| setting["name"] == name || *setting == name;
         for (list, key) in [("offerings", "settings"), ("configurations", "properties")] {
@@ -572,6 +578,10 @@ fn describe(switches: &Switches) -> Result<(), String> {
         }
     }
     let configurations = machines["configurations"].take();
+    let list = match as_recorded {
+        true => MACHINE_LIST.replace('\n', ""),
+        false => machines.to_string(),
+    };
     let mut out = io::stdout();
     let reply = |out: &mut io::Stdout, value: Value| {
         let _ = writeln!(out, "{value}");
@@ -582,7 +592,10 @@ fn describe(switches: &Switches) -> Result<(), String> {
         let Ok(line) = line else { break };
         let command = command_name(&line);
         match command.as_str() {
-            "query-sgi-machines" => reply(&mut out, json!({"return": machines})),
+            "query-sgi-machines" => {
+                let _ = out.write_all(format!("{{\"return\":{list}}}\n").as_bytes());
+                let _ = out.flush();
+            }
             "check-sgi-machine" => {
                 let asked = command_arguments(&line);
                 let found = configuration(&configurations, &asked);
