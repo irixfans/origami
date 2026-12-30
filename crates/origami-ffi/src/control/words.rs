@@ -60,6 +60,7 @@ mirror!(
     Cpu,
     CpuLoad,
     CpuUse,
+    Cpus,
     Create,
     CtrlAltDel,
     Custom,

@@ -1217,6 +1217,7 @@
 "CPU pixels copied"
 "CPU use"
 "CPU-copied pixel bytes"
+"CPUs"
 "Cables"
 "Cancel"
 "Cancel install"

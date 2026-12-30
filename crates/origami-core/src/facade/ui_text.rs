@@ -103,6 +103,7 @@ ui_strings! {
     Cpu => "CPU",
     CpuLoad => "CPU load",
     CpuUse => "CPU use",
+    Cpus => "CPUs",
     Create => "Create",
     CtrlAltDel => "Ctrl+Alt+Del",
     Custom => "Custom",
