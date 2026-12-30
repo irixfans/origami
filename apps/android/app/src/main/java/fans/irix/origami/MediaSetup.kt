@@ -782,7 +782,7 @@ private fun OfferingPicker(
         val problem = androidSetupProblem(offering)
         val model = origamiModelWithMemory(offering.label, offering.memoryDefaultMib)
         val label = if (offerings.any { it.engine != offering.engine && it.label == offering.label }) {
-            "$model (" + origamiEngineName(offering.engine) + ")"
+            "$model, " + origamiEngineName(offering.engine)
         } else model
         SettingOption(offering, label, problem == null, problem ?: setupDiskImageNote(offering, readyDiskKeys, hasLocalDisk))
     }

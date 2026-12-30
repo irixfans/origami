@@ -409,8 +409,6 @@ fn iris_machines_nobody_has_started_on_android_are_refused_there() {
         assert_eq!(problems(&elsewhere), [""; 0], "{id}");
         let refused = problems(&android);
         assert_eq!(refused.len(), usize::from(untried), "{id} {refused:?}");
-        assert!(refused
-            .iter()
-            .all(|p| p.contains("not available on Android yet")));
+        assert!(refused.iter().all(|p| p.contains("on Android yet")));
     }
 }

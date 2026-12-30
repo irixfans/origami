@@ -38,7 +38,7 @@ pub(crate) fn check_network(file: &MachineFile) -> Result<()> {
 
 pub(crate) fn check_private_console(build: &Build, model: &Model<'_>) -> Result<()> {
     if model.names.l1 {
-        return Err(format!("an iris {} is not available on Android yet", build.product).into());
+        return Err("Iris can't run this machine on Android yet".into());
     }
     Ok(())
 }

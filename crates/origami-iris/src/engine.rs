@@ -344,7 +344,7 @@ mod tests {
         assert!(engine
             .private_launch_problem(&fuel)
             .unwrap()
-            .contains("not available on Android"));
+            .contains("on Android yet"));
     }
 
     #[test]
