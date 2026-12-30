@@ -1944,7 +1944,7 @@ fn model_labels(configurations: &[OfferingSummary]) -> Vec<String> {
     let labels = configurations.iter().map(|o| {
         let shared = (configurations.iter()).filter(|other| other.label == o.label);
         if shared.count() > 1 {
-            format!("{} · {}", o.label, engine_name(&o.engine))
+            format!("{}, {}", o.label, engine_name(&o.engine))
         } else {
             o.label.clone()
         }
@@ -3439,8 +3439,8 @@ mod engine_tests {
             configuration("o2", "qemu", "O2 R12000", ""),
         ]);
         let both = [
-            format!("O2 · {}", engine_name("qemu")),
-            format!("O2 · {}", engine_name("iris")),
+            format!("O2, {}", engine_name("qemu")),
+            format!("O2, {}", engine_name("iris")),
         ];
         assert_eq!(labels, [&both[0], &both[1], "O2 R12000"]);
     }
