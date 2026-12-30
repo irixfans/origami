@@ -76,9 +76,9 @@ internal fun androidBrowseRows(
             }
         }
         if (!matches) return@mapNotNull null
-        // Picking the chosen model again keeps its choices.
-        usable.firstOrNull { it.setupKey() == selected?.setupKey() }
-            ?.let { return@mapNotNull AndroidBrowseRow(it, problem(it), note(it)) }
+        // Picking the chosen model again keeps its choices, if they still fit in memory.
+        usable.firstOrNull { it.setupKey() == selected?.setupKey() && problem(it) == null }
+            ?.let { return@mapNotNull AndroidBrowseRow(it, null, note(it)) }
         // Not only the search matches, so a search never changes where a model starts.
         origamiModelChoice(usable, product, OrigamiModelWanted(), readyKeys.orEmpty().toList())?.let {
             val start = usable[it.offering.toInt()]
@@ -103,7 +103,7 @@ internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffe
 @Composable
 internal fun BrowseSetupMachines(
     chooser: AndroidChooser, offerings: List<OrigamiOffering>, readyKeys: Set<String>?,
-    hasLocalDisk: Boolean, modifier: Modifier = Modifier, selected: OrigamiOffering? = null,
+    hasLocalDisk: Boolean, selected: OrigamiOffering?, modifier: Modifier = Modifier,
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
     val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, selected, note = { offering ->

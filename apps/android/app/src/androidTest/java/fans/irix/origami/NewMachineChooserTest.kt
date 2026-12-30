@@ -43,7 +43,7 @@ class NewMachineChooserTest {
         compose.setContent {
             BrowseSetupMachines(
                 AndroidChooser(true, "", {}, {}, {}, { chosen = it }, offline = false, firmwareOffline = false),
-                listOf(indy), emptySet(), hasLocalDisk = false,
+                listOf(indy), emptySet(), hasLocalDisk = false, selected = null,
             )
         }
         compose.onNodeWithText(origamiUiString(OrigamiUiString.UNAVAILABLE_FOR_SETUP)).assertDoesNotExist()
@@ -60,7 +60,7 @@ class NewMachineChooserTest {
             BrowseSetupMachines(
                 AndroidChooser(true, query, { query = it }, {}, {},
                     { chosen = it }, offline = false, firmwareOffline = false),
-                listOf(indy), setOf(indy.setupKey()), hasLocalDisk = false,
+                listOf(indy), setOf(indy.setupKey()), hasLocalDisk = false, selected = null,
             )
         }
         compose.onNodeWithText("Indy").assertIsDisplayed()
@@ -78,7 +78,7 @@ class NewMachineChooserTest {
         compose.setContent {
             BrowseSetupMachines(
                 AndroidChooser(true, "", {}, {}, {}, {}, offline = false, firmwareOffline = false),
-                listOf(r4400, r5000), emptySet(), hasLocalDisk = true,
+                listOf(r4400, r5000), emptySet(), hasLocalDisk = true, selected = null,
             )
         }
         compose.onNodeWithText("Indy").assertIsDisplayed()
@@ -86,13 +86,17 @@ class NewMachineChooserTest {
         compose.onNodeWithText(origamiEngineName("iris"), substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 
-    @Test fun pickingTheChosenModelAgainKeepsItUnlessTheReadyDiskFilterHidesIt() {
+    @Test fun pickingTheChosenModelAgainKeepsItWhileItCanBeUsed() {
         val chosen = indy.copy(id = "indy.2", cpus = 2u)
         val ready = setOf(indy.setupKey())
         fun row(onlyReady: Boolean) =
             androidBrowseRows(listOf(indy, chosen), "", onlyReady, ready, chosen) { null }.map { it.offering }
         assertEquals(listOf(chosen), row(false))
         assertEquals(listOf(indy), row(true))
+        val tooLarge = androidBrowseRows(listOf(indy, chosen), "", false, ready, chosen) {
+            "Needs more memory than this device has".takeIf { _ -> it == chosen }
+        }
+        assertEquals(listOf(AndroidBrowseRow(indy, null)), tooLarge)
     }
 
     @Test fun noMachineSelectedLeavesCreateDisabledEvenWithAName() {

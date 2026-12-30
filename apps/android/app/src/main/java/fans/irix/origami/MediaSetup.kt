@@ -386,7 +386,7 @@ internal fun MediaSetup(
                             Text(origamiUiString(OrigamiUiString.CHECK_AGAIN))
                         }
                     }
-                    BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, Modifier.weight(1f), selected)
+                    BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, selected, Modifier.weight(1f))
                 } else if (busy) {
                     Column(Modifier.fillMaxWidth().weight(1f).padding(24.dp), verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally) {
