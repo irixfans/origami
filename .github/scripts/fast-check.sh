@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Formatting, lints and the default tests, for a Mac that keeps its files between jobs.
+# Formatting, the Android cfg guard, lints and the default tests, for a Mac that keeps its files between jobs.
 # The sources and the build stay at fixed paths, so only what a change touches is compiled.
 set -euo pipefail
 
@@ -33,6 +33,7 @@ if [ "$(cat "$keep/built-with" 2>/dev/null)" != "$built_with" ]; then
 fi
 
 cargo fmt --all --check
+cargo xtask check android-cfg
 cargo clippy --locked --all-targets -- -D warnings
 cargo nextest run --locked --no-fail-fast
 cargo test --locked --doc

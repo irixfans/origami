@@ -1,11 +1,10 @@
 name: Android cfg
 
 # Android-only code stays in the adapter files listed in xtask/data/android-cfg-allowlist.txt.
-# No paths filter: the check reads Rust files and manifests, and any change can add a site.
+# The fast check runs this too. Forgejo's rule for main still requires this one, so it stays until that changes.
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read

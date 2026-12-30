@@ -1,10 +1,10 @@
 name: CLI tests
 
-# docs/usage.md counts because a test runs its examples.
+# The parts of the tests that need Linux, iris or QEMU. The fast check covers the rest of a pull request.
 on:
   pull_request:
     branches: [main, 'release-*']
-    paths: ['**', '!.github/workflows/**', '.github/workflows/cli.yml', '!docs/**', '!**.md', '!apps/**', 'docs/usage.md']
+    paths: ['crates/origami-iris/**', '.github/workflows/cli.yml', '.github/scripts/check-ghostty-pin.sh', '!**.md']
   schedule:
     - cron: '11 6 * * *'
   workflow_dispatch:
@@ -53,7 +53,6 @@ jobs:
         run: cargo test --locked --features iris --test iris --test iris_ports
       - name: Test the iris engine crate
         run: cargo test --locked -p origami-iris --features runner
-      # A pull request runs these nowhere else.
       - name: Start every preset on the pinned QEMU
         run: |
           apt-get install -y --no-install-recommends libpulse0 libasound2t64

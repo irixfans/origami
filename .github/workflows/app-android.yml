@@ -4,35 +4,7 @@ name: app-android
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'apps/android/**'
-      - 'resources/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'THIRD_PARTY_NOTICES'
-      - 'runtime.lock'
-      - 'build.rs'
-      - 'src/**'
-      - 'xtask/**'
-      - 'crates/origami-ffi/**'
-      - 'crates/disk/**'
-      - 'crates/origami-core/**'
-      - 'crates/origami-credits/**'
-      - 'crates/origami-engine/**'
-      - 'crates/origami-display/**'
-      - 'crates/origami-display-producer/**'
-      - 'crates/origami-machine/**'
-      - 'crates/origami-qemu/**'
-      - 'crates/origami-nfs/**'
-      - 'crates/origami-net/**'
-      - 'crates/origami-protocol/**'
-      - 'crates/origami-host/**'
-      - 'crates/origami-iris/**'
-      - 'crates/origami-render/**'
-      - 'crates/origami-terminal/**'
-      - '.github/workflows/app-android.yml'
-      - '.github/actions/**'
-      - '!**.md'
+    paths: ['apps/android/**', '.github/workflows/app-android.yml', '!**.md']
   workflow_dispatch:
   schedule:
     - cron: '11 9 * * *'

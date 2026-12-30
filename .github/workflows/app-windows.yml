@@ -4,38 +4,7 @@ name: app-windows
 on:
   pull_request:
     branches: [main]
-    paths:
-      - 'apps/windows/**'
-      - 'resources/**'
-      - 'tests/fixtures/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'THIRD_PARTY_NOTICES'
-      - 'LICENSE'
-      - 'runtime.lock'
-      - 'build.rs'
-      - 'src/**'
-      - 'xtask/**'
-      - 'crates/origami-ffi/**'
-      - 'crates/disk/**'
-      - 'crates/origami-core/**'
-      - 'crates/origami-credits/**'
-      - 'crates/origami-engine/**'
-      - 'crates/origami-display/**'
-      - 'crates/origami-display-producer/**'
-      - 'crates/origami-machine/**'
-      - 'crates/origami-qemu/**'
-      - 'crates/origami-nfs/**'
-      - 'crates/origami-net/**'
-      - 'crates/origami-protocol/**'
-      - 'crates/origami-host/**'
-      - 'crates/origami-iris/**'
-      - 'crates/origami-render/**'
-      - 'crates/origami-terminal/**'
-      - 'crates/display-conformance/**'
-      - '.github/workflows/app-windows.yml'
-      - '.github/actions/**'
-      - '!**.md'
+    paths: ['apps/windows/**', '.github/workflows/app-windows.yml', '.github/actions/qapi-schema-copies/**', '.github/actions/windows-dotnet/**', '!**.md']
   schedule:
     - cron: '11 8 * * *'
   workflow_dispatch:

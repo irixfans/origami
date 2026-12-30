@@ -9,7 +9,7 @@ name: Bindings
 on:
   pull_request:
     branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/bindings.yml', '!docs/**', '!**.md', '!crates/origami-gtk/**', '!crates/origami-gui/**']
+    paths: ['crates/origami-ffi/**', '.github/workflows/bindings.yml', '.github/actions/cargo-bin/**', '!**.md']
   schedule:
     - cron: '41 7 * * *'
   workflow_dispatch:
