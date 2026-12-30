@@ -127,6 +127,7 @@ fn normalize(frame: &[u8]) -> Vec<u8> {
 
 #[test]
 fn every_frame_transcript_replays() {
+    let mut stacks = Vec::new();
     for path in transcripts() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let tr = parse(&fs::read_to_string(&path).unwrap());
@@ -148,9 +149,8 @@ fn every_frame_transcript_replays() {
         for ex in &tr.exchanges {
             stack.receive(ex.frame.clone());
             let what = format!("{name}: {}", ex.label);
+            // A frame that should not have come is met here by the next exchange, or at the end.
             if ex.reply.is_empty() {
-                let got = rx.recv_timeout(Duration::from_millis(300));
-                assert!(got.is_err(), "{what}: the host answered {got:02x?}");
                 continue;
             }
             let got = rx
@@ -159,10 +159,14 @@ fn every_frame_transcript_replays() {
             assert_eq!(
                 normalize(&got),
                 normalize(&ex.reply),
-                "{what}: reply differs"
+                "{what}: reply differs, or an earlier frame had one too many"
             );
-            let extra = rx.recv_timeout(Duration::from_millis(100));
-            assert!(extra.is_err(), "{what}: a second frame followed");
         }
+        stacks.push((name, stack, rx));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    for (name, _stack, rx) in &stacks {
+        let extra = rx.try_recv();
+        assert!(extra.is_err(), "{name}: the host also sent {extra:02x?}");
     }
 }
