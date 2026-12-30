@@ -181,6 +181,9 @@ struct QemuArgs {
     console: Option<Endpoint>,
     netdevs: Vec<(String, Endpoint)>,
     version: bool,
+    /// The listening socket the display is served on.
+    #[cfg(unix)]
+    display: Option<std::os::fd::RawFd>,
 }
 
 /// A socket address in a `-qmp`, `-chardev` or `-netdev` option.
@@ -252,6 +255,14 @@ fn parse_qemu(args: &[String]) -> Result<QemuArgs, String> {
                 if items.contains_key("stream") {
                     let id = items.get("id").cloned().unwrap_or_default();
                     parsed.netdevs.push((id, stream_endpoint(&items)?));
+                }
+                index += 1;
+            }
+            #[cfg(unix)]
+            ("-device", Some(value)) => {
+                let items = options(value);
+                if items.contains_key("display-shm") {
+                    parsed.display = items.get("fd").and_then(|fd| fd.parse().ok());
                 }
                 index += 1;
             }
@@ -460,10 +471,17 @@ fn qemu(args: &[String]) -> Result<(), String> {
             std::process::exit(70);
         });
     }
+    #[cfg(unix)]
+    let viewers = parsed.display.map(hold_viewers);
     log.line("ready");
     let name = parsed.name.unwrap_or_default();
     let hang = switches.has("hang");
     let fold = || {
+        // QEMU's display goes first, and a viewer then finds QMP silent.
+        #[cfg(unix)]
+        if let Some(viewers) = &viewers {
+            viewers.lock().unwrap().take();
+        }
         thread::sleep(Duration::from_millis(switches.number("fold").unwrap_or(0)));
         if let Some(path) = switches.text("fold-until") {
             while !Path::new(path).exists() {
@@ -513,7 +531,13 @@ fn keep_writing(path: &Path, first: &str) -> Result<(), String> {
 
 /// `-qmp stdio` with no machine: what it can build, and nothing else.
 fn describe(switches: &Switches) -> Result<(), String> {
-    let mut machines = described(switches.has("schema-5"))?;
+    let edits = ["schema-5", "drop-setting", "onyx350-display"];
+    let as_recorded = !edits.iter().any(|key| switches.has(key));
+    // Nearly every test asks for the list as it was recorded, so that is sent without parsing it.
+    let mut machines = match as_recorded {
+        true => Value::Null,
+        false => described(switches.has("schema-5"))?,
+    };
     if let Some(name) = switches.text("drop-setting") {
         let named = |setting: &Value| setting["name"] == name || *setting == name;
         for (list, key) in [("offerings", "settings"), ("configurations", "properties")] {
@@ -554,6 +578,10 @@ fn describe(switches: &Switches) -> Result<(), String> {
         }
     }
     let configurations = machines["configurations"].take();
+    let list = match as_recorded {
+        true => MACHINE_LIST.replace('\n', ""),
+        false => machines.to_string(),
+    };
     let mut out = io::stdout();
     let reply = |out: &mut io::Stdout, value: Value| {
         let _ = writeln!(out, "{value}");
@@ -564,7 +592,10 @@ fn describe(switches: &Switches) -> Result<(), String> {
         let Ok(line) = line else { break };
         let command = command_name(&line);
         match command.as_str() {
-            "query-sgi-machines" => reply(&mut out, json!({"return": machines})),
+            "query-sgi-machines" => {
+                let _ = out.write_all(format!("{{\"return\":{list}}}\n").as_bytes());
+                let _ = out.flush();
+            }
             "check-sgi-machine" => {
                 let asked = command_arguments(&line);
                 let found = configuration(&configurations, &asked);
@@ -698,6 +729,24 @@ fn broadcast(events: &Events, event: Value) {
     for stream in events.lock().unwrap().iter_mut() {
         let _ = writeln!(stream, "{event}");
     }
+}
+
+/// Take the display's viewers and say nothing to them, until the list is taken away.
+#[cfg(unix)]
+fn hold_viewers(fd: std::os::fd::RawFd) -> Arc<Mutex<Option<Vec<UnixStream>>>> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: the runner passed this descriptor for QEMU to own.
+    let listener = unsafe { UnixListener::from_raw_fd(fd) };
+    let viewers = Arc::new(Mutex::new(Some(vec![])));
+    let held = viewers.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            if let Some(held) = held.lock().unwrap().as_mut() {
+                held.push(stream);
+            }
+        }
+    });
+    viewers
 }
 
 fn qmp_session(

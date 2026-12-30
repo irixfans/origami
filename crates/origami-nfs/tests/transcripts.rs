@@ -282,6 +282,8 @@ impl TestServer {
         let tcp = self.tcp;
         let c = self.conn.get_or_insert_with(|| {
             let c = TcpStream::connect(tcp).unwrap();
+            // Or the call waits 40 ms on Linux for its mark to be acknowledged.
+            c.set_nodelay(true).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             c
         });

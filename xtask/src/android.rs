@@ -1898,9 +1898,11 @@ minSdkVersion:'30'\ntargetSdkVersion:'37'\napplication-label:'Origami'\n";
                 });
             }
             let _stop = Stop(&stop);
-            for i in 0..200 {
+            // Large, so that a write from this process would last while the others fork.
+            let body = format!("exit 0\n{}", "#".repeat(4 << 20));
+            for i in 0..20 {
                 let tool = dir.join(format!("tool{i}"));
-                executable(&tool, "exit 0\n");
+                executable(&tool, &body);
                 assert!(Command::new(&tool).status().unwrap().success());
             }
         });

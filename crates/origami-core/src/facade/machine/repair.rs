@@ -336,6 +336,10 @@ impl Machine {
                 let mut marker = private_file(&folder.join("owner"))?;
                 marker.write_all(OWNER)?;
                 marker.sync_all()?;
+                #[cfg_attr(
+                    not(any(target_os = "linux", target_os = "android")),
+                    allow(unused_mut)
+                )]
                 let mut published = false;
                 let result = (|| -> CoreResult<()> {
                     let named = copy_disk(&source, &folder, format, control)?;
@@ -387,6 +391,10 @@ impl Machine {
                     if let Some(start_up) = &start_up {
                         file.machine.windows = start_up.windows;
                     }
+                    #[cfg_attr(
+                        not(any(target_os = "linux", target_os = "android")),
+                        allow(unused_mut)
+                    )]
                     let mut overlay_done = false;
                     if original.drive[index].overlay {
                         #[cfg(any(target_os = "linux", target_os = "android"))]

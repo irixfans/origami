@@ -1,7 +1,6 @@
 use super::*;
 use crate::facade::{Config, Core, CreateRequest, OperationState};
 use origami_engine::fake::FakeEngine;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -200,7 +199,9 @@ fn cancellation_before_publication_preserves_the_missing_disk_setting() {
     assert!(source.exists());
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 struct ChdFake(FakeEngine);
+#[cfg(any(target_os = "linux", target_os = "android"))]
 impl Engine for ChdFake {
     fn info(&self) -> origami_engine::EngineInfo {
         let mut info = self.0.info();
@@ -239,7 +240,7 @@ impl Engine for ChdFake {
     ) -> origami_engine::Result<()> {
         self.0.prepare_stores(offering, proms, state)
     }
-    fn create_disk(&self, stem: &Path, size: u64) -> origami_engine::Result<PathBuf> {
+    fn create_disk(&self, stem: &Path, size: u64) -> origami_engine::Result<std::path::PathBuf> {
         self.0.create_disk(stem, size)
     }
     fn plan(
