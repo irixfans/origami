@@ -9,6 +9,10 @@ on:
         description: Run whose app zip artifacts to use; this run when empty
         type: string
         default: ''
+      sign:
+        description: Sign them, though the run is not a v* tag's
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       run-id:
@@ -23,7 +27,7 @@ jobs:
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
     timeout-minutes: 20
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    environment: ${{ (inputs.sign || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
     permissions:
       contents: read
       actions: read
@@ -46,6 +50,7 @@ jobs:
         uses: ./.github/actions/signing-plan
         with:
           platform: windows
+          sign: ${{ inputs.sign }}
           required: |
             AZURE_TENANT_ID=${{ vars.AZURE_TENANT_ID != '' }}
             AZURE_CLIENT_ID=${{ vars.AZURE_CLIENT_ID != '' }}

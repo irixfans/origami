@@ -733,7 +733,8 @@ do, and they fill the caches a tag build reads. Running the Release workflow by 
 `gh workflow run release.yml --ref BRANCH`) is a rehearsal: it runs the
 release's own jobs up to `assemble`, which checks that every platform's files are there and writes the
 release page, and stops before publishing, the tap
-and the F-Droid repository. A rehearsal of a branch is unsigned.
+and the F-Droid repository. A rehearsal of a `release-X.Y.Z` branch is
+signed, except for the macOS packages, and one of any other branch is unsigned.
 Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
 QEMU in `runtime.lock` builds its display producer from the same tree as this commit
 (`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
@@ -759,10 +760,11 @@ guest media are not included.
 
 ### Code signing
 
-`v*` tag builds sign the macOS and Windows archives and the Android APK. Their jobs run in the
+`v*` tag builds sign the macOS and Windows archives and the Android APK. Rehearsals of a `release-X.Y.Z`
+branch sign the same, except on macOS. The signing jobs run in the
 `release` environment, which holds the signing secrets and variables and allows
-only `v*` tags. Other runs (manual runs on
-a branch, forks, the nightly checks) never enter it, build unsigned and say so
+only `v*` tags and `release-*.*.*` branches, which only an admin can create. Other runs (manual runs on
+another branch, forks, the nightly checks) never enter it, build unsigned and say so
 in a notice. A tag build fails if any credential is missing or any signing
 step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
