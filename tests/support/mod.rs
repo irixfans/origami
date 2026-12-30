@@ -111,6 +111,8 @@ pub fn origami(root: &Path) -> Command {
     command
         .env("ORIGAMI_RUNTIME_DIR", fake_runtime(root))
         .env("ORIGAMI_CACHE_DIR", root.join("cache"))
+        // Nothing listens here: a test that downloads always fails.
+        .env("ALL_PROXY", "http://127.0.0.1:1")
         .env_remove("ORIGAMI_FAKE")
         .env_remove("ORIGAMI_IRIS");
     command

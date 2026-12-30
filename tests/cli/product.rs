@@ -198,6 +198,8 @@ fn a_machine_is_created_by_what_it_is() {
             "128",
             "--graphics",
             "si",
+            "--io-prom",
+            prom,
         ],
     );
     assert!(
@@ -724,9 +726,7 @@ fn the_standard_cables_follow_the_modules() {
         let mut args: Vec<_> = words
             .map(|word| if word == "my-o3400" { path } else { word })
             .collect();
-        if args[0] == "create" {
-            args.extend(["--prom", prom.to_str().unwrap()]);
-        }
+        args.extend(["--prom", prom.to_str().unwrap()]);
         ok(root, &args);
         let file = read_machine(&dir).unwrap();
         assert!(file.machine.cables.is_empty(), "{example}");
