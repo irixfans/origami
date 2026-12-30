@@ -102,7 +102,7 @@ final class NewMachineModel: ObservableObject {
     /// The sheet's height: its content, so no choice falls below the fold. The Form scrolls only past the screen.
     var sheetHeight: CGFloat {
         var height: CGFloat = 345
-        if hasSelection { height += lineOpen ? 160 : 40 }
+        if hasSelection { height += lineOpen ? 176 : 56 }
         if needsProm { height += 44 }
         if readyProblem != nil { height += 56 }
         if disk == .ready, readyDisk?.loginHint != nil { height += 44 }
