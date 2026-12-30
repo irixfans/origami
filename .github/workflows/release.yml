@@ -152,8 +152,8 @@ jobs:
           retention-days: 3
 
   publish:
-    needs: [preflight, assemble]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.preflight.outputs.sign == 'true'
+    needs: [build, assemble]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -14,6 +14,10 @@ on:
         description: Sign the Windows and Android packages; release.yml has checked the credentials
         type: boolean
         default: false
+    outputs:
+      signed:
+        description: "'true' when every signing job ran and passed"
+        value: ${{ jobs.signed.outputs.signed }}
   workflow_dispatch:
 
 permissions:
@@ -822,3 +826,14 @@ jobs:
       contents: read
       actions: read
       id-token: write
+
+  # A skipped job does not fail a build, so publishing asks for this one's output. On a tag the Mac job fails if it cannot sign.
+  signed:
+    needs: [sign-windows, installer-windows, verify-android, macos-universal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    steps:
+      - id: signed
+        run: echo signed=true >> "$GITHUB_OUTPUT"
