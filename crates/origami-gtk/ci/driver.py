@@ -2042,6 +2042,13 @@ def model_line():
         time.sleep(1)
         check("the machine can still be created after the change", ready, widget("new.create"))
         shot("model-line-o2-iris")
+        if mode == "x11":
+            a.req("activate new.choice.processor")
+            time.sleep(1)
+            check("every Processor entry reads in full", not a.req("audit new.choice.processor").get("ellipsized"), a.req("audit new.choice.processor"))
+            shot("model-line-processor-menu")
+            key("Escape")
+            time.sleep(1)
         a.req("activate new.advanced open")
         time.sleep(1)
         check("the Model menu lists only the chosen model", not a.req("activate new.model Indy").get("ok"), line())
@@ -2051,6 +2058,23 @@ def model_line():
         boards = "Origin 2000 deskside, 2 nodes, 2 CPUs"
         picked = lambda: widget("new.model").get("selected") or ""
         check("two node boards are picked from the Model menu", a.req("activate new.model " + boards).get("ok") and picked().startswith(boards), picked())
+        if mode == "x11":
+            # The open menu's entries and the closed row's chosen one.
+            entries = lambda: [t for t in words("new.model") if t.startswith("Origin 2000 deskside")]
+            whole = lambda menu: not a.req("audit " + menu).get("ellipsized")
+            a.req("activate new.model")
+            time.sleep(1)
+            every = entries()
+            check("every Model entry reads in full", len(every) > 2 and len(max(every, key=len)) > 30 and whole("new.model"), a.req("audit new.model"))
+            shot("model-line-model-menu")
+            type_text("2 nodes")
+            time.sleep(1)
+            narrowed = entries()
+            # The closed row's chosen entry is one of these, so ask for more than it.
+            check("search text narrows the Model menu", 2 < len(narrowed) < len(every) and all("2 nodes" in t for t in narrowed), narrowed)
+            shot("model-line-model-search")
+            key("Escape")
+            time.sleep(1)
         fixture = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tests", "fixtures", "machines", "disk-irix-6.5.30.img"))
         a.req("activate new.disk-details open")
         a.wait("the image choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)

@@ -1964,6 +1964,7 @@ impl ChoiceRow {
     fn new(line: &adw::ExpanderRow, id: &str, title: &str) -> Self {
         let menu = adw::ComboRow::builder().title(title).build();
         menu.set_widget_name(&format!("new.choice.{id}"));
+        menu.set_list_factory(Some(&menu_items(&menu, Vec::new())));
         let only = adw::ActionRow::builder()
             .title(title)
             .focusable(false)
@@ -1995,34 +1996,50 @@ impl ChoiceRow {
     }
 }
 
-/// A CPU menu with the counts this computer cannot run greyed, each with its reason.
-fn problem_items(menu: &adw::ComboRow, problems: Vec<Option<String>>) -> gtk::ListItemFactory {
+/// A menu's entries in full, where AdwComboRow's own cut them short. One with a
+/// problem, given by position, is greyed with its reason.
+fn menu_items(menu: &adw::ComboRow, problems: Vec<Option<String>>) -> gtk::ListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    let selected = menu.selected();
+    let menu = menu.downgrade();
     factory.connect_bind(move |_, item| {
-        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+        let (Some(menu), Some(item)) = (menu.upgrade(), item.downcast_ref::<gtk::ListItem>())
+        else {
             return;
         };
         let text = item.item().and_downcast::<gtk::StringObject>();
         let problem = problems
             .get(item.position() as usize)
             .and_then(Option::as_ref);
-        let label = |text: &str| gtk::Label::builder().label(text).xalign(0.0).build();
+        let label = |text: &str| {
+            gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .wrap(true)
+                .max_width_chars(40)
+                .build()
+        };
         let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        words.append(&label(&text.map(|t| t.string()).unwrap_or_default()));
+        let text = text.map(|t| t.string().to_string()).unwrap_or_default();
+        words.append(&label(&text));
         if let Some(problem) = problem {
             let reason = label(problem);
-            reason.set_wrap(true);
-            reason.set_max_width_chars(36);
             reason.add_css_class("caption");
             words.append(&reason);
         }
         words.set_hexpand(true);
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         line.append(&words);
-        if item.position() == selected {
-            line.append(&gtk::Image::from_icon_name("object-select-symbolic"));
-        }
+        // By text, not position: a search moves entries without binding them again.
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        menu.bind_property("selected-item", &check, "opacity")
+            .transform_to(move |_, chosen: Option<glib::Object>| {
+                let chosen = chosen.and_downcast::<gtk::StringObject>();
+                let ours = chosen.is_some_and(|c| c.string() == text);
+                Some(f64::from(u8::from(ours)))
+            })
+            .sync_create()
+            .build();
+        line.append(&check);
         line.set_sensitive(problem.is_none());
         item.set_activatable(problem.is_none());
         item.set_selectable(problem.is_none());
@@ -2071,14 +2088,8 @@ impl ModelLine {
         self.cpus
             .show(&counts, at(&counts, &chosen.cpus.to_string()));
         let problems: Vec<_> = choice.cpus.iter().map(|c| c.problem.clone()).collect();
-        if problems.iter().any(Option::is_some) {
-            let items = problem_items(&self.cpus.menu, problems);
-            self.cpus.menu.set_list_factory(Some(&items));
-        } else {
-            self.cpus
-                .menu
-                .set_list_factory(None::<&gtk::ListItemFactory>);
-        }
+        let items = menu_items(&self.cpus.menu, problems);
+        self.cpus.menu.set_list_factory(Some(&items));
         let engines: Vec<String> = choice.engines.iter().map(|e| engine_name(e)).collect();
         let engine = at(&choice.engines, &chosen.engine);
         self.engine.show(&engines, engine);
@@ -2258,6 +2269,15 @@ fn new_machine_dialog(
         .selected(gtk::INVALID_LIST_POSITION)
         .build();
     combo.set_widget_name("new.model");
+    // Its entries differ near their ends, so the chosen one goes under the title.
+    combo.set_use_subtitle(true);
+    combo.set_list_factory(Some(&menu_items(&combo, Vec::new())));
+    combo.set_expression(Some(&gtk::PropertyExpression::new(
+        gtk::StringObject::static_type(),
+        None::<&gtk::Expression>,
+        "string",
+    )));
+    combo.set_search_match_mode(gtk::StringFilterMatchMode::Substring);
     let offerings = shown_offerings;
     let name = adw::EntryRow::builder()
         .title(UiString::Name.text())
