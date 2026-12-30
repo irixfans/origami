@@ -102,6 +102,11 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
                 release_all(&app, &m);
                 return glib::Propagation::Stop;
             }
+            // The "Couldn't show the picture" card lies inside the screen: nothing on it
+            // is for the machine.
+            if m.not_drawn() {
+                return glib::Propagation::Proceed;
+            }
             // GDK's hardware keycode is the evdev code plus 8 on X11 and Wayland.
             match code.checked_sub(8).and_then(|c| map.get(&c)) {
                 Some(&k) => {
@@ -116,6 +121,11 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
         let (m, map) = (m.clone(), by_evdev);
         key.connect_key_released(move |_, keyval, code, _| {
             track_chord(&m, keyval, false);
+            if m.not_drawn() {
+                // A blocked press is not held, so this releases only what the machine has.
+                let _ = m.machine.release_all_keys();
+                return;
+            }
             if let Some(&k) = code.checked_sub(8).and_then(|c| map.get(&c)) {
                 m.send(InputEvent::Key {
                     key: k,
@@ -137,6 +147,9 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
     {
         let m = m.clone();
         motion.connect_motion(move |_, x, y| {
+            if m.not_drawn() {
+                return;
+            }
             if m.pointer.get() == PointerMode::Follow {
                 if let Some((px, py)) = to_head(&m, x, y) {
                     m.pointer_at.set((px, py));
@@ -168,6 +181,9 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
     {
         let (app, m) = (app.clone(), m.clone());
         click.connect_pressed(move |g, _, x, y| {
+            if m.not_drawn() {
+                return;
+            }
             m.screen.grab_focus();
             if m.pointer.get() == PointerMode::Capture && !m.captured.get() {
                 // The click that captures is not the guest's.
@@ -192,6 +208,10 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
     {
         let m = m.clone();
         click.connect_released(move |g, _, _, _| {
+            if m.not_drawn() {
+                let _ = m.machine.release_all_keys();
+                return;
+            }
             if let Some(button) = button_of(g.current_button()) {
                 if m.pointer.get() == PointerMode::Follow || m.captured.get() {
                     m.send(InputEvent::Button {
@@ -208,6 +228,9 @@ pub fn wire(app: &Rc<App>, m: &Rc<HeadView>) {
     {
         let m = m.clone();
         scroll.connect_scroll(move |_, _, dy| {
+            if m.not_drawn() {
+                return glib::Propagation::Proceed;
+            }
             let notches = -(dy.round() as i32);
             if notches != 0 && (m.pointer.get() == PointerMode::Follow || m.captured.get()) {
                 m.send(InputEvent::Wheel { notches });

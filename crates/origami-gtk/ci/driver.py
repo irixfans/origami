@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, fcntl, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -1385,7 +1385,14 @@ def modules():
         moved = a.wait("the move", lambda: 'at = "001i17"' in read() and row("001i17"), 60, 0.5)
         check("and moved", moved and "001i11" not in read(), read())
         act("cable.add")
-        act("cable.from 001c04/")
+        add = lambda: a.req("widget module.done").get("sensitive")
+        a.wait("the dialog", lambda: a.req("widget cable.to").get("mapped"), 10, 0.2)
+        shot("modules-cable")
+        opened = add()
+        act("cable.from 001i14/")
+        half = add()
+        act("cable.to 001i14/")
+        check("Add waits until both ends of a cable are chosen", [opened, half, add()] == [False, False, True], [opened, half, add()])
         act("module.done")
         texts = lambda: [r["subtitle"] for r in a.req("rows module.row").get("rows", [])]
         said = a.wait("the refusal", lambda: any("cable" in text or "itself" in text for text in texts()), 60, 0.5)
@@ -1855,6 +1862,26 @@ def forms():
         create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
         name = a.req("widget new.name").get("text") or ""
         check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
+        # An open of a leased file waits for the lease, so the app stays at reading the second image.
+        images = [os.path.join(work, n) for n in ("read.img", "held.img")]
+        for path in images:
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        a.req("activate new.disk.image")
+        a.req("pick " + images[0])
+        a.req("activate new.image")
+        read = a.wait("the first image", create, 30, 0.2)
+        signal.signal(signal.SIGIO, signal.SIG_IGN)
+        with open(images[1], "rb+") as held:
+            fcntl.fcntl(held, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            a.req("pick " + images[1])
+            a.req("activate new.image")
+            time.sleep(1)
+            busy = fcntl.fcntl(held, fcntl.F_GETLEASE) != fcntl.F_WRLCK
+            off = create() is False
+        check("Create is off while another image is read, and on after", read and busy and off and a.wait("Create", create, 30, 0.2), [read, busy, off, create()])
+        a.req("activate new.disk.none")
         note = lambda: a.req("widget new.screen-note").get("mapped") and a.req("activate new.screen-note").get("text")
         check("a machine with a screen has no note under it", not note(), note())
         for product, want in (("Altix 330", "This machine has no screen. It runs Linux, not IRIX."), ("Origin 200", "This machine has no screen.")):
@@ -2117,6 +2144,91 @@ def cards():
         check("the title reads what the core says for a start that failed", a.state()["chrome"]["title"] == ["broken", "Stopped unexpectedly"], a.state()["chrome"]["title"])
     finally:
         a.stop()
+
+
+def no_drawing():
+    """A running machine whose picture cannot be drawn says so; one that has sent no picture never does."""
+    create_machine("octane2")
+
+    def run(how, body):
+        a = App({"ORIGAMI_TEST_NO_DRAW": how})
+        try:
+            a.wait("library", lambda: a.state()["library"], 30)
+            a.req("open octane2")
+            a.req("invoke machine.start octane2")
+            a.wait("up", lambda: (a.machine("octane2") or {}).get("state") in ("Starting", "Running"), 120, 0.5)
+            body(a)
+        finally:
+            a.req("invoke machine.force-quit octane2")
+            a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+            a.stop()
+
+    card = lambda a: a.req("widget card.details").get("mapped")
+    state = lambda a: (a.machine("octane2") or {}).get("state")
+
+    def slow(a):
+        early = a.wait("the card", lambda: card(a), 75, 1)
+        m = a.machine("octane2")
+        check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
+
+    def stuck(a):
+        began = time.time()
+        a.wait("a screen", lambda: (a.machine("octane2") or {}).get("stages", [0, 0])[1], 60, 0.2)
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        waited = time.time() - began
+        check("a picture that never reaches the window shows the card", shown and state(a) == "Running", state(a))
+        check("after 30 seconds, not before", 25 <= waited <= 60, waited)
+        for scheme in ("light", "dark"):
+            a.req("scheme " + scheme)
+            time.sleep(1.5)
+            shot("no-drawing-" + scheme)
+        a.req("activate card.details open")
+        time.sleep(1)
+        shot("no-drawing-details")
+        a.req("invoke view.console octane2")
+        check("Show console opens the console", a.wait("console", lambda: state(a) == "Running" and not card(a), 10, 0.5), state(a))
+        a.req("surface screen octane2")
+        a.wait("the card again", lambda: card(a), 10, 0.5)
+        sent = lambda: a.machine("octane2")["inputs"]
+        before = sent()
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        key("a")
+        time.sleep(1)
+        check("nothing on the card reaches the machine", sent() == before, sent() - before)
+        key("Return")
+        check("and its first button has the keyboard", a.wait("console", lambda: a.machine("octane2")["surface"] == "console", 10, 0.5), [a.machine("octane2")[k] for k in ("surface", "keyboard")])
+
+    def gave_up(a):
+        began = time.time()
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        check("giving up shows the card at once", shown and state(a) == "Running" and time.time() - began < 25, [state(a), time.time() - began])
+
+    def late(a):
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        a.req("draw-once octane2")
+        gone = a.wait("the card to go", lambda: not card(a), 10, 0.5)
+        check("one late picture, then nothing, takes the card away", shown and gone, [bool(shown), bool(card(a))])
+        # A key held down when the card comes back: the machine gets its release.
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        sent = a.machine("octane2")["inputs"]
+        sh("xdotool", "keydown", "shift")
+        try:
+            check("a key is held in the machine", a.wait("sent", lambda: a.machine("octane2")["inputs"] > sent, 5, 0.2), a.machine("octane2")["inputs"] - sent)
+            a.req("give-up octane2")
+            left = a.req("release-keys octane2").get("released")
+            check("and the machine gets the release", left == 0, left)
+            check("the card comes back", a.wait("the card", lambda: card(a), 10, 0.5))
+        finally:
+            sh("xdotool", "keyup", "shift")
+
+    run("none", slow)
+    run("drop", late)
+    run("drop", stuck)
+    run("give-up", gave_up)
 
 
 def captures_misc():
@@ -3766,7 +3878,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

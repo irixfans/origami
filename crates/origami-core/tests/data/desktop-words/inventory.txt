@@ -1116,6 +1116,7 @@
 "Captured, press {release} to release"
 "Choose a disk…"
 "Choose firmware files…"
+"Couldn't show the picture"
 "Ctrl+Alt"
 "Explorer"
 "Files"
@@ -1155,6 +1156,7 @@
 "{name} couldn't start"
 "{name} is open in its own window"
 "{name} is running outside this app."
+"{name} is still running. Origami couldn't draw its screen on this {device}."
 "{name} · {}"
 "{} – {name}"
 
