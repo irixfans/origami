@@ -12,15 +12,12 @@ fn suite(push: bool) {
     let p = reference::start(listener, 1, 256, 128, push).unwrap();
     let t = Target { path };
     let filter = std::env::var("CONF_FILTER").unwrap_or_default();
-    let report = run(&t, &filter, true, |name, r, _| match r {
+    let report = run(&t, &filter, false, |name, r, _| match r {
         Outcome::Fail(e) => eprintln!("FAIL {name}: {e}"),
         Outcome::Skip(e) => eprintln!("SKIP {name}: {e}"),
         Outcome::Pass => {}
     })
     .unwrap();
-    for d in &report.diagnostics {
-        eprintln!("DIAG {d}");
-    }
     let skipped = report
         .results
         .iter()
