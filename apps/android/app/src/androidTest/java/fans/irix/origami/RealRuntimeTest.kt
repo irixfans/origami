@@ -133,7 +133,7 @@ class RealRuntimeTest {
             assertEquals(offering.id, OrigamiFirmwareSource.DOWNLOADED, offering.firmware)
         }
         assertEquals(
-            setOf("altix330", "altix350", "altix3000", "altix450", "altix4700", "prism"),
+            setOf("altix330", "altix350", "altix3000", "altix450", "altix4700", "altix3700bx2", "prism"),
             altix.map { it.product }.toSet(),
         )
         for (offering in altix) {

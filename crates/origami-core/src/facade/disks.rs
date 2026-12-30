@@ -879,6 +879,7 @@ mod tests {
                 "altix4700",
                 "altix450",
                 "altix3000",
+                "altix3700bx2",
                 "prism",
             ] {
                 let options = disk_options_for_machine(true, product, false, platform);

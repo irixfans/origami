@@ -386,8 +386,9 @@ fn builds_machine_type(build: &origami_machine::Build) -> bool {
         .any(|line| line.split_whitespace().next() == Some(&build.product))
 }
 
-/// The machines whose I-brick has no PS/2 ports.
+/// The machines with no PS/2 ports, which get USB input.
 const USB_ONLY: &[&str] = &[
+    "prism",
     "onyx3000",
     "onyx3400",
     "origin3200",

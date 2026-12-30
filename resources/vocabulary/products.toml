@@ -191,6 +191,11 @@ irix = false
 family = "altix3300"
 
 [[product]]
+id = "altix3700bx2"
+name = "Altix 3700 Bx2"
+irix = false
+
+[[product]]
 id = "prism"
 name = "Prism"
 irix = false

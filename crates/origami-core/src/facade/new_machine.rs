@@ -225,7 +225,7 @@ mod tests {
             let not_yet = vocabulary.screen_not_yet(product);
             screen_note(has_display, vocabulary.runs_irix(product), not_yet)
         };
-        for altix in ["altix330", "altix350", "altix3000"] {
+        for altix in ["altix330", "altix350", "altix3000", "altix3700bx2"] {
             assert_eq!(
                 note(altix, false).as_deref(),
                 Some("This machine has no screen. It runs Linux, not IRIX.")

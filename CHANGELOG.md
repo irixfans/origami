@@ -17,6 +17,9 @@ Features:
   2 GB each. It runs Linux.
 - Prism: New Machine offers it, with two nodes of two processors and 2 GB each.
   It runs Linux and has no screen in Origami yet.
+- Altix 3700 Bx2: New Machine offers it, with four nodes of two processors and
+  2 GB each. It runs Linux.
+- Altix 330: it has a network now.
 - IRIS Indigo: New Machine offers the R4000 model, with Entry graphics.
   Origami downloads the PROM. There is no ready-made disk: install IRIX 5.3 or
   6.2 with Install IRIX, or choose a disk image you already have.

@@ -232,6 +232,7 @@ pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
         "altix330" | "altix350" => Some((1, "snprom")),
         "altix4700" | "altix450" => Some((2, "snprom-shub2")),
         "altix3000" => Some((4, "snprom")),
+        "altix3700bx2" => Some((8, "snprom")),
         // Built from the same SN2 parts, so managed the same way.
         "prism" => Some((4, "snprom")),
         _ => None,
@@ -2263,7 +2264,7 @@ mod altix_tests {
             disk.machines = vec![model.to_ascii_uppercase()];
             assert!(fits(&disk));
 
-            build.product = "altix3700bx2".into();
+            build.product = "altix3700".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
             build.product = model.into();
             build.target = "mips64".into();
@@ -2666,24 +2667,30 @@ mod altix_tests {
     #[test]
     fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
         // The disk list uses the SGI name, not the machine's id.
-        offers_a_large_altix("altix3000", "Altix 3300", "altix3300");
+        offers_a_large_altix("altix3000", "Altix 3300", "altix3300", 2);
     }
 
     #[test]
     fn new_machine_offers_the_prism_with_its_ready_disk() {
-        offers_a_large_altix("prism", "Prism", "prism");
+        offers_a_large_altix("prism", "Prism", "prism", 2);
     }
 
-    /// One fixed size of two nodes, two processors and 2 GB each.
-    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str) {
+    #[test]
+    fn new_machine_offers_the_altix_3700_bx2_with_its_ready_disk() {
+        offers_a_large_altix("altix3700bx2", "Altix 3700 Bx2", "altix3700bx2", 4);
+    }
+
+    /// One fixed size of `nodes` nodes, two processors and 2 GB each.
+    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str, nodes: u32) {
         let engine = Arc::new(FakeEngine::second("qemu", move |machines| {
             let mut machine = machines.machines[0].clone();
             machine.name = product.into();
             machine.target = "ia64".into();
             machines.machines.push(machine);
             let mut build = machines.builds[0].clone();
-            (build.nodes, build.cpus) = (2, 4);
-            build.id = format!("{product}.2-2").parse().unwrap();
+            (build.nodes, build.cpus) = (nodes, 2 * nodes);
+            let id = format!("{product}.{}", vec!["2"; nodes as usize].join("-"));
+            build.id = id.parse().unwrap();
             build.product = product.into();
             build.target = "ia64".into();
             build.memory.accepted = vec![2048];
@@ -2728,7 +2735,7 @@ mod altix_tests {
         };
         assert_eq!(offer.product_label, label);
         assert_eq!(core.suggested_machine_name(&offer.product), listed);
-        assert_eq!((offer.nodes, offer.cpus), (2, 4));
+        assert_eq!((offer.nodes, offer.cpus), (nodes, 2 * nodes));
         assert_eq!(offer.memory_accepted_mib, [2048]);
         assert_eq!(offer.firmware, FirmwareSource::Downloaded);
         assert!(!offer.runs_irix && !offer.has_display);

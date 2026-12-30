@@ -142,6 +142,7 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         "altix450",
         "altix4700",
         "altix3000",
+        "altix3700bx2",
         "prism",
     ] {
         let root = tempfile::tempdir().unwrap();
@@ -1667,8 +1668,8 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
         super::disks::seed_label_for_test(&disk_path, label);
     };
 
-    // Altix 330/350/3000 and Prism ignore QEMU system_powerdown, so can_shut_down stays false even with Linux.
-    for ia64 in ["altix330", "altix350", "altix3000", "prism"] {
+    // Altix and Prism ignore QEMU system_powerdown, so can_shut_down stays false even with Linux.
+    for ia64 in ["altix330", "altix350", "altix3000", "altix3700bx2", "prism"] {
         let root = tempfile::tempdir().unwrap();
         let m = make(root.path(), ia64, true);
         seed_os(&m, "Linux (Debian GNU/Linux 12)");

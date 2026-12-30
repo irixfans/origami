@@ -1266,6 +1266,7 @@ mod tests {
             "altix4700",
             "altix450",
             "altix3000",
+            "altix3700bx2",
             "prism",
             "magnum",
             "visws320",

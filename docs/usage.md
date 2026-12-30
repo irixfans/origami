@@ -84,6 +84,7 @@ processor modules and settings. `origami presets --all` shows them all.
 | `altix4700` | Altix 4700, 2 CPUs | none |
 | `altix450` | Altix 450, one blade, 2 CPUs | none |
 | `altix3300` | Altix 3300, 4 CPUs | none |
+| `altix3700bx2` | Altix 3700 Bx2, 8 CPUs | none |
 | `prism` | Prism, 4 CPUs | FireGL; none in the apps |
 | `visws320` | Visual Workstation 320, 1 CPU | onboard |
 | `visws540` | Visual Workstation 540, 1 CPU | onboard |
@@ -492,9 +493,9 @@ the R4000, and haven't tried an install on the R3000A.
 ## Altix with Linux
 
 New Machine lists the Altix 330 and 350 with one processor, the Altix 450 and
-4700 with one blade of two processors, and the Altix 3300 and the Prism with
-four. Choose the ready-made Linux disk, your own image, or No disk. On the
-command line:
+4700 with one blade of two processors, the Altix 3300 and the Prism with four,
+and the Altix 3700 Bx2 with eight. Choose the ready-made Linux disk, your own
+image, or No disk. On the command line:
 
 ```sh
 origami create my-altix --preset altix350
@@ -505,11 +506,12 @@ origami run -m my-altix
 
 `create` downloads the firmware. The disk holds Debian 7.11 and uses the
 serial console, which `run` puts in your terminal. Sign in as `root`; there is
-no password. `--preset altix330` makes an Altix 330, which boots the same disk
-and has no network. `--preset altix450` and `--preset altix4700` make the
+no password. `--preset altix330` makes an Altix 330, which boots the same
+disk. `--preset altix450` and `--preset altix4700` make the
 other two; `origami create --product altix450` also gives one blade.
 `--preset altix3300` makes an Altix 3300; its product name on the command
-line is `altix3000`.
+line is `altix3000`. `--preset altix3700bx2` makes an Altix 3700 Bx2, which has
+8 GiB of memory.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
 console. They're harmless. They mean the computer is busy: the machine is
@@ -530,6 +532,7 @@ then start the machine again. If you
 have already typed `reboot`, stop the machine and start it again. A Prism
 sometimes stops there too. If nothing new
 appears for ten minutes after `reboot`, stop the machine and start it again.
+Nobody has tested `reboot` on a 3700 Bx2.
 
 On a desktop you can choose **No disk** to start without a system disk.
 
