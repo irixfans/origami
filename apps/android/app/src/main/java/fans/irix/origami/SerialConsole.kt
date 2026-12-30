@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -796,6 +797,7 @@ internal fun SerialConsole(
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
+    val hostView = LocalView.current
     val preferences = remember(context) { context.getSharedPreferences(PreferenceKeys.FILE, Context.MODE_PRIVATE) }
     var fontSize by remember(preferences) {
         val saved = preferences.getFloat(PreferenceKeys.CONSOLE_FONT_SIZE, 14f)
@@ -1080,7 +1082,13 @@ internal fun SerialConsole(
                         copyText { copySelection() }
                     }
                 }
-                .clickable { if (selection != null) clearSelection() else runCatching { focusRequester.requestFocus() } }
+                .clickable {
+                    if (selection != null) clearSelection() else {
+                        runCatching { focusRequester.requestFocus() }
+                        // Back hides the keyboard but leaves focus, so asking for focus again shows nothing.
+                        context.getSystemService(InputMethodManager::class.java).showSoftInput(hostView, 0)
+                    }
+                }
                 .onGloballyPositioned { windowPosition = it.positionInWindow() }
                 .onSizeChanged { measured = it }
                 .pointerInput(machine, cellWidth, cellHeight, selectionHandlesEnabled) {
