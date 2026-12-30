@@ -1463,6 +1463,7 @@ impl Core {
     }
 
     /// A format 4 file reads, but its machine should be upgraded first.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(in crate::facade) fn is_legacy(dir: &Path) -> bool {
         is_legacy(dir)
     }

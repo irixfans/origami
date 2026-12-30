@@ -336,6 +336,10 @@ impl Machine {
                 let mut marker = private_file(&folder.join("owner"))?;
                 marker.write_all(OWNER)?;
                 marker.sync_all()?;
+                #[cfg_attr(
+                    not(any(target_os = "linux", target_os = "android")),
+                    allow(unused_mut)
+                )]
                 let mut published = false;
                 let result = (|| -> CoreResult<()> {
                     let named = copy_disk(&source, &folder, format, control)?;
@@ -375,6 +379,10 @@ impl Machine {
                     });
                     crate::inspect::check(machine.engine().as_ref(), dir, &check_file)
                         .map_err(CoreError::machine)?;
+                    #[cfg_attr(
+                        not(any(target_os = "linux", target_os = "android")),
+                        allow(unused_mut)
+                    )]
                     let mut overlay_done = false;
                     if original.drive[index].overlay {
                         #[cfg(any(target_os = "linux", target_os = "android"))]

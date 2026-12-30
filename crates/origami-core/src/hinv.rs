@@ -293,7 +293,7 @@ mod os {
         let mut count = libc::HOST_VM_INFO64_COUNT;
         let rc = unsafe {
             libc::host_statistics64(
-                libc::mach_host_self(),
+                mach2::mach_init::mach_host_self(),
                 libc::HOST_VM_INFO64,
                 (&raw mut vm).cast(),
                 &mut count,
