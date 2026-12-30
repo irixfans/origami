@@ -1974,9 +1974,9 @@ def forms():
         a.wait("library", lambda: a.state()["library"], 30)
         a.req("open visws")
         a.req("invoke machine.start visws")
-        a.wait("up", lambda: a.machine("visws")["state"] in ("Starting", "Running") and a.machine("visws")["size"][0] > 0, 120, 0.5)
+        up = a.wait("up", lambda: a.machine("visws")["state"] in ("Starting", "Running") and a.machine("visws")["size"][0] > 0, 120, 0.5)
         r = a.req("invoke machine.capture-mouse visws")
-        check("Windows 2000 keeps the person's pointer from Capture mouse", r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
+        check("Windows 2000 keeps the person's pointer from Capture mouse", up and r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
         a.req("invoke machine.force-quit visws")
         a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
     finally:
