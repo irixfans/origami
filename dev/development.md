@@ -723,7 +723,7 @@ It calls `package-macos.yml` for macOS. One job on an Intel Mac runs `cargo xtas
 which compiles both architectures, joins every Mach-O with `lipo`, signs ad hoc and writes the app
 zip and the command-line archive. A second job, which compiles nothing, signs, notarizes and starts them
 and uploads `origami-macos-universal`. To try the build job alone, run
-`gh workflow run package-macos.yml --ref BRANCH`: on a branch it signs nothing.
+`gh workflow run package-macos.yml --ref BRANCH`, which signs nothing.
 The Rust tests run on our Apple silicon Mac (`mac.yml`) and on no Intel Mac; the nightly `functional`
 workflow boots IRIX with the x86_64 half. A release has `SHA256SUMS` only, no per-file checksums.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub
@@ -764,9 +764,9 @@ guest media are not included.
 `v*` tag builds sign the macOS and Windows archives and the Android APK. Rehearsals of a `release-X.Y.Z`
 branch sign the same. The signing jobs run in the
 `release` environment, which holds the signing secrets and variables and allows
-only `v*` tags and `release-*.*.*` branches, which only an admin can create. Other runs (manual runs on
-another branch, forks, the nightly checks) never enter it, build unsigned and say so
-in a notice. A tag build fails if any credential is missing or any signing
+only `v*` tags and `release-*.*.*` branches, which only an admin can create. `release.yml` alone decides
+whether to sign, and passes that to the workflows it calls. Run in any other way, they build unsigned
+and stay out of the environment. A signed build fails if any credential is missing or any signing
 step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
 again before the `assemble` job computes `SHA256SUMS`. macOS is signed once, in the

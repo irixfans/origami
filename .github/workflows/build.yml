@@ -2,7 +2,7 @@ name: Build
 
 # Builds the product natively on each OS against the QEMU and Instigator releases in runtime.lock.
 # Reusable: release.yml calls it; it uploads origami-<platform> and origami-app-<platform> artifacts.
-# A v* tag run signs in the `release` environment (build/sign/); every other run stays out and is unsigned.
+# It signs (build/sign/) only when release.yml asks; a run by hand is unsigned.
 on:
   workflow_call:
     inputs:

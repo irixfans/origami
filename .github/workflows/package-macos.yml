@@ -1,13 +1,13 @@
 name: package-macos
 
 # The universal macOS app and command-line packages: one job builds them without any secret, another
-# signs and starts them. build.yml calls it. By hand, on a branch, nothing is signed. Each job can be
+# signs and starts them. build.yml calls it. By hand, nothing is signed. Each job can be
 # run again alone, so uploads replace those of an earlier attempt.
 on:
   workflow_call:
     inputs:
       sign:
-        description: Sign and notarize them, though the run is not a v* tag's
+        description: Sign and notarize them; release.yml has checked the credentials
         type: boolean
         default: false
     outputs:
@@ -130,10 +130,10 @@ jobs:
     needs: build
     runs-on: macos-15-intel
     # A release notarizes twice, each given up to 150 minutes.
-    timeout-minutes: ${{ (inputs.sign || startsWith(github.ref, 'refs/tags/v')) && 330 || 30 }}
-    environment: ${{ (inputs.sign || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    timeout-minutes: ${{ inputs.sign && 330 || 30 }}
+    environment: ${{ inputs.sign && 'release' || '' }}
     outputs:
-      signed: ${{ steps.sign-mac.outputs.sign }}
+      signed: ${{ inputs.sign }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,21 +144,8 @@ jobs:
         with:
           name: macos-unsigned
           path: dist
-      - name: Signing plan
-        id: sign-mac
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: macos
-          sign: ${{ inputs.sign }}
-          required: |
-            MACOS_CERT_P12_BASE64=${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
-            MACOS_CERT_PASSWORD=${{ secrets.MACOS_CERT_PASSWORD != '' }}
-            APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID != '' }}
-            ASC_KEY_ID=${{ secrets.ASC_KEY_ID != '' }}
-            ASC_ISSUER_ID=${{ secrets.ASC_ISSUER_ID != '' }}
-            ASC_KEY_P8_BASE64=${{ secrets.ASC_KEY_P8_BASE64 != '' }}
       - name: Import the signing certificate
-        if: steps.sign-mac.outputs.sign == 'true'
+        if: inputs.sign
         env:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -167,17 +154,17 @@ jobs:
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: build/sign/macos-keychain.sh
       - name: Sign and notarize
-        if: steps.sign-mac.outputs.sign == 'true'
+        if: inputs.sign
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: build/sign/macos-sign.sh dist/origami-cli-*-macos-universal.tar.gz dist/origami-*-macos-universal.zip
       # No program from the packages runs before this.
       - name: Remove the signing keys
-        if: always() && steps.sign-mac.outputs.sign == 'true'
+        if: always() && inputs.sign
         run: build/sign/macos-cleanup.sh
       - name: The signed QEMU starts under the hardened runtime
-        if: steps.sign-mac.outputs.sign == 'true'
+        if: inputs.sign
         run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
       - name: Start the packages
         run: build/sign/macos-start.sh dist
