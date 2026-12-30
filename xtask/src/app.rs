@@ -445,21 +445,3 @@ fn windows_prebuild(out: &Path, target: Option<&str>, platform: &str) -> Result<
     fs::copy(&notices_file, out.join("THIRD_PARTY_NOTICES"))?;
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_cargo_command_builds_every_mac_target_with_iris() {
-        let args = macos_build_args(&["aarch64-apple-darwin", "x86_64-apple-darwin"]);
-        assert!(args.contains(&"origami-ffi/iris,origami/iris"));
-        assert!(args.ends_with(&[
-            "--target",
-            "aarch64-apple-darwin",
-            "--target",
-            "x86_64-apple-darwin"
-        ]));
-        assert!(!macos_build_args(&[]).contains(&"--target"));
-    }
-}

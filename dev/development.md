@@ -220,8 +220,8 @@ comes from `apps/android/ci/Containerfile` with the Rust version in
 `--image REF` names another image, which is pulled if it is not local and must
 have that Rust. The command fetches `v*` tags the checkout lacks, and mounts the
 checkout, its git directory and the `--out` directory, which it makes absolute
-first. Files and directories named by `--qemu-archive`, `--prebuilt`, `--arm64`,
-`--x86_64`, `--unsigned` and `--previous` are mounted read-only, and a missing one is an error; no other
+first. Files and directories named by `--qemu-archive`, `--prebuilt`,
+`--unsigned` and `--previous` are mounted read-only, and a missing one is an error; no other
 path is visible in the container. `HOME`, the JDK's home, Cargo, the target
 directory and `GRADLE_USER_HOME` share one cache (`--cache DIR`, default
 `~/.cache/origami-android-build`), so later builds reuse the downloads. The
@@ -751,8 +751,8 @@ command does not count: the apps hand QEMU their display socket, which the comma
 On a Mac, `Origami.app/Contents/MacOS/OrigamiApp --selftest MACHINES OUT` starts the first
 machine in MACHINES; its `start-returns` and `emulator-up-by-event` steps must pass. Fix
 everything one rehearsal finds before running the next.
-Forgejo's required check is `cli.yml`: formatting, Clippy and
-`cargo test` on Linux. `app-android.yml` lints the Android Rust with the NDK,
+Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
+yourself. `cli.yml` runs formatting, Clippy and `cargo test` on Linux. `app-android.yml` lints the Android Rust with the NDK,
 checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml`
 check the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
@@ -845,7 +845,7 @@ The repository's `config.yml`, category and anti-feature definitions and app des
 (`metadata/fans.irix.origami.yml`) are in `.github/fdroid/repo-config/`, copied into a working
 directory by the job. `fdroid update` reads `config.yml` inside the container that holds the index
 keystore, so those files must come from the reviewed workflow commit and not from another repository.
-The `github-pages` environment allows deployments from `v*` tags only. It is a job of its own
+The `github-pages` environment allows deployments from `v*` tags and `release-*.*.*` branches only. It is a job of its own
 because a job has one environment, and `release` holds the secrets. The repository URL is inside
 the signed index, so changing it means readding the repository on every device.
 
@@ -873,8 +873,6 @@ only an admin may do, and run the workflow from there with the newest release's 
 ```sh
 gh workflow run fdroid.yml --ref release-X.Y.Z -f tag=vX.Y.Z
 ```
-
-The `github-pages` environment must allow `release-*.*.*` branches as well as `v*` tags for this.
 
 ## Machine window behaviour
 

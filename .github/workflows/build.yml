@@ -240,7 +240,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # NDK-built runner and JNI library, then the unsigned APK that release.yml signs on v* tags.
+  # NDK-built runner and JNI library, then the unsigned APK that sign-android signs.
   app-android:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
@@ -261,8 +261,8 @@ jobs:
           .github/scripts/cargo-fetch.sh
           cargo xtask setup android --default
           rustc -Vv
-      # On main this job and the macOS build save caches; the rest only restore. More would
-      # push main past 10 GB, and a tag's own caches are unreadable elsewhere and evict main's.
+      # On main this job, the Arm64 Windows app and the macOS build save caches; the rest only restore. More
+      # would push main past 10 GB, and a tag's own caches are unreadable elsewhere and evict main's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: app-android
