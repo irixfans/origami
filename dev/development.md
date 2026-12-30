@@ -730,21 +730,21 @@ release with the ten archives, the two Windows installers, the Android APK and
 `SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests and
 pushes to `main` do not run `build.yml`. The nightly `functional` and `integration-network` workflows
 do, and they fill the caches a tag build reads. Running the Release workflow by hand (Actions, or
-`gh workflow run release.yml --ref BRANCH`) is a dry run: it builds every
-package unsigned, checks the ten archives, the installers and the APK are named for `git describe` and
-sums them, and stops before upload, signing, notarization, the tap and the F-Droid repository.
+`gh workflow run release.yml --ref BRANCH`) is a rehearsal: it runs the
+release's own jobs, checks the files and writes the release page, and stops before publishing, the tap
+and the F-Droid repository. A rehearsal of a branch is unsigned.
 Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
 QEMU in `runtime.lock` builds its display producer from the same tree as this commit
 (`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
 the tag has a changelog section, is on `main` and is not public yet, and that every signing and
 publishing credential works. All its failures show in one run.
 
-Cut a release candidate only from a commit whose dry run passed, and after starting a
-machine in the dry run's own macOS app, Windows app and APK. A boot through the `origami`
+Cut a release candidate only from a commit whose rehearsal passed, and after starting a
+machine in the rehearsal's own macOS app, Windows app and APK. A boot through the `origami`
 command does not count: the apps hand QEMU their display socket, which the command does not.
 On a Mac, `Origami.app/Contents/MacOS/OrigamiApp --selftest MACHINES OUT` starts the first
 machine in MACHINES; its `start-returns` and `emulator-up-by-event` steps must pass. Fix
-everything one dry run finds before running the next.
+everything one rehearsal finds before running the next.
 Forgejo's required check is `cli.yml`: formatting, Clippy and
 `cargo test` on Linux. `app-android.yml` lints the Android Rust with the NDK,
 checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml`
@@ -762,10 +762,8 @@ guest media are not included.
 `release` environment, which holds the signing secrets and variables and allows
 only `v*` tags. Other runs (manual runs on
 a branch, forks, the nightly checks) never enter it, build unsigned and say so
-in a notice. A tag build fails if signing is only partly configured or any
-signing step fails. A tag build with nothing configured fails on macOS, which
-would publish unsigned archives, and skips Windows signing with a notice.
-Android fails the same way: a tag build never publishes an unsigned APK.
+in a notice. A tag build fails if any credential is missing or any signing
+step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
 again before `SHA256SUMS` is computed at publish. macOS is signed once, in the
 `macos-universal` job after `cargo xtask universal` joins the two builds, so the

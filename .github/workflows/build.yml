@@ -7,7 +7,11 @@ on:
   workflow_call:
     inputs:
       release:
-        description: Also sign the Windows and Android packages (tag builds) and build the Windows installers
+        description: Also build the Windows installers
+        type: boolean
+        default: false
+      sign:
+        description: Sign the Windows and Android packages; release.yml has checked the credentials
         type: boolean
         default: false
   workflow_dispatch:
@@ -643,7 +647,7 @@ jobs:
   # A release signs the four Windows zips here, so that signing and the installers do not wait for the Macs.
   sign-windows:
     needs: [build, app-windows, app-windows-arm64]
-    if: github.server_url == 'https://github.com' && inputs.release && github.event_name == 'push'
+    if: github.server_url == 'https://github.com' && inputs.sign
     name: sign ${{ matrix.artifact }}
     runs-on: windows-latest
     timeout-minutes: 30
@@ -663,32 +667,17 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: dist
-      - name: Signing plan
-        id: sign-win
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: windows
-          required: |
-            AZURE_TENANT_ID=${{ vars.AZURE_TENANT_ID != '' }}
-            AZURE_CLIENT_ID=${{ vars.AZURE_CLIENT_ID != '' }}
-            AZURE_SUBSCRIPTION_ID=${{ vars.AZURE_SUBSCRIPTION_ID != '' }}
-            AZURE_SIGNING_ENDPOINT=${{ vars.AZURE_SIGNING_ENDPOINT != '' }}
-            AZURE_SIGNING_ACCOUNT=${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
-            AZURE_SIGNING_PROFILE=${{ vars.AZURE_SIGNING_PROFILE != '' }}
       - name: Unpack the archive for signing
         id: files
-        if: steps.sign-win.outputs.sign == 'true'
         shell: pwsh
         run: build/sign/windows-list.ps1 -Archive (Get-Item dist/origami-*.zip).FullName -Work "$env:RUNNER_TEMP\sign"
       - name: Azure login
-        if: steps.sign-win.outputs.sign == 'true'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Sign with Artifact Signing
-        if: steps.sign-win.outputs.sign == 'true'
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -708,13 +697,11 @@ jobs:
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
       - name: Check the signatures and re-pack the archive
-        if: steps.sign-win.outputs.sign == 'true'
         shell: pwsh
         env:
           SIGNED_FILES: ${{ steps.files.outputs.files }}
         run: build/sign/windows-pack.ps1 -Archive (Get-Item dist/origami-*.zip).FullName -Work "${{ steps.files.outputs.root }}" -Files $env:SIGNED_FILES
       - uses: actions/upload-artifact@v4
-        if: steps.sign-win.outputs.sign == 'true'
         with:
           name: ${{ matrix.artifact }}
           path: dist/origami-*
@@ -725,7 +712,7 @@ jobs:
   # Signs the APK with the release keystore.
   sign-android:
     needs: app-android
-    if: github.server_url == 'https://github.com' && inputs.release && github.event_name == 'push'
+    if: github.server_url == 'https://github.com' && inputs.sign
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
@@ -740,23 +727,12 @@ jobs:
         with:
           name: origami-app-android-arm64
           path: dist
-      - name: Signing plan
-        id: sign-android
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: android
-          required: |
-            ANDROID_KEYSTORE_BASE64=${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-            ANDROID_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
-            ANDROID_CERT_SHA256=${{ vars.ANDROID_CERT_SHA256 != '' }}
       - uses: actions/setup-java@v4
-        if: steps.sign-android.outputs.sign == 'true'
         with:
           distribution: temurin
           java-version: '21'
       # In shell, from the pins `cargo xtask setup android` reads: cargo's build scripts could read the keystore.
       - name: Android build tools
-        if: steps.sign-android.outputs.sign == 'true'
         run: |
           . apps/android/ci/sdk-pins
           manager=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
@@ -773,23 +749,20 @@ jobs:
           "$manager" --sdk_root="$ANDROID_HOME" "build-tools;$build_tools" > /dev/null
       # The keystore secrets are in this step alone, which runs no cargo.
       - name: Sign the APK
-        if: steps.sign-android.outputs.sign == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: build/sign/android-sign.sh dist/origami-*-android-arm64.apk
       - name: Remove the keystore
-        if: always() && steps.sign-android.outputs.sign == 'true'
+        if: always()
         run: build/sign/android-cleanup.sh
       - uses: actions/upload-artifact@v4
-        if: steps.sign-android.outputs.sign == 'true'
         with:
           name: apk-unsigned
           path: ${{ runner.temp }}/origami-unsigned.apk
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v4
-        if: steps.sign-android.outputs.sign == 'true'
         with:
           name: origami-app-android-arm64
           path: dist/origami-*

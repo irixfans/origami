@@ -3,8 +3,7 @@ name: Release
 # A v* tag builds the CLI and app packages, the Windows installers and the Android APK and
 # publishes them with SHA256SUMS and the CHANGELOG.md section. A tag with a suffix
 # (v0.8.0-rc1) publishes a prerelease. The tag is made on the canonical repository.
-# A manual run builds every package unsigned and checks the archives as a
-# release would, then stops: nothing is uploaded, signed or notarized.
+# A run by hand is a rehearsal: the same jobs, up to the point of publishing. On a branch it is unsigned.
 on:
   push:
     tags: ['v*']
@@ -28,6 +27,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      sign: ${{ env.SIGN }}
     env:
       SIGN: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
@@ -95,9 +96,11 @@ jobs:
 
   build:
     needs: preflight
+    if: github.server_url == 'https://github.com'
     uses: ./.github/workflows/build.yml
     with:
       release: true
+      sign: ${{ needs.preflight.outputs.sign == 'true' }}
     # The most its jobs may ask for: only Windows signing asks for id-token, to log in to Azure.
     permissions:
       contents: read
@@ -106,12 +109,14 @@ jobs:
     # The signing jobs read the release environment's secrets, which a called workflow only sees when inherited.
     secrets: inherit
 
-  dry-run:
+  publish:
     needs: build
-    # A manual run skips the signing jobs, and a skipped job upstream would skip this one without the status check.
-    if: ${{ !cancelled() && github.server_url == 'https://github.com' && github.event_name == 'workflow_dispatch' && needs.build.result == 'success' }}
+    # A tag needs every job before it. An unsigned run by hand skips the signing jobs, which are before it too.
+    if: ${{ github.server_url == 'https://github.com' && needs.build.result == 'success' && (success() || (github.event_name == 'workflow_dispatch' && !cancelled())) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,33 +127,11 @@ jobs:
           pattern: origami-*
           path: assets
           merge-multiple: true
-      - name: The archives are the release's, named for this checkout
-        run: |
-          v=$(git describe --tags --match 'v[0-9]*' --always)
-          .github/scripts/release-assets.sh "${v#v}" assets
-
-  publish:
-    needs: build
-    if: github.server_url == 'https://github.com' && github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: origami-*
-          path: assets
-          merge-multiple: true
       - name: Checksums and release notes
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          version=${TAG#v}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=$(git describe --tags --match 'v[0-9]*'); fi
+          version=${tag#v}
           .github/scripts/release-assets.sh "$version" assets
           # A release candidate (0.8.0-rc1) takes the notes of the release it leads to.
           .github/scripts/release-notes.sh "$version" > notes.md
@@ -159,6 +142,7 @@ jobs:
           qemu=$(sed -n 's/^tag = "\(sgi-origami-[^"]*\)"/\1/p' runtime.lock)
           printf '\nQEMU source: https://github.com/irixfans/qemu-sgi-origami/tree/%s\n' "$qemu" >> notes.md
       - name: Publish
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
