@@ -107,6 +107,22 @@ qapi = { git = "https://github.com/jamesbraid/qapi-rs", rev = "3c80a7769b39bba4e
 winit = { git = "https://github.com/jamesbraid/iris", rev = "189b6c6ef5b805ad186ddfc89ca5b15018a73ebf" }
 block = { git = "https://github.com/jamesbraid/iris", rev = "189b6c6ef5b805ad186ddfc89ca5b15018a73ebf" }
 
+# Each `origami` command and fake QEMU parses the 1 MB machine list, slowly without optimisation.
+[profile.dev.package.serde_json]
+opt-level = 1
+
+[profile.dev.package.serde_core]
+opt-level = 1
+
+[profile.dev.package.toml]
+opt-level = 1
+
+[profile.dev.package.toml_parser]
+opt-level = 1
+
+[profile.dev.package.winnow]
+opt-level = 1
+
 # The iris tests wait for a PROM to boot, and an unoptimised CPU loop makes that a minute.
 [profile.dev.package.iris]
 opt-level = 2
