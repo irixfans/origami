@@ -167,7 +167,7 @@ impl From<f::WindowsQuestion> for OrigamiWindowsQuestion {
 }
 
 /// The Windows on the image behind an open descriptor, which stays the caller's.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 #[uniffi::export]
 pub fn origami_windows_on_descriptor(fd: i32) -> OrigamiWindowsOnDisk {
     if fd < 0 {
