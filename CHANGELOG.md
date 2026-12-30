@@ -43,6 +43,8 @@ Changed:
   missing.
 
 Fixes:
+- Linux: when Origami can't draw a machine's screen, it now says so and offers
+  the console and Power off, instead of staying on "Starting up the system…".
 - O2 and O2+ on QEMU: sound playback drops out less often.
 - O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
   the network port during a large copy.
@@ -54,8 +56,6 @@ Fixes:
   keep those changes apart, so it refuses to start and says what to do.
 - Android: when the phone runs low on storage, machines still start, and running
   ones keep their controls and network names.
-- Android: letters reach the console as you type them, not only when the keyboard
-  finishes a word.
 - Android: the Hide keyboard button now hides the keyboard.
 - Android: an old red "Stopped" card goes away once a later run of the machine
   has ended.

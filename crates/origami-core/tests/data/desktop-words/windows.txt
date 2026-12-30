@@ -1037,6 +1037,21 @@ CantOpen card with error: Some(
         ),
     },
 )
+no drawing card: Card {
+    title: "Couldn't show the picture",
+    body: "fuel is still running. Origami couldn't draw its screen on this computer.",
+    actions: [
+        CardAction {
+            kind: OpenConsole,
+            label: "Show console",
+        },
+        CardAction {
+            kind: PowerOff,
+            label: "Power off",
+        },
+    ],
+    details: None,
+}
 
 == status bar
 running follows=false captured=false: Some(

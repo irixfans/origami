@@ -359,6 +359,32 @@ pub fn machine_card(
     })
 }
 
+/// The card for a running machine whose screen this computer cannot draw.
+pub fn no_drawing_card(name: &str, platform: Platform) -> Card {
+    let device = if platform == Platform::Android {
+        "device"
+    } else {
+        "computer"
+    };
+    Card {
+        title: "Couldn't show the picture".into(),
+        body: format!(
+            "{name} is still running. Origami couldn't draw its screen on this {device}."
+        ),
+        actions: vec![
+            CardAction {
+                kind: ActionKind::OpenConsole,
+                label: super::surface::show_console(platform).into(),
+            },
+            CardAction {
+                kind: ActionKind::PowerOff,
+                label: UiString::PowerOff.text().into(),
+            },
+        ],
+        details: None,
+    }
+}
+
 fn size(h: &HeadView) -> String {
     format!("{} × {}", h.width, h.height)
 }

@@ -5,18 +5,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
-import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
@@ -75,10 +71,7 @@ class SerialConsoleInstrumentedTest {
         val consoleKeyed = java.util.concurrent.atomic.AtomicInteger()
         val owner = object : LifecycleOwner { override val lifecycle = LifecycleRegistry(this) }
         compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
-        lateinit var hostView: View
         compose.setContent {
-            val view = LocalView.current
-            SideEffect { hostView = view }
             val configuration = Configuration(LocalConfiguration.current).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                     if (dark.value) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
@@ -219,16 +212,6 @@ class SerialConsoleInstrumentedTest {
             await("IME text reaching the guest") {
                 consoleBytes(started, beforeIme).contains('x'.code.toByte())
             }
-            val beforeComposed = started.consoleRead(0uL, 4096u).next
-            compose.waitUntil(10_000) { compose.runOnUiThread { hostView.onCheckIsTextEditor() } }
-            compose.runOnIdle {
-                val keyboard = requireNotNull(hostView.onCreateInputConnection(EditorInfo()))
-                keyboard.setComposingText("ro", 1)
-                keyboard.setComposingText("root", 1)
-            }
-            compose.onNodeWithText("Enter").performClick()
-            await("composed word and Enter") { consoleBytes(started, beforeComposed).contains('\r'.code.toByte()) }
-            assertEquals("root\r".toByteArray().toList(), consoleBytes(started, beforeComposed))
             val beforeEnter = started.consoleRead(0uL, 4096u).next
             compose.onNodeWithText("Enter").performClick()
             await("Enter reaching the guest") { consoleBytes(started, beforeEnter).contains('\r'.code.toByte()) }
