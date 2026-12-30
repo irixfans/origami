@@ -22,8 +22,8 @@ class ReleaseAssets(unittest.TestCase):
             sums = Path(t) / "SHA256SUMS"
             return done.returncode, sorted(line.split()[1] for line in sums.read_text().splitlines()) if sums.exists() else None
 
-    def test_all_the_files_are_summed_and_the_thin_mac_packages_are_not(self):
-        self.assertEqual(self.check([*FILES, "origami-1.2.3-macos-arm64.zip"]), (0, sorted(FILES)))
+    def test_all_the_files_are_summed(self):
+        self.assertEqual(self.check(FILES), (0, sorted(FILES)))
 
     def test_any_missing_file_fails(self):
         for name in FILES:

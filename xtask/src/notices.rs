@@ -8,6 +8,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+/// Where a package keeps its notices.
+pub const FILE: &str = "share/origami/licenses/THIRD_PARTY_NOTICES";
+
 pub struct Krate {
     pub name: String,
     pub version: String,
@@ -23,7 +26,7 @@ impl Krate {
 
 /// The cargo target a platform's package is built for. Both Mac packages
 /// name both Mac targets, comma-separated, so the two list the same crates
-/// and `xtask universal` can join them.
+/// and `xtask universal` writes them once.
 pub fn triple<'a>(platform: &str, target: Option<&'a str>) -> &'a str {
     if platform.starts_with("macos-") {
         return "aarch64-apple-darwin,x86_64-apple-darwin";

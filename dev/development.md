@@ -710,21 +710,22 @@ the QEMU repository's `subprojects/` at the release tag named in
 ## Release archive workflow
 
 `.github/workflows/build.yml` is a reusable workflow. On each of
-ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest and windows-11-arm it checks out the product, runs
+ubuntu-24.04, ubuntu-24.04-arm, windows-latest and windows-11-arm it checks out the product, runs
 `cargo xtask test` and `cargo xtask dist`, and uploads
 `origami-<platform>` containing the archive. It also runs
 `cargo xtask dist --app` and uploads `origami-app-<platform>`: the GTK tarball
-on Linux, the `.app` zip on macOS (ad hoc signed, or Developer ID signed and notarized), and the WinUI app zip on
+on Linux and the WinUI app zip on
 Windows, whose Rust parts are cross-built with MinGW on Linux first. An
 `app-android` job runs `cargo xtask dist --app --platform android-arm64` and
 uploads the unsigned `origami-app-android-arm64` APK, with the Rust toolchain
 pinned in `apps/android/ci/rust-version`.
-A last job joins the arm64 and x86_64 macOS packages with
-`cargo xtask universal` (every Mach-O through `lipo`, then one ad hoc
-signature) into `origami-macos-universal`, which is what a release publishes
-for macOS; the thin ones stay artifacts. A release has `SHA256SUMS` only, no
-per-file checksums. The signing step is `universal::sign`, between the join
-and the zip.
+It calls `package-macos.yml` for macOS. One job on an Intel Mac runs `cargo xtask universal`,
+which compiles both architectures, joins every Mach-O with `lipo`, signs ad hoc and writes the app
+zip and the command-line archive. A second job, which compiles nothing, signs, notarizes and starts them
+and uploads `origami-macos-universal`. To try the build job alone, run
+`gh workflow run package-macos.yml --ref BRANCH`: on a branch it signs nothing.
+The Rust tests run on our Apple silicon Mac (`mac.yml`) and on no Intel Mac; the nightly `functional`
+workflow boots IRIX with the x86_64 half. A release has `SHA256SUMS` only, no per-file checksums.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub
 release with the ten archives, the two Windows installers, the Android APK and
 `SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests and
@@ -734,7 +735,7 @@ do, and they fill the caches a tag build reads. Running the Release workflow by 
 release's own jobs up to `assemble`, which checks that every platform's files are there and writes the
 release page, and stops before publishing, the tap
 and the F-Droid repository. A rehearsal of a `release-X.Y.Z` branch is
-signed, except for the macOS packages, and one of any other branch is unsigned.
+signed, and one of any other branch is unsigned.
 Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
 QEMU in `runtime.lock` builds its display producer from the same tree as this commit
 (`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
@@ -761,7 +762,7 @@ guest media are not included.
 ### Code signing
 
 `v*` tag builds sign the macOS and Windows archives and the Android APK. Rehearsals of a `release-X.Y.Z`
-branch sign the same, except on macOS. The signing jobs run in the
+branch sign the same. The signing jobs run in the
 `release` environment, which holds the signing secrets and variables and allows
 only `v*` tags and `release-*.*.*` branches, which only an admin can create. Other runs (manual runs on
 another branch, forks, the nightly checks) never enter it, build unsigned and say so
@@ -769,8 +770,7 @@ in a notice. A tag build fails if any credential is missing or any signing
 step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
 again before the `assemble` job computes `SHA256SUMS`. macOS is signed once, in the
-`macos-universal` job after `cargo xtask universal` joins the two builds, so the
-thin per-architecture packages stay ad hoc signed. Windows is signed by
+`sign` job of `package-macos.yml`, which can be run again alone. Windows is signed by
 the four-leg `sign-windows` job in `build.yml`, which re-uploads each Windows
 artifact, and the installers are built from those; neither waits for the macOS
 apps. Only those jobs request `id-token: write`, so every workflow that calls
@@ -786,7 +786,8 @@ off by default in a release build, so the `MAP_JIT` path is the one taken; a
 `debug_tcg` build or `-accel tcg,split-wx=on` would also need
 `allow-unsigned-executable-memory`). The app is notarized and stapled; the
 command-line archive is notarized but cannot be stapled. After signing, the job
-starts the signed `qemu-system-mips64` once (`build/sign/macos-smoke.sh`).
+removes the keys, then starts the signed `qemu-system-mips64` (`build/sign/macos-smoke.sh`)
+and both `origami` programs (`build/sign/macos-start.sh`).
 
 Windows signing uses Azure Artifact Signing over OIDC, with no stored secret.
 Environment variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`,

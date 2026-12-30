@@ -1,0 +1,190 @@
+name: package-macos
+
+# The universal macOS app and command-line packages: one job builds them without any secret, another
+# signs and starts them. build.yml calls it. By hand, on a branch, nothing is signed. Each job can be
+# run again alone, so uploads replace those of an earlier attempt.
+on:
+  workflow_call:
+    inputs:
+      sign:
+        description: Sign and notarize them, though the run is not a v* tag's
+        type: boolean
+        default: false
+    outputs:
+      signed:
+        description: "'true' when the packages were signed"
+        value: ${{ jobs.sign.outputs.signed }}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Scaled on Linux, as a Mac's pictures come out a few samples apart.
+  stills:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: .github/scripts/cargo-fetch.sh
+      - name: Scale the pictures
+        run: cargo xtask stills
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stills
+          path: resources/identity/stills
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+
+  build:
+    if: github.server_url == 'https://github.com'
+    needs: stills
+    # GitHub drops one Apple silicon job in four for want of a Mac, so an Intel Mac builds both.
+    runs-on: macos-26-intel
+    # Without a cache the compiling alone takes up to 45 minutes.
+    timeout-minutes: 90
+    steps:
+      # Full history so the version can describe the nearest v* tag.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Zig 0.15 cannot link against the SDK of Xcode 26.4 or newer.
+      - name: Xcode whose SDK Zig 0.15 can link
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
+      # The console's terminal library is built from source with Zig.
+      - uses: ./.github/actions/ghostty-build
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+          rustc -Vv
+      # Only main saves; a tag's cache would be unreadable by the next tag.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The Macs' connection sometimes drops for a minute, longer than the action's own retries.
+      - uses: actions/download-artifact@v4
+        id: stills
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          name: stills
+          path: resources/identity/stills
+      - if: steps.stills.outcome == 'failure'
+        run: sleep 60
+      - uses: actions/download-artifact@v4
+        if: steps.stills.outcome == 'failure'
+        timeout-minutes: 5
+        with:
+          name: stills
+          path: resources/identity/stills
+      - run: .github/scripts/cargo-fetch.sh
+      - name: Package
+        env:
+          ORIGAMI_STILLS_PREBUILT: '1'
+        run: cargo xtask universal --out dist
+      - name: Verify universal packages
+        run: |
+          set -eu
+          mkdir check
+          tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C check
+          ditto -x -k dist/origami-*-macos-universal.zip check
+          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' check/Origami.app/Contents/Info.plist)
+          if [ "$minimum" != 15.0 ]; then
+            echo "expected Origami.app to require macOS 15.0, found $minimum" >&2
+            exit 1
+          fi
+          count=0
+          while IFS= read -r f; do
+            if file "$f" | grep -q 'Mach-O'; then
+              info=$(lipo -info "$f")
+              echo "$info"
+              case $info in *x86_64*arm64*|*arm64*x86_64*) count=$((count + 1)) ;; *) echo "not universal: $f" >&2; exit 1 ;; esac
+            fi
+          done < <(find check -type f)
+          test "$count" -ge 10
+      - name: Start the packages
+        run: build/sign/macos-start.sh dist
+      # Not origami-*, which release.yml publishes.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-unsigned
+          path: dist/origami-*
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # On macOS 15, the oldest that Origami supports. mac-release.yml starts a published release on Apple silicon.
+  sign:
+    if: github.server_url == 'https://github.com'
+    needs: build
+    runs-on: macos-15-intel
+    # A release notarizes twice, each given up to 150 minutes.
+    timeout-minutes: ${{ (inputs.sign || startsWith(github.ref, 'refs/tags/v')) && 330 || 30 }}
+    environment: ${{ (inputs.sign || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    outputs:
+      signed: ${{ steps.sign-mac.outputs.sign }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # A download that hangs would otherwise use up this job's hours.
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 5
+        with:
+          name: macos-unsigned
+          path: dist
+      - name: Signing plan
+        id: sign-mac
+        uses: ./.github/actions/signing-plan
+        with:
+          platform: macos
+          sign: ${{ inputs.sign }}
+          required: |
+            MACOS_CERT_P12_BASE64=${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
+            MACOS_CERT_PASSWORD=${{ secrets.MACOS_CERT_PASSWORD != '' }}
+            APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID != '' }}
+            ASC_KEY_ID=${{ secrets.ASC_KEY_ID != '' }}
+            ASC_ISSUER_ID=${{ secrets.ASC_ISSUER_ID != '' }}
+            ASC_KEY_P8_BASE64=${{ secrets.ASC_KEY_P8_BASE64 != '' }}
+      - name: Import the signing certificate
+        if: steps.sign-mac.outputs.sign == 'true'
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: build/sign/macos-keychain.sh
+      - name: Sign and notarize
+        if: steps.sign-mac.outputs.sign == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: build/sign/macos-sign.sh dist/origami-cli-*-macos-universal.tar.gz dist/origami-*-macos-universal.zip
+      # No program from the packages runs before this.
+      - name: Remove the signing keys
+        if: always() && steps.sign-mac.outputs.sign == 'true'
+        run: build/sign/macos-cleanup.sh
+      - name: The signed QEMU starts under the hardened runtime
+        if: steps.sign-mac.outputs.sign == 'true'
+        run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
+      - name: Start the packages
+        run: build/sign/macos-start.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: origami-macos-universal
+          path: dist/origami-*
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 3

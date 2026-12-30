@@ -5,8 +5,6 @@
 set -eu
 version=$1 dir=$2
 cd "$dir"
-# The thin macOS packages feed the universal ones; they are not releases.
-rm -f -- *-macos-arm64.* *-macos-x86_64.*
 ls
 # A dirty or untagged build would be named for the commit instead, and so be missing here.
 set -- origami-"$version"-macos-universal.zip origami-cli-"$version"-macos-universal.tar.gz origami-"$version"-android-arm64.apk

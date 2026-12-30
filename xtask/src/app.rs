@@ -27,7 +27,7 @@ fn require(path: &str, what: &str) -> Result<()> {
 
 /// Appends the app's Rust crates to the stage's `THIRD_PARTY_NOTICES`.
 fn append_notices(stage: &Path, section: &str) -> Result<()> {
-    let path = stage.join("share/origami/licenses/THIRD_PARTY_NOTICES");
+    let path = stage.join(notices::FILE);
     let mut text = fs::read_to_string(&path)?;
     text.push_str(section);
     fs::write(path, text)?;
@@ -158,14 +158,22 @@ fn macos(product: &Product, target: Option<&str>) -> Result<()> {
         product.stage,
         &app_notices("Rust crates (app)", &["origami-ffi"], triple, &manifest)?,
     )?;
-    show_in_app(
-        &product
-            .stage
-            .join("share/origami/licenses/THIRD_PARTY_NOTICES"),
-    );
-    // The runner hosts iris machines, which the command-line package's does not.
-    // One command builds it and the app's library, so the crates they share build once.
-    let mut build = cargo(&[
+    show_in_app(&product.stage.join(notices::FILE));
+    run(cargo(&macos_build_args(target.as_slice())))?;
+    let app = macos_bundle(product, target)?;
+    zip_macos(
+        &app,
+        &product.out.join(format!(
+            "origami-{}-{}.zip",
+            product.version, product.platform
+        )),
+    )
+}
+
+/// One command builds the app's library and its runner, which hosts iris machines,
+/// so the crates they share build once for each of `targets`.
+pub(crate) fn macos_build_args<'a>(targets: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec![
         "build",
         "--release",
         "--locked",
@@ -178,9 +186,13 @@ fn macos(product: &Product, target: Option<&str>) -> Result<()> {
         "origami",
         "--features",
         "origami-ffi/iris,origami/iris",
-    ]);
-    build.args(target.iter().flat_map(|t| ["--target", t]));
-    run(build)?;
+    ];
+    args.extend(targets.iter().flat_map(|t| ["--target", t]));
+    args
+}
+
+/// Puts the built runner in the stage and wraps it all in `Origami.app`, returning its path.
+pub(crate) fn macos_bundle(product: &Product, target: Option<&str>) -> Result<PathBuf> {
     let built = target_dir()
         .join(target.unwrap_or_default())
         .join("release");
@@ -210,14 +222,14 @@ fn macos(product: &Product, target: Option<&str>) -> Result<()> {
     let mut sign = Command::new("codesign");
     sign.args(["--force", "--deep", "--sign", "-"]).arg(&app);
     run(sign)?;
-    fs::create_dir_all(product.out)?;
-    let file = product.out.join(format!(
-        "origami-{}-{}.zip",
-        product.version, product.platform
-    ));
-    let _ = fs::remove_file(&file);
+    Ok(app)
+}
+
+pub(crate) fn zip_macos(app: &Path, file: &Path) -> Result<()> {
+    fs::create_dir_all(file.parent().unwrap())?;
+    let _ = fs::remove_file(file);
     let mut zip = Command::new("ditto");
-    zip.args(["-c", "-k", "--keepParent"]).arg(&app).arg(&file);
+    zip.args(["-c", "-k", "--keepParent"]).arg(app).arg(file);
     run(zip)?;
     println!("{}", file.display());
     Ok(())
@@ -432,4 +444,22 @@ fn windows_prebuild(out: &Path, target: Option<&str>, platform: &str) -> Result<
     crate::bindings::csharp(&release.join("origami_ffi.dll"), &out.join("Generated"))?;
     fs::copy(&notices_file, out.join("THIRD_PARTY_NOTICES"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_cargo_command_builds_every_mac_target_with_iris() {
+        let args = macos_build_args(&["aarch64-apple-darwin", "x86_64-apple-darwin"]);
+        assert!(args.contains(&"origami-ffi/iris,origami/iris"));
+        assert!(args.ends_with(&[
+            "--target",
+            "aarch64-apple-darwin",
+            "--target",
+            "x86_64-apple-darwin"
+        ]));
+        assert!(!macos_build_args(&[]).contains(&"--target"));
+    }
 }

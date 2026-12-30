@@ -1,7 +1,7 @@
 name: Mac
 
 # On our one Apple silicon Mac: the unit tests and the app build before a pull request merges,
-# the tests that start a real QEMU after. GitHub's Macs build the packages and test on Intel.
+# the tests that start a real QEMU after. GitHub's Intel Macs build and start the packages.
 on:
   push:
     branches: [main]
