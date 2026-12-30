@@ -15,11 +15,13 @@ mod support;
 
 use origami_engine::Engine;
 use qapi::qmp;
+use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The runtime directory the tests were pointed at.
@@ -108,7 +110,7 @@ fn one_at_a_time() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 
 fn start_paused(root: &Path, machine: &Path) -> Result<(), String> {
-    let start = ["-d", "--display", "none", "--engine-arg=-S"];
+    let start = ["-d", "--display", "none", "--hold"];
     run(root, "run", machine, &start).map_err(|error| {
         let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
         format!("{error}\n{log}")
@@ -367,19 +369,18 @@ fn create(
     Ok(machine)
 }
 
-/// Whether the runtime's QEMU was built with the configuration's machine type. The
+/// Whether the QEMU that runs the configuration was built with its machine type. The
 /// release leaves out the O2's, which only a test build has.
 fn builds_machine_type(build: &origami_machine::Build) -> bool {
-    static TYPES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let listed = TYPES.get_or_init(|| {
-        let qemu = runtime().join(if cfg!(windows) {
-            "qemu-system-mips64.exe"
-        } else {
-            "qemu-system-mips64"
+    static TYPES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+    let runtime = origami_qemu::Runtime::locate().expect("the origami test executable");
+    let mut types = TYPES.lock().unwrap();
+    let listed = types
+        .entry(runtime.qemu_for_build(build))
+        .or_insert_with_key(|qemu| {
+            let out = Command::new(qemu).args(["-machine", "help"]).output();
+            String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
         });
-        let out = Command::new(qemu).args(["-machine", "help"]).output();
-        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
-    });
     listed
         .lines()
         .any(|line| line.split_whitespace().next() == Some(&build.product))
