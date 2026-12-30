@@ -76,12 +76,18 @@ class Preflight(unittest.TestCase):
 
         # A patch release may be on its own version's branch.
         self.tool("git", "commit", "-q", "--allow-empty", "-m", "two")
-        self.fails("neither main nor release-0.12.0", "tag", **env)
+        self.fails("push release-0.12.0 to GitHub", "tag", **env)
         self.tool("git", "update-ref", "refs/remotes/origin/release-0.12.1", "HEAD")
         self.fails("neither main nor release-0.12.0", "tag", **env)
         self.tool("git", "update-ref", "refs/remotes/origin/release-0.12.0", "HEAD")
         self.passes("tag", **env)
         self.passes("tag", **{**env, "GITHUB_REF_NAME": "v0.12.0-rc2"})
+
+    def test_a_release_branch_has_its_changelog_section(self):
+        (self.root / "CHANGELOG.md").write_text("## 0.12.0 - 2026-12-30\n\nNew machines.\n")
+        self.passes("branch", GITHUB_REF_NAME="release-0.12.0")
+        self.passes("branch", GITHUB_REF_NAME="release-0.0.0")
+        self.fails("no ## 0.12.1 section", "branch", GITHUB_REF_NAME="release-0.12.1")
 
     def test_every_missing_name_is_listed(self):
         self.passes("set", "A", "B", A="1", B=SECRET)

@@ -741,6 +741,9 @@ QEMU in `runtime.lock` builds its display producer from the same tree as this co
 (`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
 the tag has a changelog section, is on `main` or on its own version's `release-X.Y.Z` branch, and is
 not public yet, and that every signing and publishing credential works. All its failures show in one run.
+A `release-X.Y.Z` branch needs the credentials and its version's changelog section. `release-0.0.0` needs
+no section: it stands for no version, as in `Cargo.toml`, and is only for rehearsals. Push a release
+branch to GitHub as well as to Forgejo, because the mirror copies no branch but `main`.
 
 Cut a release candidate only from a commit whose rehearsal passed, and after starting a
 machine in the rehearsal's own macOS app, Windows app and APK. A boot through the `origami`

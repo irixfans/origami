@@ -1,6 +1,6 @@
 #!/bin/bash
 # Check one thing a release needs, before anything is built. It never prints a secret.
-# usage: preflight.sh tag | set NAME... | homebrew | mac-cert | notary | keystore NAME CERT_NAME
+# usage: preflight.sh tag | branch | set NAME... | homebrew | mac-cert | notary | keystore NAME CERT_NAME
 set -euo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -26,9 +26,15 @@ tag)
     version=${tag#v}
     branch=release-${version%%-*}
     on() { git rev-parse -q --verify "refs/remotes/origin/$1" > /dev/null && git merge-base --is-ancestor HEAD "refs/remotes/origin/$1"; }
-    on main || on "$branch" || fail "$tag is on neither main nor $branch"
+    on main || on "$branch" ||
+        fail "$tag is on neither main nor $branch. The mirror copies no branch but main, so push $branch to GitHub before its tag."
     published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
     ! grep -qxF -- "$tag" <<< "$published" || fail "$tag is already public"
+    ;;
+branch)
+    # 0.0.0 stands for no version, as in Cargo.toml, so release-0.0.0 is only for rehearsals.
+    version=${GITHUB_REF_NAME#release-}
+    [ "$version" = 0.0.0 ] || "$(dirname "$0")/release-notes.sh" "$version" > /dev/null
     ;;
 set)
     need "$@"

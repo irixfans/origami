@@ -44,6 +44,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/preflight.sh tag
+      - name: The release branch has its version's release notes
+        if: ${{ !cancelled() && env.SIGN == 'true' && startsWith(github.ref, 'refs/heads/release-') }}
+        run: .github/scripts/preflight.sh branch
       - name: The Mac certificate
         if: ${{ !cancelled() && env.SIGN == 'true' }}
         env:
