@@ -1030,7 +1030,8 @@ class MainActivity : ComponentActivity() {
 
     private fun chooseBrowseOffering(offering: OrigamiOffering) {
         setupBrowse = false
-        selectSetupOffering(offering)
+        // Picking the chosen model again keeps its choices.
+        if (selectedOffering?.product != offering.product) selectSetupOffering(offering)
     }
 
     private fun selectSetupOffering(offering: OrigamiOffering) {

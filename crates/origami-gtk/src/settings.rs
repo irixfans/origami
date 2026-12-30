@@ -2656,6 +2656,7 @@ fn new_machine_dialog(
             *offerings.borrow_mut() = list;
             combo.set_model(Some(&gtk::StringList::new(&labels)));
             combo.set_selected(at);
+            line.row.set_expanded(false);
             line.show(choice, &chosen);
         })
     };

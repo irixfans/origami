@@ -516,10 +516,14 @@ public static class NewMachineDialog
         }
         void PickModel(Offering model)
         {
-            if (core.Choose(model.Product, new ModelWanted(), readyMachines) is not { } next) return;
-            sayNoDisk = false;
-            choicesLine.IsExpanded = false;
-            Select(next);
+            // Picking the chosen model again keeps its choices.
+            if (picked?.Offering.Product != model.Product)
+            {
+                if (core.Choose(model.Product, new ModelWanted(), readyMachines) is not { } next) return;
+                sayNoDisk = false;
+                choicesLine.IsExpanded = false;
+                Select(next);
+            }
             ShowCatalogue(false);
             all.Focus(FocusState.Programmatic);
         }

@@ -140,8 +140,9 @@ final class NewMachineModel: ObservableObject {
         return (mine[Int(choice.offering)], choice, choice.configurations.map { mine[Int($0)] })
     }
 
-    /// A model picked from the list starts where the core says.
+    /// A model picked from the list starts where the core says. Picking the chosen one again keeps its choices.
     func chooseModel(_ model: String) {
+        if hasSelection, offerings[selected].product == model { return }
         guard let start = resolve(model, OrigamiModelWanted()) else { return }
         lineOpen = false
         choose(start.index)
