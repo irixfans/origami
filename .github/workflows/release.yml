@@ -112,12 +112,17 @@ jobs:
 
   # The last job of a rehearsal: everything about a release except making it public.
   assemble:
-    needs: build
-    # An unsigned run by hand skips the signing jobs, which would skip this one too.
-    if: ${{ github.server_url == 'https://github.com' && needs.build.result == 'success' && (success() || (github.event_name == 'workflow_dispatch' && !cancelled())) }}
+    needs: [preflight, build]
+    # It runs even when a job inside the build was skipped, to fail if that was a signing job.
+    if: ${{ !cancelled() && github.server_url == 'https://github.com' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Everything that should be signed is
+        if: needs.preflight.outputs.sign == 'true' && needs.build.outputs.signed != 'true'
+        run: |
+          echo "::error::this run should sign, but a signing job was skipped"
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
