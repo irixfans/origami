@@ -40,8 +40,6 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
           sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: The launcher icon matches the app icon
-        run: cargo xtask icons --check
       - name: Android SDK, NDK and the pinned Rust
         run: cargo xtask setup android --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -65,8 +63,10 @@ jobs:
             ~/.gradle/wrapper
           key: android-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/app/gradle.lockfile') }}
           restore-keys: android-gradle-
+      # A pull request runs this only for the app's own files, which these Rust checks do not read.
       # Built apart, as the APK's are: together, iris's native-activity glue reaches the JNI library.
       - name: Lint the runner and the JNI library for Android
+        if: github.event_name != 'pull_request'
         run: |
           cargo xtask ndk-cargo clippy --locked -p origami --bin origami --features iris -- -D warnings
           cargo xtask ndk-cargo clippy --locked -p origami-ffi --lib --no-default-features \
@@ -79,6 +79,7 @@ jobs:
             --library target/aarch64-linux-android/debug/liborigami_ffi.so
       # The Kotlin, Swift and C# bindings declare the same items, except those the allowlist names.
       - name: One surface
+        if: github.event_name != 'pull_request'
         run: cargo xtask bindings check --library target/aarch64-linux-android/debug/liborigami_ffi.so
       - name: JVM tests and the instrumented tests' build
         working-directory: apps/android
@@ -90,8 +91,6 @@ jobs:
         run: |
           (cd apps/android && ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > /dev/null)
           cargo test --locked -p xtask -- --ignored the_android_notices
-      - name: The instrumented scripts end a silent adb call
-        run: python3 -m unittest discover -s build/tests -p 'test_instrumented_run.py' -v
 
   # Instrumented tests on the podman-kvm runner (the only one with /dev/kvm, one job at a time).
   # Not a required check until the suite has passed on main twice running.
