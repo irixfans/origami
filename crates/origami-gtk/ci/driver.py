@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, fcntl, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -1385,7 +1385,14 @@ def modules():
         moved = a.wait("the move", lambda: 'at = "001i17"' in read() and row("001i17"), 60, 0.5)
         check("and moved", moved and "001i11" not in read(), read())
         act("cable.add")
-        act("cable.from 001c04/")
+        add = lambda: a.req("widget module.done").get("sensitive")
+        a.wait("the dialog", lambda: a.req("widget cable.to").get("mapped"), 10, 0.2)
+        shot("modules-cable")
+        opened = add()
+        act("cable.from 001i14/")
+        half = add()
+        act("cable.to 001i14/")
+        check("Add waits until both ends of a cable are chosen", [opened, half, add()] == [False, False, True], [opened, half, add()])
         act("module.done")
         texts = lambda: [r["subtitle"] for r in a.req("rows module.row").get("rows", [])]
         said = a.wait("the refusal", lambda: any("cable" in text or "itself" in text for text in texts()), 60, 0.5)
@@ -1855,6 +1862,26 @@ def forms():
         create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
         name = a.req("widget new.name").get("text") or ""
         check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
+        # An open of a leased file waits for the lease, so the app stays at reading the second image.
+        images = [os.path.join(work, n) for n in ("read.img", "held.img")]
+        for path in images:
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        a.req("activate new.disk.image")
+        a.req("pick " + images[0])
+        a.req("activate new.image")
+        read = a.wait("the first image", create, 30, 0.2)
+        signal.signal(signal.SIGIO, signal.SIG_IGN)
+        with open(images[1], "rb+") as held:
+            fcntl.fcntl(held, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            a.req("pick " + images[1])
+            a.req("activate new.image")
+            time.sleep(1)
+            busy = fcntl.fcntl(held, fcntl.F_GETLEASE) != fcntl.F_WRLCK
+            off = create() is False
+        check("Create is off while another image is read, and on after", read and busy and off and a.wait("Create", create, 30, 0.2), [read, busy, off, create()])
+        a.req("activate new.disk.none")
         note = lambda: a.req("widget new.screen-note").get("mapped") and a.req("activate new.screen-note").get("text")
         check("a machine with a screen has no note under it", not note(), note())
         for product, want in (("Altix 330", "This machine has no screen. It runs Linux, not IRIX."), ("Origin 200", "This machine has no screen.")):
