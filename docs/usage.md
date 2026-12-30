@@ -507,7 +507,7 @@ origami run -m my-altix
 `create` downloads the firmware. The disk holds Debian 7.11 and uses the
 serial console, which `run` puts in your terminal. Sign in as `root`; there is
 no password. `--preset altix330` makes an Altix 330, which boots the same
-disk. `--preset altix450` and `--preset altix4700` make the
+disk and has no network. `--preset altix450` and `--preset altix4700` make the
 other two; `origami create --product altix450` also gives one blade.
 `--preset altix3300` makes an Altix 3300; its product name on the command
 line is `altix3000`. `--preset altix3700bx2` makes an Altix 3700 Bx2, which has

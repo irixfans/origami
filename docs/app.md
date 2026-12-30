@@ -246,7 +246,7 @@ Prism, with two such nodes; the Prism has no screen in Origami yet, and what
 this section says about the Altix machines goes for it too. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-On Android none of them has a network. All have
+The 330 has no network, and on Android none of them has. All have
 Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 "Power down", then press Power off. An Altix can stay on after that message,
 and may print "BUG: soft lockup". Your disk is safe by then.
@@ -786,7 +786,8 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- On Android, no Altix and no Visual Workstation has a network.
+- The Altix 330 has no network. On Android, no Altix and no Visual Workstation
+  has.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console
