@@ -34,6 +34,10 @@ fi
 
 cargo fmt --all --check
 cargo xtask check android-cfg
+cargo xtask tokens --check
+cargo xtask icons --check
 cargo clippy --locked --all-targets -- -D warnings
+# The apps' shared library, which is not a default member. Its ghostty feature would need Zig.
+cargo clippy --locked -p origami-ffi --no-default-features --features fake,qemu,render -- -D warnings
 cargo nextest run --locked --no-fail-fast
 cargo test --locked --doc

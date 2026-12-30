@@ -360,8 +360,8 @@ the file also lists the macOS and Windows jars by hand: add theirs, from
 The launcher icon's layers in `apps/android/app/src/main/res` are generated from
 the app icon, `resources/linux/icons/hicolor/scalable/apps/fans.irix.Origami.svg`.
 Run `cargo xtask icons` after changing the SVG and commit the result;
-`cargo xtask icons --check` fails when the output is stale. It runs in
-`app-android.yml`, `bindings.yml` and `gtk.yml`, so for most changes only at night.
+`cargo xtask icons --check` fails when the output is stale. The fast check
+runs it on every pull request.
 
 ### Android cfg guard
 

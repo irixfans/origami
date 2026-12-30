@@ -4,7 +4,7 @@ name: CLI tests
 on:
   pull_request:
     branches: [main, 'release-*']
-    paths: ['crates/origami-iris/**', '.github/workflows/cli.yml', '.github/scripts/check-ghostty-pin.sh', '!**.md']
+    paths: ['crates/origami-iris/**', 'runtime.lock', '.github/workflows/cli.yml', '.github/scripts/check-ghostty-pin.sh', '!**.md']
   schedule:
     - cron: '11 6 * * *'
   workflow_dispatch:
