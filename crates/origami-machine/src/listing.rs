@@ -100,15 +100,21 @@ pub fn build_label(build: &Build) -> String {
         label += ", smaller node first";
     }
     if build.selects_processor {
-        let p = &build.processor;
-        let name = names.processor_name(names.processor_id(&p.id, &build.product));
         label += ", ";
-        label += &name.unwrap_or_else(|| {
-            let mhz = p.clock_hz / 1_000_000;
-            format!("{} {mhz} MHz, {} MB cache", p.part, p.cache_mib)
-        });
+        label += &processor_label(build);
     }
     label
+}
+
+/// Such as `R12000 270 MHz, 4 MB cache`, the same from every engine.
+pub fn processor_label(build: &Build) -> String {
+    let names = vocabulary::get();
+    let p = &build.processor;
+    let name = names.processor_name(names.processor_id(&p.id, &build.product));
+    name.unwrap_or_else(|| {
+        let mhz = p.clock_hz / 1_000_000;
+        format!("{} {mhz} MHz, {} MB cache", p.part, p.cache_mib)
+    })
 }
 
 /// A listed machine's modules by kind: `4 C-bricks, I-brick`.

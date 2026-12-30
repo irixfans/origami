@@ -36,6 +36,9 @@ pub struct OrigamiOffering {
     /// What New Machine says under a machine with no screen.
     #[uniffi(default = None)]
     pub screen_note: Option<String>,
+    /// Such as `R12000 270 MHz, 4 MB cache`.
+    #[uniffi(default = "")]
+    pub processor: String,
 }
 
 mirror!(
@@ -117,6 +120,7 @@ impl From<f::OfferingSummary> for OrigamiOffering {
             firmware: Some(o.firmware.into()),
             memory_choices: o.memory_choices.into_iter().map(Into::into).collect(),
             screen_note: o.screen_note,
+            processor: o.processor,
         }
     }
 }

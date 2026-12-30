@@ -3170,6 +3170,7 @@ mod engine_tests {
             product_label: String::new(),
             family: String::new(),
             search_terms: String::new(),
+            processor: String::new(),
             has_display: false,
             runs_irix: true,
             screen_note: None,

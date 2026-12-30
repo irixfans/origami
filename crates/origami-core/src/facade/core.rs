@@ -154,6 +154,8 @@ pub struct OfferingSummary {
     pub product_label: String,
     pub family: String,
     pub search_terms: String,
+    /// Such as `R12000 270 MHz, 4 MB cache`.
+    pub processor: String,
     /// Whether a machine made with the defaults has a graphics head, as
     /// against a serial console only.
     pub has_display: bool,
@@ -652,6 +654,7 @@ impl Core {
                         "{} {} {} {} {} {}",
                         o.product, o.processor, board, o.target, graphics, o.id
                     ),
+                    processor: origami_machine::listing::processor_label(o),
                     has_display,
                     runs_irix,
                     screen_note: super::new_machine::screen_note(
