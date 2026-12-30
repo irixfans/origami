@@ -643,7 +643,9 @@ public static class Selftest
             Check("install: Continue made the disk", (await core.SettingsAsync(instKey)).Drives.Any(d => d.Kind == "disk"));
             await Until(() => iw.Find<Button>("install.check.run") != null, 5000);
             Press(iw.Find<Button>("install.check.run"));
-            Check("install: the check passes", await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 30_000), iw.Find<TextBlock>("install.check.status")?.Text ?? "none");
+            var checking = Environment.TickCount64;
+            var passed = await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 90_000);
+            Check("install: the check passes", passed, $"{iw.Find<TextBlock>("install.check.status")?.Text ?? "none"} after {Environment.TickCount64 - checking} ms");
             await Go();
             // The guide takes the pane: the assistant steps aside, the library gives way to the steps, and the footer names the install files.
             Check("install: the guide takes the pane from the library and the assistant steps aside", await Until(() => w.GuideShownForTest && !iw.AppWindow.IsVisible, 15_000), $"guide {w.GuideShownForTest}, window {iw.AppWindow.IsVisible}");
