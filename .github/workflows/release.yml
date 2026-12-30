@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 0
       - run: .github/scripts/check-producer-pin.sh
       # A failed check does not stop the others, so one run lists everything to fix.
-      - name: The tag has release notes, is on main and is not public yet
+      - name: The tag has release notes, is on main or its release branch, and is not public yet
         if: ${{ !cancelled() && github.event_name == 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}

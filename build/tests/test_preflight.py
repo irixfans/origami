@@ -73,8 +73,15 @@ class Preflight(unittest.TestCase):
         self.fails("no ## 0.13.0 section", "tag", **{**env, "GITHUB_REF_NAME": "v0.13.0"})
         self.fails("already public", "tag", **{**env, "FAKE_RELEASES": "v0.12.0\nv0.11.1"})
         self.fails("HTTP 502", "tag", **env, FAKE_GH_FAIL="1")
+
+        # A patch release may be on its own version's branch.
         self.tool("git", "commit", "-q", "--allow-empty", "-m", "two")
-        self.fails("not on main", "tag", **env)
+        self.fails("neither main nor release-0.12.0", "tag", **env)
+        self.tool("git", "update-ref", "refs/remotes/origin/release-0.12.1", "HEAD")
+        self.fails("neither main nor release-0.12.0", "tag", **env)
+        self.tool("git", "update-ref", "refs/remotes/origin/release-0.12.0", "HEAD")
+        self.passes("tag", **env)
+        self.passes("tag", **{**env, "GITHUB_REF_NAME": "v0.12.0-rc2"})
 
     def test_every_missing_name_is_listed(self):
         self.passes("set", "A", "B", A="1", B=SECRET)

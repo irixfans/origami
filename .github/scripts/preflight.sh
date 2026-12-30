@@ -23,7 +23,10 @@ case $check in
 tag)
     tag=$GITHUB_REF_NAME
     "$(dirname "$0")/release-notes.sh" "${tag#v}" > /dev/null
-    git merge-base --is-ancestor HEAD origin/main || fail "$tag is not on main"
+    version=${tag#v}
+    branch=release-${version%%-*}
+    on() { git rev-parse -q --verify "refs/remotes/origin/$1" > /dev/null && git merge-base --is-ancestor HEAD "refs/remotes/origin/$1"; }
+    on main || on "$branch" || fail "$tag is on neither main nor $branch"
     published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
     ! grep -qxF -- "$tag" <<< "$published" || fail "$tag is already public"
     ;;
