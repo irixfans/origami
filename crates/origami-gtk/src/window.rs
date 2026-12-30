@@ -1922,10 +1922,6 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     let m = current(app, w);
     let st = m.as_ref().map(|m| m.state.get());
     let up = st.is_some_and(State::is_up);
-    let running = matches!(
-        st,
-        Some(State::Running | State::NoPicture | State::NotDrawn)
-    );
     let selected = m.is_some() || w.list.selected_row().is_some();
     if m.as_ref().is_some_and(|m| m.busy.get())
         && matches!(
@@ -1975,6 +1971,7 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             "machine.send-ctrl-alt-del" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_send_ctrl_alt_del)
             }
+            "machine.capture-mouse" => when.holds(core_state) && has_pointer_choice(&m),
             "machine.force-quit" => up,
             "machine.mute" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| !v.host_audio_muted)
@@ -1998,7 +1995,6 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         };
     }
     match id {
-        "machine.capture-mouse" => running && has_pointer_choice(&m),
         "machine.pointer-follow" | "machine.pointer-capture" => has_pointer_choice(&m),
         "machine.unmute" => m
             .as_ref()

@@ -1963,6 +1963,22 @@ def forms():
         a.req("activate disk.windows.nt40")
         check("Settings: picking a Windows turns Add disk on", a.wait("Add disk", add, 10, 0.2) and picked() == [True, False], [picked(), add()])
         shot("forms-settings-windows")
+        a.req("activate settings.dialog")
+        time.sleep(1)
+        a.stop()
+        with open(os.path.join(lib, "visws", "machine.toml"), "r+") as f:
+            text = f.read().replace("\nprocessors", '\nwindows = "2000"\nprocessors', 1)
+            f.seek(0)
+            f.write(text)
+        a = App()
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open visws")
+        a.req("invoke machine.start visws")
+        a.wait("up", lambda: a.machine("visws")["state"] in ("Starting", "Running") and a.machine("visws")["size"][0] > 0, 120, 0.5)
+        r = a.req("invoke machine.capture-mouse visws")
+        check("Windows 2000 keeps the person's pointer from Capture mouse", r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
+        a.req("invoke machine.force-quit visws")
+        a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
     finally:
         a.stop()
 
