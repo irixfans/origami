@@ -192,7 +192,7 @@ It targets API 37 and runs on API 30 or later. Release packages are
 `arm64-v8a`; a bare `assembleDebug` packages `x86_64`, for an emulator's
 instrumented tests.
 
-Build on x86-64 Linux with JDK 17 or later, a Rust toolchain with the
+Build on x86-64 Linux or an Apple silicon Mac with JDK 17 or later, a Rust toolchain with the
 `aarch64-linux-android` target, [Zig](#the-consoles-terminal-library), and an Android SDK that `ANDROID_HOME` (or
 `ANDROID_SDK_ROOT`) names, holding Platform 37.0, Build Tools 37.0.0 and NDK
 r28c (28.2.13676358). `cargo xtask setup android` installs those, and the Rust

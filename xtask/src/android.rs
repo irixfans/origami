@@ -154,7 +154,13 @@ pub fn build_tools() -> Result<PathBuf> {
 
 fn ndk() -> Result<PathBuf> {
     let dir = ndk_dir(&env_dir(&["ANDROID_HOME", "ANDROID_SDK_ROOT"])?);
-    let llvm = dir.join("toolchains/llvm/prebuilt/linux-x86_64");
+    // Google names the Mac's universal compilers after Intel.
+    let host = if cfg!(target_os = "macos") {
+        "darwin-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let llvm = dir.join("toolchains/llvm/prebuilt").join(host);
     if !llvm.is_dir() {
         return Err(format!(
             "no NDK {NDK} at {}; run cargo xtask setup android",
