@@ -130,3 +130,7 @@ opt-level = 2
 # Tests hash PROMs and disk images, thirty times slower without optimisation.
 [profile.dev.package.sha2]
 opt-level = 1
+
+# Packing a release archive takes minutes in unoptimised code.
+[profile.dev.package.miniz_oxide]
+opt-level = 3

@@ -55,7 +55,7 @@ jobs:
           for exe in "$root/Origami.app/Contents/MacOS/origami" "$root"/origami-cli-*/bin/origami; do
             out=$("$exe" --version)
             echo "$out"
-            case $out in *unavailable*) exit 1 ;; esac
+            case $out in *"not found"*) exit 1 ;; esac
           done
           echo "ORIGAMI_PRODUCT=$(echo "$root"/origami-cli-*)" >> "$GITHUB_ENV"
       - name: Boot IRIX with the command-line package
