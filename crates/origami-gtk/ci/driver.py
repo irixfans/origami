@@ -1441,7 +1441,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(2 << 30)  # all holes, and long enough to copy that Cancel can be pressed
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
@@ -2101,7 +2101,7 @@ def no_drawing():
     state = lambda a: (a.machine("octane2") or {}).get("state")
 
     def slow(a):
-        early = a.wait("the card", lambda: card(a), 75, 1)
+        early = a.wait("the card", lambda: card(a), 40, 1)  # the card's own wait is 30 s
         m = a.machine("octane2")
         check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
 
