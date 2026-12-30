@@ -17,11 +17,12 @@ use origami_core::{Change, FirmwareRequest, MachineSpec};
 use origami_engine::Engine;
 use origami_qemu::QemuEngine;
 use qapi::qmp;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{ChildStdout, Command, Output, Stdio};
 use std::time::Duration;
 
 /// The runtime directory the tests were pointed at.
@@ -713,38 +714,43 @@ fn is_cut_from(cut: &serde_json::Value, whole: &serde_json::Value) -> bool {
 
 /// QEMU's `query-sgi-machines` reply, unparsed.
 fn real_machine_list() -> serde_json::Value {
-    let qemu = runtime().join(if cfg!(windows) {
-        "qemu-system-mips64.exe"
-    } else {
-        "qemu-system-mips64"
-    });
-    let mut child = Command::new(qemu)
-        .args([
-            "-M",
-            "none",
-            "-qmp",
-            "stdio",
-            "-nodefaults",
-            "-display",
-            "none",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    lines.next().unwrap().unwrap(); // greeting
-    let mut ask = |command: &str| -> serde_json::Value {
-        writeln!(stdin, r#"{{"execute": "{command}"}}"#).unwrap();
-        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
-    };
-    ask("qmp_capabilities");
-    let reply = ask("query-sgi-machines");
-    let _ = child.kill();
-    let _ = child.wait();
-    reply["return"].clone()
+    RealQemu::start("mips64").execute("query-sgi-machines", serde_json::json!({}))
+}
+
+/// A QEMU with no machine, to ask over QMP by hand.
+struct RealQemu(std::process::Child, std::io::Lines<BufReader<ChildStdout>>);
+
+impl RealQemu {
+    fn start(arch: &str) -> Self {
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let mut child = Command::new(runtime().join(format!("qemu-system-{arch}{suffix}")))
+            .args(["-M", "none", "-qmp", "stdio"])
+            .args(["-nodefaults", "-display", "none"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        lines.next().unwrap().unwrap(); // greeting
+        let mut qemu = Self(child, lines);
+        qemu.execute("qmp_capabilities", serde_json::json!({}));
+        qemu
+    }
+
+    fn execute(&mut self, command: &str, arguments: serde_json::Value) -> serde_json::Value {
+        let request = serde_json::json!({"execute": command, "arguments": arguments});
+        writeln!(self.0.stdin.as_mut().unwrap(), "{request}").unwrap();
+        let reply = self.1.next().unwrap().unwrap();
+        serde_json::from_str::<serde_json::Value>(&reply).unwrap()["return"].take()
+    }
+}
+
+impl Drop for RealQemu {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// The runtime's own tools answer, so a layout or packaging change that
@@ -885,9 +891,25 @@ fn format1_origin2000_without_a_topology_upgrades_and_starts() {
 #[test]
 #[ignore = "needs the QEMU runtime: set ORIGAMI_RUNTIME_DIR"]
 fn a_module_keeps_its_files_when_others_come_and_go() {
-    use origami_machine::describe::Request;
+    use origami_machine::describe::{Ask, Request};
     use origami_machine::modules::Module;
-    let machines = machines();
+    let mut machines = (*machines()).clone();
+    // The engine starts a QEMU for each question, and there are hundreds here.
+    let programs = std::sync::Mutex::new(HashMap::new());
+    machines.ask = Some(Ask::new(move |machine, request| {
+        let mut programs = programs.lock().unwrap();
+        let qemu = programs
+            .entry(machine.target.clone())
+            .or_insert_with(|| RealQemu::start(&machine.target));
+        let asked = serde_json::json!({"machine": machine.name, "modules": request.modules});
+        let mut reply = qemu.execute("check-sgi-machine", asked);
+        let mut configuration = reply["configuration"].take();
+        if configuration.is_null() || reply["problems"] != serde_json::json!([]) {
+            return Err(vec![]);
+        }
+        configuration["machine"] = machine.name.as_str().into();
+        Ok(configuration)
+    }));
     let mut failures = vec![];
     for machine in &machines.machines {
         let find = |modules: &[Module]| {
