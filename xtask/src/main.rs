@@ -9,7 +9,7 @@
 //! cargo xtask dist --app --platform android-arm64 [--debug] [--qemu-archive FILE] [--out DIR]
 //! cargo xtask container [--image REF] [--cache DIR] [--pids-limit N] [--memory-gib N] -- ARGS...
 //! cargo xtask ndk-cargo SUBCOMMAND [ARGS...]
-//! cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qualified APK] [--qemu-archive FILE]
+//! cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qemu-archive FILE]
 //! cargo xtask universal --arm64 FILE --x86_64 FILE [--out DIR]
 //! cargo xtask bump    qemu|instigator TAG
 //! cargo xtask stills
@@ -86,7 +86,6 @@ struct Options {
     cert: Option<String>,
     unsigned: Option<PathBuf>,
     previous: Option<PathBuf>,
-    qualified: Option<PathBuf>,
     positional: Vec<String>,
 }
 
@@ -115,7 +114,6 @@ fn parse(args: &[String]) -> Result<Options> {
             "--cert" => options.cert = Some(value("--cert")?),
             "--unsigned" => options.unsigned = Some(value("--unsigned")?.into()),
             "--previous" => options.previous = Some(value("--previous")?.into()),
-            "--qualified" => options.qualified = Some(value("--qualified")?.into()),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}").into()),
             _ => options.positional.push(arg.clone()),
         }
@@ -833,14 +831,13 @@ fn main() {
                         cert,
                         unsigned: options.unsigned.as_deref(),
                         previous: options.previous.as_deref(),
-                        qualified: options.qualified.as_deref(),
                         qemu_archive: options.qemu_archive.as_deref(),
                     };
                     let receipt = android::verify(&signed, &describe())?;
                     println!("{}", serde_json::to_string_pretty(&receipt)?);
                     Ok(())
                 }
-                _ => Err("usage: cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qualified APK] [--qemu-archive FILE]".into()),
+                _ => Err("usage: cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qemu-archive FILE]".into()),
             },
             "dist" => dist(&options),
             "bump" => match options.positional.as_slice() {

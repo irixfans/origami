@@ -222,7 +222,7 @@ comes from `apps/android/ci/Containerfile` with the Rust version in
 have that Rust. The command fetches `v*` tags the checkout lacks, and mounts the
 checkout, its git directory and the `--out` directory, which it makes absolute
 first. Files and directories named by `--qemu-archive`, `--prebuilt`, `--arm64`,
-`--x86_64`, `--unsigned`, `--previous` and `--qualified` are mounted read-only, and a missing one is an error; no other
+`--x86_64`, `--unsigned` and `--previous` are mounted read-only, and a missing one is an error; no other
 path is visible in the container. `HOME`, the JDK's home, Cargo, the target
 directory and `GRADLE_USER_HOME` share one cache (`--cache DIR`, default
 `~/.cache/origami-android-build`), so later builds reuse the downloads. The
@@ -330,7 +330,7 @@ with `zipalign` for 16 KiB pages and signs it with `apksigner`, and then
 
 ```sh
 cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] \
-  [--qualified APK] [--qemu-archive FILE]
+  [--qemu-archive FILE]
 ```
 
 This fails unless the APK is signed by the certificate with that SHA-256
@@ -338,12 +338,7 @@ fingerprint alone, is 16 KiB aligned, is named for the checkout's version with
 its version code, and carries the QEMU archive's files and no native library
 beyond the ones the app ships. With `--previous`, the
 earlier release's APK must have the same signer and a lower version code, so
-the new one installs as an update. With `--qualified`, the release candidate's
-APK, which must be signed by the same certificate, is the one tested on
-devices: the APK must carry its native libraries byte for byte, except
-`liborigami.so` and `liborigami_ffi.so`, which embed the version text and need
-only the same Rust toolchain, the one in `apps/android/ci/rust-version` that
-the build and sign jobs install. It prints a JSON receipt of the
+the new one installs as an update. It prints a JSON receipt of the
 certificate, the version, the QEMU archive, each native file and the APKs it
 was given.
 
@@ -816,21 +811,11 @@ removes it even when signing fails. Keep an offline backup of the key. Losing it
 ends updates for every installed copy, so do not rotate or re-create it without
 that backup.
 
-A release candidate is optional: a `vX.Y.Z` tag may be cut directly when no
-`vX.Y.Z-rcN` tag exists anywhere. If any `vX.Y.Z-rcN` tag exists, the `vX.Y.Z`
-tag must be on the same commit as a candidate; `build/sign/android-previous.sh`
-then downloads that candidate's APK from its GitHub release page, and the release
-must carry its native libraries.
-Keep the candidate's release page until the release built from it is published:
-deleting it breaks that release. The script checks that the tag being released
-points at the checked-out commit, not what `git describe` names: `actions/checkout`
-refetches a tag ref by commit and so makes it lightweight, and `git describe`
-prefers an annotated candidate at the same commit to a lightweight tag. The script
-also downloads the previous release's APK to check the new one can update it. It
-fails on any `gh` or network error: only a release listing no APK counts as having none. A `-rcN` tag skips the
-candidate check, and a candidate publishes as a prerelease with the notes of the
-`## X.Y.Z` section of `CHANGELOG.md`, so write that section before the first
-candidate. The signing receipt is printed in the job's log.
+A release candidate is optional. A `-rcN` tag publishes as a prerelease with the notes of the
+`## X.Y.Z` section of `CHANGELOG.md`, so write that section before the first candidate.
+`build/sign/android-previous.sh` downloads the last release's APK to check the new one can update
+it. It fails on any `gh` or network error: only a release listing no APK counts as having none. The
+signing receipt is printed in the job's log.
 
 ### F-Droid repository
 

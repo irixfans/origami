@@ -347,7 +347,6 @@ jobs:
           retention-days: 3
 
   # NDK-built runner and JNI library, then the unsigned APK that release.yml signs on v* tags.
-  # The toolchain is pinned so a release's native libraries match its candidate's.
   app-android:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
@@ -732,8 +731,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Signs the APK with the release keystore. When any vX.Y.Z-rcN tag exists, a vX.Y.Z tag must
-  # carry the native files of the vX.Y.Z-rcN at the same commit, the APK qualified on devices.
+  # Signs the APK with the release keystore.
   sign-android:
     needs: app-android
     if: github.server_url == 'https://github.com' && inputs.release && github.event_name == 'push'
@@ -783,11 +781,11 @@ jobs:
           fi
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
           "$manager" --sdk_root="$ANDROID_HOME" "build-tools;$build_tools" > /dev/null
-      - name: The last release's APK and this commit's release candidate
+      - name: The last release's APK
         if: steps.sign-android.outputs.sign == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: build/sign/android-previous.sh "$GITHUB_REF_NAME"
+        run: build/sign/android-previous.sh
       # The keystore secrets are in this step alone, which runs no cargo.
       - name: Sign the APK
         if: steps.sign-android.outputs.sign == 'true'

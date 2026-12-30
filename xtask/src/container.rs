@@ -15,14 +15,13 @@ const IMAGE: &str = "localhost/origami-android-build";
 const PIDS_LIMIT: u32 = 32768;
 const MEMORY_GIB: u32 = 48;
 /// xtask options that read a file or directory, which the container gets as a read-only mount.
-const INPUT_OPTIONS: [&str; 7] = [
+const INPUT_OPTIONS: [&str; 6] = [
     "--qemu-archive",
     "--prebuilt",
     "--arm64",
     "--x86_64",
     "--unsigned",
     "--previous",
-    "--qualified",
 ];
 
 /// The pinned compiler is checked where the build runs, then xtask replaces the shell.
