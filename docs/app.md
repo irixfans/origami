@@ -159,13 +159,12 @@ Origami knows but the Indy, the Indigo2 and the Indigo2 with an R10000 (IP28),
 which run only on Iris. Iris is a second, experimental engine. It also runs the
 O2, Octane, Octane2, Origin, Onyx, Fuel and Tezro, though most of them
 have been tried less there than on QEMU. When a model is offered by one engine
-only, the list has one entry.
-On macOS and Windows the list is left out when there is only one engine.
+only, the line shows its name instead of a menu.
 
 ![New machine with Iris chosen, the Indy model and a name typed](images/app/linux-new-machine.png)
 
-The model is the machine to build: an Octane2, an Origin 200 and so on, with
-its CPU count, such as "Fuel, 1 CPU". **Name** is the machine's name and its
+The model is the machine to build: an Octane2, an Origin 200 and so on. It
+starts with the fewest CPUs the model comes with. **Name** is the machine's name and its
 directory name, and is filled in from the model until you type your own. Press
 Create. Creating a machine for the first time downloads its firmware and checks it.
 This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
