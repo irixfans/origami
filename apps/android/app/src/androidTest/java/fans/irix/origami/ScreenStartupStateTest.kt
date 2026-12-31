@@ -49,7 +49,7 @@ class ScreenStartupStateTest {
     @get:Rule(order = 2) val compose = activityComposeRule<MainActivity>()
 
     @Test fun quietScreenShowsNoPictureAtCoreDeadline() = withQuietScreen { binder, key, original ->
-        val view = awaitShown(binder, key, OrigamiShownState.NO_PICTURE, 110)
+        val view = awaitShown(binder, key, OrigamiShownState.NO_PICTURE, 40)
         assertEquals(OrigamiMachineState.RUNNING, view.state)
         assertTrue("the deadline must elapse without a picture", view.heads.none { it.active })
         try {

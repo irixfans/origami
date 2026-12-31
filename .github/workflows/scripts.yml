@@ -26,4 +26,5 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends python3-pil jq
-          python3 -m unittest discover -s build/tests -p 'test_*.py'
+          # All at once: most of their time is spent waiting for a deadline to pass.
+          printf '%s\n' build/tests/test_*.py | xargs -n 1 -P 0 python3 -m unittest
