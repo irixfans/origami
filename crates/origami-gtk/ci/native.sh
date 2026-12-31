@@ -10,6 +10,7 @@
 #
 # SHOTS_ONLY=1 skips the lint, the unit tests and the pointer scenario: the
 # screenshots workflow wants the build and the named scenario alone.
+# ONLY="NAME..." runs just those sessions, which pick.py chooses for a pull request.
 # SHARD=I/N runs every Nth session from the Ith (counting from 0), so N jobs split
 # the sessions. BUILD_ONLY=1 stops before the sessions and leaves what they need in
 # SCRATCH/built.tar; with that file in SCRATCH, PREBUILT=1 runs them and builds nothing.
@@ -62,6 +63,7 @@ if [ -n "${BUILD_ONLY:-}" ]; then
 fi
 
 ALL="$SCEN hidpi-2x behaviour behaviour-2x hidpi-sway-1.25x sharp-sway-1.5x sharp-sway-1.25x hidpi-sway-2x pointer-sway"
+[ -z "${ONLY:-}" ] || ALL=$ONLY
 . "$HERE/shard.sh"
 
 run() { # NAME MODE SCENARIO

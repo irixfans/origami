@@ -24,6 +24,10 @@ class GtkShard(unittest.TestCase):
         out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout
         self.assertEqual(out.split(), ALL.split())
 
+    def test_a_session_that_was_not_picked_does_not_run(self):
+        script = f'ALL="{ALL}"; . {SHARD}; mine modules'
+        self.assertNotEqual(subprocess.run(["sh", "-c", script]).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
