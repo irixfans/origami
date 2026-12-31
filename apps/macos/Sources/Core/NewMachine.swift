@@ -211,6 +211,12 @@ final class NewMachineModel: ObservableObject {
         asked += 1
         let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
         let preferred = preservingSelection ? readyDisk?.name : nil
+        // Between Windows and IRIX the disk choice starts afresh.
+        let windows = { (product: String) in origamiWindowsQuestion(product: product, windows: .notFound).ask }
+        if !image.product.isEmpty, windows(image.product) != windows(offering.product) {
+            image.forget()
+            diskTouched = false
+        }
         image.product = offering.product
         readyDisks = []
         readyPick = 0
