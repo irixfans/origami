@@ -202,7 +202,8 @@ runner for a machine it hosts.
 
 `bindings/c`, `bindings/swift`, `bindings/csharp`: each has a program and a
 script, `run.sh`. They list the fake machines, start
-one and receive an event. CI: `.github/workflows/bindings.yml`, and the nightly
+one and receive an event. CI: `ci/bindings.sh`, the nightly
+`bindings.yml` for C# on Windows, and the nightly
 `app-macos.yml` for Swift on main. The Swift and C# programs build only on macOS
 and Windows; Linux CI generates both.
 `uniffi-bindgen-cs` is pinned to 0.12.0 (uniffi 0.32); install it with
