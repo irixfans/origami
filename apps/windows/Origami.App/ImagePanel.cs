@@ -121,7 +121,8 @@ public sealed class ImagePanel
             if (Choice.Path != path) return; // another file was chosen meanwhile
             Choice.Check = check; Choice.Badge = os ?? "";
         }
-        catch (Exception e) when (Choice.Path == path) { Choice.Error = e.Message; }
+        // Caught even when stale, or it would leave the click handler and close the app.
+        catch (Exception e) { if (Choice.Path == path) Choice.Error = e.Message; }
         Sync();
     }
 
