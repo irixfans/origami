@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Features:
+- New Machine lists each model once. Its processor, number of CPUs and engine
+  are on one line under it, which opens to change them. Searching for a
+  processor or a board still finds every model that can have it.
+
 ## 0.12.0 - 2026-12-31
 
 **Before you update on Windows or Android, shut down your machines and power
