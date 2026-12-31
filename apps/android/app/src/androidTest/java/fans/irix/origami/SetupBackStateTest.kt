@@ -1,10 +1,13 @@
 package fans.irix.origami
 
+import android.net.Uri
 import androidx.compose.runtime.MutableState
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiDiskChoice
+import uniffi.origami_ffi.OrigamiOffering
+import uniffi.origami_ffi.OrigamiWindowsRelease
 
 class SetupBackStateTest {
     @get:Rule val compose = activityComposeRule<MainActivity>()
@@ -51,6 +54,28 @@ class SetupBackStateTest {
                 assertEquals("$name draft was dismissed", true, state("setup").value)
                 assertEquals("$name draft did not request confirmation", true, state("discardSetup").value)
             }
+        }
+    }
+
+    @Test fun windowsAndIrixShareNoDiskImage() {
+        compose.activityRule.scenario.onActivity { activity ->
+            fun field(name: String) = MainActivity::class.java.getDeclaredField(name).apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            fun state(name: String) = field(name + "\$delegate").get(activity) as MutableState<Any?>
+            val select = MainActivity::class.java.getDeclaredMethod("selectSetupOffering", OrigamiOffering::class.java)
+                .apply { isAccessible = true }
+            fun pick(product: String) = select.invoke(activity, OrigamiOffering("$product.1", product, "qemu", product,
+                product, product, true, true, 1u, 1u, 256u, listOf(256u)))
+            val image = Uri.parse("content://disks/one.img")
+            state("selectedOffering").value = null
+            state("diskUri").value = image
+            pick("octane2")
+            pick("octane")
+            assertEquals(image, state("diskUri").value)
+            state("setupWindows").value = OrigamiWindowsRelease.WINDOWS2000
+            pick("visws320")
+            assertEquals(null, state("diskUri").value)
+            assertEquals(null, state("setupWindows").value)
         }
     }
 
