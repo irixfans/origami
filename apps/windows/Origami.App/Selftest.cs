@@ -878,6 +878,16 @@ public static class Selftest
                     text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
                     && dropName.Text == "From my disk", dropName.Text);
             Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
+            if (offers.FirstOrDefault(o => o.Product == "visws320") is { } windowsModel && FindOpen<Button>(w, "new.all") is { } toWindows)
+            {
+                await PickNewModel(toWindows, windowsModel);
+                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text == windowsModel.ProductName, 3000);
+                await PickNewModel(FindOpen<Button>(w, "new.all")!);
+                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text != windowsModel.ProductName, 3000);
+                Check("drop: a Windows machine and back leaves the image behind",
+                    FindOpen<TextBlock>(w, "disk.file") is not { Visibility: Visibility.Visible }
+                    && !(FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } shownDisk && shownDisk.Titles[shownDisk.SelectedIndex] == imageTitle));
+            }
         }
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => DialogClosed(w), 2000);

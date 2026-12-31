@@ -472,7 +472,8 @@ public static class NewMachineDialog
             picked = next;
             var offering = next.Offering;
             ShowChoices();
-            picture.SetProduct(offering.Product);
+            // Between Windows and IRIX the disk choice starts afresh, a dropped image too.
+            if (picture.SetProduct(offering.Product)) keep = null;
             modelTitle.Text = offering.ProductName;
             AutomationProperties.SetName(all, modelTitle.Text);
             Show(diskStatus, null);

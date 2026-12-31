@@ -83,8 +83,22 @@ public sealed class ImagePanel
         Sync();
     }
 
-    /// <summary>Ask about the image as the system disk of a new <paramref name="product"/>.</summary>
-    public void SetProduct(string product) { _product = product; Sync(); }
+    /// <summary>Ask about the image as the system disk of a new <paramref name="product"/>. True if that left the image behind.</summary>
+    public bool SetProduct(string product)
+    {
+        bool Windows(string p) => _core.AskWindows(p, WindowsOnDisk.NotFound).Ask;
+        // A Windows disk is no good to another machine, nor the other way round.
+        var switched = _product.Length > 0 && Windows(_product) != Windows(product);
+        _product = product;
+        if (switched)
+        {
+            // A read still going finds another path and is dropped.
+            Choice.Path = null; Choice.Check = null; Choice.Error = null;
+            _windows.SelectedIndex = -1;
+        }
+        Sync();
+        return switched;
+    }
 
     /// <summary>Ask about the image as a disk that Settings adds to a <paramref name="product"/> at <paramref name="target"/>.</summary>
     public void SetPlace(string product, ScsiAddress target) { _target = target; SetProduct(product); }
