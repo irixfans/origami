@@ -566,7 +566,8 @@ fn stream(
         }
         match chunks.recv_timeout(std::time::Duration::from_millis(250)) {
             Ok(chunk) => {
-                let chunk = chunk?;
+                // A dropped connection is as resumable as a body that just ends.
+                let chunk = chunk.map_err(|_| again("The download ended early."))?;
                 if chunk.is_empty() {
                     break;
                 }
@@ -1154,6 +1155,23 @@ mod tests {
             text.contains("ended early") && text.contains("Try again"),
             "{text}"
         );
+        assert_eq!(std::fs::read(dir.path().join("a.part")).unwrap(), b"abc");
+    }
+
+    #[test]
+    fn a_dropped_connection_keeps_the_part_and_says_to_try_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut file = std::fs::File::create(dir.path().join("a.part")).unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(2);
+        tx.send(Ok(b"abc".to_vec())).unwrap();
+        tx.send(Err(std::io::ErrorKind::ConnectionAborted.into()))
+            .unwrap();
+        let idle = std::time::Duration::from_secs(5);
+        let r = stream(rx, &mut file, 0, 10, idle, &mut |_| true);
+        let Err(DownloadError::Failed(text)) = r else {
+            panic!("{r:?}")
+        };
+        assert!(text.contains("carries on from where it stopped"), "{text}");
         assert_eq!(std::fs::read(dir.path().join("a.part")).unwrap(), b"abc");
     }
 

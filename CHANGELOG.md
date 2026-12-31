@@ -12,6 +12,9 @@ Fixes:
 - New Machine starts the disk choice afresh when you switch between a
   Windows machine and an IRIX or Linux one, so one side's disk image is no
   longer offered to the other.
+- Android: losing the network while a machine is being made no longer stops it
+  without a word. A disk copy carries on. A disk download that breaks off says
+  so, and trying again carries on from where it stopped.
 
 ## 0.12.0 - 2026-12-31
 
