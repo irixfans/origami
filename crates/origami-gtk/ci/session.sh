@@ -20,8 +20,8 @@ if [ -n "${NVIDIA_RUN:-}" ] && [ "$MODE" != x11 ]; then
 fi
 case $MODE in
 x11)
-  # Containers share the host's abstract X sockets, so parallel runs need their own display.
-  D=$((100 + $(od -An -N2 -tu2 /dev/urandom) % 800))
+  # Containers share the host's abstract X sockets, so parallel runs need their own display. native.sh numbers its own.
+  D=${XDISPLAY:-$((100 + $(od -An -N2 -tu2 /dev/urandom) % 800))}
   Xvfb :$D -screen 0 ${XVFB_SCREEN:-1600x1300}x24 >"$OUT/xvfb.log" 2>&1 &
   for _ in $(seq 50); do DISPLAY=:$D xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
   DISPLAY=:$D xdpyinfo >/dev/null 2>&1 || { echo "Xvfb :$D did not start" >&2; exit 1; }

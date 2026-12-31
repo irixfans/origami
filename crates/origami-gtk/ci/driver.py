@@ -2881,7 +2881,7 @@ def late_resize():
         a.req("invoke machine.start octane2")
         check("first picture within 15 min", prom_ready(a, "octane2") is not None)
         win = app_window()
-        wm = sh("pgrep", "-x", "openbox").stdout.split()
+        wm = sh("pgrep", "-P", str(os.getppid()), "-x", "openbox").stdout.split()
         if not win or not wm:
             skip("late resize", "needs X11 and openbox")
             return

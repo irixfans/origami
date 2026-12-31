@@ -44,17 +44,13 @@ jobs:
         with:
           command: tools
 
-  # The shards are listed once, so the matrix and every job's shard count agree. Forgejo's runner
-  # sets no strategy.job-total and has no length().
-  build:
+  scenarios:
     needs: tools
     if: github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     container:
       image: ${{ needs.tools.outputs.image }}
     timeout-minutes: 90
-    outputs:
-      only: ${{ steps.pick.outputs.only }}
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
@@ -72,16 +68,19 @@ jobs:
           echo "${only:-every scenario}"
           echo "only=$only" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/cargo-fetch.sh
-      - name: Build
-        run: BUILD_ONLY=1 sh crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
-      - uses: actions/upload-artifact@v3
+      - name: Build the app and run the scenarios
+        env:
+          NO_CHECKS: 1
+          ONLY: ${{ steps.pick.outputs.only }}
+        run: bash crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
+      - name: Keep the screenshots and results
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v3
         with:
-          name: gtk-built
-          path: ${{ runner.temp }}/gtk/built.tar
-          if-no-files-found: error
-          retention-days: 1
+          name: gtk-scenarios-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gtk/out
 
-  # Beside the build, so the scenarios don't wait for it.
   checks:
     needs: tools
     if: github.server_url != 'https://github.com'
@@ -102,39 +101,4 @@ jobs:
       - name: Check the Android launcher icon is up to date
         run: cargo xtask icons --check
       - name: Lint and unit-test
-        run: CHECKS_ONLY=1 sh crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
-
-  linux:
-    needs: [tools, build]
-    if: github.server_url != 'https://github.com'
-    # The scenarios take most of the time and are independent; each job runs its share of them.
-    # They share one build: three copies of it at once helped fill the runner's disk.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2] # SHARD below repeats the count
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    container:
-      image: ${{ needs.tools.outputs.image }}
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v3
-        with:
-          name: gtk-built
-          path: ${{ runner.temp }}/gtk
-      - name: Run the scenarios
-        env:
-          PREBUILT: 1
-          ONLY: ${{ needs.build.outputs.only }}
-          SHARD: ${{ matrix.shard }}/3
-        run: sh crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
-      - name: Keep the screenshots and results
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v3
-        with:
-          name: gtk-scenarios-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/gtk/out
+        run: CHECKS_ONLY=1 bash crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
