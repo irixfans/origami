@@ -320,6 +320,16 @@ class SerialConsoleTest {
         assertEquals("hell\t ", wire.received)
     }
 
+    @Test fun aRewrittenEmojiIsNeverSentInHalves() {
+        val wire = ConsoleWire()
+        wire.input.compose("a")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.input.compose("😀x")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.commit("😀x ")
+        assertEquals("a\tx\t ", wire.received)
+    }
+
     @Test fun deletingSurroundingTextErasesBeforeTheComposingWord() {
         val wire = ConsoleWire()
         wire.commit("ab ")
