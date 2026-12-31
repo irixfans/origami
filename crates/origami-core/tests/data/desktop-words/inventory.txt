@@ -482,6 +482,7 @@
 "{name} is running. Power off to remove it."
 "{} could not be deleted."
 "{} is from an older Origami; upgrade it once with origami config upgrade -m {}"
+"{} {processor} {} {} {} {} {}"
 
 == origami-core/src/facade/cpu.rs
 "CPU load is not readable yet: {error}"

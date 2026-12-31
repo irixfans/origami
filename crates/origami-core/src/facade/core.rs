@@ -665,6 +665,7 @@ impl Core {
                     preferred
                 };
                 let runs_irix = vocabulary::get().runs_irix(&o.product);
+                let processor = origami_machine::listing::processor_label(o);
                 out.push(OfferingSummary {
                     id: o.id.to_string(),
                     label: origami_machine::listing::build_label(o),
@@ -673,10 +674,10 @@ impl Core {
                     product_label: name.product_label(&o.product).into(),
                     family: super::new_machine::machine_family(&o.product).into(),
                     search_terms: format!(
-                        "{} {} {} {} {} {}",
+                        "{} {processor} {} {} {} {} {}",
                         o.product, o.processor, board, o.target, graphics, o.id
                     ),
-                    processor: origami_machine::listing::processor_label(o),
+                    processor,
                     has_display,
                     runs_irix,
                     screen_note: super::new_machine::screen_note(

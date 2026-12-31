@@ -576,6 +576,18 @@ mod tests {
     }
 
     #[test]
+    fn search_finds_a_machine_by_the_processor_name_it_shows() {
+        for o in catalogue() {
+            assert!(
+                o.search_terms.contains(&o.processor),
+                "{}: {}",
+                o.processor,
+                o.search_terms
+            );
+        }
+    }
+
+    #[test]
     fn every_menu_choice_exists_and_every_configuration_is_reachable() {
         let offered = catalogue();
         let catalogue: Vec<Listed> = offered.iter().map(Into::into).collect();
