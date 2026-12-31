@@ -13,8 +13,9 @@ UP = """echo '{"ok":true,"step":"start-returns"}'
 echo '{"ok":true,"state":"Running","step":"emulator-up-by-event"}'
 """
 # A stand-in QEMU: a process whose command line has the app's directory and QEMU's name.
+# The sleeps outlive the script, so they must not hold the test's pipes open.
 QEMU = """sh -c 'sleep 30; :' "$(dirname "$0")/qemu-system-mips64" >/dev/null 2>&1 &
-sleep 30
+sleep 30 2>/dev/null
 """
 
 
@@ -59,7 +60,7 @@ class MacosSign(unittest.TestCase):
         picture = """echo '{"ok":false,"step":"qemu-pixel-compare"}'\n"""
         self.assertEqual(self.start(VERSION, VERSION, UP + picture + QEMU).returncode, 0)
         missing = """echo '{"error":"packaged QEMU missing","ok":false,"step":"start-returns"}'\n"""
-        for selftest in (missing, UP.replace('true,"state"', 'false,"state"') + QEMU, UP, "sleep 30\n"):
+        for selftest in (missing, UP.replace('true,"state"', 'false,"state"') + QEMU, UP, "sleep 30 2>/dev/null\n"):
             result = self.start(VERSION, VERSION, selftest)
             self.assertNotEqual(result.returncode, 0, selftest)
             self.assertIn("did not start a machine", result.stderr)

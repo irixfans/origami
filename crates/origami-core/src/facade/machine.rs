@@ -2643,7 +2643,15 @@ impl MachineInner {
         let moves = from != engine;
         let from = super::engine_name(&from);
         let titles = self.drive_titles()?;
+        // A test keeps the copy waiting while this file is there, to act during it.
+        #[cfg(feature = "selftest")]
+        let hold = std::env::var_os("ORIGAMI_TEST_HOLD_COPY");
         let copied = |name: &str, done: u64, size: u64| {
+            #[cfg(feature = "selftest")]
+            while !control.is_cancelled() && hold.as_ref().is_some_and(|at| Path::new(at).exists())
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             if control.is_cancelled() {
                 return Err("the copy was cancelled".into());
             }

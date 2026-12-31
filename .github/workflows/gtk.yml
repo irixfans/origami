@@ -32,6 +32,8 @@ jobs:
     container:
       image: docker.io/library/node:22-trixie
     timeout-minutes: 90
+    outputs:
+      only: ${{ steps.pick.outputs.only }}
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
@@ -39,6 +41,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Pick the scenarios this pull request can affect
+        id: pick
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          only=$(python3 crates/origami-gtk/ci/pick.py "$BASE")
+          echo "${only:-every scenario}"
+          echo "only=$only" >> "$GITHUB_OUTPUT"
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
       - name: Install Rust
@@ -92,6 +103,7 @@ jobs:
       - name: Run the scenarios
         env:
           PREBUILT: 1
+          ONLY: ${{ needs.build.outputs.only }}
           SHARD: ${{ matrix.shard }}/3
         run: sh crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
       - name: Keep the screenshots and results

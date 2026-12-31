@@ -1362,7 +1362,7 @@ def modules():
     a = App()
     read = lambda: open(os.path.join(lib, "o3200", "machine.toml")).read()
     row = lambda at: a.req("widget module.row." + at).get("found")
-    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5)
+    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5) or check("activate " + what, False)
     try:
         a.wait("library", lambda: a.state()["library"], 30)
         a.req("open o3200")
@@ -1420,7 +1420,8 @@ def engines():
     # QEMU has this processor and iris does not.
     r = sh(origami, "config", "set", "-m", os.path.join(lib, "o2"), "--processor", "r5000-200mhz-1mb")
     check("the O2 takes a processor iris lacks", r.returncode == 0, r.stderr)
-    a = App()
+    hold = os.path.join(work, "hold-copy")
+    a = App({"ORIGAMI_TEST_HOLD_COPY": hold})
     engine = lambda: re.search('^engine = "(.*)"', machine_files(os.path.join(lib, "octane2")), re.M).group(1)
     radio = lambda name: a.req("widget settings.engine." + name)
     def close():
@@ -1451,7 +1452,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(64 << 20)
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
@@ -1504,6 +1505,7 @@ def engines():
         asked = a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2) or {}
         check("moving with changes kept apart from a disk asks first", "Iris" in json.dumps(asked), asked)
         shot("engines-fold")
+        open(hold, "w").close()  # the copy waits, so Cancel is always pressed during it
         a.req("activate alert.dialog 1")
         a.wait("the alert to go", lambda: not a.req("alert").get("found"), 10, 0.2)
         a.wait("the copy", lambda: a.req("widget settings.fold.cancel").get("found"), 30, 0.2)
@@ -1517,6 +1519,7 @@ def engines():
         folder = os.path.join(lib, "octane2", "drives")
         left = [name for name in os.listdir(folder) if "fold" in name]
         check("Cancel stops the copy and changes no disk", open(file).read() == plain and not left and engine() == "qemu", left)
+        os.remove(hold)
         a.wait("the button", lambda: a.req("activate settings.fold.iris").get("ok"), 30, 0.5)
         a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2)
         a.req("activate alert.dialog 1")
@@ -1542,6 +1545,29 @@ def stand_in_runtime():
         os.symlink(os.path.abspath(os.path.join(real, "..", "..", "share")), share)
     script = os.path.join(own, "instigator")
     open(script, "w").write('#!/bin/sh\ncase "$1" in check) cat >/dev/null ;; serve) exec sleep 100000 ;; esac\n')
+    os.chmod(script, 0o755)
+    return own
+
+
+def no_network_runtime():
+    """The session's runtime tree with an ia64 QEMU that lists its machines without their
+    network cards, since every real machine has one. Returns the runtime directory to select."""
+    own = stand_in_runtime()
+    script = os.path.join(own, "qemu-system-ia64")
+    real = os.path.realpath(script)
+    os.remove(script)
+    with open(script, "w") as f:
+        f.write("""#!/usr/bin/env python3
+import json, subprocess, sys
+qemu = subprocess.Popen([%r] + sys.argv[1:], stdout=subprocess.PIPE, text=True)
+for line in qemu.stdout:
+    reply = json.loads(line)
+    returned = reply.get("return")
+    if isinstance(returned, dict) and returned.get("configuration"):
+        returned["configuration"]["networks"] = []
+    print(json.dumps(reply), flush=True)
+sys.exit(qemu.wait())
+""" % real)
     os.chmod(script, 0o755)
     return own
 
@@ -1637,10 +1663,10 @@ def install():
         down = a.wait("down", lambda: (a.machine("origin200") or {}).get("state") == "Stopped", 60, 0.5)
         check("the machine is stopped", down, [r, a.machine("origin200")])
         # The core may still be finishing the stop, which Finish then reports as busy: press again.
+        closed = lambda: widget("install.step").get("found") is False
         def finish():
-            usable("install.continue")
-            ok("activate install.continue")
-            return widget("install.step").get("found") is False
+            a.wait("Finish", lambda: closed() or widget("install.continue").get("sensitive"), 60, 0.5)
+            return closed() or (ok("activate install.continue"), closed())[1]
         gone = a.wait("the window to close", finish, 60, 2)
         check("Finish closes the window", gone, [text("install.step"), text("install.error"), widget("install.continue")])
         read = lambda: machine_files(os.path.join(lib, "origin200"))
@@ -1949,13 +1975,6 @@ def forms():
         check("Settings says Startup messages on", a.req("rows settings.startup-messages").get("rows", [{}])[0].get("title") == "Startup messages on", a.req("rows settings.startup-messages"))
         a.req("activate settings.dialog")
         time.sleep(1)
-        a.req("invoke machine.settings altix")
-        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
-        a.req("activate prefs.page.network")
-        time.sleep(1)
-        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
-        a.req("activate settings.dialog")
-        time.sleep(1)
         a.req("invoke machine.settings visws")
         a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
         a.req("pick " + os.path.join(work, "one.img"))
@@ -1982,6 +2001,14 @@ def forms():
         check("Windows 2000 keeps the person's pointer from Capture mouse", up and r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
         a.req("invoke machine.force-quit visws")
         a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
+        a.stop()
+        a = App({"ORIGAMI_RUNTIME_DIR": no_network_runtime()})
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("invoke machine.settings altix")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("activate prefs.page.network")
+        time.sleep(1)
+        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), rows("settings.network-row"))
     finally:
         a.stop()
 
@@ -2305,7 +2332,7 @@ def no_drawing():
     state = lambda a: (a.machine("octane2") or {}).get("state")
 
     def slow(a):
-        early = a.wait("the card", lambda: card(a), 75, 1)
+        early = a.wait("the card", lambda: card(a), 40, 1)  # the card's own wait is 30 s
         m = a.machine("octane2")
         check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
 

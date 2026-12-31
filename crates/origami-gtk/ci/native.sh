@@ -10,6 +10,7 @@
 #
 # SHOTS_ONLY=1 skips the lint, the unit tests and the pointer scenario: the
 # screenshots workflow wants the build and the named scenario alone.
+# ONLY="NAME..." runs just those sessions, which pick.py chooses for a pull request.
 # SHARD=I/N runs every Nth session from the Ith (counting from 0), so N jobs split
 # the sessions. BUILD_ONLY=1 stops before the sessions and leaves what they need in
 # SCRATCH/built.tar; with that file in SCRATCH, PREBUILT=1 runs them and builds nothing.
@@ -25,6 +26,12 @@ CHECKS=1
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends $(grep -v '^#' "$HERE/packages.txt")
+checks() {
+  cargo clippy --locked -p origami-gtk --features iris --all-targets -- -D warnings &&
+  cargo test --locked -p origami-gtk -p origami-terminal &&
+  # The renderer's GPU tests, on lavapipe; elsewhere they skip without an adapter.
+  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json ORIGAMI_REQUIRE_GPU=1 cargo test --locked -p origami-render
+}
 build() {
 if ! command -v cargo >/dev/null 2>&1; then
   curl --fail --show-error --silent --proto '=https' --tlsv1.2 https://sh.rustup.rs -o "$S/rustup-init.sh"
@@ -35,13 +42,16 @@ export CARGO_TARGET_DIR="$S/target"
 cd "$ROOT"
 # The app embeds the machine pictures, which xtask makes from the pinned archive.
 cargo xtask stills
-[ -z "$CHECKS" ] || cargo clippy --locked -p origami-gtk --features iris --all-targets -- -D warnings
-# iris is hosted by the origami runner, so both are built with it.
-cargo build --locked --release -p origami-gtk -p origami --features origami-gtk/iris,origami-gtk/selftest,origami/iris
-cargo build --locked --release -p origami-gtk --features test-tools --bin vptr
-[ -z "$CHECKS" ] || cargo test --locked -p origami-gtk -p origami-terminal
-# The renderer's GPU tests, on lavapipe; elsewhere they skip without an adapter.
-[ -z "$CHECKS" ] || VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json ORIGAMI_REQUIRE_GPU=1 cargo test --locked -p origami-render
+# The checks build in target/debug and the app in target/release, so the two run side by side.
+checks=
+if [ -n "$CHECKS" ]; then checks >"$S/checks.log" 2>&1 & checks=$!; fi
+# iris is hosted by the origami runner, so both are built with it. One command builds vptr too:
+# on its own it has other features, and the core is compiled again for them.
+cargo build --locked --release -p origami-gtk -p origami --features origami-gtk/iris,origami-gtk/selftest,origami-gtk/test-tools,origami/iris
+if [ -n "$checks" ]; then
+  wait "$checks" || { cat "$S/checks.log"; exit 1; }
+  cat "$S/checks.log"
+fi
 cargo xtask runtime --platform linux-x86_64
 rm -rf "$S/rt" && mkdir -p "$S/rt"
 cp -rL "$S/target/runtime/linux-x86_64/tree/libexec" "$S/target/runtime/linux-x86_64/tree/share" "$S/rt/"
@@ -53,6 +63,7 @@ if [ -n "${BUILD_ONLY:-}" ]; then
 fi
 
 ALL="$SCEN hidpi-2x behaviour behaviour-2x hidpi-sway-1.25x sharp-sway-1.5x sharp-sway-1.25x hidpi-sway-2x pointer-sway"
+[ -z "${ONLY:-}" ] || ALL=$ONLY
 . "$HERE/shard.sh"
 
 run() { # NAME MODE SCENARIO

@@ -104,12 +104,18 @@ impl Config {
     fn with_profile(root: impl Into<PathBuf>, profile: super::HostProfile) -> Self {
         // A self-test build waits less for a picture, so its checks stay short.
         #[cfg(feature = "selftest")]
-        let settle = Duration::from_millis(400);
+        let (settle, no_picture_after) = (
+            Duration::from_millis(400),
+            profile.no_picture_after.map(|_| Duration::from_secs(20)),
+        );
         #[cfg(not(feature = "selftest"))]
-        let settle = super::surface::StageTiming::default().settle;
+        let (settle, no_picture_after) = (
+            super::surface::StageTiming::default().settle,
+            profile.no_picture_after,
+        );
         let stage_timing = super::surface::StageTiming {
             settle,
-            no_picture_after: profile.no_picture_after,
+            no_picture_after,
             ..Default::default()
         };
         #[cfg(feature = "selftest")]
