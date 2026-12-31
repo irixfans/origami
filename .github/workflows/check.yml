@@ -1,0 +1,25 @@
+name: Check
+
+# Runs the targets in ci.toml whose files a pull request changes, and all of them every night.
+on:
+  pull_request:
+    branches: [main, 'release-*']
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.server_url != 'https://github.com'
+    uses: you-had-one-job/betterci/.github/workflows/betterci-check.yml@42f180dac953120e581bfe69de1d7ea34a477f2e # v1.1.0
+    secrets:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}

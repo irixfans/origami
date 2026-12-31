@@ -754,16 +754,18 @@ display socket as the `origami` command does not: `build/sign/macos-start.sh` on
 the Windows app's `--selftest` in `build.yml`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
-default tests. `app-android.yml`, `app-windows.yml`, `gtk.yml`, `gui.yml`, `mac.yml`, `bindings.yml` and
-`cli.yml` run for a pull request only when it changes their own app or crate, and `scripts.yml` when it
-changes a build or release script. All but `scripts.yml` also run every night on `main`. A change to a
+default tests. `app-android.yml`, `app-windows.yml`, `gtk.yml`, `mac.yml` and
+`cli.yml` run for a pull request only when it changes their own app or crate. `check.yml` runs the targets
+in `ci.toml` whose `paths` it changes: the build scripts, the shared desktop UI and the bindings.
+All of these also run every night on `main`. A change to a
 shared crate can therefore break an app's build and show only the next morning: to check first, start
 that app's workflow by hand on the branch. `app-android.yml` lints the Android Rust with the NDK,
-checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml`
+checks the launcher icon and runs the JVM tests, and `ci/bindings.sh` and `gtk.yml`
 check the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
 
-`gtk.yml` runs in the image that `ci/Containerfile` describes, with Rust, Zig and the Linux app's packages.
+`gtk.yml` and `check.yml` run in the image that `ci/Containerfile` describes, with Rust, Zig and the Linux app's
+packages. `check.yml` runs its scripts without a network, after `cargo fetch`.
 [betterci](https://github.com/you-had-one-job/betterci) builds and stores it when that file or an input
 listed in `ci.toml` changes. A pull request from a fork can use the image but can't change it.
 
