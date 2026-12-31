@@ -30,7 +30,7 @@ COVERS = {
     "pointer_lock.rs": "capture-refused captures-alerts pointer-sway stop-captured",
     "prefs_dialog.rs": "captures-misc layout",
     "rename.rs": "captures-alerts remove restore settings",
-    "settings.rs": "captures-misc downloaded-prom drops engines forms install layout modules new-machine-return settings",
+    "settings.rs": "captures-misc downloaded-prom drops engines forms install layout model-line modules new-machine-return settings",
     "shortcuts.rs": "captures-misc shortcuts",
 }
 
