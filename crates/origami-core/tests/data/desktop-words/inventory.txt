@@ -893,6 +893,7 @@
 "Keep waiting"
 "Linux"
 "No disk was changed{stays}: {}"
+"ORIGAMI_TEST_HOLD_COPY"
 "Power off the machine to read its disks"
 "Shut down"
 "Start"

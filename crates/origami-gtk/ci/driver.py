@@ -1417,7 +1417,8 @@ def engines():
     # QEMU has this processor and iris does not.
     r = sh(origami, "config", "set", "-m", os.path.join(lib, "o2"), "--processor", "r5000-200mhz-1mb")
     check("the O2 takes a processor iris lacks", r.returncode == 0, r.stderr)
-    a = App()
+    hold = os.path.join(work, "hold-copy")
+    a = App({"ORIGAMI_TEST_HOLD_COPY": hold})
     engine = lambda: re.search('^engine = "(.*)"', machine_files(os.path.join(lib, "octane2")), re.M).group(1)
     radio = lambda name: a.req("widget settings.engine." + name)
     def close():
@@ -1448,7 +1449,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(2 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(64 << 20)
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
@@ -1501,6 +1502,7 @@ def engines():
         asked = a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2) or {}
         check("moving with changes kept apart from a disk asks first", "Iris" in json.dumps(asked), asked)
         shot("engines-fold")
+        open(hold, "w").close()  # the copy waits, so Cancel is always pressed during it
         a.req("activate alert.dialog 1")
         a.wait("the alert to go", lambda: not a.req("alert").get("found"), 10, 0.2)
         a.wait("the copy", lambda: a.req("widget settings.fold.cancel").get("found"), 30, 0.2)
@@ -1514,6 +1516,7 @@ def engines():
         folder = os.path.join(lib, "octane2", "drives")
         left = [name for name in os.listdir(folder) if "fold" in name]
         check("Cancel stops the copy and changes no disk", open(file).read() == plain and not left and engine() == "qemu", left)
+        os.remove(hold)
         a.wait("the button", lambda: a.req("activate settings.fold.iris").get("ok"), 30, 0.5)
         a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2)
         a.req("activate alert.dialog 1")
