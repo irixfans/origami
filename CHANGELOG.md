@@ -8,6 +8,11 @@ Features:
   processor, or a graphics board such as V12, finds every model that can have
   it. "Itanium" now finds the Altix and Prism.
 
+Fixes:
+- New Machine starts the disk choice afresh when you switch between a
+  Windows machine and an IRIX or Linux one, so one side's disk image is no
+  longer offered to the other.
+
 ## 0.12.0 - 2026-12-31
 
 **Before you update on Windows or Android, shut down your machines and power
