@@ -763,6 +763,10 @@ checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml
 check the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
 
+`gtk.yml` runs in the image that `ci/Containerfile` describes, with Rust, Zig and the Linux app's packages.
+[betterci](https://github.com/you-had-one-job/betterci) builds and stores it when that file or an input
+listed in `ci.toml` changes. A pull request from a fork can use the image but can't change it.
+
 Each job also extracts its archive to a path with spaces and checks that
 `origami version` reaches QEMU and Instigator. Boot checks are the functional
 tests below. Run artifacts contain archives and SHA-256 files. Firmware and
