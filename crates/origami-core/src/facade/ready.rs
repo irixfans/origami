@@ -453,7 +453,7 @@ impl Core {
             .map_err(CoreError::machine)?;
         let refresh = cache.chooser_index(online).map_err(CoreError::machine)?;
         Ok(NewMachineMedia {
-            offerings: self.ready_catalogue_from(&cache, &refresh.disks, !refresh.fetched)?,
+            offerings: self.ready_catalogue_from(&cache, &refresh.disks)?,
             fetched: refresh.fetched,
         })
     }
@@ -516,14 +516,13 @@ impl Core {
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         let index = cache.index().map_err(CoreError::machine)?;
-        self.ready_catalogue_from(&cache, &index, false)
+        self.ready_catalogue_from(&cache, &index)
     }
 
     fn ready_catalogue_from(
         &self,
         cache: &ready::Cache,
         index: &[ready::Disk],
-        check_firmware: bool,
     ) -> CoreResult<Vec<ReadyOffering>> {
         let library = self.root();
         let summaries: Vec<_> = index
@@ -549,8 +548,12 @@ impl Core {
                         engine: engine.clone(),
                         offering: build.id.to_string(),
                         disks,
-                        firmware_offline: check_firmware
-                            && self.firmware_offline(&engine, build, None, &mut verified),
+                        firmware_offline: self.firmware_offline(
+                            &engine,
+                            build,
+                            None,
+                            &mut verified,
+                        ),
                     });
                 }
             }
@@ -903,6 +906,7 @@ mod tests {
         let tested = FakeEngine::second("test", |description| {
             description.builds.truncate(1);
             let build = &mut description.builds[0];
+            build.firmware.clear();
             build.product = "octane".into();
             build.id.product = build.product.clone();
         });
@@ -920,15 +924,14 @@ mod tests {
 
         let cache = ready::Cache::new(root.path().join("cache"));
         let index = [disk("ip30", &["octane"]), disk("ip24", &["indy"])];
-        let choices = core.ready_catalogue_from(&cache, &index, false).unwrap();
+        let choices = core.ready_catalogue_from(&cache, &index).unwrap();
         assert_eq!(choices.len(), 1);
         assert_eq!(choices[0].engine, "test");
         assert_eq!(choices[0].offering, "octane.1");
         assert_eq!(choices[0].disks.len(), 1);
-        assert!(core
-            .ready_catalogue_from(&cache, &[], false)
-            .unwrap()
-            .is_empty());
+        // Said with a network too, so an app knows Create needs none.
+        assert!(choices[0].firmware_offline);
+        assert!(core.ready_catalogue_from(&cache, &[]).unwrap().is_empty());
     }
 
     #[test]

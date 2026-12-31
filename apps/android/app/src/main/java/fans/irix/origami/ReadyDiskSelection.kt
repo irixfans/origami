@@ -5,6 +5,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.origami_ffi.OrigamiReadyDisk
 
+/** How Create goes about a ready-made disk. */
+internal enum class ReadyStart { CREATE, DOWNLOAD, ASK_FIRST, NO_NETWORK }
+
+internal fun readyStart(onDevice: Boolean, online: Boolean, metered: Boolean) = when {
+    onDevice -> ReadyStart.CREATE
+    !online -> ReadyStart.NO_NETWORK
+    metered -> ReadyStart.ASK_FIRST
+    else -> ReadyStart.DOWNLOAD
+}
+
 internal class ReadyDiskSelection {
     data class Request(val offering: String, val generation: Long)
 
@@ -54,8 +64,6 @@ internal class ReadyDiskSelection {
         selected = disks.find { it.name == name }
         selectedName = selected?.name
     }
-
-    fun needsConfirmation(metered: Boolean) = metered && selected != null
 
     fun clear() {
         current = null

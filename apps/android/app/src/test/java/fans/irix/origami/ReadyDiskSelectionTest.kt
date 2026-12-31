@@ -22,14 +22,24 @@ class ReadyDiskSelectionTest {
         assertFalse(selection.loading)
     }
 
-    @Test fun confirmationTracksWhetherSelectedDiskNeedsDownload() {
+    @Test fun onlyADownloadNeedsANetworkOrAsksAboutMobileData() {
+        for (online in listOf(false, true)) for (metered in listOf(false, true)) {
+            assertEquals(ReadyStart.CREATE, readyStart(true, online, metered))
+        }
+        assertEquals(ReadyStart.NO_NETWORK, readyStart(false, online = false, metered = true))
+        assertEquals(ReadyStart.ASK_FIRST, readyStart(false, online = true, metered = true))
+        assertEquals(ReadyStart.DOWNLOAD, readyStart(false, online = true, metered = false))
+    }
+
+    @Test fun onlyADownloadUsesTheJobThatWaitsForANetwork() {
+        assertTrue(MachineImportSource.Ready("one", null).needsDownloadJob(34))
+        assertFalse(MachineImportSource.Ready("one", null).needsDownloadJob(33))
+        assertFalse(MachineImportSource.Ready("one", null, download = false).needsDownloadJob(34))
+    }
+
+    @Test fun loadingAnotherMachineClearsTheSelection() {
         val selection = ReadyDiskSelection()
-        val request = selection.load("iris:indy.1")
-        selection.complete(request, listOf(cached, download))
-        assertTrue(selection.needsConfirmation(true))
-        selection.select("two")
-        assertTrue(selection.needsConfirmation(true))
-        assertFalse(selection.needsConfirmation(false))
+        selection.complete(selection.load("iris:indy.1"), listOf(cached))
         selection.load("qemu:octane2.1")
         assertNull(selection.selected)
     }

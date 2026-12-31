@@ -192,7 +192,7 @@ internal sealed interface MachineImportSource {
     data class ExternalMachine(val prom: Uri?, val file: File, val windows: OrigamiWindowsRelease? = null) : MachineImportSource
     data class ExternalCd(val key: String, val drive: String?, val file: File) : MachineImportSource
     data class ExternalDisk(val key: String, val target: OrigamiScsiAddress, val file: File) : MachineImportSource
-    data class Ready(val name: String, val prom: Uri?) : MachineImportSource
+    data class Ready(val name: String, val prom: Uri?, val download: Boolean = true) : MachineImportSource
     data class Archive(val tree: Uri) : MachineImportSource
     data class Export(val key: String, val tree: Uri) : MachineImportSource
     data class Cd(val key: String, val uri: Uri, val drive: String? = null) : MachineImportSource
@@ -216,6 +216,9 @@ internal fun MachineImportSource.kind(): MachineTransferKind = when (this) {
     is MachineImportSource.DiskAdd, is MachineImportSource.DiskCopy -> MachineTransferKind.DISK_ADD
     is MachineImportSource.FirmwareRepair -> MachineTransferKind.FIRMWARE_REPAIR
 }
+
+/** The data transfer job waits for a network, so only a run that downloads may use it. */
+internal fun MachineImportSource.needsDownloadJob(sdk: Int) = sdk >= 34 && this is MachineImportSource.Ready && download
 
 internal fun readyMachineRequest(name: String, offering: String, engine: String, disk: String, prom: String?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
     OrigamiCreateRequest(name, offering, memoryPerNodeMib, null, prom, null, engine, OrigamiSystemDisk.Ready(disk), identity)
@@ -285,8 +288,8 @@ internal class MachineImportViewModel private constructor(private val app: Appli
     fun start(name: String, offering: String, engine: String, prom: Uri?, disk: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null, windows: OrigamiWindowsRelease? = null) =
         start(name, offering, engine, MachineImportSource.Local(prom, disk, windows), identity, memoryPerNodeMib)
 
-    fun startReady(name: String, offering: String, engine: String, disk: String, prom: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
-        start(name, offering, engine, MachineImportSource.Ready(disk, prom), identity, memoryPerNodeMib)
+    fun startReady(name: String, offering: String, engine: String, disk: String, prom: Uri?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null, download: Boolean = true) =
+        start(name, offering, engine, MachineImportSource.Ready(disk, prom, download), identity, memoryPerNodeMib)
 
     fun startExternalStage(reference: ExternalMediaReference): Boolean =
         start("", "", "", MachineImportSource.ExternalStage(reference))
@@ -393,7 +396,7 @@ internal class MachineImportViewModel private constructor(private val app: Appli
             if (source is MachineImportSource.Export) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         try {
-            if (source is MachineImportSource.Ready && Build.VERSION.SDK_INT >= 34) {
+            if (source.needsDownloadJob(Build.VERSION.SDK_INT)) {
                 ReadyDownloadJob.schedule(app, id, source.prom)
             } else {
                 app.startForegroundService(intent)

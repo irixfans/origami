@@ -1237,7 +1237,7 @@ class MainActivity : ComponentActivity() {
             val disk = readyDisks.selected ?: return
             val prom = if (offering.needsLocalProm()) promUri ?: return else null
             val metered = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false
-            if (readyDisks.needsConfirmation(metered)) {
+            if (readyStart(readyOnDevice(offering), setupHasInternet(), metered) == ReadyStart.ASK_FIRST) {
                 pendingMetered = Triple(offering.engine + ":" + offering.id, disk.name, prom)
                 return
             }
@@ -1253,20 +1253,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Whether Create has nothing to download for the chosen ready-made disk. */
+    private fun readyOnDevice(offering: OrigamiOffering) = readyDisks.selected?.cached == true &&
+        (offering.needsLocalProm() || offering.setupKey() in offlineFirmwareKeys)
+
     private fun startReadyMachine(offering: OrigamiOffering, disk: String, prom: Uri?) {
         if (!setup || importing || setupLoading || setupCatalogueError != null || session == null || !useReadyDisk ||
             selectedOffering?.let { it.engine + ":" + it.id } != offering.engine + ":" + offering.id ||
             !selectedMemoryAllowed(offering) || readyDisks.selected?.name != disk || newName.isBlank() ||
             nameValidationPending || nameProblem != null || firmwareProblem != null || identityPreview?.problem != null || identityPreview == null ||
             (offering.needsLocalProm() && (prom == null || promUri != prom))) return
-        if (setupOnline && !setupHasInternet()) {
+        val path = readyStart(readyOnDevice(offering), setupHasInternet(), metered = false)
+        if (path == ReadyStart.NO_NETWORK) {
+            setupMessage = origamiUiString(if (readyDisks.selected?.cached == true) OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_FIRMWARE
+                else OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK)
             loadReadyCatalogue()
             return
         }
         importing = true
         setupProgress = null
         setupMessage = origamiTransferLabel(OrigamiTransferLabel.IMPORTING_MACHINE)
-        machineImport.startReady(newName, offering.id, offering.engine, disk, prom, identityRequest(), setupMemoryMib)
+        machineImport.startReady(newName, offering.id, offering.engine, disk, prom, identityRequest(), setupMemoryMib,
+            download = path == ReadyStart.DOWNLOAD)
     }
 
     private fun showTransferWarning(warning: String) {
@@ -1377,7 +1385,8 @@ class MainActivity : ComponentActivity() {
                                         result.message + "\n" + origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER)
                                     else result.message.takeIf { result.field == null }
                                     externalCreationInFlight = false
-                                    if (offerings.isEmpty()) loadSetupOfferings()
+                                    // The failed run may have left the disk downloaded.
+                                    if (offerings.isEmpty()) loadSetupOfferings() else loadReadyCatalogue()
                                 } else {
                                     error = if (status.kind == MachineTransferKind.CREATE && externalCreationInFlight)
                                         result.message + "\n" + origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER) else result.message
