@@ -104,12 +104,18 @@ impl Config {
     fn with_profile(root: impl Into<PathBuf>, profile: super::HostProfile) -> Self {
         // A self-test build waits less for a picture, so its checks stay short.
         #[cfg(feature = "selftest")]
-        let settle = Duration::from_millis(400);
+        let (settle, no_picture_after) = (
+            Duration::from_millis(400),
+            profile.no_picture_after.map(|_| Duration::from_secs(20)),
+        );
         #[cfg(not(feature = "selftest"))]
-        let settle = super::surface::StageTiming::default().settle;
+        let (settle, no_picture_after) = (
+            super::surface::StageTiming::default().settle,
+            profile.no_picture_after,
+        );
         let stage_timing = super::surface::StageTiming {
             settle,
-            no_picture_after: profile.no_picture_after,
+            no_picture_after,
             ..Default::default()
         };
         #[cfg(feature = "selftest")]
@@ -154,11 +160,15 @@ pub struct OfferingSummary {
     pub product_label: String,
     pub family: String,
     pub search_terms: String,
+    /// Such as `R12000 270 MHz, 4 MB cache`.
+    pub processor: String,
     /// Whether a machine made with the defaults has a graphics head, as
     /// against a serial console only.
     pub has_display: bool,
     /// Whether the machine runs IRIX, so Install IRIX applies.
     pub runs_irix: bool,
+    /// What New Machine says under a machine with no screen.
+    pub screen_note: Option<String>,
     pub nodes: u32,
     pub cpus: u32,
     pub memory_default_mib: u32,
@@ -224,16 +234,37 @@ fn firmware_source(
     }
 }
 
+/// The Altix models New Machine manages: the CPUs of the one size it offers, and the firmware.
+pub(super) fn altix_model(product: &str) -> Option<(u32, &'static str)> {
+    match product {
+        "altix330" | "altix350" => Some((1, "snprom")),
+        "altix4700" | "altix450" => Some((2, "snprom-shub2")),
+        "altix3000" => Some((4, "snprom")),
+        "altix3700bx2" => Some((8, "snprom")),
+        // Built from the same SN2 parts, so managed the same way.
+        "prism" => Some((4, "snprom")),
+        _ => None,
+    }
+}
+
+/// Whether `product` is an Altix New Machine manages.
+pub fn is_managed_altix(product: &str) -> bool {
+    altix_model(product).is_some()
+}
+
 fn managed_altix(engine: &str, build: &origami_machine::Build, firmware: FirmwareSource) -> bool {
     engine == "qemu"
         && build.target == "ia64"
-        && matches!(build.product.as_str(), "altix330" | "altix350")
+        && altix_model(&build.product).is_some()
+        // The 450 also comes with more blades; New Machine builds one.
+        && (build.product != "altix450" || build.nodes == 1)
         && (build.product != "altix350" || android_machines::altix350_gui_configuration(build))
         && firmware == FirmwareSource::Downloaded
-        && build
-            .firmware
-            .iter()
-            .any(|image| image.name == "boot-prom" && image.kind == "snprom" && image.required)
+        && build.firmware.iter().any(|image| {
+            image.name == "boot-prom"
+                && altix_model(&build.product).is_some_and(|(_, kind)| image.kind == kind)
+                && image.required
+        })
 }
 
 pub(super) fn catalogue_firmware(
@@ -241,23 +272,17 @@ pub(super) fn catalogue_firmware(
     engine: &str,
     build: &origami_machine::Build,
 ) -> Option<FirmwareSource> {
-    if (build.target != "ia64" && vocabulary::get().unlisted(&build.product))
-        || (matches!(build.product.as_str(), "altix330" | "altix350") && build.cpus != 1)
+    let vocabulary = vocabulary::get();
+    let processor = vocabulary.processor_id(&build.processor.id, &build.product);
+    if (build.target != "ia64" && vocabulary.unlisted(&build.product))
+        || vocabulary.processor(processor).is_some_and(|p| p.unlisted)
+        || altix_model(&build.product).is_some_and(|(cpus, _)| build.cpus != cpus)
+        || (vocabulary.runs_windows(&build.product) && build.cpus != 1)
     {
         return None;
     }
     let firmware = firmware_source(profile, engine, build);
     (build.target != "ia64" || managed_altix(engine, build, firmware)).then_some(firmware)
-}
-
-/// The index, among `(id, product)` pairs, of the model New Machine selects:
-/// the Octane2 by its description id, else any Octane2, else the first.
-pub fn default_offering<'a>(offers: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<usize> {
-    let offers: Vec<_> = offers.into_iter().collect();
-    let at = |f: &dyn Fn(&(&str, &str)) -> bool| offers.iter().position(f);
-    at(&|o| o.0 == "octane2.1")
-        .or_else(|| at(&|o| o.1 == "octane2"))
-        .or(if offers.is_empty() { None } else { Some(0) })
 }
 
 /// One entry of the machine library.
@@ -293,6 +318,11 @@ pub struct MachineSummary {
     pub start_problem: Option<super::StartProblem>,
     /// The machine's network mode, none where its file cannot be read.
     pub network_mode: Option<crate::NetworkMode>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; [`own_pointer_note`](super::own_pointer_note) says why.
+    pub own_pointer: bool,
 }
 
 /// What [`Core::remove_machine`] left behind.
@@ -319,6 +349,8 @@ pub struct CreateRequest {
     pub boot_prom: Option<PathBuf>,
     pub io_prom: Option<PathBuf>,
     pub system_disk: Option<SystemDisk>,
+    /// The Windows on the image, when the person was asked.
+    pub windows: Option<crate::WindowsRelease>,
     /// The machine's ID as typed, 1 to 2999; empty or none takes the lowest free one.
     pub emu_id: Option<String>,
     /// The Ethernet address; without it the one the ID makes.
@@ -352,10 +384,17 @@ fn altix_accepts_system_disk(disk: Option<&SystemDisk>, copy_required: bool) -> 
     }
 }
 
-fn system_disk_request(file: &Path, overlay: bool) -> crate::DriveRequest {
-    let at = crate::ScsiAddress { bus: 0, target: 1 };
+fn system_disk_request(
+    product: &str,
+    file: &Path,
+    overlay: bool,
+    windows: Option<crate::WindowsRelease>,
+) -> crate::DriveRequest {
+    let target = vocabulary::get().system_target(product);
+    let at = crate::ScsiAddress { bus: 0, target };
     crate::DriveRequest {
         overlay: overlay && origami_machine::is_chd(file),
+        windows,
         ..crate::DriveRequest::new(file, crate::DriveKind::Disk, at)
     }
 }
@@ -576,17 +615,15 @@ impl Core {
                     || origami_machine::profiles::has_default_display(&preset_of(&machines, o), o),
                     Ok,
                 ) {
-                    Ok(shown) => shown,
+                    Ok(shown) => shown && !vocabulary::get().screen_not_yet(&o.product),
                     Err(error) => {
                         eprintln!("origami: skipping offering {}: {error}", o.id);
                         continue;
                     }
                 };
                 let name = vocabulary::get();
-                let board = name
-                    .product(&o.product)
-                    .and_then(|p| p.board.as_deref())
-                    .unwrap_or("");
+                let processor = name.processor_id(&o.processor.id, &o.product);
+                let board = name.system_board(&o.product, processor).unwrap_or("");
                 let graphics = o
                     .graphics
                     .iter()
@@ -627,6 +664,8 @@ impl Core {
                 } else {
                     preferred
                 };
+                let runs_irix = vocabulary::get().runs_irix(&o.product);
+                let processor = origami_machine::listing::processor_label(o);
                 out.push(OfferingSummary {
                     id: o.id.to_string(),
                     label: origami_machine::listing::build_label(o),
@@ -635,11 +674,17 @@ impl Core {
                     product_label: name.product_label(&o.product).into(),
                     family: super::new_machine::machine_family(&o.product).into(),
                     search_terms: format!(
-                        "{} {} {} {} {} {}",
+                        "{} {processor} {} {} {} {} {}",
                         o.product, o.processor, board, o.target, graphics, o.id
                     ),
+                    processor,
                     has_display,
-                    runs_irix: vocabulary::get().runs_irix(&o.product),
+                    runs_irix,
+                    screen_note: super::new_machine::screen_note(
+                        has_display,
+                        runs_irix,
+                        vocabulary::get().screen_not_yet(&o.product),
+                    ),
                     nodes: o.nodes,
                     cpus: o.cpus,
                     memory_default_mib,
@@ -714,6 +759,8 @@ impl Core {
                         .then(|| super::one_way_upgrade_warning().to_owned());
                     MachineSummary {
                         runs_irix: vocabulary::get().runs_irix(&file.machine.product),
+                        capture_first: capture_first(&file),
+                        own_pointer: own_pointer(&file),
                         key,
                         name,
                         cards: super::summary_cards(
@@ -759,6 +806,8 @@ impl Core {
                         problem: Some(error.message),
                         start_problem: None,
                         network_mode: None,
+                        capture_first: false,
+                        own_pointer: false,
                     }
                 }
             });
@@ -877,6 +926,7 @@ impl Core {
             free_bytes,
             used_by,
             problem,
+            windows: super::disks::WindowsOnDisk::of(disk_detect::arc_windows(path)),
         })
     }
 
@@ -991,7 +1041,7 @@ impl Core {
                     if !managed_altix(&id, &offering, firmware) {
                         return Err(CoreError::new(
                             ErrorKind::Unsupported,
-                            "Creating this Itanium machine needs a supported Altix 330 or 350 runtime and managed firmware.",
+                            "Creating this Itanium machine needs a supported Altix runtime and managed firmware.",
                         ));
                     }
                     if request.boot_prom.is_some() || request.io_prom.is_some() {
@@ -1076,7 +1126,12 @@ impl Core {
                     });
                 }
                 spec.memory_per_node_mib = request.memory_per_node_mib;
-                spec.graphics.product = request.graphics.clone();
+                spec.graphics.product =
+                    if vocabulary::get().screen_not_yet(&offering.product) {
+                        Some("none".into())
+                    } else {
+                        request.graphics.clone()
+                    };
                 spec.identity.emu_id = emu_id;
                 spec.identity.mac = request.mac.clone();
                 spec.firmware = crate::FirmwareRequest {
@@ -1090,7 +1145,7 @@ impl Core {
                     overlay,
                 }) = &system_disk
                 {
-                    spec.drives.push(system_disk_request(file, *overlay));
+                    spec.drives.push(system_disk_request(&offering.product, file, *overlay, request.windows));
                 }
                 let mut stage = if atomic {
                     let stage = CreationStage::reserve(&dir)?;
@@ -1168,12 +1223,18 @@ impl Core {
                                     ));
                                 }
                             }
-                            let request = system_disk_request(&copied, *overlay);
+                            let request =
+                                system_disk_request(&offering.product, &copied, *overlay, request.windows);
                             if let Some(login) = ready_disk.as_ref().and_then(|disk| disk.login.as_ref()) {
                                 super::saved_sign_in::record(&dir, &copied, request.bus, request.target, login)?;
                             }
                             crate::apply_change(engine.as_ref(), &dir, &crate::Change::AttachDrive(request))
                                 .map_err(CoreError::machine)?;
+                            // Only a ready-made disk is known to hold a system.
+                            if ready_disk.is_some() {
+                                crate::first_boot::start_from_disk(engine.as_ref(), &dir)
+                                    .map_err(CoreError::machine)?;
+                            }
                             Ok(())
                         }
                         _ => Ok(()),
@@ -1434,6 +1495,7 @@ impl Core {
     }
 
     /// A format 4 file reads, but its machine should be upgraded first.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(in crate::facade) fn is_legacy(dir: &Path) -> bool {
         is_legacy(dir)
     }
@@ -1636,7 +1698,20 @@ fn is_legacy(dir: &Path) -> bool {
         == Some(i64::from(origami_machine::FORMAT_WITH_QEMU_TABLE))
 }
 
-/// The disk a machine boots from: the one on target 1, else the first disk.
+/// Windows on a Visual Workstation hides its pointer's place over text, so its
+/// relative mouse cannot be led to where the person points.
+fn capture_first(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product) && !own_pointer(file)
+}
+
+/// Windows 2000 gets a tablet, which takes positions only, and its own pointer
+/// is not always drawn.
+fn own_pointer(file: &origami_machine::MachineFile) -> bool {
+    vocabulary::get().runs_windows(&file.machine.product)
+        && file.machine.windows == Some(crate::WindowsRelease::Windows2000)
+}
+
+/// The disk a machine boots from: the one at the system target, else the first disk.
 pub(crate) fn system_drive(file: &origami_machine::MachineFile) -> Option<&origami_machine::Drive> {
     file.system_drive()
 }
@@ -2200,7 +2275,7 @@ mod altix_tests {
             disk.machines = vec![model.to_ascii_uppercase()];
             assert!(fits(&disk));
 
-            build.product = "altix3000".into();
+            build.product = "altix3700".into();
             assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
             build.product = model.into();
             build.target = "mips64".into();
@@ -2429,6 +2504,331 @@ mod altix_tests {
         }
     }
 
+    /// A QEMU that also has the SHub 2 blade machines, the 450 in one and four blades.
+    fn blade_engine() -> Arc<FakeEngine> {
+        Arc::new(FakeEngine::second("qemu", |machines| {
+            let template = machines.builds[0].clone();
+            let blades = [("altix4700", 1), ("altix450", 4), ("altix450", 1)];
+            for (product, nodes) in blades {
+                let mut machine = machines.machines[0].clone();
+                machine.name = product.into();
+                machine.target = "ia64".into();
+                if machines.machine(product).is_none() {
+                    machines.machines.push(machine);
+                }
+                let mut build = template.clone();
+                build.cpus = 2 * nodes;
+                build.nodes = nodes;
+                build.id = format!("{product}.{}", vec!["2"; nodes as usize].join("-"))
+                    .parse()
+                    .unwrap();
+                build.product = product.into();
+                build.target = "ia64".into();
+                build.memory.accepted = vec![2048];
+                build.memory.default = 2048;
+                build.firmware = vec![origami_machine::describe::Firmware {
+                    name: "boot-prom".into(),
+                    kind: "snprom-shub2".into(),
+                    size: Some(12 * 1024 * 1024),
+                    required: true,
+                    property: None,
+                }];
+                machines.builds.push(build);
+            }
+        }))
+    }
+
+    fn offered(product: &str) -> Vec<super::super::OfferingSummary> {
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::new(temp.path().join("library"));
+        let core = Core::new(config, vec![blade_engine()], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == product);
+        offered
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_4700_in_one_size() {
+        let [offer] = &offered("altix4700")[..] else {
+            panic!("expected one Altix 4700");
+        };
+        assert_eq!(offer.product_label, "Altix 4700");
+        assert_eq!((offer.cpus, offer.nodes), (2, 1));
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix);
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_450_with_one_blade_only() {
+        let [offer] = &offered("altix450")[..] else {
+            panic!("expected one Altix 450");
+        };
+        assert_eq!(offer.product_label, "Altix 450");
+        assert_eq!((offer.cpus, offer.nodes), (2, 1));
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        let builds = blade_engine().describe().unwrap().builds.clone();
+        let four = builds.iter().find(|build| build.nodes == 4).unwrap();
+        assert!(!managed_altix("qemu", four, FirmwareSource::Downloaded));
+    }
+
+    #[test]
+    fn the_shub2_altix_machines_refuse_the_shub1_firmware() {
+        for build in &blade_engine().describe().unwrap().builds {
+            if build.product != "altix4700" && build.product != "altix450" {
+                continue;
+            }
+            let mut build = build.clone();
+            if build.nodes == 1 {
+                assert!(managed_altix("qemu", &build, FirmwareSource::Downloaded));
+            }
+            build.firmware[0].kind = "snprom".into();
+            assert!(!managed_altix("qemu", &build, FirmwareSource::Downloaded));
+        }
+    }
+
+    #[test]
+    fn a_listed_linux_disk_reaches_the_blade_altixes_and_short_memory_blocks_them() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        let disk = serde_json::json!({
+            "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
+            "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
+            "machines": ["altix4700", "altix450"],
+            "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
+        });
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({"format": 1, "disks": [disk]}).to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![blade_engine()], None).unwrap();
+        let media = core.new_machine_media(false).unwrap();
+        let listed = ["altix4700", "altix450"];
+        for product in listed {
+            let offer = media
+                .offerings
+                .iter()
+                .find(|entry| entry.offering.starts_with(&format!("{product}.")))
+                .unwrap();
+            assert_eq!(
+                offer.disks[0].login_hint.as_deref(),
+                Some("At the console, sign in as root. The disk came with no password.")
+            );
+        }
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 3 << 30,
+            available_bytes: 3 << 30,
+            low_memory: false,
+        });
+        for offer in core.catalogue().unwrap() {
+            if offer.product.starts_with("altix4") {
+                assert_eq!(
+                    offer.memory_choices[0].problem.as_deref(),
+                    Some("Needs more memory than this device has")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn new_machine_offers_a_visual_workstation_with_one_processor() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "visws320".into();
+            machine.target = "i386".into();
+            machines.machines.push(machine);
+            for cpus in [1, 2] {
+                let mut build = machines.builds[0].clone();
+                build.cpus = cpus;
+                build.id = format!("visws320.{cpus}").parse().unwrap();
+                build.product = "visws320".into();
+                build.target = "i386".into();
+                build.firmware = vec![origami_machine::describe::Firmware {
+                    name: "boot-prom".into(),
+                    kind: "visws-prom".into(),
+                    size: Some(512 * 1024),
+                    required: true,
+                    property: None,
+                }];
+                machines.builds.push(build);
+            }
+        }));
+        let temp = tempfile::tempdir().unwrap();
+        let config = Config::new(temp.path().join("library"));
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "visws320");
+        let [offer] = &offered[..] else {
+            panic!("expected one Visual Workstation 320");
+        };
+        assert_eq!(offer.product_label, "Visual Workstation 320");
+        assert_eq!(offer.cpus, 1);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert_eq!(offer.family, "Visual Workstation (Windows)");
+        assert!(!offer.runs_irix && offer.has_display && offer.screen_note.is_none());
+        let ready = core.chooser_disks(&offer.id, "qemu", None).unwrap();
+        assert!(ready.entries.is_empty() && ready.fetched);
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_3300_with_its_ready_disk() {
+        // The disk list uses the SGI name, not the machine's id.
+        offers_a_large_altix("altix3000", "Altix 3300", "altix3300", 2);
+    }
+
+    #[test]
+    fn new_machine_offers_the_prism_with_its_ready_disk() {
+        offers_a_large_altix("prism", "Prism", "prism", 2);
+    }
+
+    #[test]
+    fn new_machine_offers_the_altix_3700_bx2_with_its_ready_disk() {
+        offers_a_large_altix("altix3700bx2", "Altix 3700 Bx2", "altix3700bx2", 4);
+    }
+
+    /// One fixed size of `nodes` nodes, two processors and 2 GB each.
+    fn offers_a_large_altix(product: &'static str, label: &str, listed: &str, nodes: u32) {
+        let engine = Arc::new(FakeEngine::second("qemu", move |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = product.into();
+            machine.target = "ia64".into();
+            machines.machines.push(machine);
+            let mut build = machines.builds[0].clone();
+            (build.nodes, build.cpus) = (nodes, 2 * nodes);
+            let id = format!("{product}.{}", vec!["2"; nodes as usize].join("-"));
+            build.id = id.parse().unwrap();
+            build.product = product.into();
+            build.target = "ia64".into();
+            build.memory.accepted = vec![2048];
+            build.memory.default = 2048;
+            build.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            machines.builds.push(build);
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache");
+        let mut config = Config::new(root.path().join("library"));
+        config.profile = super::super::HostProfile::android();
+        config.cache_dir = Some(cache.clone());
+        let base = origami_machine::assets::manifest().unwrap().base_url;
+        let disk = serde_json::json!({
+            "name": "fixtures/linux.chd", "url": format!("{base}fixtures/linux.chd"),
+            "sha256": "0".repeat(64), "size": 512, "os": "Linux", "version": "7", "board": "sn",
+            "machines": [listed],
+            "login": {"user": "root", "password": "none", "screen": "console", "verified": "synthetic"}
+        });
+        std::fs::create_dir_all(cache.join("disks")).unwrap();
+        std::fs::write(
+            cache.join("disks/index.json"),
+            serde_json::json!({"format": 1, "disks": [disk]}).to_string(),
+        )
+        .unwrap();
+        let core = Core::new(config, vec![engine], None).unwrap();
+        core.set_android_memory_info(AndroidHostMemory {
+            total_bytes: 3 << 30,
+            available_bytes: 3 << 30,
+            low_memory: false,
+        });
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == product);
+        let [offer] = &offered[..] else {
+            panic!("expected one {label}");
+        };
+        assert_eq!(offer.product_label, label);
+        assert_eq!(core.suggested_machine_name(&offer.product), listed);
+        assert_eq!((offer.nodes, offer.cpus), (nodes, 2 * nodes));
+        assert_eq!(offer.memory_accepted_mib, [2048]);
+        assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+        assert!(!offer.runs_irix && !offer.has_display);
+        assert_eq!(
+            offer.memory_choices[0].problem.as_deref(),
+            Some("Needs more memory than this device has")
+        );
+        let media = core.new_machine_media(false).unwrap();
+        let ready = media
+            .offerings
+            .iter()
+            .find(|entry| entry.offering == offer.id)
+            .unwrap();
+        assert_eq!(
+            ready.disks[0].login_hint.as_deref(),
+            Some("At the console, sign in as root. The disk came with no password.")
+        );
+    }
+
+    #[test]
+    fn new_machine_makes_the_prism_without_a_screen() {
+        let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            let mut machine = machines.machines[0].clone();
+            machine.name = "prism".into();
+            machine.target = "ia64".into();
+            machines.machines.push(machine);
+            let mut build = machines.builds[0].clone();
+            (build.nodes, build.cpus) = (2, 4);
+            build.id = "prism.2-2".parse().unwrap();
+            build.product = "prism".into();
+            build.target = "ia64".into();
+            build.memory.accepted = vec![2048];
+            build.memory.default = 2048;
+            build.graphics = Some(
+                serde_json::from_str(
+                    r#"{"max-pipes":1,"headless":true,"slots":[{"name":"g1","description":"Graphics","placement":[{"name":"slot","value":"g1"}],"default":{"family":"voyager","product":"x3","settings":[]},"changeable":true,"families":[{"family":"voyager","device":"sgi-voyager","products":[{"product":"x3","description":"FireGL X3-256","fidelity":"high","settings":[]}]}]}]}"#,
+                )
+                .unwrap(),
+            );
+            build.firmware = vec![origami_machine::describe::Firmware {
+                name: "boot-prom".into(),
+                kind: "snprom".into(),
+                size: Some(6 * 1024 * 1024),
+                required: true,
+                property: None,
+            }];
+            machines.builds.push(build);
+        }));
+        let root = tempfile::tempdir().unwrap();
+        let config = Config::new(root.path().join("library"));
+        let core = Core::new(config, vec![engine], None).unwrap();
+        let mut offered = core.catalogue().unwrap();
+        offered.retain(|offer| offer.product == "prism");
+        let [offer] = &offered[..] else {
+            panic!("expected one Prism");
+        };
+        assert!(!offer.has_display && !offer.runs_irix);
+        assert_eq!(
+            offer.screen_note.as_deref(),
+            Some("This machine has no screen in Origami yet. It runs Linux, not IRIX.")
+        );
+        let operation = core
+            .create_machine(CreateRequest {
+                name: "prism".into(),
+                offering: offer.id.clone(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(
+            operation.wait(Some(std::time::Duration::from_secs(5))),
+            super::super::OperationState::Succeeded
+        );
+        let key = operation.result_machine().unwrap();
+        assert!(!core.list_machines().unwrap()[0].has_display);
+        let machine = core.open_machine(&key).unwrap();
+        assert!(!machine.view().has_display);
+        assert_eq!(
+            machine.stage(super::super::Platform::Linux).tooltip,
+            "This machine has no screen in Origami yet."
+        );
+    }
+
     #[test]
     fn managed_altix_refuses_a_manual_prom_before_fetch() {
         let temp = tempfile::tempdir().unwrap();
@@ -2458,24 +2858,6 @@ mod altix_tests {
         assert!(error.to_string().contains("managed firmware"));
         assert!(!library.join("altix").exists());
         assert!(!cache.exists());
-    }
-}
-
-#[cfg(test)]
-mod default_offering_tests {
-    use super::default_offering;
-
-    // The shells pass the description's configuration ids and products, as the fixture spells them.
-    #[test]
-    fn prefers_the_octane2_by_its_catalogue_id_then_product_then_the_first() {
-        let fuel = ("fuel.1", "fuel");
-        let o2 = ("o2.1", "o2");
-        let octane2 = ("octane2.1", "octane2");
-        let other = ("octane2.2", "octane2");
-        assert_eq!(default_offering([fuel, o2, octane2]), Some(2));
-        assert_eq!(default_offering([fuel, other]), Some(1));
-        assert_eq!(default_offering([fuel]), Some(0));
-        assert_eq!(default_offering([]), None);
     }
 }
 

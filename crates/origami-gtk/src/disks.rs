@@ -6,9 +6,11 @@ use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::UiString;
 use origami_core::facade::{
-    disk_labels, image_verdict, size_label, DiskImageCheck, Operation, OperationState,
+    disk_labels, image_verdict, size_label, windows_question, windows_question_at, DiskImageCheck,
+    Operation, OperationState, WindowsQuestion,
 };
-use std::cell::RefCell;
+use origami_core::WindowsRelease;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -110,6 +112,11 @@ pub struct ImageForm {
     file: adw::ActionRow,
     badge: gtk::Label,
     keep: adw::ComboRow,
+    windows_row: adw::ActionRow,
+    windows: [gtk::CheckButton; 2],
+    windows_note: gtk::Label,
+    product: RefCell<String>,
+    place: Cell<Option<origami_core::ScsiAddress>>,
     note: gtk::Label,
     picked: Rc<RefCell<Picked>>,
     app: Rc<App>,
@@ -157,10 +164,41 @@ impl ImageForm {
             .visible(false)
             .build();
         note.set_widget_name("disk.note");
+        let windows_row = adw::ActionRow::builder()
+            .title(UiString::WhichWindowsIsOnThisDisk.text())
+            .visible(false)
+            .build();
+        windows_row.set_widget_name("disk.windows");
+        // Not a ComboRow, which always has an item selected.
+        let windows = [
+            ("disk.windows.nt40", UiString::WindowsNt40),
+            ("disk.windows.2000", UiString::Windows2000),
+        ]
+        .map(|(name, label)| {
+            let radio = gtk::CheckButton::with_label(label.text());
+            radio.set_widget_name(name);
+            radio
+        });
+        windows[1].set_group(Some(&windows[0]));
+        let answers = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .valign(gtk::Align::Center)
+            .build();
+        windows.iter().for_each(|radio| answers.append(radio));
+        windows_row.add_suffix(&answers);
+        let windows_note = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["warning"])
+            .build();
+        windows_note.set_widget_name("disk.windows-note");
         for w in [
             file.upcast_ref::<gtk::Widget>(),
             place.upcast_ref(),
             keep.upcast_ref(),
+            windows_note.upcast_ref(),
+            windows_row.upcast_ref(),
             note.upcast_ref(),
         ] {
             group.add(w);
@@ -170,6 +208,11 @@ impl ImageForm {
             file,
             badge,
             keep,
+            windows_row,
+            windows,
+            windows_note,
+            product: RefCell::default(),
+            place: Cell::default(),
             note,
             picked: Rc::new(RefCell::new(Picked {
                 copy: true,
@@ -189,7 +232,44 @@ impl ImageForm {
         form.keep.connect_selected_notify(move |k| {
             f.picked.borrow_mut().apart = k.selected() == 0;
         });
+        for radio in &form.windows {
+            let f = form.clone();
+            radio.connect_toggled(move |_| f.explain());
+        }
         form
+    }
+
+    /// Ask about the image as the system disk of a new `product`.
+    pub fn set_product(&self, product: &str) {
+        self.product.replace(product.into());
+        self.explain();
+    }
+
+    /// Ask about the image as a disk that an existing `product` gets at `place`.
+    pub fn set_place(&self, product: &str, place: origami_core::ScsiAddress) {
+        self.place.set(Some(place));
+        self.set_product(product);
+    }
+
+    fn question(&self, check: &DiskImageCheck) -> WindowsQuestion {
+        let product = self.product.borrow();
+        match self.place.get() {
+            Some(place) => windows_question_at(&product, check.windows, place),
+            None => windows_question(&product, check.windows),
+        }
+    }
+
+    /// The Windows on the image, once the person was asked and has answered.
+    pub fn windows(&self) -> Option<WindowsRelease> {
+        let picked = self.picked.borrow();
+        if !self.question(picked.check.as_ref()?).ask {
+            return None;
+        }
+        match self.windows.iter().position(|radio| radio.is_active()) {
+            Some(0) => Some(WindowsRelease::Nt40),
+            Some(_) => Some(WindowsRelease::Windows2000),
+            None => None,
+        }
     }
 
     /// Choose a file, then read it.
@@ -199,6 +279,8 @@ impl ImageForm {
     }
 
     fn set_path(self: &Rc<Self>, path: PathBuf) {
+        // Until this file is read there is nothing to add.
+        (self.changed)(false);
         self.file.set_title(
             &path
                 .file_name()
@@ -211,6 +293,12 @@ impl ImageForm {
             let mut picked = self.picked.borrow_mut();
             (picked.path, picked.check) = (Some(path.clone()), None);
         }
+        self.windows_row.set_visible(false);
+        self.windows_note.set_visible(false);
+        // The answer was about the last file.
+        self.windows
+            .iter()
+            .for_each(|radio| radio.set_active(false));
         let (core, machine, p) = (self.app.core.clone(), self.machine.clone(), path);
         let chosen = p.clone();
         let f = self.clone();
@@ -262,6 +350,11 @@ impl ImageForm {
         self.note.set_label(&text);
         self.note.set_css_classes(&[class]);
         self.note.set_visible(!text.is_empty());
+        let question = self.question(c);
+        self.windows_row.set_visible(question.ask);
+        self.windows_note
+            .set_label(question.warning.unwrap_or_default());
+        self.windows_note.set_visible(question.warning.is_some());
         drop(p);
         (self.changed)(self.request().is_some());
     }
@@ -271,6 +364,9 @@ impl ImageForm {
     pub fn request(&self) -> Option<(PathBuf, bool, bool)> {
         let p = self.picked.borrow();
         let c = p.check.as_ref()?;
+        if self.question(c).ask && self.windows().is_none() {
+            return None;
+        }
         image_verdict(c, p.copy)
             .ready
             .then(|| (p.path.clone().unwrap(), p.copy, p.apart && c.is_chd))

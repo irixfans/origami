@@ -418,7 +418,9 @@ mod tests {
     #[test]
     fn a_product_has_the_same_usual_size_on_both_versions() {
         let old = crate::describe::read(&crate::test_list_v3()).unwrap();
-        for new in crate::test_machines().machines {
+        let machines = crate::test_machines().machines;
+        // QEMUs that old had no i386 machines.
+        for new in machines.into_iter().filter(|new| new.target != "i386") {
             let size = new.sizes[0];
             let request = Request {
                 product: new.name.clone(),

@@ -323,6 +323,39 @@ pub fn detect_path(path: &std::path::Path) -> io::Result<Detected> {
     Ok(detect(&dev, size))
 }
 
+pub use win::ArcWindows;
+
+/// The Windows on the image at `path` that SGI's Visual Workstation firmware
+/// can start. Windows for an ordinary PC is none.
+pub fn arc_windows(path: &std::path::Path) -> io::Result<Option<ArcWindows>> {
+    arc_windows_in(std::fs::File::open(path)?, path)
+}
+
+/// As [`arc_windows`], for an open `file`; `path` finds a qcow2 image's backing file.
+pub fn arc_windows_in(
+    file: std::fs::File,
+    path: &std::path::Path,
+) -> io::Result<Option<ArcWindows>> {
+    let (dev, info) = image::open_file(file, path)?;
+    Ok(arc_windows_on(&dev, info.size))
+}
+
+pub fn arc_windows_on(dev: &Dev, size: u64) -> Option<ArcWindows> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let (_, entries) = ptable::parse(dev, size)?;
+        let parts: Vec<_> = entries
+            .iter()
+            .map(|entry| Part {
+                dev: dev.clone(),
+                start: entry.start,
+                len: entry.len,
+            })
+            .collect();
+        win::arc_windows(&parts)
+    }))
+    .unwrap_or_default()
+}
+
 /// Detects the system on a disk: an SGI volume header, a BSD disklabel, or
 /// a bare file system. Read errors, and a panic in any reader, count as "not found".
 pub fn detect(dev: &Dev, size: u64) -> Detected {

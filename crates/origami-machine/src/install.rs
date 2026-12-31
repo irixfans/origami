@@ -1491,8 +1491,7 @@ mod tests {
     }
 
     /// Serve `chunks` to a Console, pausing between them so each
-    /// arrives as its own read, then stay connected past the one-second
-    /// timeouts the tests use.
+    /// arrives as its own read, then stay connected until the Console goes.
     fn scripted_console(chunks: Vec<&'static [u8]>) -> (Console, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -1503,7 +1502,7 @@ mod tests {
                 stream.flush().unwrap();
                 std::thread::sleep(Duration::from_millis(25));
             }
-            std::thread::sleep(Duration::from_millis(1500));
+            let _ = io::copy(&mut stream, &mut io::sink());
         });
         let stream = TcpStream::connect(address).unwrap();
         stream
@@ -1567,6 +1566,7 @@ mod tests {
             .wait_for_install(2, Duration::from_secs(1), &mut io::sink())
             .unwrap_err()
             .to_string();
+        drop(console);
         writer.join().unwrap();
         assert!(error.contains("pass 1 of 2"), "{error}");
 
@@ -1582,6 +1582,7 @@ mod tests {
         console
             .wait_for_install(2, Duration::from_secs(5), &mut io::sink())
             .unwrap();
+        drop(console);
         writer.join().unwrap();
     }
 
@@ -1596,6 +1597,7 @@ mod tests {
             .wait_for_install(1, Duration::from_secs(5), &mut io::sink())
             .unwrap_err()
             .to_string();
+        drop(console);
         writer.join().unwrap();
         assert!(error.contains("post-install"), "{error}");
 
@@ -1604,6 +1606,7 @@ mod tests {
             .wait_for_install(1, Duration::from_secs(5), &mut io::sink())
             .unwrap_err()
             .to_string();
+        drop(console);
         writer.join().unwrap();
         assert!(error.contains("post-install"), "{error}");
 
@@ -1627,6 +1630,7 @@ mod tests {
             .wait_for_install(2, Duration::from_secs(5), &mut io::sink())
             .unwrap_err()
             .to_string();
+        drop(console);
         writer.join().unwrap();
         assert!(error.contains("conflicts"), "{error}");
     }
@@ -1638,6 +1642,7 @@ mod tests {
             .wait_for(RESTART_PROMPT, Duration::from_secs(1), &mut io::sink())
             .unwrap_err()
             .to_string();
+        drop(console);
         writer.join().unwrap();
         assert!(error.contains("machine remains running"), "{error}");
     }
@@ -1688,6 +1693,7 @@ mod tests {
         console
             .restart(SERIAL_LOGIN_PROMPT_SUFFIX, &mut io::sink())
             .unwrap();
+        drop(console);
         writer.join().unwrap();
     }
 

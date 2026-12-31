@@ -26,7 +26,7 @@ mod labels;
 mod lease;
 mod machine;
 mod modules;
-mod network;
+pub(crate) mod network;
 mod new_machine;
 mod operation;
 mod osview;
@@ -55,7 +55,7 @@ pub use commands::{
 #[cfg(feature = "selftest")]
 pub use core::selftest_trashed;
 pub use core::{
-    default_offering, Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary,
+    is_managed_altix, Config, Core, CreateRequest, EngineSummary, FirmwareSource, MachineSummary,
     MemoryChoice, OfferingSummary, Removed, SystemDisk,
 };
 pub(crate) use core::{name_problem, CreationStage, STAGE_MARKER};
@@ -63,8 +63,8 @@ pub use cpu::{CpuLoadReport, CpuLoadSource};
 pub use diagnostics::{CpuUse, MachineFacts, Redactor};
 pub use disks::{
     classify_drop, disk_labels, disk_options, disk_options_for, disk_options_for_machine,
-    drop_caption, image_verdict, size_label, DiskChoice, DiskImageCheck, DiskLabels, DiskOption,
-    DropKind, ImageVerdict,
+    drop_caption, image_verdict, size_label, windows_question, windows_question_at, DiskChoice,
+    DiskImageCheck, DiskLabels, DiskOption, DropKind, ImageVerdict, WindowsOnDisk, WindowsQuestion,
 };
 pub use error::{CoreError, CoreResult, ErrorFix, ErrorKind};
 pub use event::{Event, EventKind, Observer};
@@ -94,11 +94,12 @@ pub use machine::{
 };
 pub use modules::{CableRow, ModuleAction, ModuleEntry, ModuleKind, ModulePane, ModuleRow};
 pub use network::{
-    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for, BridgedSetup,
-    IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
+    bridged_setup, bridged_setup_for, host_network_modes, host_network_modes_for,
+    network_modes_for, BridgedSetup, IdentityField, IdentityPreview, NetworkChoice, NetworkSetting,
 };
 pub use new_machine::{
-    DiskChoiceState, FormField, FormProblem, FormProblemKind, NewMachineCheck, NewMachineForm,
+    host_problem, model_choice, CpuChoice, DiskChoiceState, FormField, FormProblem,
+    FormProblemKind, Listed, ModelChoice, ModelWanted, NewMachineCheck, NewMachineForm,
 };
 pub use operation::{InstallFailure, Operation, OperationState};
 pub use osview::{Osview, OsviewBar, OsviewKey, OsviewSegment, CAPTION as OSVIEW_CAPTION};
@@ -111,9 +112,9 @@ pub use settings::{
 };
 pub use shown::{
     file_manager, in_own_window, library_line, library_line_for, machine_card, monitors,
-    one_way_upgrade_warning, row, row_description, row_description_for, row_in_own_window,
-    show_in_label, showing, state_label, status_bar, ActionKind, Card, CardAction, LibraryLine,
-    OwnWindowPage, Row, ShownState, StateLabel, StatusBar, Tone,
+    no_drawing_card, one_way_upgrade_warning, row, row_description, row_description_for,
+    row_in_own_window, show_in_label, showing, state_label, status_bar, ActionKind, Card,
+    CardAction, LibraryLine, OwnWindowPage, Row, ShownState, StateLabel, StatusBar, Tone,
 };
 pub use surface::{
     console_in_new_window, console_panel_title, show_console, show_screen, ConsoleUse, StageTiming,
@@ -123,10 +124,10 @@ pub use ui_text::{
     android_closed_origami, battery_low, capture_hint, close_other_apps, device_is_hot, every_text,
     exported, free_left, function_key, key_locked, key_on, machine_id_caption, machine_ready,
     machines_running, mib, model_with_memory, new_machine_network_notice, no_machine_matches,
-    not_enough_memory, paused_to_cool, port_forward_summary, power_off_progress, screen_name,
-    screen_stopped, screenshot_file_name, stopped_by_android, title_and_value, title_with_colon,
-    version_line, AlertText, AndroidError, DiagnosticsLabel, GuestLabel, KeyName, LibraryLabel,
-    SettingsLabel, TransferLabel, UiString,
+    not_enough_memory, own_pointer_note, paused_to_cool, port_forward_summary, power_off_progress,
+    screen_name, screen_stopped, screenshot_file_name, stopped_by_android, title_and_value,
+    title_with_colon, version_line, AlertText, AndroidError, DiagnosticsLabel, GuestLabel, KeyName,
+    LibraryLabel, SettingsLabel, TransferLabel, UiString,
 };
 pub use versions::{
     app_version, component_lines, components, details_with_versions, instigator_version,

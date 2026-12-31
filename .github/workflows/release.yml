@@ -3,8 +3,8 @@ name: Release
 # A v* tag builds the CLI and app packages, the Windows installers and the Android APK and
 # publishes them with SHA256SUMS and the CHANGELOG.md section. A tag with a suffix
 # (v0.8.0-rc1) publishes a prerelease. The tag is made on the canonical repository.
-# A manual run builds every package unsigned and checks the archives as a
-# release would, then stops: nothing is uploaded, signed or notarized.
+# A run by hand is a rehearsal: the same jobs, up to the point of publishing. It signs on a release-X.Y.Z
+# branch, which only an admin can create, and is unsigned on any other branch.
 on:
   push:
     tags: ['v*']
@@ -13,28 +13,98 @@ on:
 permissions:
   contents: read
 
-# The mirror can push a tag twice; the later run replaces the earlier.
+# The mirror can push a tag twice; the second run waits, then stops in preflight once the first has published.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  producer-pin:
+  # Everything a release needs that can be checked without building. Each secret is in one step only.
+  preflight:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release-') && contains(github.ref, '.'))) && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      sign: ${{ env.SIGN }}
+    env:
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') || (startsWith(github.ref, 'refs/heads/release-') && contains(github.ref, '.')) }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0
       - run: .github/scripts/check-producer-pin.sh
+      # A failed check does not stop the others, so one run lists everything to fix.
+      - name: The tag has release notes, is on main or its release branch, and is not public yet
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/preflight.sh tag
+      - name: The release branch has its version's release notes
+        if: ${{ !cancelled() && env.SIGN == 'true' && startsWith(github.ref, 'refs/heads/release-') }}
+        run: .github/scripts/preflight.sh branch
+      - name: The Mac certificate
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: .github/scripts/preflight.sh mac-cert
+      - name: Apple's notary service takes the key
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: .github/scripts/preflight.sh notary
+      - name: The Android keystore
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: .github/scripts/preflight.sh keystore ANDROID ANDROID_CERT_SHA256
+      - name: The F-Droid keystore
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+          FDROID_INDEX_CERT_SHA256: ${{ vars.FDROID_INDEX_CERT_SHA256 }}
+        run: .github/scripts/preflight.sh keystore FDROID FDROID_INDEX_CERT_SHA256
+      - name: The Homebrew token can write to the tap
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: .github/scripts/preflight.sh homebrew
+      - name: The Azure variables are set
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: .github/scripts/preflight.sh set "${!AZURE_@}"
+      - name: Azure login
+        if: ${{ !cancelled() && env.SIGN == 'true' }}
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
   build:
-    needs: producer-pin
+    needs: preflight
     if: github.server_url == 'https://github.com'
     uses: ./.github/workflows/build.yml
     with:
       release: true
+      sign: ${{ needs.preflight.outputs.sign == 'true' }}
     # The most its jobs may ask for: only Windows signing asks for id-token, to log in to Azure.
     permissions:
       contents: read
@@ -43,13 +113,19 @@ jobs:
     # The signing jobs read the release environment's secrets, which a called workflow only sees when inherited.
     secrets: inherit
 
-  dry-run:
-    needs: build
-    # A manual run skips the signing jobs, and a skipped job upstream would skip this one without the status check.
-    if: ${{ !cancelled() && github.server_url == 'https://github.com' && github.event_name == 'workflow_dispatch' && needs.build.result == 'success' }}
+  # The last job of a rehearsal: everything about a release except making it public.
+  assemble:
+    needs: [preflight, build]
+    # It runs even when a job inside the build was skipped, to fail if that was a signing job.
+    if: ${{ !cancelled() && github.server_url == 'https://github.com' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Everything that should be signed is
+        if: needs.preflight.outputs.sign == 'true' && needs.build.outputs.signed != 'true'
+        run: |
+          echo "::error::this run should sign, but a signing job was skipped"
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -59,34 +135,13 @@ jobs:
           pattern: origami-*
           path: assets
           merge-multiple: true
-      - name: The archives are the release's, named for this checkout
-        run: |
-          v=$(git describe --tags --match 'v[0-9]*' --always)
-          .github/scripts/release-assets.sh "${v#v}" assets
-
-  publish:
-    needs: build
-    if: github.server_url == 'https://github.com' && github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: origami-*
-          path: assets
-          merge-multiple: true
       - name: Checksums and release notes
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          version=${TAG#v}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=$(git describe --tags --match 'v[0-9]*'); fi
+          version=${tag#v}
           .github/scripts/release-assets.sh "$version" assets
+          mv assets/SHA256SUMS .
           # A release candidate (0.8.0-rc1) takes the notes of the release it leads to.
           .github/scripts/release-notes.sh "$version" > notes.md
           # The download list is a help, not a reason to stop a finished release.
@@ -94,15 +149,45 @@ jobs:
           else echo "::warning::release-page.sh failed, so the page has only the changelog section"; fi
           # GPL: the corresponding source of the bundled QEMU, next to the binaries.
           qemu=$(sed -n 's/^tag = "\(sgi-origami-[^"]*\)"/\1/p' runtime.lock)
-          printf '\nQEMU source: https://github.com/jamesbraid/qemu-sgi-origami/tree/%s\n' "$qemu" >> notes.md
-      - name: Publish
+          printf '\nQEMU source: https://github.com/irixfans/qemu-sgi-origami/tree/%s\n' "$qemu" >> notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-text
+          path: |
+            SHA256SUMS
+            notes.md
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [build, assemble]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: origami-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-text
+      - name: Publish the files that were checked
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -eu
+          cd assets
+          sha256sum --check --strict ../SHA256SUMS
           # A tag with a suffix is a prerelease, so the latest release stays the last full one.
           case $TAG in *-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "$TAG" assets/* --verify-tag $pre --title "Origami $TAG" --notes-file notes.md
+          # shellcheck disable=SC2046
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" ../SHA256SUMS $(awk '{print $2}' ../SHA256SUMS) \
+            --verify-tag $pre --title "Origami $TAG" --notes-file ../notes.md
 
   # The tap's cask and formula follow the release just published. Only v*
   # tags reach the release environment, which holds the tap token. A tag with
@@ -116,17 +201,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: The tap token is set
-        env:
-          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          test -n "$TOKEN" || { echo "HOMEBREW_TAP_TOKEN is not set in the release environment" >&2; exit 1; }
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          repository: jamesbraid/homebrew-origami
+          repository: irixfans/homebrew-origami
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
       - name: Update the cask and formula
@@ -147,84 +227,16 @@ jobs:
             commit -m "origami: update to ${TAG#v}" -m "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
           git push origin HEAD:main
 
-  # Origami's F-Droid repository follows the release as the tap does: unsuffixed v* tags only. It is
-  # rebuilt from the newest three releases and deployed to Pages, so no APK is kept in git.
+  # The F-Droid repository follows the release as the tap does: unsuffixed v* tags only.
   fdroid:
     needs: publish
     if: github.server_url == 'https://github.com' && github.event_name == 'push' && !contains(github.ref_name, '-')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment: release
-    # Two tags in quick succession build and deploy one after the other, a pending older one dropped.
-    concurrency:
-      group: fdroid-pages
-      cancel-in-progress: false
+    uses: ./.github/workflows/fdroid.yml
+    with:
+      tag: ${{ github.ref_name }}
+    # The most its jobs may ask for: the deploy job writes Pages.
     permissions:
       contents: read
-    env:
-      FDROID_IMAGE: origami-fdroid
-    steps:
-      - name: The F-Droid secrets and certificate pins are set
-        env:
-          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
-          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
-          FDROID_INDEX_CERT_SHA256: ${{ vars.FDROID_INDEX_CERT_SHA256 }}
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: |
-          for name in FDROID_KEYSTORE_BASE64 FDROID_KEYSTORE_PASSWORD FDROID_INDEX_CERT_SHA256 ANDROID_CERT_SHA256; do
-            test -n "${!name}" || { echo "$name is not set in the release environment" >&2; exit 1; }
-          done
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # Debian trixie's fdroidserver 2.4.2-1 from a dated snapshot, not the runner's older package.
-      # No secret is in this step, which runs the packages' install scripts.
-      - name: Build the fdroidserver image
-        run: |
-          set -eu
-          docker build --tag "$FDROID_IMAGE" .github/fdroid
-          mkdir "$RUNNER_TEMP/fdroid-bin"
-          for tool in fdroid keytool; do
-            ln -s "$PWD/.github/fdroid/run.sh" "$RUNNER_TEMP/fdroid-bin/$tool"
-          done
-          echo "$RUNNER_TEMP/fdroid-bin" >> "$GITHUB_PATH"
-      # config.yml and the app metadata come from this repository, never from a second checkout.
-      - name: Copy the repository settings and decode the index keystore
-        env:
-          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
-        run: |
-          set -eu
-          cp -r .github/fdroid/repo-config fdroid-work
-          ( umask 077; printf %s "$FDROID_KEYSTORE_BASE64" | base64 -d > fdroid-work/keystore.p12 )
-      - name: Download the releases' APKs and sign the index
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          FDROID_KEYSTORE_PASSWORD: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
-          FDROID_INDEX_CERT_SHA256: ${{ vars.FDROID_INDEX_CERT_SHA256 }}
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: .github/scripts/update-fdroid.sh "$TAG" fdroid-work site
-      - name: Remove the keystore
-        if: always()
-        run: rm -f fdroid-work/keystore.p12
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: site
-
-  # Its own job: the github-pages environment cannot also be the release environment that holds the secrets.
-  fdroid-deploy:
-    needs: fdroid
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    concurrency:
-      group: fdroid-pages
-      cancel-in-progress: false
-    permissions:
       pages: write
       id-token: write
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    secrets: inherit

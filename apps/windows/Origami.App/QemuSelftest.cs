@@ -109,6 +109,10 @@ public static class Selftest
                 w.Invoke("machine.new");
                 await Until(() => FindOpen<UIC.Button>("new.all") != null, 2000);
             }
+            // New Machine opens with no machine chosen.
+            Press(FindOpen<UIC.Button>("new.all"));
+            await Until(() => FindOpen<UIC.Button>("new.model.octane2") is { ActualHeight: > 0 }, 3000);
+            Press(FindOpen<UIC.Button>("new.model.octane2"));
             if (await Until(() => FindOpen<UIC.TextBlock>("new.disk.summary") is { Visibility: UI.Visibility.Visible, Text.Length: > 0 }
                 && FindOpen<UIC.ContentDialog>(null) is { IsPrimaryButtonEnabled: true }, 30_000))
             {

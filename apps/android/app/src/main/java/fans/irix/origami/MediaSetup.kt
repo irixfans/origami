@@ -72,8 +72,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -83,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import uniffi.origami_ffi.OrigamiFirmwareSource
 import uniffi.origami_ffi.OrigamiOffering
+import uniffi.origami_ffi.OrigamiModelWanted
 import uniffi.origami_ffi.OrigamiDiskChoice
 import uniffi.origami_ffi.OrigamiReadyDisk
 import uniffi.origami_ffi.OrigamiUiString
@@ -92,6 +99,8 @@ import uniffi.origami_ffi.origamiDiskOptions
 import uniffi.origami_ffi.origamiDiskOptionsForMachine
 import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.origamiNewMachineNetworkNotice
+import uniffi.origami_ffi.OrigamiWindowsQuestion
+import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.OrigamiAndroidError
 import uniffi.origami_ffi.OrigamiLibraryLabel
@@ -104,6 +113,7 @@ import uniffi.origami_ffi.origamiTransferLabel
 import uniffi.origami_ffi.origamiEngineName
 import uniffi.origami_ffi.origamiMib
 import uniffi.origami_ffi.origamiModelWithMemory
+import uniffi.origami_ffi.origamiModelChoice
 import uniffi.origami_ffi.origamiRequiresLocalProm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -179,6 +189,26 @@ internal fun setupDiskImageNote(offering: OrigamiOffering, readyDiskKeys: Set<St
         origamiUiString(OrigamiUiString.CHOOSE_A_DISK_IMAGE_FOR_THIS_CONFIGURATION)
     else null
 
+@Composable
+internal fun WindowsChoice(question: OrigamiWindowsQuestion, chosen: OrigamiWindowsRelease?, enabled: Boolean, heading: Boolean = true, onChoose: (OrigamiWindowsRelease) -> Unit) {
+    question.warning?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("setup-windows-warning"))
+    }
+    if (!question.ask) return
+    if (heading) Text(origamiUiString(OrigamiUiString.WHICH_WINDOWS_IS_ON_THIS_DISK))
+    Column(Modifier.selectableGroup().testTag("setup-windows")) {
+        for ((release, label) in listOf(OrigamiWindowsRelease.NT40 to OrigamiUiString.WINDOWS_NT40,
+            OrigamiWindowsRelease.WINDOWS2000 to OrigamiUiString.WINDOWS2000)) {
+            OrigamiListItem(
+                modifier = Modifier.selectable(selected = chosen == release, enabled = enabled, role = Role.RadioButton,
+                    onClick = { onChoose(release) }),
+                leadingContent = { RadioButton(selected = chosen == release, onClick = null, enabled = enabled) },
+                headlineContent = { Text(origamiUiString(label)) },
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MediaSetup(
@@ -217,6 +247,10 @@ internal fun MediaSetup(
     readyCatalogueLoading: Boolean = false,
     readyCatalogueError: String? = null,
     chooser: AndroidChooser? = null,
+    windowsQuestion: OrigamiWindowsQuestion? = null,
+    windowsRead: Boolean = false,
+    windows: OrigamiWindowsRelease? = null,
+    onWindows: (OrigamiWindowsRelease) -> Unit = {},
 ) {
     var localIdentityDraft by rememberSaveable { mutableStateOf(AndroidIdentityDraft()) }
     var localMemoryPerNodeMib by rememberSaveable { mutableStateOf<UInt?>(null) }
@@ -281,7 +315,8 @@ internal fun MediaSetup(
     val offeredDisks = if (chooser == null) origamiDiskOptions(readyAvailable) else selected.setupDiskOptions(readyAvailable)
     val diskReady = when (selectedDiskChoice) {
         OrigamiDiskChoice.READY -> ready?.loading == false && ready.selected != null
-        OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null
+        OrigamiDiskChoice.IMAGE -> (disk != null || !externalDiskName.isNullOrBlank()) && diskProblem == null &&
+            (windowsQuestion?.ask != true || windowsRead && windows != null)
         OrigamiDiskChoice.NO_DISK -> onDiskChoice != null && offeredDisks.any { it.choice == OrigamiDiskChoice.NO_DISK }
         OrigamiDiskChoice.INSTALL, OrigamiDiskChoice.EMPTY -> false
     }
@@ -378,7 +413,7 @@ internal fun MediaSetup(
                             Text(origamiUiString(OrigamiUiString.CHECK_AGAIN))
                         }
                     }
-                    BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, Modifier.weight(1f))
+                    BrowseSetupMachines(chooser, offerings, readyDiskKeys, hasLocalDisk, selected, Modifier.weight(1f))
                 } else if (busy) {
                     Column(Modifier.fillMaxWidth().weight(1f).padding(24.dp), verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -412,24 +447,7 @@ internal fun MediaSetup(
                         else selected?.let {
                             if (split) MachineArtwork(it.product, it.topology, hero = true,
                                 modifier = Modifier.fillMaxWidth().height(90.dp))
-                            if (!it.hasDisplay) Text(origamiUiString(OrigamiUiString.THIS_MACHINE_HAS_NO_SCREEN),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val engines = offerings.map { it.engine }.distinct()
-                        if (chooser == null && catalogueError == null && !loading && engines.size > 1) {
-                            EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected?.engine.orEmpty(), engines) { engine ->
-                                val choices = offerings.filter { it.engine == engine }
-                                val runnable = choices.filter { androidSetupProblem(it) == null }
-                                val available = runnable.filter {
-                                    setupDiskImageNote(it, readyDiskKeys, hasLocalDisk) == null
-                                }.ifEmpty { runnable }
-                                val previous = selected
-                                val next = available.firstOrNull { it.product == previous?.product && it.id == previous?.id }
-                                    ?: available.filter { it.product == previous?.product }.minByOrNull { it.cpus }
-                                    ?: available.minByOrNull { it.cpus }
-                                    ?: choices.firstOrNull()
-                                next?.let(::selectOffering)
-                            }
+                            it.screenNote?.let { note -> Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                         val models = offerings.filter { selected == null || it.engine == selected.engine }
                         if (loading) {
@@ -442,6 +460,7 @@ internal fun MediaSetup(
                             Text(origamiAndroidError(OrigamiAndroidError.NO_SUPPORTED_MACHINES_ARE_AVAILABLE))
                         } else {
                             if (chooser == null) OfferingPicker(selected, models, readyDiskKeys, hasLocalDisk, ::selectOffering)
+                            if (selected != null && validOffering) ModelLine(selected, offerings, readyDiskKeys, ::selectOffering)
                             offeringProblem?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                             }
@@ -453,7 +472,7 @@ internal fun MediaSetup(
                             }
                         }
                         if (selected != null) {
-                            origamiNewMachineNetworkNotice(OrigamiPlatform.ANDROID)?.let {
+                            origamiNewMachineNetworkNotice(OrigamiPlatform.ANDROID, selected.product)?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -524,6 +543,7 @@ internal fun MediaSetup(
                                     origamiTransferLabel(if (disk == null && externalDiskName == null) OrigamiTransferLabel.CHOOSE_DISK else OrigamiTransferLabel.CHANGE_DISK),
                                     onDisk)
                                 Text(origamiTransferLabel(OrigamiTransferLabel.THE_ORIGINAL_FILES_STAY_UNCHANGED), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (windowsRead && windowsQuestion != null) WindowsChoice(windowsQuestion, windows, !busy, onChoose = onWindows)
                             }
                         }
                         if (selectedDiskChoice == OrigamiDiskChoice.READY) {
@@ -557,21 +577,8 @@ internal fun MediaSetup(
                         if (advanced) {
                             if (chooser != null) memoryField()
                             if (chooser != null && selected != null) {
-                                val sameModel = offerings.filter { it.product == selected.product }
-                                val modelEngines = sameModel.map { it.engine }.distinct()
-                                if (modelEngines.size > 1) {
-                                    EnginePicker(origamiUiString(OrigamiUiString.ENGINE), selected.engine, modelEngines) { engine ->
-                                        val variants = sameModel.filter { it.engine == engine }
-                                        val runnable = variants.filter { androidSetupProblem(it) == null }
-                                        val allowed = runnable.filter {
-                                            setupDiskImageNote(it, readyDiskKeys, hasLocalDisk) == null
-                                        }.ifEmpty { runnable }
-                                        (allowed.firstOrNull { it.id == selected.id } ?: allowed.minByOrNull { it.cpus }
-                                            ?: variants.minByOrNull { it.cpus })?.let(::selectOffering)
-                                    }
-                                }
-                                val variants = sameModel.filter { it.engine == selected.engine }
-                                if (variants.size > 1) OfferingPicker(selected, variants, readyDiskKeys, hasLocalDisk, ::selectOffering)
+                                val model = offerings.filter { it.product == selected.product }
+                                if (model.size > 1) OfferingPicker(selected, model, readyDiskKeys, hasLocalDisk, ::selectOffering)
                             }
                             SettingChoice(
                                 settingText(OrigamiUiString.MACHINE_ID),
@@ -742,10 +749,54 @@ private fun <T> SetupPicker(
     }
 }
 
+/** The closed line under the chosen model, which opens to its Processor, CPUs and Engine. */
 @Composable
-private fun EnginePicker(label: String, selected: String, engines: List<String>, onSelect: (String) -> Unit) =
-    SetupPicker(label, selected.takeIf { it.isNotEmpty() }?.let(::origamiEngineName).orEmpty(),
-        engines.map { SettingOption(it, origamiEngineName(it)) }, onSelect = onSelect)
+private fun ModelLine(
+    selected: OrigamiOffering,
+    offerings: List<OrigamiOffering>,
+    readyDiskKeys: Set<String>?,
+    onSelect: (OrigamiOffering) -> Unit,
+) {
+    var open by rememberSaveable(selected.product) { mutableStateOf(false) }
+    val model = offerings.filter { it.product == selected.product }
+    val ready = readyDiskKeys.orEmpty().toList()
+    fun choose(wanted: OrigamiModelWanted) = origamiModelChoice(model, selected.product, wanted, ready)
+    val choice = remember(model, selected) {
+        choose(OrigamiModelWanted(selected.processor, selected.cpus, selected.engine, selected.id))
+    } ?: return
+    fun change(processor: String = selected.processor, cpus: UInt = selected.cpus, engine: String = selected.engine) {
+        // With the ID, a node-board layout from the Model menu survives an engine change.
+        choose(OrigamiModelWanted(processor, cpus, engine, selected.id))?.let { onSelect(model[it.offering.toInt()]) }
+    }
+    TextButton(onClick = { open = !open }, modifier = Modifier.testTag("setup-model-line").semantics {
+        liveRegion = LiveRegionMode.Polite
+        if (open) collapse { open = false; true } else expand { open = true; true }
+    }) {
+        Text(choice.line, Modifier.weight(1f, fill = false).clearAndSetSemantics { contentDescription = choice.spoken })
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Icon(rememberVectorPainter(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown), null,
+            Modifier.size(ButtonDefaults.IconSize))
+    }
+    if (!open) return
+    ModelValue(origamiUiString(OrigamiUiString.PROCESSOR), selected.processor,
+        choice.processors.map { SettingOption(it, it) }, "setup-processor") { change(processor = it) }
+    ModelValue(origamiUiString(OrigamiUiString.CPUS), selected.cpus.toString(),
+        choice.cpus.map { SettingOption(it.cpus, it.cpus.toString(), it.problem == null, it.problem) },
+        "setup-cpus") { change(cpus = it) }
+    ModelValue(origamiUiString(OrigamiUiString.ENGINE), origamiEngineName(selected.engine),
+        choice.engines.map { SettingOption(it, origamiEngineName(it)) }, "setup-engine") { change(engine = it) }
+}
+
+/** A menu, or plain text with no focus stop where there is only one value. */
+@Composable
+private fun <T> ModelValue(label: String, value: String, options: List<SettingOption<T>>, tag: String, onSelect: (T) -> Unit) {
+    if (options.size > 1) SetupPicker(label, value, options, Modifier.testTag(tag), onSelect = onSelect)
+    else OrigamiListItem(
+        headlineContent = { Text(label) },
+        supportingContent = { Text(value) },
+        modifier = Modifier.testTag(tag).semantics(mergeDescendants = true) {},
+    )
+}
 
 @Composable
 private fun OfferingPicker(
@@ -758,8 +809,8 @@ private fun OfferingPicker(
     val options = offerings.map { offering ->
         val problem = androidSetupProblem(offering)
         val model = origamiModelWithMemory(offering.label, offering.memoryDefaultMib)
-        val label = if (selected == null && offerings.any { it.engine != offering.engine && it.id == offering.id }) {
-            "$model (" + origamiEngineName(offering.engine) + ")"
+        val label = if (offerings.any { it.engine != offering.engine && it.label == offering.label }) {
+            "$model, " + origamiEngineName(offering.engine)
         } else model
         SettingOption(offering, label, problem == null, problem ?: setupDiskImageNote(offering, readyDiskKeys, hasLocalDisk))
     }

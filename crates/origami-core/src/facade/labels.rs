@@ -319,6 +319,8 @@ mod tests {
             },
             host_audio_muted: false,
             can_shut_down: false,
+            can_send_ctrl_alt_del: false,
+            start_help: None,
             shut_down_slow: false,
             operation: None,
         }
@@ -650,6 +652,8 @@ mod tests {
                 return Some(format!("starts with lowercase {bare:?}"));
             }
             if !starts && capital && !PROPER.contains(&bare) && bare.chars().any(char::is_lowercase)
+                // A chord such as Ctrl+Alt+Del is written as the keys are.
+                && !bare.contains('+')
             {
                 return Some(format!("capitalises {bare:?}"));
             }
@@ -810,7 +814,6 @@ mod tests {
                 UiString::NeedsAnInternetConnection,
                 UiString::NewMachineFromThisDisk,
                 UiString::PowerOffToChangeHardwareSettings,
-                UiString::Recommended,
                 UiString::Screen,
                 UiString::Seen,
                 UiString::ShowDetails,

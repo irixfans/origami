@@ -43,10 +43,16 @@ pub fn open(path: &Path) -> io::Result<(Dev, u64)> {
 
 /// Opens an image and returns its container format, virtual size, and qcow2 backing chain.
 pub fn open_with_info(path: &Path) -> io::Result<(Dev, ImageInfo)> {
+    open_file(File::open(path)?, path)
+}
+
+/// As [`open_with_info`], for an open `file`. Only a qcow2 image's backing
+/// file is looked for beside `path`.
+pub fn open_file(file: File, path: &Path) -> io::Result<(Dev, ImageInfo)> {
     let mut magic = [0u8; 8];
-    File::open(path)?.read_exact_at(0, &mut magic)?;
+    file.read_exact_at(0, &mut magic)?;
     if &magic == b"MComprHD" {
-        let d = ChdDev::open(path)?;
+        let d = ChdDev::open_over(file, None)?;
         let size = d.size;
         Ok((
             std::sync::Arc::new(d),
@@ -57,7 +63,7 @@ pub fn open_with_info(path: &Path) -> io::Result<(Dev, ImageInfo)> {
             },
         ))
     } else if magic[..4] == *b"QFI\xfb" {
-        let d = Qcow2::open(path)?;
+        let d = Qcow2::open_file(file, path)?;
         let info = ImageInfo {
             format: Format::Qcow2,
             size: d.size,
@@ -65,10 +71,9 @@ pub fn open_with_info(path: &Path) -> io::Result<(Dev, ImageInfo)> {
         };
         Ok((std::sync::Arc::new(d), info))
     } else {
-        let f = File::open(path)?;
-        let size = f.metadata()?.len();
+        let size = file.metadata()?.len();
         Ok((
-            std::sync::Arc::new(f),
+            std::sync::Arc::new(file),
             ImageInfo {
                 format: Format::Raw,
                 size,
@@ -80,7 +85,7 @@ pub fn open_with_info(path: &Path) -> io::Result<(Dev, ImageInfo)> {
 
 /// Opens the CHD `base` with the writes that `diff`, a CHD made from it, holds.
 pub fn open_with_diff(base: &Path, diff: &Path) -> io::Result<(Dev, u64)> {
-    let d = ChdDev::open_over(diff, Some(base))?;
+    let d = ChdDev::open_over(File::open(diff)?, Some(File::open(base)?))?;
     let size = d.size;
     Ok((Arc::new(d), size))
 }
@@ -143,16 +148,15 @@ fn guarded<T>(what: &str, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
 
 impl ChdDev {
     pub fn open(path: &Path) -> io::Result<Self> {
-        Self::open_over(path, None)
+        Self::open_over(File::open(path)?, None)
     }
 
-    fn open_over(path: &Path, parent: Option<&Path>) -> io::Result<Self> {
-        let checked = |path: &Path| {
-            let file = File::open(path)?;
+    fn open_over(file: File, parent: Option<File>) -> io::Result<Self> {
+        let checked = |file: File| {
             check_chd_header(&file)?;
             Ok::<_, io::Error>(BufReader::new(file))
         };
-        let (file, parent) = (checked(path)?, parent.map(checked).transpose()?);
+        let (file, parent) = (checked(file)?, parent.map(checked).transpose()?);
         guarded("header", || {
             let failed = |e| invalid(format!("chd: {e}"));
             let parent = parent.map(|file| Chd::open(file, None).map(Box::new));
@@ -321,10 +325,13 @@ fn open_backing(
 
 impl Qcow2 {
     pub fn open(path: &Path) -> io::Result<Self> {
-        let mut visited = HashSet::new();
-        let canon = std::fs::canonicalize(path)?;
-        visited.insert(canon.clone());
-        Self::open_with_visited(&canon, &mut visited)
+        Self::open_file(File::open(path)?, path)
+    }
+
+    fn open_file(file: File, path: &Path) -> io::Result<Self> {
+        let canon = std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+        let mut visited = HashSet::from([canon.clone()]);
+        Self::read(file, &canon, &mut visited)
     }
 
     pub fn backing_chain(&self) -> &[PathBuf] {
@@ -332,7 +339,10 @@ impl Qcow2 {
     }
 
     fn open_with_visited(path: &Path, visited: &mut HashSet<PathBuf>) -> io::Result<Self> {
-        let file = File::open(path)?;
+        Self::read(File::open(path)?, path, visited)
+    }
+
+    fn read(file: File, path: &Path, visited: &mut HashSet<PathBuf>) -> io::Result<Self> {
         let mut h = [0u8; 104];
         file.read_exact_at(0, &mut h)?;
         let be32 = |o: usize| u32::from_be_bytes(h[o..o + 4].try_into().unwrap());

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       qemu_ref:
-        description: 'Branch of jamesb/qemu to cross-build and run the suite against (empty: reference producer only)'
+        description: 'Branch of irixfans/qemu to cross-build and run the suite against (empty: reference producer only)'
         required: false
         default: ''
 
@@ -120,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: jamesb/qemu
+          repository: irixfans/qemu
           ref: ${{ inputs.qemu_ref }}
           token: ${{ secrets.DEPENDENCY_READ_TOKEN }}
           persist-credentials: false

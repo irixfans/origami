@@ -15,13 +15,15 @@ class RuntimeAssetsTest {
     // The copy remembers the first digest it saw, so each test starts without one.
     @Before @After fun forgetDigest() = forgetReleaseDigestForTest()
 
-    private fun assets(release: String?) = object : QemuRuntimeAssets {
+    private fun assets(release: String?, rom: String? = null) = object : QemuRuntimeAssets {
         override fun list(path: String): Array<String> {
             assertEquals("qemu", path)
-            return if (release == null) emptyArray() else arrayOf("release.json", "android-build-receipt.json")
+            if (release == null) return emptyArray()
+            return listOfNotNull("release.json", "android-build-receipt.json", NETWORK_ROM.takeIf { rom != null }).toTypedArray()
         }
 
         override fun open(path: String): InputStream {
+            if (rom != null && path == "qemu/$NETWORK_ROM") return rom.byteInputStream()
             assertEquals("qemu/release.json", path)
             return release!!.byteInputStream()
         }
@@ -69,6 +71,12 @@ class RuntimeAssetsTest {
         copyQemuRuntimeData(assets("{}"), root)
         assertEquals("{}", File(root, "release.json").readText())
         assertEquals(false, File(root, "keymaps").exists())
+    }
+
+    @Test fun theNetworkRomIsCopied() {
+        val root = newRoot("qemu-rom")
+        copyQemuRuntimeData(assets("{}", rom = "rom"), root)
+        assertEquals("rom", File(root, NETWORK_ROM).readText())
     }
 
     @Test fun symlinkedRuntimeDirectoryLeavesOutsideFileUntouched() {

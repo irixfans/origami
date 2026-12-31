@@ -37,7 +37,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "ORIGAMI_VERSION=${VERSION:-$(git describe --tags --match 'v[0-9]*' --always | sed 's/^v//')}" >> "$GITHUB_ENV"
       - name: Build the app and take the app's pictures
-        run: sh crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/shots" docs
+        run: bash crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/shots" docs
       - name: Take the command line's pictures
         run: |
           S="$RUNNER_TEMP/shots"

@@ -167,6 +167,7 @@ fn stopped_android_cd_replacement_keeps_shared_old_copy_and_reclaims_unshared_co
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let interrupted = Path::new(&key).join("drives/.android-cd-4-replacement-a");

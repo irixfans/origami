@@ -111,6 +111,7 @@ fn desktop_create_accepts_an_in_place_raw_image_without_a_recognized_extension()
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn private_config(root: &std::path::Path) -> Config {
     let mut config = Config::new(root);
     config.profile.media_copied_in = true;

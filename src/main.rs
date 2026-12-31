@@ -1830,6 +1830,7 @@ fn command(
                             product,
                             serial,
                             vendor_specific,
+                            windows: None,
                         }),
                         json_out,
                     )?;

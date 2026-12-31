@@ -148,7 +148,7 @@ impl Engine for IrisEngine {
     fn private_launch_problem(&self, build: &Build) -> Option<String> {
         Iris::built_in()
             .model(build)
-            .and_then(|model| crate::config::check_private_console(build, &model))
+            .and_then(|model| crate::config::check_private_console(&model))
             .err()
             .map(|error| error.to_string())
     }
@@ -344,7 +344,7 @@ mod tests {
         assert!(engine
             .private_launch_problem(&fuel)
             .unwrap()
-            .contains("not available on Android"));
+            .contains("Iris can't run this machine on Android yet"));
     }
 
     #[test]

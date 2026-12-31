@@ -1,5 +1,7 @@
 package fans.irix.origami
 
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +56,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import uniffi.origami_ffi.OrigamiActionKind
+import uniffi.origami_ffi.OrigamiMachineView
 import uniffi.origami_ffi.OrigamiOsview
 import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.OrigamiShownState
@@ -73,6 +76,16 @@ import kotlin.math.min
 
 /** Stands in for the system's accessibility state, which a test process shares with every earlier test. */
 internal val LocalAccessibilityEnabled = staticCompositionLocalOf<Boolean?> { null }
+
+internal fun toggleSoftKeyboard(view: View) {
+    val keyboard = view.context.getSystemService(InputMethodManager::class.java)
+    if (ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+        keyboard.hideSoftInputFromWindow(view.windowToken, 0)
+    } else {
+        view.requestFocus()
+        keyboard.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +110,7 @@ internal fun GuestScreen(
     onScreenshot: (() -> Unit)? = null,
     cpuLoadSample: (suspend () -> OrigamiOsview)? = null,
     mouseMode: AndroidMouseMode = AndroidMouseMode.FOLLOW,
+    ownPointer: Boolean = false,
     pictureStatus: String? = null,
     pointerStatus: String? = null,
     captureHint: String? = null,
@@ -122,6 +136,10 @@ internal fun GuestScreen(
     onShutDown: (() -> Unit)? = null,
     onForceQuit: (() -> Unit)? = null,
     forceQuitLabel: String? = null,
+    onCtrlAltDel: (() -> Unit)? = null,
+    ctrlAltDelLabel: String? = null,
+    startHelp: String? = null,
+    onHideStartHelp: () -> Unit = {},
     compactLayout: Boolean? = null,
     guestName: String = "",
     guestKey: String = "",
@@ -135,6 +153,7 @@ internal fun GuestScreen(
 ) {
     SideEffect {
         input.pointerMode = pointerMode
+        input.ownPointer = ownPointer
         input.mouseMode = mouseMode
         input.guestWidth = guestWidth
         input.guestHeight = guestHeight
@@ -142,7 +161,8 @@ internal fun GuestScreen(
     }
     // A mode switch drops the head for a moment; resizing the view there and back can leave it stretched.
     var heldSize by remember(guestKey) { mutableStateOf(0 to 0) }
-    val pictureSize = heldGuestSize(heldSize, guestWidth, guestHeight)
+    // The No picture card needs the full height.
+    val pictureSize = heldGuestSize(if (waitingForPicture) 0 to 0 else heldSize, guestWidth, guestHeight)
     SideEffect { heldSize = pictureSize }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }
@@ -169,6 +189,7 @@ internal fun GuestScreen(
         input.touchExplorationEnabled = touchExplorationEnabled
     }
     val cpuLoadOverlay = LocalConfiguration.current.screenWidthDp < 600
+    // Not isImeVisible, which reads true until the first insets arrive.
     val keyboardVisible = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val view = androidx.compose.ui.platform.LocalView.current
     var guestBoundsInRoot by remember(view) { mutableStateOf<Rect?>(null) }
@@ -216,6 +237,7 @@ internal fun GuestScreen(
     val toolbarAction: (() -> Unit) -> Unit = { action -> toolbarEpoch++; action() }
     var cpuLoadVisible by rememberSaveable { mutableStateOf(false) }
     var cpuLoadHeightPx by remember { mutableIntStateOf(0) }
+    var startHelpHeightPx by remember { mutableIntStateOf(0) }
     var moreOpen by remember { mutableStateOf(false) }
     var powerMenuOpen by remember { mutableStateOf(false) }
     var monitorsOpen by remember { mutableStateOf(false) }
@@ -272,11 +294,12 @@ internal fun GuestScreen(
       val cpuLoadHeight = if (cpuLoadVisibleInBody) with(density) { cpuLoadHeightPx.toDp() } else 0.dp
       val cpuLoadMinimumHeight = if (cpuLoadVisibleInBody) maxOf(40.dp, cpuLoadHeight) else 0.dp
       val minimumPanelBudget = if (panelShown) 48.dp else 0.dp
+      val startHelpHeight = if (startHelp != null) with(density) { startHelpHeightPx.toDp() } else 0.dp
       val requiredBodyHeight = minimumPictureHeight + statusStripHeight + cpuLoadMinimumHeight +
-          pointerButtonsHeight + resizeHandleHeight + minimumPanelBudget + extraKeysHeight + toolbarHeight
+          pointerButtonsHeight + resizeHandleHeight + minimumPanelBudget + extraKeysHeight + toolbarHeight + startHelpHeight
       val shortWindow = availableHeight < requiredBodyHeight
       val fixedPanelChromeHeight = minimumPictureHeight + statusStripHeight + pointerButtonsHeight +
-          resizeHandleHeight + extraKeysHeight + toolbarHeight
+          resizeHandleHeight + extraKeysHeight + toolbarHeight + startHelpHeight
       val cpuLoadHeightLimit = if (panelShown && !shortWindow) {
           (availableHeight - fixedPanelChromeHeight - 48.dp).coerceAtLeast(0.dp)
       } else availableHeight * 0.4f
@@ -304,6 +327,10 @@ internal fun GuestScreen(
           if (onMute != null) DropdownMenuItem(
               text = { Text(origamiUiString(if (muted) OrigamiUiString.UNMUTE else OrigamiUiString.MUTE)) },
               onClick = { onMute(!muted); moreOpen = false },
+          )
+          if (onCtrlAltDel != null && ctrlAltDelLabel != null) DropdownMenuItem(
+              text = { Text(ctrlAltDelLabel) },
+              onClick = { onCtrlAltDel(); moreOpen = false },
           )
           DropdownMenuItem(
               text = { Text(uniffi.origami_ffi.origamiCommandTooltip("machine.release-keys", OrigamiPlatform.ANDROID).orEmpty()) },
@@ -388,6 +415,15 @@ internal fun GuestScreen(
             )
         }
         notices()
+        // Capped and counted in the heights above, so the picture keeps room with the keyboard open.
+        if (startHelp != null) OrigamiBanner(
+            startHelp, R.drawable.ic_info,
+            Modifier.onSizeChanged { startHelpHeightPx = it.height }
+                .windowInsetsPadding(WindowInsets.displayCutout.only(if (immersive) WindowInsetsSides.Horizontal + WindowInsetsSides.Top else WindowInsetsSides.Horizontal))
+                .heightIn(max = (availableHeight - safeBottomHeight).coerceAtLeast(0.dp) * 0.4f)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+            actionLabel = origamiUiString(OrigamiUiString.CLOSE), onAction = onHideStartHelp,
+        )
         val bodyScrollState = rememberScrollState()
         val bodyModifier = Modifier.weight(1f).fillMaxWidth().then(
             if (shortWindow) Modifier.verticalScroll(bodyScrollState) else Modifier,
@@ -800,6 +836,9 @@ internal fun GuestThermalNotice(message: String, onPause: (() -> Unit)?) {
     OrigamiBanner(message, R.drawable.ic_device_thermostat, Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         tone = BannerTone.CAUTION, actionLabel = onPause?.let { origamiUiString(OrigamiUiString.PAUSE) }, onAction = onPause)
 }
+
+internal fun guestCtrlAltDel(view: OrigamiMachineView, commandEnabled: Boolean, send: () -> Unit): (() -> Unit)? =
+    send.takeIf { view.canSendCtrlAltDel && commandEnabled }
 
 /** Shutdown progress: calm and unmissable, read once by TalkBack, offering Force quit when live. */
 @Composable

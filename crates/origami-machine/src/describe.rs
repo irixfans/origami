@@ -192,6 +192,20 @@ pub struct Memory {
     pub default: u32,
 }
 
+impl Memory {
+    /// The sizes `product` is offered with.
+    fn offered(&self, product: &str) -> Self {
+        let mut memory = self.clone();
+        if let Some(product) = vocabulary::get().product(product) {
+            let sizes = &product.memory_mib;
+            memory
+                .accepted
+                .retain(|mib| sizes.is_empty() || sizes.contains(mib));
+        }
+        memory
+    }
+}
+
 /// One store of a machine, named as its file under `state/`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -268,6 +282,12 @@ pub struct ScsiBus {
     /// The block size a CD-ROM here must have for the PROM to read it.
     #[serde(default)]
     pub cdrom_block_size: Option<u32>,
+}
+
+impl ScsiBus {
+    pub fn is_ide(&self) -> bool {
+        self.kind == "ide"
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -879,7 +899,7 @@ impl Description {
                 cache_mib: processor.cache_mib,
             },
             selects_processor,
-            memory: processor.memory.clone(),
+            memory: processor.memory.offered(&machine.name),
             usb_input: machine.usb_input && config.usb_input != Some(false),
             clock: machine.clock.clone(),
             cpus_per_node: config.population,
@@ -1102,9 +1122,10 @@ impl Description {
         if !problems.is_empty() {
             return Err(problems);
         }
-        let usual = |build: &&Build| {
-            let size = machine.sizes.first();
-            size.is_some_and(|size| (size.nodes, size.smp) == (build.nodes, build.cpus))
+        let usual = |build: &&Build| match vocabulary::get().default_nodes(product) {
+            Some(nodes) => build.nodes == nodes,
+            None => (machine.sizes.first())
+                .is_some_and(|size| (size.nodes, size.smp) == (build.nodes, build.cpus)),
         };
         let found = self.builds.iter().filter(made_of).filter(sized);
         if let Some(build) = found.filter(processor).min_by_key(|build| !usual(build)) {

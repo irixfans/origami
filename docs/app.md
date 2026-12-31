@@ -27,11 +27,11 @@ panel, Settings, the Install IRIX assistant and About.
 Minimum versions are macOS 15, Windows 10 version 1809, and Android 11. The
 Android app also needs a 64-bit Arm processor and Vulkan 1.1. On macOS,
 install with [Homebrew](https://brew.sh):
-`brew install --cask jamesbraid/origami/origami`.
+`brew install --cask irixfans/origami/origami`.
 
 On Windows, run `origami-<version>-windows-x86_64-setup.exe` or
 `origami-<version>-windows-arm64-setup.exe` from the
-[release page](https://github.com/jamesbraid/origami/releases). It installs
+[release page](https://github.com/irixfans/origami/releases). It installs
 for you alone under `%LocalAppData%\Programs\Origami` without asking for
 administrator rights (the first page offers all users), adds Origami to the
 Start menu and the `origami` command to PATH (untick the box to skip that),
@@ -50,6 +50,9 @@ in the extracted folder and run `./bin/origami-gtk`. On macOS, open
 `Origami.app`; on Windows, the executable in the `app` folder.
 The first time a machine needs
 firmware, the app downloads and checks it, as `origami create` does.
+The Linux app opens on Ubuntu 24.04, on x86-64 and arm64; install the
+`librsvg2-common` package, or some icons are broken.
+
 On Android, install `origami-<version>-android-arm64.apk` from the same page.
 See [Android](#android).
 
@@ -142,8 +145,12 @@ successful one shows a brief toast naming the machine.
 
 Choose New machine (the `+` above the library, or Ctrl+N, Cmd+N on macOS).
 The dialog has a machine, a disk and a name. The machine entry opens **All
-machines**, grouped by family, which you can search by name, processor or
-board. **Advanced** holds the engine and what most machines leave alone.
+machines**, one entry for each model, grouped by family, which you can search
+by name, processor or board. The line under the chosen model, such as "1 CPU ·
+R10000 195 MHz · QEMU", opens to its processor, number of CPUs and engine.
+**Advanced** holds what most machines leave alone. Its **Model** menu has every
+way the model can be built, including the same number of CPUs on more node
+boards.
 
 ![The Engine list open in the New machine dialog, offering QEMU (Origami) and Iris](images/app/linux-engine.png)
 
@@ -152,15 +159,15 @@ Origami knows but the Indy, the Indigo2 and the Indigo2 with an R10000 (IP28),
 which run only on Iris. Iris is a second, experimental engine. It also runs the
 O2, Octane, Octane2, Origin, Onyx, Fuel and Tezro, though most of them
 have been tried less there than on QEMU. When a model is offered by one engine
-only, the list has one entry.
-On macOS and Windows the list is left out when there is only one engine.
+only, the line shows its name instead of a menu.
 
-![New machine with Iris chosen, the Indy model and a name typed](images/app/linux-new-machine.png)
+![New machine with Iris chosen, the O2 model and a name typed](images/app/linux-new-machine.png)
 
-The model is the machine to build: an Octane2, an Origin 200 and so on, with
-its CPU count, such as "Fuel, 1 CPU". **Name** is the machine's name and its
-directory name, and is filled in from the model until you type your own. Press
-Create. Creating a machine for the first time downloads its firmware and checks it.
+The model is the machine to build: an Octane2, an Origin 200 and so on. It
+starts with the fewest CPUs the model comes with. **Name** is the machine's name
+and its directory name, and is filled in from the model until you type your own.
+Press Create. Creating a machine for the first time downloads its firmware and
+checks it.
 This is [`origami create NAME --preset PRESET`](usage.md#create-a-machine), and
 `origami presets` lists the starter machines.
 
@@ -172,6 +179,8 @@ start with) and opens the install assistant, a disk image you already have
 An Altix runs Linux and has no install assistant:
 its choices are a ready-made Linux disk, your own image, or no disk. See
 [Altix](#altix).
+A Visual Workstation runs Windows: its choices are your own image or no disk. See
+[Visual Workstation](#visual-workstation).
 Use a disk made for the same kind of machine. An image is copied into the
 machine's folder, which keeps your original safe and the machine in one
 place, or used where it is. A CHD keeps its changes apart from your file
@@ -222,19 +231,72 @@ another number, or give an address of your own for a machine that will sit on
 your network. The sheet says why a number or address cannot be used. It is
 `origami create --emu-id` and `--mac`.
 
+### IRIS Indigo
+
+New machine lists the R4000 Indigo, with Entry graphics, and downloads its
+PROM. It has no ready-made disk. On a computer, choose Install IRIX from discs
+for IRIX 5.3 or 6.2. We've installed both in the Linux app; allow about an hour.
+On Android, which has no install assistant, choose a disk image you already
+have. IRIX can't turn an Indigo off: after it says "Okay to power off the system
+now", choose Power off.
+
 ### Altix
 
-The Altix 330 and 350 are Itanium computers that run Linux. The app offers each
-with one processor and downloads their firmware.
-Choose **Ready-made Linux
+The Altix 330, 350, 450, 4700, 3300 and 3700 Bx2 are Itanium computers that run
+Linux. The app offers the 330 and 350 with one processor, the 450 and 4700 with
+one blade of two, the 3300 with two nodes of two processors and 2 GB each, the
+3700 Bx2 with four such nodes, and downloads their firmware. It also offers the
+Prism, with two such nodes; the Prism has no screen in Origami yet, and what
+this section says about the Altix machines goes for it too. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-The 330 has no network, and the 350 has none on Android. Both have Power off
-only. For the Altix 330 with the ready-made Debian disk, follow this shutdown
-sequence. Before you press Power off, type `poweroff` at the console and wait
-for "Power down". Choose **No disk** to start without a system disk. On Linux,
+On Android none of them has a network. All have
+Power off only. Shut Linux down first: type `poweroff` at the console, wait for
+"Power down", then press Power off. An Altix can stay on after that message,
+and may print "BUG: soft lockup". Your disk is safe by then.
+Choose **No disk** to start without a system disk. On Linux,
 the Altix 350 may take about half a minute after the login
 prompt to get a network address.
+
+### Visual Workstation
+
+The Visual Workstation 320 and 540 are SGI's Windows PCs. The app offers each with
+one processor and 256 MB of memory, and downloads the firmware. There is no
+ready-made disk and no Windows installer: choose **Use a disk image I already have**
+and pick a disk that already has Windows NT 4.0 or Windows 2000 installed for that
+model. Windows from an ordinary PC won't start, because these machines have SGI's own
+chipset and firmware instead of a PC BIOS. On a computer you can choose **No disk**
+to look at the firmware.
+
+Origami sets the firmware to start the Windows on the disk, and does so again when
+you change the system disk in Settings, which clears the firmware's other saved
+settings. If it can't tell which Windows that is, New machine and Settings ask. If it
+finds no Visual Workstation Windows it says so, and you can still use the disk.
+
+The mouse depends on the Windows.
+
+With NT 4.0, a click on the picture captures the mouse. Press Ctrl+Alt
+(Control+Option on a Mac) to get it back, or choose *Follow my mouse* instead. On
+Android, touch starts as a trackpad, and a click captures a connected mouse. For now
+the pointer isn't drawn while it is over text.
+
+With Windows 2000, your computer's own pointer stays in view over the picture and
+Windows follows it, because Origami can't always show Windows 2000's own pointer.
+Capture is off for these machines. On Android, touch goes where your finger is and
+the trackpad is off too. Press and hold for a right click. Some of Windows's own
+pointer shapes, such as the hand over a link, can appear as well as yours.
+Windows follows your pointer once it has started. If it never does, remove the disk
+in Settings, add it again and give the other answer for which Windows it is.
+
+A machine keeps the pointer that fitted its disk when you added the disk. If you
+change the Windows on it, remove the disk in Settings and add it again.
+
+They can use **Shared (NAT)** networking or none, and have no shared folders. On
+Android they have no network yet.
+
+Shut Windows down before you choose Power off. Windows 2000 then turns the machine
+off by itself. NT 4.0 stops at "It is now safe to turn off your computer", and
+waits for you to choose Power off.
 
 ## Start it
 
@@ -329,7 +391,9 @@ has the keyboard focus, you typed in the last five seconds, text is selected,
 it is scrolled back, or it waits for you at the firmware's menu or command
 monitor prompt or at an install step. Instead the app says "The screen is
 ready", with a Show screen button, and does not switch later by itself. A
-machine whose PROM console is graphics starts on its screen. Starting or
+machine whose PROM console is graphics starts on its screen. A new Onyx2,
+Onyx 3000 or Onyx 3400 starts on the console, since its PROM talks on the
+serial line until you change that. Starting or
 resetting the machine starts over on the console, and so does a reboot inside
 IRIX when the emulator reports it. Showing the console releases a captured
 mouse.
@@ -525,7 +589,8 @@ gets everything ready, serves the discs and lists each step with the
 machine's own release and addresses in it.
 
 Choose the release and profile (IRIX 6.5.30 Standard or Minimal, or 6.5.22).
-An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. Those two
+An Indy or Indigo2 offers 6.5.22, its last release, then 6.2 and 5.3. An R4000
+Indigo offers 6.2 and 5.3, and an R3000A Indigo 5.3. Releases 6.2 and 5.3
 have the Standard profile only and take no extra software, so their Software step is
 skipped.
 
@@ -594,14 +659,14 @@ or tablet with a 64-bit ARM processor. It is built on the same core as the deskt
 The `origami` command and the Install IRIX assistant are not part of it.
 
 To install it, download `origami-<version>-android-arm64.apk` from the
-[release page](https://github.com/jamesbraid/origami/releases) and open it in
+[release page](https://github.com/irixfans/origami/releases) and open it in
 Files. Android asks you to allow installing from that app the first time.
 Releases are signed with one key, so a newer APK installs over an older one and
 keeps your machines. Android may show a warning for an app that is not from a
 store.
 
 Or add Origami's F-Droid repository to F-Droid (Settings, Repositories):
-`https://jamesbraid.github.io/origami/fdroid/repo`, with the index fingerprint
+`https://irixfans.github.io/origami/fdroid/repo`, with the index fingerprint
 `2EE4D65E43A8D2E5A0A0A67AD55EC603CB8A7FD705ECFE9A439A110B8A6191D8`. It carries the
 newest three full releases (not release candidates), the same APKs as the release
 page, so either source updates the other. The fingerprint is of the
@@ -613,8 +678,8 @@ uninstall or move to a new phone, power off each machine and **Export** it, then
 **Import** it afterwards.
 
 In **New Machine**, open **All
-machines** to search by model, processor, or board. Where a model has several
-configurations or engines, choose among them under **Advanced**.
+machines** to search by model, processor, or board. Tap the line under the
+chosen model to change its processor, number of CPUs or engine.
 
 A configuration
 the device cannot run stays visible under **Unavailable for setup**. A model
@@ -647,6 +712,8 @@ direct touch, where the pointer goes where you touch. Choose in Preferences or
 the toolbar. Extra keys, Type text and a hardware keyboard and mouse cover the
 keys a touchscreen lacks, and the picture zooms and pans. The **Show console** button
 switches to the serial console, which has its own scrollback, Copy and Paste.
+Glide typing, Japanese and Chinese don't work in that console; copy the text and
+paste it instead.
 A machine with several monitors shows one at a time, and the monitor button
 switches between them.
 
@@ -723,7 +790,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
   Only Iris machines, the Octane and the Octane2 can use it.
-- The Altix 330 has no network. Neither does the Altix 350 on Android.
+- On Android, no Altix and no Visual Workstation has a network.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console
@@ -768,7 +835,7 @@ Choose **Pause**, and **Resume** when you want it back.
 
 ### Report a problem
 
-Open [an issue on GitHub](https://github.com/jamesbraid/origami/issues) with:
+Open [an issue on GitHub](https://github.com/irixfans/origami/issues) with:
 
 1. What you did, what you saw and what you expected.
 2. The report: **Diagnostics**, with the machine selected, then **Copy report**.
@@ -851,11 +918,12 @@ From now on the sign-in screen appears whenever IRIX starts. If the machine stop
 at the System Maintenance Menu when you start it, type `1` and press Enter in
 the console, as in step 2.
 
-### A new machine stops at the System Maintenance Menu
+### A machine stops at the System Maintenance Menu
 
-A new Onyx2 rack, Origin 2000 deskside or Origin 2000 rack can stop at the
-System Maintenance Menu (`Option?`) in the console instead of starting IRIX on
-its own. Click in the console, type `1` and press Enter to start IRIX.
+A machine made with your own disk image, or by an older version of Origami, can
+stop at the System Maintenance Menu (`Option?`) in the console instead of
+starting IRIX on its own. Click in the console, type `1` and press Enter to
+start IRIX.
 
 ## The same from the command line
 

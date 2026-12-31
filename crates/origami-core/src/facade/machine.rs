@@ -240,6 +240,10 @@ pub struct MachineView {
     pub host_audio_muted: bool,
     /// Whether this machine can be asked to shut down via an ACPI power button.
     pub can_shut_down: bool,
+    /// Whether this machine's guest takes Ctrl+Alt+Del.
+    pub can_send_ctrl_alt_del: bool,
+    /// The help above the picture, lines joined by newlines; None for no bar.
+    pub start_help: Option<String>,
     /// Whether an ACPI shut down outlasted `stop_patience` without exiting.
     pub shut_down_slow: bool,
     /// The long call in flight on this machine.
@@ -433,6 +437,10 @@ pub(crate) struct MachineInner {
     can_shut_down: AtomicBool,
     #[cfg(test)]
     acpi_power_button_override: AtomicBool,
+    #[cfg(test)]
+    ctrl_alt_del_override: AtomicBool,
+    /// The person closed the help bar; the next start shows it again.
+    start_help_hidden: AtomicBool,
     pub(crate) console: Arc<Console>,
     held: Mutex<Held>,
     hooks: Mutex<Arc<Vec<Hook>>>,
@@ -549,6 +557,9 @@ impl Machine {
                 can_shut_down: AtomicBool::new(false),
                 #[cfg(test)]
                 acpi_power_button_override: AtomicBool::new(false),
+                #[cfg(test)]
+                ctrl_alt_del_override: AtomicBool::new(false),
+                start_help_hidden: AtomicBool::new(false),
                 held: Mutex::default(),
                 hooks: Mutex::new(Arc::new(Vec::new())),
                 next_hook: AtomicU64::new(1),
@@ -674,6 +685,12 @@ impl Machine {
         file: &origami_machine::MachineFile,
         mode: &str,
     ) -> CoreResult<Option<String>> {
+        let profile = &self.inner.shared.profile;
+        let refused = crate::NetworkMode::parse(mode)
+            .and_then(|mode| super::network::mode_problem(profile, &file.machine.product, mode));
+        if refused.is_some() {
+            return Ok(refused.map(Into::into));
+        }
         let engine = self.inner.engine();
         if !self.inner.shared.android_memory.enforces(&engine.info().id) {
             return Ok(None);
@@ -847,6 +864,13 @@ impl Machine {
         self.inner.refresh_can_shut_down();
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_ctrl_alt_del_for_test(&self, on: bool) {
+        self.inner
+            .ctrl_alt_del_override
+            .store(on, Ordering::Release);
+    }
+
     /// The machine's Diagnostics group for the window and its copy button; see
     /// [`diagnostics_report`](super::diagnostics_report). Reads the machine's folder
     /// but never waits on the engine, so a timer on the UI thread may call it.
@@ -987,6 +1011,8 @@ impl Machine {
         self.check_not_removed()?;
         // Refresh OS detection while stopped so can_shut_down stays cached once running.
         let _ = inner.refresh_can_shut_down();
+        // Attaching isn't a start: its guest is already up.
+        let attaching = engine.is_none() && super::core::left_running(inner.dir.path());
         let mut run = inner.run.lock().unwrap();
         if run.phase != Phase::Idle || inner.live(&run) {
             let message = if run.phase == Phase::Editing {
@@ -1003,6 +1029,7 @@ impl Machine {
         run.power_button = None;
         run.shut_down_slow = false;
         run.exit_note = None;
+        inner.start_help_hidden.store(attaching, Ordering::Release);
         let machine = self.inner.clone();
         let engine = engine.map(str::to_owned);
         let stand_ins = stand_ins.to_vec();
@@ -1632,6 +1659,20 @@ impl Machine {
         self.send_input(&[InputEvent::Key { key, down }])
     }
 
+    /// Press Ctrl, Alt and Delete, then lift them in reverse order.
+    pub fn send_ctrl_alt_del(&self) -> CoreResult<()> {
+        let keys = [Key::ControlLeft, Key::AltLeft, Key::Delete];
+        let down = keys.map(|key| InputEvent::Key { key, down: true });
+        let up = keys.map(|key| InputEvent::Key { key, down: false });
+        self.send_input(&[down, [up[2], up[1], up[0]]].concat())
+    }
+
+    /// Hide [`MachineView::start_help`] until the next start.
+    pub fn hide_start_help(&self) {
+        self.inner.start_help_hidden.store(true, Ordering::Release);
+        self.inner.shared.slot.raise(&[EventKind::State]);
+    }
+
     /// Lift every key and button the guest believes is down, for a window
     /// that lost focus mid-press. Returns how many it released.
     pub fn release_all_keys(&self) -> CoreResult<u32> {
@@ -2123,6 +2164,9 @@ impl MachineInner {
             match origami_machine::nvram::console_choice(dir, &offering, &loaded.file).as_deref() {
                 Some("g") => BootConsole::Screen,
                 Some(_) => BootConsole::Serial,
+                None if vocabulary::get().prom_starts_on_serial(&loaded.file.machine.product) => {
+                    BootConsole::Serial
+                }
                 None if loaded.file.pipe.iter().any(shows_the_prom)
                     || vocabulary::get().onboard_display(&loaded.file.machine.product) =>
                 {
@@ -2326,6 +2370,14 @@ impl MachineInner {
         }
     }
 
+    fn has_ctrl_alt_del(&self, product: &str) -> bool {
+        #[cfg(test)]
+        if self.ctrl_alt_del_override.load(Ordering::Acquire) {
+            return true;
+        }
+        vocabulary::get().ctrl_alt_del(product)
+    }
+
     fn view(&self) -> MachineView {
         let (phase, session, operation, frames, start_error, serial, run_shut_down_slow) = {
             let run = self.run.lock().unwrap();
@@ -2447,6 +2499,19 @@ impl MachineInner {
         let can_shut_down = self.can_shut_down.load(Ordering::Acquire);
         let shut_down_slow =
             run_shut_down_slow && matches!(facts, Some(RunState::Running)) && phase == Phase::Idle;
+        let can_send_ctrl_alt_del = self.has_ctrl_alt_del(&product);
+        let start_help = (can_send_ctrl_alt_del
+            && matches!(
+                state,
+                MachineState::Starting | MachineState::Running | MachineState::Paused
+            )
+            && !self.start_help_hidden.load(Ordering::Acquire))
+        .then(|| {
+            super::ui_text::start_help(
+                super::Platform::host(),
+                vocabulary::get().product_label(&product),
+            )
+        });
         MachineView {
             key: self.key.clone(),
             name: self.name.clone(),
@@ -2477,6 +2542,8 @@ impl MachineInner {
                         | MachineState::Stopping
                 ),
             can_shut_down,
+            can_send_ctrl_alt_del,
+            start_help,
             shut_down_slow,
             operation: operation
                 .filter(|_| matches!(state, MachineState::Starting | MachineState::Stopping)),
@@ -2576,7 +2643,15 @@ impl MachineInner {
         let moves = from != engine;
         let from = super::engine_name(&from);
         let titles = self.drive_titles()?;
+        // A test keeps the copy waiting while this file is there, to act during it.
+        #[cfg(feature = "selftest")]
+        let hold = std::env::var_os("ORIGAMI_TEST_HOLD_COPY");
         let copied = |name: &str, done: u64, size: u64| {
+            #[cfg(feature = "selftest")]
+            while !control.is_cancelled() && hold.as_ref().is_some_and(|at| Path::new(at).exists())
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
             if control.is_cancelled() {
                 return Err("the copy was cancelled".into());
             }

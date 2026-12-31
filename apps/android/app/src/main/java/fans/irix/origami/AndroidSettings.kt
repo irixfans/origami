@@ -73,9 +73,11 @@ import uniffi.origami_ffi.OrigamiModuleAction
 import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiNetworkChoice
 import uniffi.origami_ffi.OrigamiNetworkMode
+import uniffi.origami_ffi.OrigamiPlatform
 import uniffi.origami_ffi.OrigamiSharesPolicy
 import uniffi.origami_ffi.OrigamiUiString
 import uniffi.origami_ffi.origamiEmptyState
+import uniffi.origami_ffi.origamiOwnPointerNote
 import uniffi.origami_ffi.origamiUiString
 import uniffi.origami_ffi.origamiCheckShareName
 import uniffi.origami_ffi.origamiSuggestShareName
@@ -147,6 +149,7 @@ internal fun AndroidMachineSettings(
     onTouchMode: ((AndroidTouchMode?) -> Unit)? = null,
     mouseMode: AndroidMouseMode? = null,
     onMouseMode: ((AndroidMouseMode?) -> Unit)? = null,
+    ownPointer: Boolean = false,
     onAllowLocalNetwork: (() -> Unit)? = null,
     localNetworkAvailable: Boolean = true,
     onShareFolder: ((String) -> Unit)? = null,
@@ -391,17 +394,18 @@ internal fun AndroidMachineSettings(
             MachineSettingsPane.INPUT -> {
                 val default = origamiSettingsLabel(OrigamiSettingsLabel.DEFAULT)
                 SettingChoice(
-                    origamiSettingsLabel(OrigamiSettingsLabel.TOUCH), touchMode?.label() ?: default,
+                    origamiSettingsLabel(OrigamiSettingsLabel.TOUCH), (if (ownPointer) AndroidTouchMode.DIRECT else touchMode)?.label() ?: default,
                     listOf(SettingOption<AndroidTouchMode?>(null, default)) +
                         AndroidTouchMode.entries.map { SettingOption<AndroidTouchMode?>(it, it.label()) },
-                    access.live && onTouchMode != null,
+                    access.live && onTouchMode != null && !ownPointer,
                 ) { onTouchMode?.invoke(it) }
                 SettingChoice(
-                    origamiUiString(OrigamiUiString.POINTER), mouseMode?.label() ?: default,
+                    origamiUiString(OrigamiUiString.POINTER), (if (ownPointer) AndroidMouseMode.FOLLOW else mouseMode)?.label() ?: default,
                     listOf(SettingOption<AndroidMouseMode?>(null, default)) +
                         AndroidMouseMode.entries.map { SettingOption<AndroidMouseMode?>(it, it.label()) },
-                    access.live && onMouseMode != null,
+                    access.live && onMouseMode != null && !ownPointer,
                 ) { onMouseMode?.invoke(it) }
+                if (ownPointer) SettingNote(origamiOwnPointerNote(OrigamiPlatform.ANDROID))
             }
         }
     }

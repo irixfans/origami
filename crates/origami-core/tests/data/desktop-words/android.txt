@@ -402,6 +402,13 @@ machine.mute: (
     [],
     "Silence the machine's sound, or bring it back",
 )
+machine.send-ctrl-alt-del: (
+    "Send Ctrl+Alt+Del",
+    "Send Ctrl+Alt+Del to the machine",
+    MachineRunning,
+    [],
+    "Send Ctrl+Alt+Del to the machine",
+)
 machine.release-keys: (
     "Release keys",
     "Let go of every key the machine thinks is held",
@@ -1038,6 +1045,7 @@ console in new window: "Console in new window"
 console panel shown=false: "Show console panel"
 console panel shown=true: "Hide console panel"
 capture hint: "Mouse captured. Press Ctrl+Alt to release."
+own pointer: "Origami can't always show Windows 2000's pointer. Touch goes where your finger is, and a connected mouse keeps its own pointer. Trackpad and capture are off."
 display keys: "Alt+Cmd+P"
 network modes: [
     NetworkChoice {
@@ -1305,6 +1313,21 @@ CantOpen card with error: Some(
         ),
     },
 )
+no drawing card: Card {
+    title: "Couldn't show the picture",
+    body: "fuel is still running. Origami couldn't draw its screen on this device.",
+    actions: [
+        CardAction {
+            kind: OpenConsole,
+            label: "Show console",
+        },
+        CardAction {
+            kind: PowerOff,
+            label: "Power off",
+        },
+    ],
+    details: None,
+}
 
 == status bar
 running follows=false captured=false: Some(

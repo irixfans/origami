@@ -359,6 +359,32 @@ pub fn machine_card(
     })
 }
 
+/// The card for a running machine whose screen this computer cannot draw.
+pub fn no_drawing_card(name: &str, platform: Platform) -> Card {
+    let device = if platform == Platform::Android {
+        "device"
+    } else {
+        "computer"
+    };
+    Card {
+        title: "Couldn't show the picture".into(),
+        body: format!(
+            "{name} is still running. Origami couldn't draw its screen on this {device}."
+        ),
+        actions: vec![
+            CardAction {
+                kind: ActionKind::OpenConsole,
+                label: super::surface::show_console(platform).into(),
+            },
+            CardAction {
+                kind: ActionKind::PowerOff,
+                label: UiString::PowerOff.text().into(),
+            },
+        ],
+        details: None,
+    }
+}
+
 fn size(h: &HeadView) -> String {
     format!("{} × {}", h.width, h.height)
 }
@@ -448,6 +474,8 @@ mod tests {
             system_disk: Some("IRIX 6.5.30".into()),
             start_problem: None,
             network_mode: None,
+            capture_first: false,
+            own_pointer: false,
         }
     }
 
@@ -482,6 +510,8 @@ mod tests {
             },
             host_audio_muted: false,
             can_shut_down: false,
+            can_send_ctrl_alt_del: false,
+            start_help: None,
             shut_down_slow: false,
             operation: None,
         }

@@ -8,6 +8,7 @@ struct NewMachineSheet: View {
     @State private var browsing = false
     @State private var query = ""
     @FocusState private var searchFocused: Bool
+    @FocusState private var machineFocused: Bool
 
     init(app: AppModel) { self.init(model: NewMachineModel(app: app)) }
     init(model: NewMachineModel) { _model = StateObject(wrappedValue: model) }
@@ -22,9 +23,11 @@ struct NewMachineSheet: View {
                 Form {
                     Group {
                         machine
-                        disk
                         name
-                        advanced
+                        if model.hasSelection {
+                            disk
+                            advanced
+                        }
                     }
                     .disabled(model.creating)
                     if let p = model.progress { OperationProgress(progress: p) { model.cancelCopy() } }
@@ -61,7 +64,7 @@ struct NewMachineSheet: View {
     }
 
     @ViewBuilder private var machine: some View {
-        Section(Labels.NewMachine.choose) {
+        Section(ui(.machine)) {
             Button { browsing = true } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -75,8 +78,11 @@ struct NewMachineSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut("f", modifiers: .command)
-            if model.offerings.indices.contains(model.selected), !model.offerings[model.selected].hasDisplay {
-                under("This machine has no graphics. You use it through the console.")
+            .focused($machineFocused)
+            .onAppear { machineFocused = true }
+            if let choice = model.choice { line(choice) }
+            if model.hasSelection, let note = model.offerings[model.selected].screenNote {
+                under(note)
             }
             if model.needsProm {
                 LabeledContent(ui(.bootProm)) {
@@ -86,6 +92,48 @@ struct NewMachineSheet: View {
                 }
             }
         }
+    }
+
+    /// Processor, CPUs and Engine, behind one line that says all three.
+    private func line(_ choice: OrigamiModelChoice) -> some View {
+        let now = model.offerings[model.selected]
+        return DisclosureGroup(isExpanded: $model.lineOpen) {
+            if choice.processors.count > 1 {
+                Picker(Labels.NewMachine.processor, selection: Binding(get: { now.processor }, set: { model.change(processor: $0) })) {
+                    ForEach(choice.processors, id: \.self) { Text($0).tag($0) }
+                }
+            } else {
+                fixed(Labels.NewMachine.processor, now.processor)
+            }
+            if choice.cpus.count > 1 {
+                Picker(Labels.NewMachine.cpus, selection: Binding(get: { now.cpus }, set: { model.change(cpus: $0) })) {
+                    ForEach(choice.cpus, id: \.cpus) { c in
+                        Text(c.problem.map { "\(c.cpus): \($0)" } ?? "\(c.cpus)").tag(c.cpus).selectionDisabled(c.problem != nil)
+                    }
+                }
+            } else {
+                fixed(Labels.NewMachine.cpus, "\(now.cpus)")
+            }
+            if choice.engines.count > 1 {
+                Picker(Labels.NewMachine.engine, selection: Binding(get: { now.engine }, set: { model.change(engine: $0) })) {
+                    ForEach(choice.engines, id: \.self) { Text(model.engineName($0)).tag($0) }
+                }
+            } else {
+                fixed(Labels.NewMachine.engine, model.engineName(now.engine))
+            }
+        } label: {
+            // The whole line toggles, as Advanced does.
+            Button { model.lineOpen.toggle() } label: {
+                Text(choice.line).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(choice.spoken)
+        }
+    }
+
+    /// A value with nothing else to pick: text, read with its name.
+    private func fixed(_ title: String, _ value: String) -> some View {
+        LabeledContent(title, value: value).accessibilityElement(children: .combine)
     }
 
     private var name: some View {
@@ -126,9 +174,8 @@ struct NewMachineSheet: View {
                                 let offering = model.offerings[index]
                                 Button { choose(index) } label: {
                                     HStack {
-                                        Text(offering.label)
+                                        Text(offering.topologyName)
                                         Spacer()
-                                        Text(model.engineName(offering.engine)).foregroundStyle(.secondary)
                                     }
                                     .contentShape(Rectangle())
                                 }
@@ -143,7 +190,7 @@ struct NewMachineSheet: View {
     }
 
     private func choose(_ index: Int) {
-        model.choose(index)
+        model.chooseModel(model.offerings[index].product)
         browsing = false
     }
 
@@ -204,13 +251,8 @@ struct NewMachineSheet: View {
     @ViewBuilder private var advanced: some View {
         Section {
             DisclosureGroup(isExpanded: $model.advancedOpen) {
-                if model.canPickEngine {
-                    Picker(Labels.NewMachine.engine, selection: $model.engine) {
-                        ForEach(model.engines, id: \.self) { Text(model.engineName($0)).tag(String?.some($0)) }
-                    }
-                }
-                Picker(Labels.NewMachine.model, selection: $model.selected) {
-                    ForEach(model.visible, id: \.self) { Text(model.label(model.offerings[$0])).tag($0) }
+                Picker(Labels.NewMachine.model, selection: Binding(get: { model.selected }, set: { model.pick($0) })) {
+                    ForEach(model.configurations, id: \.self) { Text(model.configurationLabel($0)).tag($0) }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     TextField(ui(.machineId), text: $model.idText, prompt: Text("1 to 2999"))

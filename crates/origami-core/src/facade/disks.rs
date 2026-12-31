@@ -20,6 +20,65 @@ pub struct DiskImageCheck {
     pub used_by: Option<String>,
     /// Why the file cannot be attached, in the core's words.
     pub problem: Option<String>,
+    pub windows: WindowsOnDisk,
+}
+
+/// Whether a disk has Windows for a Visual Workstation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowsOnDisk {
+    #[default]
+    NotFound,
+    /// It has, and does not say which.
+    Unnamed,
+    Found,
+}
+
+impl WindowsOnDisk {
+    /// For an image that is open and has no path, as a document on Android.
+    pub fn in_file(file: std::fs::File) -> Self {
+        Self::of(disk_detect::arc_windows_in(file, Path::new("")))
+    }
+
+    pub(super) fn of(disk: std::io::Result<Option<disk_detect::ArcWindows>>) -> Self {
+        match disk.ok().flatten() {
+            None => Self::NotFound,
+            Some(disk) if crate::start_up::release_on(&disk).is_none() => Self::Unnamed,
+            Some(_) => Self::Found,
+        }
+    }
+}
+
+/// What to say and ask about the Windows on a chosen image.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowsQuestion {
+    pub warning: Option<&'static str>,
+    /// Ask which Windows it is, and wait with Create or Add for the answer.
+    pub ask: bool,
+}
+
+pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestion {
+    if !origami_machine::vocabulary::get().runs_windows(product) {
+        return WindowsQuestion::default();
+    }
+    WindowsQuestion {
+        warning: (windows == WindowsOnDisk::NotFound).then_some(
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.",
+        ),
+        ask: windows != WindowsOnDisk::Found,
+    }
+}
+
+/// The same for a disk that Settings adds `at` a place, which asks only about the one it starts from.
+pub fn windows_question_at(
+    product: &str,
+    windows: WindowsOnDisk,
+    at: crate::ScsiAddress,
+) -> WindowsQuestion {
+    let system = origami_machine::vocabulary::get().system_target(product);
+    if (at.bus, at.target) != (0, system) {
+        return WindowsQuestion::default();
+    }
+    windows_question(product, windows)
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -101,8 +160,6 @@ pub struct DiskOption {
     pub choice: DiskChoice,
     pub title: String,
     pub caption: String,
-    /// Tagged "Recommended".
-    pub recommended: bool,
 }
 
 /// The disk choices in the order to list them; the first is the default. A
@@ -113,25 +170,22 @@ pub fn disk_options(ready_available: bool) -> Vec<DiskOption> {
 
 /// The disk choices for an IRIX or non-IRIX machine, in listing order.
 pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOption> {
-    let option = |choice, title: &str, caption: &str, recommended| DiskOption {
+    let option = |choice, title: &str, caption: &str| DiskOption {
         choice,
         title: title.into(),
         caption: caption.into(),
-        recommended,
     };
     let ready = if runs_irix {
         option(
             DiskChoice::Ready,
             "Ready-made IRIX disk",
             "IRIX installed and ready to start.",
-            true,
         )
     } else {
         option(
             DiskChoice::Ready,
             "Ready-made disk",
             "An operating system installed and ready to start.",
-            true,
         )
     };
     let second = if runs_irix {
@@ -139,14 +193,12 @@ pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOptio
             DiskChoice::Install,
             "Install IRIX from discs",
             "Start with an empty disk and run the install assistant.",
-            false,
         )
     } else {
         option(
             DiskChoice::Empty,
             "Empty disk",
             "Start with an empty disk to install an operating system from a CD or image.",
-            false,
         )
     };
     let all = [
@@ -156,14 +208,8 @@ pub fn disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<DiskOptio
             DiskChoice::Image,
             "Use a disk image I already have",
             "A .chd, .qcow2, .img or .raw file.",
-            false,
         ),
-        option(
-            DiskChoice::NoDisk,
-            "No disk",
-            "Add one later in Settings.",
-            false,
-        ),
+        option(DiskChoice::NoDisk, "No disk", "Add one later in Settings."),
     ];
     all.into_iter()
         .filter(|o| ready_available || o.choice != DiskChoice::Ready)
@@ -176,7 +222,21 @@ pub fn disk_options_for_machine(
     runs_irix: bool,
     platform: super::Platform,
 ) -> Vec<DiskOption> {
-    let altix = matches!(product, "altix330" | "altix350");
+    let vocabulary = origami_machine::vocabulary::get();
+    if vocabulary.runs_windows(product) {
+        let mut options = disk_options_for(false, false);
+        options.retain(|option| match option.choice {
+            DiskChoice::NoDisk => platform != super::Platform::Android,
+            choice => choice == DiskChoice::Image,
+        });
+        options[0].caption = format!(
+            "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a {}. \
+             Windows from an ordinary PC won't start on this machine.",
+            vocabulary.product_label(product)
+        );
+        return options;
+    }
+    let altix = super::core::is_managed_altix(product);
     let mut options = disk_options_for(ready_available, runs_irix && !altix);
     if altix {
         options.retain(|option| option.choice != DiskChoice::Empty);
@@ -200,10 +260,7 @@ pub fn disk_labels() -> DiskLabels {
     let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
     DiskLabels {
         choices: list(&["No disk", "Empty disk", "Your own image"]),
-        place: list(&[
-            "Copy it into the machine's folder (recommended)",
-            "Use it where it is",
-        ]),
+        place: list(&["Copy it into the machine's folder", "Use it where it is"]),
         keep: list(&["Keep changes apart", "Save into the image"]),
         same_kind: "Use a disk made for the same kind of machine.".into(),
         ready: "Ready-made disk".into(),
@@ -792,10 +849,8 @@ mod tests {
     fn a_ready_made_disk_leads_only_when_one_is_offered() {
         let with = disk_options(true);
         assert_eq!(with[0].choice, DiskChoice::Ready);
-        assert!(with[0].recommended && with.iter().filter(|o| o.recommended).count() == 1);
         let without = disk_options(false);
         assert_eq!(without[0].choice, DiskChoice::Install);
-        assert!(without.iter().all(|o| !o.recommended));
         let non_irix = disk_options_for(true, false);
         assert_eq!(
             non_irix.iter().map(|o| o.choice).collect::<Vec<_>>(),
@@ -818,7 +873,15 @@ mod tests {
             crate::facade::Platform::Linux,
             crate::facade::Platform::Android,
         ] {
-            for product in ["altix330", "altix350"] {
+            for product in [
+                "altix330",
+                "altix350",
+                "altix4700",
+                "altix450",
+                "altix3000",
+                "altix3700bx2",
+                "prism",
+            ] {
                 let options = disk_options_for_machine(true, product, false, platform);
                 assert_eq!(
                     options
@@ -833,6 +896,55 @@ mod tests {
                     &options[1..]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_visual_workstation_takes_a_disk_image_that_has_its_windows() {
+        use crate::facade::Platform;
+        for (product, name) in [
+            ("visws320", "Visual Workstation 320"),
+            ("visws540", "Visual Workstation 540"),
+        ] {
+            let desktop = disk_options_for_machine(false, product, false, Platform::Windows);
+            let choices: Vec<_> = desktop.iter().map(|option| option.choice).collect();
+            assert_eq!(choices, [DiskChoice::Image, DiskChoice::NoDisk]);
+            assert_eq!(desktop[0].title, "Use a disk image I already have");
+            assert_eq!(
+                desktop[0].caption,
+                format!(
+                    "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a \
+                     {name}. Windows from an ordinary PC won't start on this machine."
+                )
+            );
+            assert_eq!(
+                disk_options_for_machine(false, product, false, Platform::Android),
+                &desktop[..1]
+            );
+        }
+    }
+
+    #[test]
+    fn a_visual_workstations_system_disk_is_asked_about_only_when_it_does_not_say() {
+        let missing =
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.";
+        for (windows, warning, ask) in [
+            (WindowsOnDisk::NotFound, Some(missing), true),
+            (WindowsOnDisk::Unnamed, None, true),
+            (WindowsOnDisk::Found, None, false),
+        ] {
+            assert_eq!(
+                windows_question("visws540", windows),
+                WindowsQuestion { warning, ask }
+            );
+            assert_eq!(windows_question("octane", windows), Default::default());
+            let at = |bus, target| {
+                let at = crate::ScsiAddress { bus, target };
+                windows_question_at("visws320", windows, at)
+            };
+            assert_eq!(at(0, 0), WindowsQuestion { warning, ask });
+            assert_eq!(at(0, 1), Default::default());
+            assert_eq!(at(1, 0), Default::default());
         }
     }
 

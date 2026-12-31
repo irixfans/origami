@@ -27,6 +27,8 @@ final class MachineView: NSView {
     private(set) var captured = false
     /// Follow the host pointer; off, a click captures it.
     var absolutePointer = true { didSet { refreshCursorRects() } }
+    /// Keep the Mac's pointer over the picture: the guest's own can't always be shown.
+    var ownPointer = false { didSet { if oldValue != ownPointer { refreshCursorRects() } } }
     /// Called after the capture state changes, on the main thread.
     var onCaptureChange: ((Bool) -> Void)?
     /// Keys the guest sees as down; the non-modifiers are lifted when Command goes up.
@@ -123,7 +125,7 @@ final class MachineView: NSView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        if absolutePointer && !captured && hadFrame { addCursorRect(bounds, cursor: blankCursor) }
+        if absolutePointer && !ownPointer && !captured && hadFrame { addCursorRect(bounds, cursor: blankCursor) }
     }
     func refreshCursorRects() { window?.invalidateCursorRects(for: self) }
 

@@ -16,10 +16,10 @@ use gtk::{gio, glib};
 use origami_core::facade::console_panel_title;
 use origami_core::facade::{
     classify_drop, details_with_versions, drop_caption, empty_state, in_own_window,
-    library_line_for, machine_card, monitors, row_in_own_window, show_in_label, showing,
-    state_label, status_bar, toast as core_toast, ActionKind, AlertKind, ButtonRole, CoreError,
-    DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform, RunProblem, ShownState,
-    StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
+    library_line_for, machine_card, monitors, no_drawing_card, own_pointer_note, row_in_own_window,
+    show_in_label, showing, state_label, status_bar, toast as core_toast, ActionKind, AlertKind,
+    ButtonRole, CoreError, DropKind, EmptyKind, ErrorKind, MachineState, Monitor, Platform,
+    RunProblem, ShownState, StopKind, Surface, ToastKind, Tone, UiString, WindowId, WorkspaceRow,
 };
 use origami_core::Change;
 use origami_engine::Control;
@@ -60,6 +60,10 @@ pub struct Win {
     pub title: adw::WindowTitle,
     pub power_btn: gtk::Button,
     pub pause_btn: gtk::Button,
+    /// Shown only on a running machine that takes Ctrl+Alt+Del.
+    cad_btn: gtk::Button,
+    /// The core's help for a starting Windows machine, above the picture.
+    help: adw::Banner,
     pub console_btn: gtk::ToggleButton,
     console_items: gio::Menu,
     monitor_items: gio::Menu,
@@ -133,7 +137,14 @@ fn menu_model(
             .find(|c| c.id == id)
             .map_or_else(String::new, |c| c.title.clone())
     };
-    let item = |m: &gio::Menu, id: &str| m.append(Some(&title(id)), Some(&commands::action(id)));
+    let item = |m: &gio::Menu, id: &str| {
+        let item = gio::MenuItem::new(Some(&title(id)), Some(&commands::action(id)));
+        // Other machines' menus stay as they were.
+        if id == "machine.send-ctrl-alt-del" {
+            item.set_attribute_value("hidden-when", Some(&"action-disabled".to_variant()));
+        }
+        m.append_item(&item);
+    };
     let menu = gio::Menu::new();
     let top = gio::Menu::new();
     for id in [
@@ -332,6 +343,13 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         .tooltip_text(tip("machine.pause").unwrap_or_default())
         .action_name("win.machine.pause")
         .build();
+    let cad_btn = gtk::Button::builder()
+        .label(UiString::CtrlAltDel.text())
+        .tooltip_text(tip("machine.send-ctrl-alt-del").unwrap_or_default())
+        .action_name("win.machine.send-ctrl-alt-del")
+        .visible(false)
+        .focus_on_click(false)
+        .build();
     // One icon toggle: down sends the mouse to the machine on a click, up follows the pointer.
     let pointer_btn = gtk::ToggleButton::builder()
         .icon_name("input-mouse-symbolic")
@@ -381,6 +399,7 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     if with_library {
         header.pack_start(&sidebar_toggle);
     }
+    header.pack_start(&cad_btn);
     header.pack_start(&power_btn);
     header.pack_start(&pause_btn);
     header.set_title_widget(Some(&title));
@@ -410,6 +429,11 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     bottom.append(&pointer_label);
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
+    let help = adw::Banner::builder()
+        .button_label(UiString::Close.text())
+        .use_markup(false)
+        .build();
+    content.add_top_bar(&help);
     content.add_bottom_bar(&bottom);
     // The library window keeps the bar's height so a machine starting never resizes the picture.
     content.set_reveal_bottom_bars(with_library);
@@ -492,7 +516,8 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
     row_menu.set_has_arrow(false);
     row_menu.set_halign(gtk::Align::Start);
     let toolbar: Vec<gtk::Widget> = [
-        power_btn.upcast_ref::<gtk::Widget>(),
+        cad_btn.upcast_ref::<gtk::Widget>(),
+        power_btn.upcast_ref(),
         pause_btn.upcast_ref(),
         pointer_btn.upcast_ref(),
         console_btn.upcast_ref(),
@@ -514,6 +539,8 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         title,
         power_btn,
         pause_btn,
+        cad_btn,
+        help,
         console_btn,
         console_items,
         monitor_items,
@@ -537,6 +564,14 @@ pub fn build(app: &Rc<App>, id: WindowId) -> Rc<Win> {
         has_library: with_library,
     });
     register_actions(app, &w);
+    let (app1, weak) = (app.clone(), Rc::downgrade(&w));
+    w.help.connect_button_clicked(move |_| {
+        if let Some(m) = weak.upgrade().and_then(|w| current(&app1, &w)) {
+            m.machine.hide_start_help();
+            m.take_keyboard();
+            refresh(&app1);
+        }
+    });
     wire_own_page(app, &w, &own);
     if with_library {
         wire_digits(app, &w);
@@ -1278,7 +1313,10 @@ fn give_keyboard(app: &Rc<App>, key: &str) {
         return raise(app, id);
     }
     if let Some(m) = app::by_key(app, key) {
-        if matches!(m.state.get(), State::Running | State::NoPicture) {
+        if matches!(
+            m.state.get(),
+            State::Running | State::NoPicture | State::NotDrawn
+        ) {
             m.take_keyboard();
         }
     }
@@ -1487,6 +1525,11 @@ pub fn run(app: &Rc<App>, w: &Rc<Win>, id: &str) {
             }
         }
         ("machine.shut-down", Some(m)) => app::shut_down(app, &m),
+        ("machine.send-ctrl-alt-del", Some(m)) => {
+            // Refused only once the machine has stopped, which the window already shows.
+            let _ = m.machine.send_ctrl_alt_del();
+            m.take_keyboard();
+        }
         ("machine.cancel-start", Some(m)) => app::stop(app, &m, StopKind::Force),
         ("machine.force-quit", Some(m)) => {
             let (a, mm) = (app.clone(), m.clone());
@@ -1826,14 +1869,27 @@ pub fn screenshot(
 pub fn default_pointer_changed(app: &Rc<App>) {
     let open: Vec<_> = app.machines.borrow().clone();
     for m in open {
-        let mode = app.prefs.borrow().pointer_for(&m.dir);
-        if m.pointer.get() != mode {
-            input::release_all(app, &m);
-            m.pointer.set(mode);
-            rebuild_hero(&m);
-        }
+        reset_pointer(app, &m);
     }
     refresh(app);
+}
+
+fn reset_pointer(app: &Rc<App>, m: &Rc<MachineUi>) {
+    let mode = m.entry.borrow().pointer(&app.prefs.borrow());
+    if m.pointer.get() != mode {
+        input::release_all(app, m);
+        m.pointer.set(mode);
+        rebuild_hero(m);
+    }
+}
+
+/// Take what the library says about an open machine now. Its Windows may have changed,
+/// and with it how the mouse works.
+pub fn set_entry(app: &Rc<App>, m: &Rc<MachineUi>, entry: Entry) {
+    let old = m.entry.replace(entry);
+    if old.own_pointer() != m.entry.borrow().own_pointer() {
+        reset_pointer(app, m);
+    }
 }
 
 fn set_pointer(app: &Rc<App>, m: &Rc<MachineUi>, mode: PointerMode) {
@@ -1866,7 +1922,6 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     let m = current(app, w);
     let st = m.as_ref().map(|m| m.state.get());
     let up = st.is_some_and(State::is_up);
-    let running = matches!(st, Some(State::Running | State::NoPicture));
     let selected = m.is_some() || w.list.selected_row().is_some();
     if m.as_ref().is_some_and(|m| m.busy.get())
         && matches!(
@@ -1913,6 +1968,10 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             "machine.shut-down" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_shut_down)
             }
+            "machine.send-ctrl-alt-del" => {
+                when.holds(core_state) && view.as_ref().is_some_and(|v| v.can_send_ctrl_alt_del)
+            }
+            "machine.capture-mouse" => when.holds(core_state) && has_pointer_choice(&m),
             "machine.force-quit" => up,
             "machine.mute" => {
                 when.holds(core_state) && view.as_ref().is_some_and(|v| !v.host_audio_muted)
@@ -1936,8 +1995,7 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         };
     }
     match id {
-        "machine.capture-mouse" => running,
-        "machine.pointer-follow" | "machine.pointer-capture" => m.is_some(),
+        "machine.pointer-follow" | "machine.pointer-capture" => has_pointer_choice(&m),
         "machine.unmute" => m
             .as_ref()
             .is_some_and(|m| m.machine.view().host_audio_muted),
@@ -1945,6 +2003,11 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
         id if id.starts_with("window.show-machine-") => w.has_library,
         _ => true,
     }
+}
+
+fn has_pointer_choice(m: &Option<Rc<MachineUi>>) -> bool {
+    m.as_ref()
+        .is_some_and(|m| m.entry.borrow().has_pointer_choice())
 }
 
 fn any_captured(app: &App) -> bool {
@@ -2038,11 +2101,11 @@ pub fn refresh(app: &Rc<App>) {
     app::sync_workspace(app);
     let machines: Vec<_> = app.machines.borrow().clone();
     for m in machines {
-        if m.hero_state.get() != Some(m.shown()) {
+        if m.hero_state.get() != Some(m.hero_key()) {
             rebuild_hero(&m);
         }
-        // Showing the console lets go of the pointer.
-        if m.captured.get() && m.console_alone() {
+        // Showing the console, or the card, lets go of the pointer.
+        if m.captured.get() && (m.console_alone() || m.state.get() == State::NotDrawn) {
             input::release_all(app, &m);
         }
         monitor::sync(&m);
@@ -2051,6 +2114,7 @@ pub fn refresh(app: &Rc<App>) {
         let m = current(app, w);
         let carded = w.card_for.borrow().clone();
         sync_console(app, w, m.as_ref());
+        sync_windows_help(w, m.as_ref().filter(|_| carded.is_none()));
         let list = m.as_ref().map(|m| monitors(&m.machine.view()));
         let list = list.unwrap_or_default();
         if *w.monitors.borrow() != list {
@@ -2118,6 +2182,12 @@ pub fn refresh(app: &Rc<App>) {
                 w.pointer_btn
                     .set_active(m.pointer.get() == crate::prefs::PointerMode::Capture);
                 w.syncing.set(false);
+                let own = m.entry.borrow().own_pointer();
+                w.pointer_btn.set_sensitive(!own);
+                w.pointer_btn.set_tooltip_text(Some(match own {
+                    true => own_pointer_note(Platform::Linux),
+                    false => command_tip(app, "machine.capture-mouse"),
+                }));
                 w.pause_btn.set_tooltip_text(Some(command_tip(
                     app,
                     if paused {
@@ -2213,6 +2283,22 @@ pub fn refresh(app: &Rc<App>) {
                 .update_property(&[gtk::accessible::Property::Label(&description)]);
         }
     }
+}
+
+fn sync_windows_help(w: &Win, m: Option<&Rc<MachineUi>>) {
+    let view = m.map(|m| m.machine.view());
+    w.cad_btn.set_visible(
+        view.as_ref()
+            .is_some_and(|v| v.can_send_ctrl_alt_del && v.state == MachineState::Running),
+    );
+    // The help is about a picture that the card says isn't there.
+    let help = view
+        .and_then(|v| v.start_help)
+        .filter(|_| m.is_none_or(|m| m.state.get() != State::NotDrawn));
+    if let Some(text) = &help {
+        w.help.set_title(text);
+    }
+    w.help.set_revealed(help.is_some());
 }
 
 fn command_tip<'a>(app: &'a App, id: &str) -> &'a str {
@@ -2366,6 +2452,23 @@ fn rebuild_veil(m: &Rc<MachineUi>, shown: ShownState, card: Option<&origami_core
         m.veil.remove(&c);
     }
     m.veil.remove_css_class("scrim");
+    if m.state.get() == State::NotDrawn {
+        let mut card = no_drawing_card(&m.name, Platform::Linux);
+        card.details = Some(m.draw_error.borrow().clone().unwrap_or_else(|| {
+            "No picture reached the window for 30 seconds, and no drawing error was reported."
+                .into()
+        }));
+        m.veil.set_visible(true);
+        veil_card(m, &card);
+        // The screen it covers had the keyboard. The buttons can take it only once laid out.
+        if m.screen.is_focus() {
+            let veil = m.veil.clone();
+            glib::idle_add_local_once(move || {
+                veil.child_focus(gtk::DirectionType::TabForward);
+            });
+        }
+        return;
+    }
     let Some(card) = card.filter(|_| matches!(shown, ShownState::NoPicture | ShownState::Paused))
     else {
         m.veil.set_visible(false);
@@ -2382,16 +2485,26 @@ fn rebuild_veil(m: &Rc<MachineUi>, shown: ShownState, card: Option<&origami_core
         m.veil.append(&b);
         return;
     }
+    veil_card(m, card);
+}
+
+fn veil_card(m: &MachineUi, card: &origami_core::facade::Card) {
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 18);
+    body.append(&card_buttons(&card.actions));
+    if let Some(d) = &card.details {
+        body.append(&crate::card::details_row(d));
+    }
     let page = adw::StatusPage::builder()
         .title(&card.title)
         .description(&card.body)
-        .child(&card_buttons(&card.actions))
+        .child(&body)
         .build();
     page.add_css_class("on-dark");
     let plate = gtk::Box::builder()
         .css_classes(["plate"])
         .halign(gtk::Align::Center)
         .valign(gtk::Align::Center)
+        .hexpand(true)
         .build();
     plate.append(&page);
     m.veil.append(&plate);
@@ -2435,7 +2548,7 @@ fn summary_card(icon: &str, value: &str, title: &str) -> adw::Clamp {
 /// Rebuild a machine's page: the card its state has, and what it is made of.
 pub fn rebuild_hero(m: &Rc<MachineUi>) {
     let shown = m.shown();
-    m.hero_state.set(Some(shown));
+    m.hero_state.set(Some(m.hero_key()));
     m.set_ready_login_hint(None);
     while let Some(c) = m.hero.first_child() {
         m.hero.remove(&c);

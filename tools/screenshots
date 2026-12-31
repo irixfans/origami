@@ -15,7 +15,7 @@ OUT = ROOT / "docs" / "images" / "app"
 BASELINES = ROOT / "tests" / "screenshots"
 CACHE = ROOT / ".cache"  # ignored by git: downloads land here, never in /tmp
 XVFB_SCREEN = "1440x960"
-GITHUB_REPO = "jamesbraid/origami"
+GITHUB_REPO = "irixfans/origami"
 
 # The names docs/app.md and CHANGELOG.md use. Add a picture here and in the page that shows it.
 SETS = {
@@ -165,13 +165,17 @@ def pull(a):
 
 def differences(names: dict) -> list:
     """What differs between the names each app's self-test wrote (platform -> its parity JSON). Windows shows Settings
-    as one scrolling page, so its section names need only be among the other apps' tab names."""
+    as one scrolling page, so its section names need only be among the other apps' tab names. Its New Machine keeps
+    Name under the disk and its own heading, so only the fields under the heading are compared, in any order."""
     out = []
     # Method only shows for a machine that offers an automatic install, and the apps photograph different machines.
     names = {p: {**got, "install_steps": [s for s in got.get("install_steps", []) if s != "Method"]} for p, got in names.items()}
     for key in ("sidebar_heading", "new_machine_fields", "install_steps"):
         for platform, got in names.items():
-            if got.get(key) != names["linux"].get(key):
+            mine, want = got.get(key), names["linux"].get(key)
+            if key == "new_machine_fields" and platform == "windows":
+                mine, want = sorted((mine or [])[1:]), sorted((want or [])[1:])
+            if mine != want:
                 out.append(f"{key}: {platform} has {got.get(key)!r}, linux has {names['linux'].get(key)!r}")
     for key in ("dialog_titles", "toolbar_tooltips"):
         for platform, got in names.items():

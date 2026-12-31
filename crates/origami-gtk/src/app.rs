@@ -223,25 +223,23 @@ pub fn run(mut cfg: Config) -> glib::ExitCode {
                 }
             });
         }
-        // The one state that needs a clock: no picture after a wait.
+        // The states that need a clock: no picture, or none drawn, after a wait.
         let tick = app.clone();
         glib::timeout_add_local(Duration::from_secs(1), move || {
             let waiting: Vec<_> = tick
                 .machines
                 .borrow()
                 .iter()
-                .filter(|m| m.state.get() == State::Starting)
+                .filter(|m| {
+                    // A late GPU copy clears the card's cause without a wake.
+                    matches!(m.state.get(), State::Starting | State::NotDrawn) || m.not_drawn()
+                })
                 .cloned()
                 .collect();
-            for m in waiting {
+            for m in &waiting {
                 m.apply_state();
             }
-            if tick
-                .machines
-                .borrow()
-                .iter()
-                .any(|m| m.state.get() == State::Starting)
-            {
+            if !waiting.is_empty() {
                 window::refresh(&tick);
             }
             glib::ControlFlow::Continue
@@ -288,8 +286,9 @@ pub fn rescan(app: &Rc<App>) {
             .find(|e| e.dir == m.dir)
             .cloned();
         if let Some(e) = fresh {
-            if e.cards != m.entry.borrow().cards {
-                *m.entry.borrow_mut() = e;
+            let own_pointer = m.entry.borrow().own_pointer();
+            if e.cards != m.entry.borrow().cards || e.own_pointer() != own_pointer {
+                window::set_entry(app, &m, e);
                 window::rebuild_hero(&m);
             } else {
                 m.refresh_ready_login_hint();

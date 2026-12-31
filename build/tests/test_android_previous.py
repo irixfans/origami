@@ -1,7 +1,6 @@
-"""build/sign/android-previous.sh fetches the APKs the signed one is checked against, and fails when it cannot."""
+"""build/sign/android-previous.sh fetches the APK the signed one must update, and fails when it cannot."""
 import json
 import os
-import shutil
 import stat
 import subprocess
 import tempfile
@@ -38,15 +37,13 @@ class AndroidPrevious(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        self.bin, self.temp, self.repo = root / "bin", root / "temp", root / "repo"
-        for d in (self.bin, self.temp, self.repo):
+        self.bin, self.temp = root / "bin", root / "temp"
+        for d in (self.bin, self.temp):
             d.mkdir()
         gh = self.bin / "gh"
         gh.write_text(GH)
         gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
         self.log = root / "gh.log"
-        self.git("init", "-q")
-        self.git("commit", "-q", "--allow-empty", "-m", "first")
         self.env = {
             **os.environ,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -61,102 +58,31 @@ class AndroidPrevious(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def git(self, *args, date=None):
-        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null",
-               "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
-               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
-        if date:
-            env["GIT_COMMITTER_DATE"] = date
-        subprocess.run(["git", "-C", str(self.repo), *args], check=True, env=env)
+    def run_script(self):
+        return subprocess.run([str(SCRIPT)], env=self.env, capture_output=True, text=True)
 
-    def tag(self, name, day):
-        self.git("tag", "-a", "-m", name, name, date=f"2026-12-{day:02d}T12:00:00Z")
+    def files(self):
+        return sorted(p.name for p in (self.temp / "previous").iterdir())
 
-    def run_script(self, tag):
-        return subprocess.run([str(SCRIPT), tag], cwd=self.repo, env=self.env, capture_output=True, text=True)
-
-    def files(self, kind):
-        return sorted(p.name for p in (self.temp / kind).iterdir())
-
-    def test_a_release_takes_the_last_apk_and_its_candidate(self):
-        self.tag("v0.8.0-rc1", 1)
-        self.tag("v0.8.0-rc2", 2)
-        self.tag("v0.8.0", 3)
-        done = self.run_script("v0.8.0")
+    def test_the_last_releases_apk_is_fetched(self):
+        done = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.files("previous"), ["origami-0.7.0-android-arm64.apk"])
-        self.assertEqual(self.files("qualified"), ["origami-0.8.0-rc2-android-arm64.apk"])
-
-    def test_a_candidate_needs_no_candidate_of_its_own(self):
-        self.tag("v0.8.0-rc1", 1)
-        done = self.run_script("v0.8.0-rc1")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.files("qualified"), [])
-
-    def test_a_release_with_no_candidate_anywhere_passes(self):
-        self.tag("v0.8.0", 1)
-        done = self.run_script("v0.8.0")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.files("previous"), ["origami-0.7.0-android-arm64.apk"])
-        self.assertEqual(self.files("qualified"), [])
-
-    def test_a_release_with_a_candidate_on_another_commit_fails(self):
-        self.tag("v0.8.0-rc1", 1)
-        self.git("commit", "-q", "--allow-empty", "-m", "second")
-        self.tag("v0.8.0", 2)
-        done = self.run_script("v0.8.0")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("rcN", done.stderr)
-
-    def test_a_git_tag_list_failure_fails(self):
-        self.tag("v0.8.0-rc1", 1)
-        self.git("commit", "-q", "--allow-empty", "-m", "second")
-        self.tag("v0.8.0", 2)
-        real_git = shutil.which("git")
-        fake_git = self.bin / "git"
-        fake_git.write_text(
-            f"#!/bin/sh\n"
-            f'if [ "$1" = "tag" ] && [ "$2" = "--list" ]; then exit 128; fi\n'
-            f'exec "{real_git}" "$@"\n'
-        )
-        fake_git.chmod(fake_git.stat().st_mode | stat.S_IEXEC)
-        done = self.run_script("v0.8.0")
-        self.assertNotEqual(done.returncode, 0)
-
-    def test_a_release_tag_that_checkout_made_lightweight_is_accepted(self):
-        # actions/checkout refetches a tag ref by commit, so the release tag loses its tag object
-        # and git describe then prefers the annotated candidate at the same commit.
-        self.tag("v0.8.0-rc1", 1)
-        self.git("tag", "v0.8.0")
-        done = self.run_script("v0.8.0")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.files("qualified"), ["origami-0.8.0-rc1-android-arm64.apk"])
-
-    def test_a_tag_that_is_not_at_the_commit_fails(self):
-        self.tag("v0.8.0-rc1", 1)
-        self.git("commit", "-q", "--allow-empty", "-m", "second")
-        done = self.run_script("v0.8.0-rc1")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("not at this commit", done.stderr)
+        self.assertEqual(self.files(), ["origami-0.7.0-android-arm64.apk"])
 
     def test_a_listing_without_an_apk_is_no_previous_apk(self):
-        self.tag("v0.8.0-rc1", 1)
         self.env["FAKE_VIEW"] = release("v0.7.0", "SHA256SUMS")
-        done = self.run_script("v0.8.0-rc1")
+        done = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.files("previous"), [])
+        self.assertEqual(self.files(), [])
 
     def test_a_gh_error_is_not_no_previous_apk(self):
-        self.tag("v0.8.0-rc1", 1)
         self.env["FAKE_VIEW_FAIL"] = "1"
-        done = self.run_script("v0.8.0-rc1")
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(self.files("previous"), [])
+        self.assertNotEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.files(), [])
 
     def test_a_failed_download_fails(self):
-        self.tag("v0.8.0-rc1", 1)
         self.env["FAKE_DOWNLOAD_FAIL"] = "1"
-        self.assertNotEqual(self.run_script("v0.8.0-rc1").returncode, 0)
+        self.assertNotEqual(self.run_script().returncode, 0)
 
 
 if __name__ == "__main__":

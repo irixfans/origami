@@ -5,6 +5,7 @@ use super::commands::{display_keys, Platform};
 use super::machine::{BootConsole, MachineInner};
 use super::ui_text::UiString;
 use origami_engine::RunState;
+use origami_machine::vocabulary;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -319,12 +320,19 @@ pub fn console_in_new_window(platform: Platform) -> &'static str {
     }
 }
 
-fn words(surface: Surface, has_screen: bool, platform: Platform) -> (&'static str, String) {
+fn words(
+    surface: Surface,
+    has_screen: bool,
+    not_yet: bool,
+    platform: Platform,
+) -> (&'static str, String) {
     if !has_screen {
-        return (
-            show_screen(platform),
-            UiString::ThisMachineHasNoScreen.text().into(),
-        );
+        let why = if not_yet {
+            UiString::ThisMachineHasNoScreenInOrigamiYet
+        } else {
+            UiString::ThisMachineHasNoScreen
+        };
+        return (show_screen(platform), why.text().into());
     }
     let (title, help) = match surface {
         Surface::Screen => (show_console(platform), "Show the console"),
@@ -386,7 +394,7 @@ impl MachineInner {
         let (altix, has_screen) = {
             let model = self.model.lock().unwrap();
             (
-                matches!(model.product.as_str(), "altix330" | "altix350"),
+                super::core::is_managed_altix(&model.product),
                 model.has_display() || !heads.is_empty(),
             )
         };
@@ -560,7 +568,8 @@ impl MachineInner {
             let stage = self.stage.lock().unwrap();
             (stage.screen_ready(), self.has_screen())
         };
-        let (toggle, tooltip) = words(surface, has_screen, platform);
+        let not_yet = vocabulary::get().screen_not_yet(&self.model.lock().unwrap().product);
+        let (toggle, tooltip) = words(surface, has_screen, not_yet, platform);
         StageView {
             surface,
             has_screen,
@@ -904,18 +913,18 @@ mod tests {
 
     #[test]
     fn the_toggle_names_what_it_shows_and_a_machine_without_a_screen_says_so() {
-        let (title, tip) = words(Surface::Screen, true, Platform::Macos);
+        let (title, tip) = words(Surface::Screen, true, false, Platform::Macos);
         assert_eq!(
             (title, tip.as_str()),
             ("Show Console", "Show the console (⌥⌘C)")
         );
-        let (title, tip) = words(Surface::Console, true, Platform::Linux);
+        let (title, tip) = words(Surface::Console, true, false, Platform::Linux);
         assert_eq!(
             (title, tip.as_str()),
             ("Show screen", "Show the screen (Ctrl+Shift+O)")
         );
         assert_eq!(
-            words(Surface::Console, false, Platform::Linux).1,
+            words(Surface::Console, false, false, Platform::Linux).1,
             "This machine has no screen."
         );
     }

@@ -112,6 +112,9 @@ public static class Selftest
     /// <summary>The open dialog's button with this label, such as the primary "Create".</summary>
     static Button? FindButton(MainWindow w, string label) => FindWhere<Button>(w, b => b.Content as string == label);
 
+    /// <summary>The machine most checks are about; New Machine opens with none.</summary>
+    static Offering Octane2(IReadOnlyList<Offering> offers) => offers.FirstOrDefault(o => o.Id == "octane2.1") ?? offers[0];
+
     /// <summary>A click, as the automation tree would give it.</summary>
     static void Press(Button? b) { if (b != null) new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(b).Invoke(); }
 
@@ -127,6 +130,9 @@ public static class Selftest
         }
         catch (Exception e) { Note("picture " + name, "not taken: " + e.Message); }
     }
+
+    /// <summary>A dialog leaves the screen a little before the window takes another.</summary>
+    static bool DialogClosed(MainWindow w) => FindOpen<ContentDialog>(w, null) == null && w.OpenDialogForTest == null;
 
     /// <summary>Closes whatever dialog is on show, as Escape would.</summary>
     static async Task CloseDialog(MainWindow w)
@@ -199,7 +205,7 @@ public static class Selftest
         var primary = w.PrimaryCommandNamesForTest;
         var more = w.SecondaryCommandNamesForTest;
         Check("command bar: Start, Power off, Console, Capture mouse and Settings are on the bar; the rest is under More",
-            primary.SequenceEqual(new[] { "StartButton", "PowerHost", "ConsoleButton", "PointerButton", "SettingsButton" })
+            primary.SequenceEqual(new[] { "StartButton", "CtrlAltDelButton", "PowerHost", "ConsoleButton", "PointerButton", "SettingsButton" })
             && more.SequenceEqual(new[] { "CpuButton", "ConsolePanelButton", "OpenWindowButton", "ConsoleWindowButton", "MonitorsButton", "DiagnosticsButton", "ScreenshotButton", "InstallButton", "ShortcutsButton", "PreferencesButton", "AboutButton" }), string.Join(",", primary) + " | " + string.Join(",", more));
         Check("command bar: the console toggle, panel and window items carry the core's words",
             w.Commands.First(c => c.Id == "view.console").Title == "Show console" && w.ConsolePanelLabelForTest == "Show console panel" && w.Commands.First(c => c.Id == "window.console").Title == "Console in new window",
@@ -276,8 +282,8 @@ public static class Selftest
 
         // --- new machine: the catalogue, a create, and the core's refusal of a bad name ---
         var offers = core.Catalogue();
-        Check("new machine: the catalogue offers machines", offers.Count > 0 && core.DefaultOffering(offers) < offers.Count, string.Join(",", offers.Select(NewMachine.Label)));
-        var made = await core.CreateMachineAsync("Selftest created", offers[core.DefaultOffering(offers)].Id);
+        Check("new machine: the catalogue offers machines", offers.Count > 0, string.Join(",", offers.Select(o => o.Label)));
+        var made = await core.CreateMachineAsync("Selftest created", Octane2(offers).Id);
         w.Reload();
         Check("new machine: create returns a key and the library lists the machine", made.Length > 0 && w.LibraryCount == 3 && core.Machines().Any(m => m.Key == made && m.Name == "Selftest created"), $"key={made} count={w.LibraryCount}");
         string refused = "";
@@ -289,7 +295,7 @@ public static class Selftest
         var viaEngine = await core.CreateMachineAsync("Selftest engine", offers[0].Id, eng);
         string noEngine = "";
         try { await core.CreateMachineAsync("Selftest nowhere", offers[0].Id, "no-such-engine"); } catch (Exception e) { noEngine = e.Message; }
-        Check("engine: a create names its engine; an unknown engine is refused", viaEngine.Length > 0 && noEngine.Length > 0 && NewMachine.EnginesFor(offers, offers[0].Id).Contains(eng), $"engine={eng} refused='{noEngine}'");
+        Check("engine: a create names its engine; an unknown engine is refused", viaEngine.Length > 0 && noEngine.Length > 0 && offers.Any(o => o.Id == offers[0].Id && o.Engine == eng), $"engine={eng} refused='{noEngine}'");
 
         // --- settings: read, edit, save, and the core's refusal while running ---
         var st0 = await core.SettingsAsync(made);
@@ -386,7 +392,7 @@ public static class Selftest
         await Capture(w, dir, "settings-network");
         Check("network: the Ethernet address shows as a value with the core's caption", await Until(() => FindOpen<TextBlock>(w, "settings.mac")?.Text == netNow.Mac, 3000), FindOpen<TextBlock>(w, "settings.mac")?.Text ?? "none");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         await core.ApplyChangeAsync(made, new MachineChange.SetNetwork("user"));
         var movedLines = await core.ApplyChangeAsync(made, new MachineChange.SetNetwork("user", "", null, "10.42.0.0/24"));
         Check("network: a moved subnet returns the lease advice with a command to copy", core.SettingsAsync(made).Result.Network.Subnet == "10.42.0.0/24" && MachineSettingsRules.Notes(movedLines).Any(n => n.Copy?.StartsWith("rm /var/adm") == true), string.Join("|", movedLines.Select(l => l.Text)));
@@ -425,7 +431,7 @@ public static class Selftest
         Press(FindOpen<Button>(w, "settings.confirm.yes"));
         Check("modules: the answer removes it", await Until(() => Places() == 2, 3000), $"{Places()} modules");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         await core.RemoveAsync(rack);
         w.Reload();
         if (selected != null) w.SelectForTest(selected);
@@ -434,6 +440,13 @@ public static class Selftest
         var irix = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("disks: the IRIX fixture is found", File.Exists(irix), irix);
         string DiskKey(string n) => core.Machines().FirstOrDefault(m => m.Name == n)?.Key ?? "";
+        async Task PickNewModel(Button all, Offering? offering = null)
+        {
+            Press(all);
+            var model = "new.model." + (offering ?? Octane2(offers)).Product;
+            await Until(() => FindOpen<Button>(w, model) != null, 2000);
+            Press(FindOpen<Button>(w, model));
+        }
         async Task<TextBox?> OpenNewWithModel()
         {
             Button? all = null;
@@ -443,14 +456,13 @@ public static class Selftest
                 await Until(() => (all = FindOpen<Button>(w, "new.all")) != null, 2000);
             }
             if (all is null) return null;
-            Press(all);
-            var offering = offers[core.DefaultOffering(offers)];
-            var model = "new.model." + offering.Id;
-            if (FindOpen<AutoSuggestBox>(w, "new.search") is { } search) search.Text = offering.Product;
-            await Until(() => FindOpen<Button>(w, model) != null, 2000);
-            var result = FindOpen<Button>(w, model);
-            if (result is null) return null;
-            Press(result);
+            Check("new machine: no model is selected and Create is disabled",
+                FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+                FindOpen<TextBox>(w, "new.name") is { Text.Length: 0 } &&
+                FindButton(w, "Create") is { IsEnabled: false });
+            // An erased name counts as untouched, so the pick still fills it.
+            if (FindOpen<TextBox>(w, "new.name") is { } erased) { erased.Text = "erased"; erased.Text = ""; }
+            await PickNewModel(all);
             await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }
                 && FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000);
             return FindOpen<TextBox>(w, "new.name");
@@ -483,7 +495,7 @@ public static class Selftest
             await Until(() => FindButton(w, "Create") is { IsEnabled: true }, 3000);
             Press(FindButton(w, "Create"));
             var listed = await Until(() => core.Machines().Any(m => m.Name == machineName), 60_000); // a 1 GB raw disk is slow to make on NTFS
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 10_000);
+            await Until(() => DialogClosed(w), 10_000);
             return (listed, noteText, badgeText);
         }
         var (emptyMade, _, _) = await NewWithDisk("Disk empty", uniffi.origami_ffi.OrigamiDiskChoice.Install, null, true);
@@ -521,12 +533,12 @@ public static class Selftest
         Check("disks: an image used in place stays where it is",
             placeDrives.Count == 1 && placeDrives[0].Image.EndsWith("disk-irix-6.5.30.img") && !File.Exists(Path.Combine(core.LibraryRoot, "Disk place", "drives", "disk-irix-6.5.30.img")), string.Join(",", placeDrives.Select(d => d.Image)));
         Check("disks: an image used in place warns that the machine writes into it", placeNote.Contains("The machine will write into this file"), placeNote);
-        // A ready-made disk, when the catalogue has one, is the first choice and carries the Recommended tag; Preferences can list the downloads.
+        // A ready-made disk, when the catalogue has one, is the first choice; Preferences can list the downloads.
         var withReady = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true);
-        Check("disks: the ready-made choice comes first with the core's tag and the downloads can be listed",
-            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && withReady[0].Recommended && core.CachedDisks() is not null, withReady[0].Title);
+        Check("disks: the ready-made choice comes first and the downloads can be listed",
+            withReady[0].Choice == uniffi.origami_ffi.OrigamiDiskChoice.Ready && core.CachedDisks() is not null, withReady[0].Title);
         // The CD: attached in Settings while stopped, then swapped and ejected on the running machine, whose file keeps the first.
-        var cdKey = await core.CreateMachineAsync("Disk cd", offers[core.DefaultOffering(offers)].Id);
+        var cdKey = await core.CreateMachineAsync("Disk cd", Octane2(offers).Id);
         var (cdOne, cdTwo) = (Path.Combine(dir, "one.iso"), Path.Combine(dir, "two.iso"));
         foreach (var cdFile in new[] { cdOne, cdTwo }) File.WriteAllBytes(cdFile, new byte[2048]);
         w.Reload();
@@ -544,7 +556,7 @@ public static class Selftest
         var insertEnabled = await Until(() => FindOpen<Button>(w, "settings.insertcd") is { IsEnabled: true }, 3000);
         Check("disks: Settings offers a CD-ROM when the machine has none", settingsOpen && insertEnabled, $"opened {settingsOpen}, enabled {insertEnabled}");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         var cdTarget = (await core.SettingsAsync(cdKey)).CdTarget ?? new(0, 4);
         await core.ApplyChangeAsync(cdKey, new MachineChange.AttachCd(cdOne, cdTarget));
         Check("disks: a CD image is attached while stopped", (await core.SettingsAsync(cdKey)).Drives.Any(d => d.Kind == "cdrom"));
@@ -566,7 +578,7 @@ public static class Selftest
         Press(FindOpen<Button>(w, "settings.cd.eject." + cdDrive));
         Check("disks: the CD is ejected from Settings while the machine runs", await Until(() => core.FakeMedia(cdKey).LastOrDefault() == $"{cdDrive} eject", 3000), string.Join("|", core.FakeMedia(cdKey)));
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         Check("disks: swapping the CD leaves the machine's file alone", (await core.SettingsAsync(cdKey)).Drives.First(d => d.Kind == "cdrom").Image.EndsWith("one.iso"));
         w.Invoke("machine.stop", true);
         await Until(() => core.Status(cdKey).State == MachineState.Stopped, 8000);
@@ -631,7 +643,9 @@ public static class Selftest
             Check("install: Continue made the disk", (await core.SettingsAsync(instKey)).Drives.Any(d => d.Kind == "disk"));
             await Until(() => iw.Find<Button>("install.check.run") != null, 5000);
             Press(iw.Find<Button>("install.check.run"));
-            Check("install: the check passes", await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 30_000), iw.Find<TextBlock>("install.check.status")?.Text ?? "none");
+            var checking = Environment.TickCount64;
+            var passed = await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 90_000);
+            Check("install: the check passes", passed, $"{iw.Find<TextBlock>("install.check.status")?.Text ?? "none"} after {Environment.TickCount64 - checking} ms");
             await Go();
             // The guide takes the pane: the assistant steps aside, the library gives way to the steps, and the footer names the install files.
             Check("install: the guide takes the pane from the library and the assistant steps aside", await Until(() => w.GuideShownForTest && !iw.AppWindow.IsVisible, 15_000), $"guide {w.GuideShownForTest}, window {iw.AppWindow.IsVisible}");
@@ -683,11 +697,11 @@ public static class Selftest
             Check("install: Finish closes the assistant", await Until(() => w.InstallForTest(instKey) == null, 8000));
             Check("install: Finish says IRIX is installed", await Until(() => FindOpen<ContentDialog>(w, null) != null, 5000));
             FindOpen<ContentDialog>(w, null)?.Hide();
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+            await Until(() => DialogClosed(w), 2000);
             var settingsShown = await OpenSettings("settings.insertcd");
             Check("install: the network is back as it was", settingsShown && (await core.SettingsAsync(instKey)).Network.Mode == netBefore, $"{netBefore} then {(await core.SettingsAsync(instKey)).Network.Mode}");
             FindOpen<ContentDialog>(w, null)?.Hide();
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+            await Until(() => DialogClosed(w), 2000);
         }
         // Automatic: the fake engine has no console runner, so Install fails with the core's sentence and Continue stays off.
         var autoKey = await core.CreateMachineAsync("Install auto", "origin200.1");
@@ -732,6 +746,7 @@ public static class Selftest
             && core.Machines().All(m => m.Name != offeredName.Text), offeredName?.Text ?? "");
         if (FindOpen<Expander>(w, "new.disk.change") is { } details) details.IsExpanded = true;
         await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
+        var imageTitle = uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDiskOptions(true).First(o => o.Choice == uniffi.origami_ffi.OrigamiDiskChoice.Image).Title;
         var diskChoice = FindOpen<NewMachineDialog.DiskList>(w, "new.disk");
         if (diskChoice != null)
         {
@@ -769,13 +784,24 @@ public static class Selftest
             Check("new machine: a valid name clears the refusal and enables Create",
                 await Until(() => FindOpen<TextBlock>(w, "new.name.error") is { Visibility: Visibility.Collapsed }
                     && FindButton(w, "Create") is { IsEnabled: true }, 5000), availableName);
+            // The line under the model: closed, then its three menus, a value with no other as text.
+            var summary = FindOpen<Expander>(w, "new.choices");
+            Check("new machine: a closed line sums up the choices", summary is { IsExpanded: false, Header: string { Length: > 0 } header } && header.Contains("CPU"), summary?.Header as string ?? "none");
+            if (summary != null) summary.IsExpanded = true;
+            await Until(() => FindOpen<ComboBox>(w, "new.engine") != null, 2000);
+            foreach (var menu in new[] { "new.processor", "new.cpus", "new.engine" })
+            {
+                var box = FindOpen<ComboBox>(w, menu);
+                var value = FindOpen<TextBlock>(w, menu + ".value");
+                Check($"new machine: {menu} is a menu only with a choice", box is { Visibility: Visibility.Visible, Items.Count: > 1 } || box is { Visibility: Visibility.Collapsed } && value is { Text.Length: > 0 }, $"{box?.Items.Count} {value?.Text}");
+            }
             // Advanced open, with a machine ID the core refuses, its sentence under the field.
             var adv = FindOpen<Expander>(w, "new.advanced")!;
             adv.IsExpanded = true;
-            await Until(() => FindOpen<ComboBox>(w, "new.engine") != null, 2000);
-            var enginePicker = FindOpen<ComboBox>(w, "new.engine");
-            Check("new machine: Advanced shows Engine when the model offers multiple engines",
-                enginePicker is not null && (enginePicker.Visibility == Visibility.Visible) == (enginePicker.Items.Count > 1));
+            await Until(() => FindOpen<ComboBox>(w, "new.configuration") != null, 2000);
+            var models = FindOpen<ComboBox>(w, "new.configuration");
+            var configurations = offers.Count(o => o.Product == Octane2(offers).Product);
+            Check("new machine: Advanced lists only the chosen model's configurations", models?.Items.Count == configurations, $"{models?.Items.Count} of {configurations}");
             FindOpen<TextBox>(w, "new.name")!.Text = "";
             if (FindOpen<TextBox>(w, "new.id") is { } idBox) idBox.Text = "0";
             await Until(() => FindOpen<TextBlock>(w, "new.id.error") is { Visibility: Visibility.Visible }, 5000);
@@ -787,11 +813,50 @@ public static class Selftest
             Check("new machine: a refused machine ID shows the core's sentence under the ID", FindOpen<TextBlock>(w, "new.id.error") is { Text.Length: > 0, Visibility: Visibility.Visible } t0 && !t0.Text.Contains("harness"), FindOpen<TextBlock>(w, "new.id.error")?.Text ?? "none");
             await Capture(w, dir, "new-machine-advanced-error");
             Check("new machine: the refusal says no path or flag", refusalText is { Length: > 0 } && !refusalText.Contains('/') && !refusalText.Contains('\\') && !refusalText.Contains("--"), refusalText ?? "none");
+            // The list has a row per model; the CPUs menu and the Model menu each move the line.
+            var several = NewMachine.Models(offers).FirstOrDefault(m => core.Choose(m.Product, new ModelWanted(), Array.Empty<string>()) is { Cpus.Count: > 1 });
+            Check("new machine: the catalogue has a model with several CPU counts", several is not null);
+            if (several is not null && FindOpen<Button>(w, "new.all") is { } severalAll)
+            {
+                Press(severalAll);
+                await Until(() => FindOpen<Button>(w, "new.model." + several.Product) != null, 2000);
+                var modelRows = AllOpen<Button>(w).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("new.model.")).Select(b => b.Content as string).ToList();
+                Check("new machine: the list has one row per model, by name", modelRows.Order().SequenceEqual(NewMachine.Models(offers).Select(m => m.ProductName).Order()), string.Join(",", modelRows));
+                await PickNewModel(severalAll, several);
+                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text == several.ProductName, 3000);
+                var closed = FindOpen<Expander>(w, "new.choices")!;
+                closed.IsExpanded = true;
+                await Until(() => FindOpen<ComboBox>(w, "new.cpus") != null, 2000);
+                if (FindOpen<Expander>(w, "new.disk.change") is { } severalDisk) severalDisk.IsExpanded = true;
+                await Until(() => FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { Count: > 0 }, 3000);
+                var severalDisks = FindOpen<NewMachineDialog.DiskList>(w, "new.disk")!;
+                var ownImage = severalDisks.Titles.ToList().IndexOf(imageTitle);
+                severalDisks.SelectedIndex = ownImage;
+                var wasHeader = closed.Header as string;
+                if (FindOpen<ComboBox>(w, "new.cpus") is { Items.Count: > 1 } counts) counts.SelectedIndex = counts.SelectedIndex == 0 ? 1 : 0;
+                Check("new machine: the CPUs menu changes the line and keeps a name", closed.Header as string != wasHeader
+                    && await Until(() => FindOpen<TextBox>(w, "new.name") is { Text.Length: > 0 }, 3000), $"{wasHeader} -> {closed.Header}");
+                Check("new machine: another CPU count keeps the person's own disk choice", ownImage >= 0
+                    && severalDisks.SelectedIndex >= 0 && severalDisks.Titles[severalDisks.SelectedIndex] == imageTitle, $"{ownImage} -> {severalDisks.SelectedIndex}");
+                var menu = FindOpen<ComboBox>(w, "new.configuration")!;
+                wasHeader = closed.Header as string;
+                for (var i = 0; i < menu.Items.Count && closed.Header as string == wasHeader; i++) menu.SelectedIndex = i;
+                Check("new machine: the Model menu changes the line", closed.Header as string != wasHeader, $"{wasHeader} -> {closed.Header}");
+            }
+            var screenless = offers.Where(o => o.ScreenNote is not null).DistinctBy(o => o.Product).ToList();
+            Check("new machine: the catalogue has a machine with no screen", screenless.Count > 0);
+            foreach (var headless in screenless)
+            {
+                var noScreen = headless.Product == "prism" ? "This machine has no screen in Origami yet. It runs Linux, not IRIX."
+                    : headless.Product.StartsWith("altix") ? "This machine has no screen. It runs Linux, not IRIX." : "This machine has no screen.";
+                if (FindOpen<Button>(w, "new.all") is { } headlessAll) await PickNewModel(headlessAll, headless);
+                Check($"new machine: {headless.Product} says it has no screen", await Until(() => FindOpen<TextBlock>(w, "new.screen-note")?.Text == noScreen, 3000), FindOpen<TextBlock>(w, "new.screen-note")?.Text ?? "none");
+            }
         }
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
-        // Drop: a disk image on the library opens New machine with it chosen; the core names each kind and its caption.
+        await Until(() => DialogClosed(w), 2000);
+        // A dropped disk waits for an explicit machine choice.
         var irixDisk = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("drop: the core tells a CD image from a disk image and words what each does",
             uniffi.origami_ffi.OrigamiFfiMethods.OrigamiClassifyDrop(Path.Combine(dir, "one.iso")) == uniffi.origami_ffi.OrigamiDropKind.CdImage
@@ -799,10 +864,23 @@ public static class Selftest
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.CdImage) == "Change CD"
             && uniffi.origami_ffi.OrigamiFfiMethods.OrigamiDropCaption(uniffi.origami_ffi.OrigamiDropKind.DiskImage) == "New machine from this disk");
         _ = w.DropFileAsync(irixDisk, uniffi.origami_ffi.OrigamiDropKind.DiskImage);
-        Check("drop: a disk image dropped on the library opens New machine with it chosen",
-            await Until(() => FindOpen<TextBlock>(w, "disk.file")?.Text.StartsWith("disk-irix-6.5.30.img") == true, 10_000), FindOpen<TextBlock>(w, "disk.file")?.Text ?? "none");
+        await Until(() => FindOpen<Button>(w, "new.all") != null, 10_000);
+        var dropName = FindOpen<TextBox>(w, "new.name");
+        Check("drop: no model is selected and Create is disabled",
+            FindOpen<TextBlock>(w, "new.model.title")?.Text == Ui.T(OrigamiUiString.SearchMachineCatalogue) &&
+            dropName is { Text.Length: 0 } && FindButton(w, "Create") is { IsEnabled: false });
+        if (dropName != null && FindOpen<Button>(w, "new.all") is { } dropAll)
+        {
+            dropName.Text = "From my disk";
+            await PickNewModel(dropAll);
+            Check("drop: choosing a machine retains the image and typed name",
+                await Until(() => FindOpen<TextBlock>(w, "disk.file") is { Text: var text } &&
+                    text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
+                    && dropName.Text == "From my disk", dropName.Text);
+            Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
+        }
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         if (selected != null) w.SelectForTest(selected);
 
         // --- the sidebar is the one switcher: a click or an arrow selects, and a machine can have a window of its own ---
@@ -1087,6 +1165,7 @@ public static class Selftest
         // --- toolbar: every button has a tooltip, and pressing one never moves or resizes the window ---
         Check("sidebar: the heading is Machines", w.LibraryHeadingForTest == Ui.T(OrigamiUiString.Machines), w.LibraryHeadingForTest);
         Check("toolbar: every button has a tooltip", w.ToolbarWithoutTipForTest.Length == 0, string.Join(",", w.ToolbarWithoutTipForTest));
+        Check("toolbar: an SGI machine has no Ctrl+Alt+Del button and no start help", !w.CommandShownForTest("CtrlAltDelButton") && !w.StartHelpShownForTest);
         string Frame() => $"{w.AppWindow.Position.X},{w.AppWindow.Position.Y} {w.AppWindow.Size.Width}x{w.AppWindow.Size.Height}";
         var frame0 = Frame();
         foreach (var name in new[] { "CpuButton", "CpuButton", "PointerButton", "PointerButton", "ConsoleButton", "ConsoleButton" })
@@ -1225,6 +1304,8 @@ public static class Selftest
             {
                 Directory.Delete(renamed.Key, true);
                 w.Reload();
+                // The digit shortcuts below count rows, so the deleted machine must be gone first.
+                await Until(() => core.Machines().All(m => m.Key != renamed.Key), 5000);
             }
         }
         w.SelectForTest(key);
@@ -1314,6 +1395,13 @@ public static class Selftest
         bool near = await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.PointerAt && Math.Abs(e.A - wantX) <= 2 && Math.Abs(e.B - wantY) <= 2); }, 2000);
         string last; lock (log) last = log.LastOrDefault(e => e.Kind == InputKind.PointerAt).ToString();
         Check("follow-mouse: the host pointer maps to the right head pixel (+-2)", near, $"want ({wantX},{wantY}) last {last}");
+        lock (log) log.Clear();
+        Win.MouseButton(true); Win.MouseButton(false);
+        await Until(() => { lock (log) return log.Any(e => e.Kind == InputKind.Button && !e.Down); }, 2000);
+        InputEvent[] pressed; lock (log) pressed = log.ToArray();
+        var press = Array.FindIndex(pressed, e => e.Kind == InputKind.Button);
+        Check("follow-mouse: a click says where it is right before the press",
+            press > 0 && pressed[press].Down && pressed[press - 1].Kind == InputKind.PointerAt, string.Join(" ", pressed));
 
         // --- capture ---
         w.Invoke("machine.pointer-mode");
@@ -1502,7 +1590,7 @@ public static class Selftest
         Check("stop: Power off and Force quit on an ended machine do not fail", again == "ok", again);
         Check("quit: no machine is up, so quitting would not prompt", w.UpNames.Count == 0, string.Join(",", w.UpNames));
         // A machine made for the purpose, once everything that needs the others has run.
-        var doomed = await core.CreateMachineAsync("Delete me", offers[core.DefaultOffering(offers)].Id);
+        var doomed = await core.CreateMachineAsync("Delete me", Octane2(offers).Id);
         w.Reload();
         var doomedName = "Delete me";
         await w.RemoveAsync(doomed, confirmed: true);

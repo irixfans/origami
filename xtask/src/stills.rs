@@ -9,6 +9,7 @@ use image::{codecs::png, imageops, ImageEncoder, RgbaImage};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
+use std::thread;
 
 /// File stem, canvas in pixels (2x of the points the apps draw), the share of
 /// the canvas a machine may fill, and the archive view: `front34-body` is the
@@ -70,9 +71,29 @@ fn check_prebuilt(ids: &[&str], out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Writes every canvas, light and dark, of every machine in `ids` under `out`.
+/// Writes every canvas, light and dark, of every machine in `ids` under `out`,
+/// sharing the machines between the processor's cores.
 fn render(archive: &Path, ids: &[&str], out: &Path) -> Result<()> {
     let manifest: Value = serde_json::from_slice(&fs::read(archive.join("manifest.json"))?)?;
+    let cores = thread::available_parallelism().map_or(1, |n| n.get());
+    thread::scope(|scope| {
+        let workers: Vec<_> = ids
+            .chunks(ids.len().div_ceil(cores).max(1))
+            .map(|ids| {
+                let manifest = &manifest;
+                scope.spawn(move || {
+                    render_each(manifest, archive, ids, out).map_err(|error| error.to_string())
+                })
+            })
+            .collect();
+        for worker in workers {
+            worker.join().expect("a stills worker panicked")?;
+        }
+        Ok(())
+    })
+}
+
+fn render_each(manifest: &Value, archive: &Path, ids: &[&str], out: &Path) -> Result<()> {
     for id in ids {
         if manifest[id]["rendered"] != true {
             return Err(format!("the stills archive has no render of {id}").into());

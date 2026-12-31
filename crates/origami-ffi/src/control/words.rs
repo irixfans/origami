@@ -60,7 +60,9 @@ mirror!(
     Cpu,
     CpuLoad,
     CpuUse,
+    Cpus,
     Create,
+    CtrlAltDel,
     Custom,
     Delete,
     Detach,
@@ -102,6 +104,7 @@ mirror!(
     InstallIrixAfterCreating,
     InternetThroughThisComputer,
     InternetThroughThisDevice,
+    ItRunsLinuxNotIrix,
     KeepRunning,
     KeepWaiting,
     KeyboardShortcuts,
@@ -172,7 +175,6 @@ mirror!(
     Protocol,
     QuitAndLeaveRunning,
     Reading,
-    Recommended,
     Remove,
     Reset,
     Resets,
@@ -219,6 +221,7 @@ mirror!(
     ThisComputer,
     ThisMachineHasNoCdDrive,
     ThisMachineHasNoScreen,
+    ThisMachineHasNoScreenInOrigamiYet,
     ThisMachineIsRunningHardware,
     TwoTimes,
     TypeIt,
@@ -231,7 +234,10 @@ mirror!(
     Versions,
     WatchFor,
     WhereShouldTheDiscsComeFrom,
-    WhereShouldTheDiskLive
+    WhereShouldTheDiskLive,
+    WhichWindowsIsOnThisDisk,
+    WindowsNt40,
+    Windows2000
 );
 
 #[uniffi::export]

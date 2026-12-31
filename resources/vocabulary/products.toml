@@ -10,7 +10,6 @@ irix-releases = ["6.5.22", "6.2", "5.3"]
 [[product]]
 id = "indigo"
 name = "IRIS Indigo"
-unlisted = true
 default-board = "entry"
 processor-models = { r3000a-33-0m = "indigo-r3000" }
 installer = "arcs"
@@ -87,11 +86,13 @@ model = "origin2000"
 id = "onyx2-deskside"
 name = "Onyx2 deskside"
 model = "onyx2"
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx2-rack"
 name = "Onyx2 rack"
 model = "onyx2"
+prom-starts-on-serial = true
 
 [[product]]
 id = "origin300"
@@ -139,6 +140,7 @@ id = "onyx3000"
 name = "Onyx 3000"
 usb-input-only = true
 default-memory-mib = 512
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx3400"
@@ -146,6 +148,7 @@ name = "Onyx 3400"
 model = "onyx3000"
 usb-input-only = true
 default-memory-mib = 512
+prom-starts-on-serial = true
 
 [[product]]
 id = "onyx4"
@@ -169,16 +172,34 @@ name = "Altix 350"
 irix = false
 
 [[product]]
+id = "altix4700"
+name = "Altix 4700"
+irix = false
+
+[[product]]
+id = "altix450"
+name = "Altix 450"
+irix = false
+# QEMU's own default has four blades.
+default-nodes = 1
+
+[[product]]
 id = "altix3000"
-name = "Altix 3000"
-unlisted = true
+name = "Altix 3300"
+irix = false
+# The id is QEMU's; the ready-made disk list uses the SGI name.
+family = "altix3300"
+
+[[product]]
+id = "altix3700bx2"
+name = "Altix 3700 Bx2"
 irix = false
 
 [[product]]
 id = "prism"
 name = "Prism"
-unlisted = true
 irix = false
+screen-not-yet = true
 
 [[product]]
 id = "magnum"
@@ -186,6 +207,28 @@ name = "MIPS Magnum"
 onboard-display = true
 irix = false
 qemu-program = "qemu-system-mips64el"
+
+[[product]]
+id = "visws320"
+name = "Visual Workstation 320"
+irix = false
+windows = true
+ctrl-alt-del = true
+onboard-display = true
+# The firmware reads no PS/2 keyboard.
+usb-input-only = true
+default-memory-mib = 256
+memory-mib = [256, 512, 1024]
+
+[[product]]
+id = "visws540"
+name = "Visual Workstation 540"
+irix = false
+windows = true
+ctrl-alt-del = true
+onboard-display = true
+usb-input-only = true
+default-memory-mib = 256
 
 [[module]]
 id = "c-brick"

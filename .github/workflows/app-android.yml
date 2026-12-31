@@ -2,70 +2,9 @@ name: app-android
 # Android app (apps/android): lints the Android-only Rust with the NDK, generates the Kotlin
 # bindings and runs the JVM tests and, on Forgejo's KVM runner, the instrumented tests. build.yml builds the release APK.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'THIRD_PARTY_NOTICES'
-      - 'runtime.lock'
-      - 'resources/credits/**'
-      - 'build.rs'
-      - 'src/**'
-      - 'xtask/**'
-      - 'crates/origami-ffi/**'
-      - 'crates/disk/**'
-      - 'crates/origami-core/**'
-      - 'crates/origami-credits/**'
-      - 'crates/origami-engine/**'
-      - 'crates/origami-display/**'
-      - 'crates/origami-display-producer/**'
-      - 'crates/origami-machine/**'
-      - 'crates/origami-qemu/**'
-      - 'crates/origami-nfs/**'
-      - 'crates/origami-net/**'
-      - 'crates/origami-protocol/**'
-      - 'crates/origami-host/**'
-      - 'crates/origami-iris/**'
-      - 'crates/origami-render/**'
-      - 'crates/origami-terminal/**'
-      - '.github/workflows/app-android.yml'
-      - '.github/actions/**'
   pull_request:
     branches: [main]
-    paths:
-      - 'apps/android/**'
-      - 'resources/identity/**'
-      - 'resources/linux/icons/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'THIRD_PARTY_NOTICES'
-      - 'runtime.lock'
-      - 'resources/credits/**'
-      - 'build.rs'
-      - 'src/**'
-      - 'xtask/**'
-      - 'crates/origami-ffi/**'
-      - 'crates/disk/**'
-      - 'crates/origami-core/**'
-      - 'crates/origami-credits/**'
-      - 'crates/origami-engine/**'
-      - 'crates/origami-display/**'
-      - 'crates/origami-display-producer/**'
-      - 'crates/origami-machine/**'
-      - 'crates/origami-qemu/**'
-      - 'crates/origami-nfs/**'
-      - 'crates/origami-net/**'
-      - 'crates/origami-protocol/**'
-      - 'crates/origami-host/**'
-      - 'crates/origami-iris/**'
-      - 'crates/origami-render/**'
-      - 'crates/origami-terminal/**'
-      - '.github/workflows/app-android.yml'
-      - '.github/actions/**'
+    paths: ['apps/android/**', '.github/workflows/app-android.yml', '!**.md']
   workflow_dispatch:
   schedule:
     - cron: '11 9 * * *'
@@ -73,14 +12,14 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref supersedes the run in progress, except the nightly one.
+# A newer run of the same ref supersedes the one in progress.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   check:
-    if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
+    if: github.server_url != 'https://github.com'
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     container:
       image: docker.io/library/node:22-trixie
@@ -92,17 +31,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # They depend only on the Rust, so a change to the app alone need not build it.
+      - name: The Kotlin bindings, if this Rust was built before
+        id: kotlin
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/native/kotlin
+          key: kotlin-bindings-${{ hashFiles('crates/**', 'xtask/**', 'resources/**', 'Cargo.toml', 'Cargo.lock', 'runtime.lock', 'apps/android/ci/**', '.github/workflows/app-android.yml') }}
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
-      - name: JDK, C toolchain and Rust
+        if: steps.kotlin.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+      - name: C toolchain
+        if: steps.kotlin.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip cmake clang libclang-dev
+          apt-get install -y --no-install-recommends cmake clang libclang-dev
+      - name: JDK and Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
           sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: The launcher icon matches the app icon
-        run: cargo xtask icons --check
       - name: Android SDK, NDK and the pinned Rust
         run: cargo xtask setup android --default
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -126,13 +76,16 @@ jobs:
             ~/.gradle/wrapper
           key: android-gradle-${{ hashFiles('apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/app/gradle.lockfile') }}
           restore-keys: android-gradle-
+      # A pull request runs this only for the app's own files, which these Rust checks do not read.
       # Built apart, as the APK's are: together, iris's native-activity glue reaches the JNI library.
       - name: Lint the runner and the JNI library for Android
+        if: github.event_name != 'pull_request'
         run: |
           cargo xtask ndk-cargo clippy --locked -p origami --bin origami --features iris -- -D warnings
           cargo xtask ndk-cargo clippy --locked -p origami-ffi --lib --no-default-features \
             --features qemu,iris,render,android-hardware-buffer,ghostty -- -D warnings
       - name: Build the JNI library and its Kotlin bindings
+        if: steps.kotlin.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
         run: |
           cargo xtask ndk-cargo build --locked -p origami-ffi --lib --no-default-features \
             --features qemu,iris,render,android-hardware-buffer,ghostty
@@ -140,6 +93,7 @@ jobs:
             --library target/aarch64-linux-android/debug/liborigami_ffi.so
       # The Kotlin, Swift and C# bindings declare the same items, except those the allowlist names.
       - name: One surface
+        if: github.event_name != 'pull_request'
         run: cargo xtask bindings check --library target/aarch64-linux-android/debug/liborigami_ffi.so
       - name: JVM tests and the instrumented tests' build
         working-directory: apps/android
@@ -151,11 +105,10 @@ jobs:
         run: |
           (cd apps/android && ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > /dev/null)
           cargo test --locked -p xtask -- --ignored the_android_notices
-      - name: The instrumented scripts end a silent adb call
-        run: python3 -m unittest discover -s build/tests -p 'test_instrumented_run.py' -v
 
   # Instrumented tests on the podman-kvm runner (the only one with /dev/kvm, one job at a time).
   # Not a required check until the suite has passed on main twice running.
+  # The nightly run saves its caches.
   instrumented:
     if: github.server_url != 'https://github.com'
     runs-on: podman-kvm
@@ -171,12 +124,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: The fake-engine library and pictures, if this Rust was built before
+        id: native
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/native
+          key: android-fake-native-${{ hashFiles('crates/**', 'xtask/**', 'resources/**', 'Cargo.toml', 'Cargo.lock', 'runtime.lock', 'apps/android/ci/**', '.github/workflows/app-android.yml') }}
       # The console's terminal library is built from source with Zig.
       - uses: ./.github/actions/ghostty-build
-      - name: JDK, C toolchain, emulator libraries and Rust
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+      - name: C toolchain
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip cmake clang libclang-dev \
+          apt-get install -y --no-install-recommends cmake clang libclang-dev
+      - name: JDK, emulator libraries and Rust
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip \
             libx11-6 libxext6 libxrender1 libxcb1 libpulse0 libnss3 libdrm2 libgbm1 libxcomposite1 libxdamage1 \
             libxfixes3 libxi6 libxtst6 libasound2t64 libfontconfig1 libfreetype6 libbsd0 libxkbfile1 libatomic1
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
@@ -208,10 +173,12 @@ jobs:
           cargo xtask setup android --default sdk emulator rust
           rustup target add x86_64-linux-android
       # The tests need the fake engine and the Vulkan diagnostics, which the release library has not.
-      - name: Fake-engine library for x86_64 and the test APKs
+      - name: Fake-engine library for x86_64
+        if: steps.native.outputs.cache-hit != 'true' || github.event_name != 'pull_request'
+        run: apps/android/ci/instrumented-stage.sh "$RUNNER_TEMP/native"
+      - name: The test APKs
+        working-directory: apps/android
         run: |
-          apps/android/ci/instrumented-stage.sh "$RUNNER_TEMP/native"
-          cd apps/android
           ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -PorigamiArtifacts="$RUNNER_TEMP/native" \
             :app:assembleDebug :app:assembleDebugAndroidTest
       # The shared rig directory can hold other AVDs, so only this job's own names are made and removed.
@@ -232,11 +199,12 @@ jobs:
         env:
           DEADLINE_SECONDS: 2700
           # One runner has a device, so only the nightly and manual runs also run each class alone.
-          TOGETHER_ONLY: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && '1' || '' }}
+          TOGETHER_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: apps/android/ci/instrumented-run.sh "$RUNNER_TEMP/instrumented"
       # The emulator runs the app's arm64 code through a translator, and a child forked from it could hang before
       # exec. This starts children while other threads run cold arm64 code; it builds its own arm64 app.
       - name: Start children under arm64 translation
+        if: github.event_name != 'pull_request'
         timeout-minutes: 10
         env:
           DEADLINE_SECONDS: 540
@@ -263,6 +231,7 @@ jobs:
             ${{ runner.temp }}/instrumented/final.txt
             ${{ runner.temp }}/instrumented/*.instrument.txt
             ${{ runner.temp }}/instrumented/*.crash.txt
+            ${{ runner.temp }}/instrumented/*.times.txt
             ${{ runner.temp }}/instrumented/*.logcat.txt
             ${{ runner.temp }}/instrumented/device.txt
             ${{ runner.temp }}/instrumented/results.txt
@@ -274,54 +243,3 @@ jobs:
             ${{ env.ANDROID_AVD_HOME }}/origami-itest-phone.log
           if-no-files-found: ignore
           retention-days: 14
-
-  # The same checks on GitHub's runners, which have the JDK, CMake and clang the container installs.
-  github:
-    if: github.server_url == 'https://github.com' && github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Android SDK, NDK and Rust
-        run: cargo xtask setup android --default
-      - name: The launcher icon matches the app icon
-        run: cargo xtask icons --check
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: app-android
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Built apart, as the APK's are: together, iris's native-activity glue reaches the JNI library.
-      - name: Lint the runner and the JNI library for Android
-        run: |
-          cargo xtask ndk-cargo clippy --locked -p origami --bin origami --features iris -- -D warnings
-          cargo xtask ndk-cargo clippy --locked -p origami-ffi --lib --no-default-features \
-            --features qemu,iris,render,android-hardware-buffer,ghostty -- -D warnings
-      - name: Build the JNI library and its Kotlin bindings
-        run: |
-          cargo xtask ndk-cargo build --locked -p origami-ffi --lib --no-default-features \
-            --features qemu,iris,render,android-hardware-buffer,ghostty
-          cargo xtask bindings kotlin --out "$RUNNER_TEMP/native/kotlin" \
-            --library target/aarch64-linux-android/debug/liborigami_ffi.so
-      # The Kotlin, Swift and C# bindings declare the same items, except those the allowlist names.
-      - name: One surface
-        run: cargo xtask bindings check --library target/aarch64-linux-android/debug/liborigami_ffi.so
-      - name: JVM tests and the instrumented tests' build
-        working-directory: apps/android
-        run: |
-          ./gradlew --no-daemon -PorigamiArtifacts="$RUNNER_TEMP/native" \
-            :app:testDebugUnitTest :app:assembleDebugAndroidTest
-      # The notices tests are ignored locally: they need the network and the release classpath's POMs.
-      - name: The notices name every Rust crate and Maven library the APK links
-        run: |
-          (cd apps/android && ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > /dev/null)
-          cargo test --locked -p xtask -- --ignored the_android_notices

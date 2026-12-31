@@ -101,6 +101,8 @@ fn summary_in(m: OrigamiMachineSummary) -> f::MachineSummary {
         system_disk: m.system_disk,
         start_problem: None,
         network_mode: None,
+        capture_first: m.capture_first,
+        own_pointer: m.own_pointer,
     }
 }
 
@@ -493,6 +495,12 @@ pub fn origami_show_in_label(platform: OrigamiPlatform) -> String {
     f::show_in_label(platform.into())
 }
 
+/// Why a machine keeps the person's own pointer.
+#[uniffi::export]
+pub fn origami_own_pointer_note(platform: OrigamiPlatform) -> String {
+    f::own_pointer_note(platform.into()).into()
+}
+
 /// The hint over the picture while the mouse is captured, with the platform's release keys.
 #[uniffi::export]
 pub fn origami_capture_hint(platform: OrigamiPlatform) -> String {
@@ -557,13 +565,14 @@ pub struct OrigamiDiskOption {
     pub choice: OrigamiDiskChoice,
     pub title: String,
     pub caption: String,
-    /// Tagged "Recommended".
-    pub recommended: bool,
 }
 
 #[uniffi::export]
-pub fn origami_new_machine_network_notice(platform: OrigamiPlatform) -> Option<String> {
-    f::new_machine_network_notice(platform.into()).map(str::to_owned)
+pub fn origami_new_machine_network_notice(
+    platform: OrigamiPlatform,
+    product: String,
+) -> Option<String> {
+    f::new_machine_network_notice(platform.into(), &product).map(str::to_owned)
 }
 
 /// The New machine disk choices in listing order; the first is the default.
@@ -576,6 +585,11 @@ pub fn origami_disk_options(ready_available: bool) -> Vec<OrigamiDiskOption> {
 #[uniffi::export]
 pub fn origami_disk_options_for(ready_available: bool, runs_irix: bool) -> Vec<OrigamiDiskOption> {
     disk_options_to_ffi(f::disk_options_for(ready_available, runs_irix))
+}
+
+#[uniffi::export]
+pub fn origami_is_managed_altix(product: String) -> bool {
+    f::is_managed_altix(&product)
 }
 
 #[uniffi::export]
@@ -600,7 +614,6 @@ fn disk_options_to_ffi(options: Vec<f::DiskOption>) -> Vec<OrigamiDiskOption> {
             choice: o.choice.into(),
             title: o.title,
             caption: o.caption,
-            recommended: o.recommended,
         })
         .collect()
 }

@@ -9,10 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -199,7 +201,8 @@ class MediaSetupDialogTest {
 
     @Test fun altixSetupOffersLinuxAndCanCreateWithoutADisk() {
         val offering = OrigamiOffering("altix350.1", "Altix 350", "qemu", "altix350", "altix350", "Altix 350",
-            false, false, 1u, 1u, 2048u, listOf(2048u), firmware = OrigamiFirmwareSource.DOWNLOADED)
+            false, false, 1u, 1u, 2048u, listOf(2048u), firmware = OrigamiFirmwareSource.DOWNLOADED,
+            screenNote = "This machine has no screen. It runs Linux, not IRIX.")
         val ready = ReadyDiskSelection()
         val request = ready.load(offering.setupKey())
         var choice by mutableStateOf(OrigamiDiskChoice.IMAGE)
@@ -213,6 +216,7 @@ class MediaSetupDialogTest {
             )
         }
 
+        compose.onNodeWithText(offering.screenNote!!).assertExists()
         compose.onNodeWithTag("setup-create").assertIsNotEnabled()
         compose.runOnIdle { ready.complete(request, listOf(OrigamiReadyDisk("altix", "Debian", 123uL, true, "Linux Debian"))) }
         val options = offering.setupDiskOptions(true)
@@ -439,17 +443,20 @@ class MediaSetupDialogTest {
         compose.onNodeWithText(chooseRom).performScrollTo().assertIsDisplayed()
     }
 
-    @Test fun changingEngineKeepsTheSameConfigurationWhenItFits() {
-        val octane = OrigamiOffering("octane2.1", "Octane2", "qemu", "octane2", "octane2", "Octane2",
-            true, true, 1u, 1u, 128u, listOf(128u))
+    @Test fun changingEngineInTheModelLineKeepsTheConfigurationThatEngineAlsoMakes() {
+        val octane = OrigamiOffering("octane2.1-1", "Octane2", "qemu", "octane2", "octane2", "Octane2",
+            true, true, 2u, 2u, 128u, listOf(128u))
         val irisOctane = octane.copy(engine = "iris")
+        // Fewer node boards, so what the engine would start on.
+        val oneBoard = irisOctane.copy(id = "octane2.2", nodes = 1u)
         val indy = octane.copy(id = "indy.1", label = "Indy", engine = "iris", product = "indy")
         var selected by mutableStateOf(octane)
         compose.setContent {
-            MediaSetup(listOf(octane, indy, irisOctane), selected, "Octane2", null, null, false, null,
+            MediaSetup(listOf(octane, indy, oneBoard, irisOctane), selected, "Octane2", null, null, false, null,
                 onSelect = { selected = it }, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {})
         }
-        compose.onNodeWithText(origamiUiString(OrigamiUiString.ENGINE)).performClick()
+        compose.onNodeWithTag("setup-model-line").performScrollTo().performClick()
+        compose.onNodeWithTag("setup-engine").performScrollTo().performClick()
         compose.onNodeWithText(origamiEngineName("iris")).performClick()
         compose.runOnIdle { assertEquals(irisOctane, selected) }
     }
@@ -472,6 +479,30 @@ class MediaSetupDialogTest {
             assertEquals(AndroidIdentityDraft(), draft)
             assertEquals(other, selected)
         }
+    }
+
+    @Test fun theModelLineOpensToItsChoicesAndGreysACountThatDoesNotFit() {
+        val reason = "Needs a phone with at least 12 GB of memory"
+        val one = OrigamiOffering("octane2.1", "Octane2, 1 CPU", "qemu", "octane2", "octane2", "Octane2",
+            true, true, 1u, 1u, 128u, listOf(128u), processor = "R12000 400 MHz, 2 MB cache")
+        val two = one.copy(id = "octane2.2", label = "Octane2, 2 CPUs", cpus = 2u)
+        val four = one.copy(id = "octane2.4", label = "Octane2, 4 CPUs", cpus = 4u,
+            memoryChoices = listOf(OrigamiMemoryChoice(128u, false, reason)))
+        var selected by mutableStateOf(one)
+        compose.setContent {
+            MediaSetup(listOf(one, two, four), selected, "Octane2", null, null, false, null,
+                onSelect = { selected = it }, onName = {}, onProm = {}, onDisk = {}, onCreate = {}, onCancel = {})
+        }
+        compose.onNodeWithTag("setup-cpus").assertDoesNotExist()
+        compose.onNodeWithContentDescription("1 CPU, R12000 400 MHz, QEMU").performScrollTo().performClick()
+        // One processor and one engine: plain text, not menus.
+        compose.onNodeWithTag("setup-processor").performScrollTo().assertHasNoClickAction()
+        compose.onNodeWithTag("setup-engine").performScrollTo().assertHasNoClickAction()
+        compose.onNodeWithTag("setup-cpus").performScrollTo().performClick()
+        compose.onNodeWithText(reason).assertIsNotEnabled()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithContentDescription("2 CPUs, R12000 400 MHz, QEMU").assertExists()
+        compose.runOnIdle { assertEquals(two, selected) }
     }
 
     @Test fun readyDiskRequiresLoadedSelectionAndLocalModeRequiresADisk() {

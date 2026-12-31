@@ -33,6 +33,12 @@ pub struct OrigamiOffering {
     pub family: String,
     #[uniffi(default = "")]
     pub search_terms: String,
+    /// What New Machine says under a machine with no screen.
+    #[uniffi(default = None)]
+    pub screen_note: Option<String>,
+    /// Such as `R12000 270 MHz, 4 MB cache`.
+    #[uniffi(default = "")]
+    pub processor: String,
 }
 
 mirror!(
@@ -113,8 +119,97 @@ impl From<f::OfferingSummary> for OrigamiOffering {
             memory_accepted_mib: o.memory_accepted_mib,
             firmware: Some(o.firmware.into()),
             memory_choices: o.memory_choices.into_iter().map(Into::into).collect(),
+            screen_note: o.screen_note,
+            processor: o.processor,
         }
     }
+}
+
+/// What a model's menus are set to; all none as the model is picked.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiModelWanted {
+    #[uniffi(default = None)]
+    pub processor: Option<String>,
+    #[uniffi(default = None)]
+    pub cpus: Option<u32>,
+    #[uniffi(default = None)]
+    pub engine: Option<String>,
+    /// The configuration picked from the Model menu, or in use now.
+    #[uniffi(default = None)]
+    pub id: Option<String>,
+}
+
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiCpuChoice {
+    pub cpus: u32,
+    /// Why this host cannot run that many; grey it where set.
+    pub problem: Option<String>,
+}
+
+/// The configuration to use and what each menu holds.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct OrigamiModelChoice {
+    /// An index into the catalogue given.
+    pub offering: u32,
+    /// Such as `1 CPU · R10000 195 MHz · QEMU`.
+    pub line: String,
+    /// The line for a screen reader, with commas.
+    pub spoken: String,
+    pub processors: Vec<String>,
+    pub cpus: Vec<OrigamiCpuChoice>,
+    /// Engine ids.
+    pub engines: Vec<String>,
+    /// Indexes of every configuration of the model, for the Model menu.
+    pub configurations: Vec<u32>,
+}
+
+/// Choose `model`'s configuration from `catalogue`, which may be just that
+/// model's entries. `ready` holds `engine:id` of those with a ready-made disk.
+#[uniffi::export]
+pub fn origami_model_choice(
+    catalogue: Vec<OrigamiOffering>,
+    model: String,
+    wanted: OrigamiModelWanted,
+    ready: Vec<String>,
+) -> Option<OrigamiModelChoice> {
+    let listed: Vec<f::Listed> = catalogue
+        .iter()
+        .map(|o| f::Listed {
+            id: &o.id,
+            engine: &o.engine,
+            product: &o.product,
+            processor: &o.processor,
+            nodes: o.nodes,
+            cpus: o.cpus,
+            problem: f::host_problem(
+                (o.memory_choices.iter()).map(|c| (c.allowed, c.problem.as_deref())),
+            ),
+        })
+        .collect();
+    let wanted = f::ModelWanted {
+        processor: wanted.processor,
+        cpus: wanted.cpus,
+        engine: wanted.engine,
+        id: wanted.id,
+    };
+    let choice = f::model_choice(&listed, &model, &wanted, &ready)?;
+    let index = |i: usize| i as u32;
+    Some(OrigamiModelChoice {
+        offering: index(choice.offering),
+        line: choice.line,
+        spoken: choice.spoken,
+        processors: choice.processors,
+        cpus: choice
+            .cpus
+            .into_iter()
+            .map(|c| OrigamiCpuChoice {
+                cpus: c.cpus,
+                problem: c.problem,
+            })
+            .collect(),
+        engines: choice.engines,
+        configurations: choice.configurations.into_iter().map(index).collect(),
+    })
 }
 
 /// What the person has chosen in New machine so far.
@@ -160,7 +255,6 @@ pub struct OrigamiDiskChoiceState {
     pub choice: crate::OrigamiDiskChoice,
     pub title: String,
     pub caption: String,
-    pub recommended: bool,
     pub offered: bool,
     pub reason: Option<String>,
 }
@@ -211,6 +305,13 @@ pub struct OrigamiMachineSummary {
     /// Shown before upgrading when older Origami releases cannot open the result.
     #[uniffi(default = None)]
     pub upgrade_warning: Option<String>,
+    /// Whether a click captures the mouse until the person chooses otherwise.
+    #[uniffi(default = false)]
+    pub capture_first: bool,
+    /// Keep the person's own pointer in view over the picture, and offer neither
+    /// capture nor a trackpad; `origami_own_pointer_note` says why.
+    #[uniffi(default = false)]
+    pub own_pointer: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -259,6 +360,24 @@ pub struct OrigamiCreateRequest {
     pub system_disk: Option<OrigamiSystemDisk>,
     /// The ID and Ethernet address to give the machine instead of the next free ones.
     pub identity: Option<OrigamiIdentityRequest>,
+    /// The Windows on the image, when the person was asked.
+    #[uniffi(default = None)]
+    pub windows: Option<OrigamiWindowsRelease>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OrigamiWindowsRelease {
+    Nt40,
+    Windows2000,
+}
+
+impl From<OrigamiWindowsRelease> for origami_core::WindowsRelease {
+    fn from(windows: OrigamiWindowsRelease) -> Self {
+        match windows {
+            OrigamiWindowsRelease::Nt40 => Self::Nt40,
+            OrigamiWindowsRelease::Windows2000 => Self::Windows2000,
+        }
+    }
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -303,24 +422,6 @@ pub enum OrigamiSystemDisk {
     },
 }
 
-/// What picking the default model needs of an offering.
-#[derive(Clone, Debug, uniffi::Record)]
-pub struct OrigamiOfferingKey {
-    pub id: String,
-    pub product: String,
-}
-
-/// The index of the model New Machine selects among `offerings`, or none when empty.
-#[uniffi::export]
-pub fn origami_default_offering(offerings: Vec<OrigamiOfferingKey>) -> Option<u32> {
-    f::default_offering(
-        offerings
-            .iter()
-            .map(|o| (o.id.as_str(), o.product.as_str())),
-    )
-    .map(|i| i as u32)
-}
-
 #[cfg(target_os = "android")]
 /// Whether a machine of `engine` needs a PROM image the person supplies.
 #[uniffi::export]
@@ -340,6 +441,7 @@ impl OrigamiCore {
             engine: request.engine,
             emu_id: request.identity.as_ref().and_then(|i| i.emu_id.clone()),
             mac: request.identity.and_then(|i| i.mac),
+            windows: request.windows.map(Into::into),
             system_disk: request.system_disk.map(|d| match d {
                 OrigamiSystemDisk::Empty { gb } => f::SystemDisk::Empty { gb },
                 OrigamiSystemDisk::Image {
@@ -461,7 +563,6 @@ impl OrigamiCore {
                     choice: d.option.choice.into(),
                     title: d.option.title,
                     caption: d.option.caption,
-                    recommended: d.option.recommended,
                     offered: d.offered,
                     reason: d.reason,
                 })
@@ -501,6 +602,8 @@ impl OrigamiCore {
                 system_disk: m.system_disk,
                 start_problem: m.start_problem.map(Into::into),
                 network_mode: m.network_mode.map(Into::into),
+                capture_first: m.capture_first,
+                own_pointer: m.own_pointer,
                 upgrade_warning: m.upgrade_warning,
             })
             .collect())

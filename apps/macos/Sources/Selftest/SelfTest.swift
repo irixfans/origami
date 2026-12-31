@@ -791,12 +791,34 @@ func runSelfTest(library: String, out: String) {
     do {
         let nm = NewMachineModel(app: app)
         nm.load()
-        check("new-machine-catalogue-loads", waitFor(30) { !nm.loading && !nm.offerings.isEmpty },
-              ["offerings": nm.offerings.map(\.id), "selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none"])
-        // Named, not recomputed through the core, so a default that never matches the catalogue fails here.
+        let loaded = waitFor(30) { !nm.loading && !nm.offerings.isEmpty }
+        check("new-machine-opens-without-a-machine", loaded && !nm.offerings.indices.contains(nm.selected)
+              && nm.name.isEmpty && !nm.canCreate && nm.machinePickerTitle == Labels.NewMachine.choose,
+              ["offerings": nm.offerings.map(\.id), "selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none",
+               "name": nm.name, "can_create": nm.canCreate, "title": nm.machinePickerTitle])
         let octane2 = nm.offerings.firstIndex { $0.product == "octane2" } ?? 0
-        check("new-machine-selects-the-core-default", nm.selected == octane2,
-              ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none"])
+        nm.name = "typed before choice"
+        nm.choose(octane2)
+        let keptTypedName = nm.selected == octane2 && nm.name == "typed before choice"
+        nm.name = ""
+        nm.choose(octane2)
+        check("new-machine-choice-keeps-a-typed-name-and-fills-an-empty-one",
+              keptTypedName && nm.selected == octane2 && !nm.name.isEmpty,
+              ["selected": nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : "none", "name": nm.name])
+        let linux = "This machine has no screen. It runs Linux, not IRIX."
+        let screenless = nm.offerings.filter { !$0.hasDisplay }
+        check("new-machine-says-why-there-is-no-screen", !screenless.isEmpty && screenless.allSatisfy {
+            $0.screenNote == ($0.product == "prism" ? "This machine has no screen in Origami yet. It runs Linux, not IRIX."
+                : $0.product.hasPrefix("altix") ? linux : "This machine has no screen.")
+        }, ["notes": nm.offerings.map { "\($0.id): \($0.screenNote ?? "-")" }])
+        app.droppedDisk = URL(fileURLWithPath: library + "/dropped.img")
+        let dropped = NewMachineModel(app: app)
+        dropped.load(); _ = waitFor(30) { !dropped.loading }
+        let waiting = !dropped.hasSelection && dropped.name.isEmpty && !dropped.canCreate
+        dropped.choose(octane2)
+        _ = waitFor(30) { !dropped.readyLoading }
+        check("new-machine-a-dropped-image-is-the-disk-once-a-machine-is-picked", waiting && dropped.disk == .image,
+              ["waiting": waiting, "disk": "\(dropped.disk)"])
         // Advanced: the ID is prefilled with the next free one, and a bad one stops Create with the core's sentence.
         let prefilled = waitFor(30) { !nm.idText.isEmpty && nm.identity?.mac.isEmpty == false }
         check("new-machine-advanced-prefills-the-id-and-address", prefilled, ["id": nm.idText, "mac": nm.identity?.mac ?? ""])
@@ -820,7 +842,9 @@ func runSelfTest(library: String, out: String) {
         if fake {
             let offline = NewMachineModel(app: app, readyLookup: { _, _, _, _ in throw URLError(.notConnectedToInternet) })
             offline.load()
-            let failed = waitFor(30) { offline.readyProblem != nil }
+            let offlineLoaded = waitFor(30) { !offline.loading && !offline.offerings.isEmpty }
+            offline.choose(offline.offerings.firstIndex { $0.product == "octane2" } ?? 0)
+            let failed = offlineLoaded && waitFor(30) { offline.readyProblem != nil }
             offline.name = "offline"
             check("new-machine-offline-keeps-the-ready-made-choice", failed && offline.disk == .ready && !offline.canCreate,
                   ["problem": offline.readyProblem ?? "none"])
@@ -829,23 +853,51 @@ func runSelfTest(library: String, out: String) {
             check("new-machine-retry-keeps-the-ready-made-choice", retried && offline.disk == .ready && !offline.canCreate,
                   ["problem": offline.readyProblem ?? "none"])
         }
-        // Engines: always an explicit one, the catalogue's own; a change keeps the model when the new engine offers it.
-        let engines = nm.engines
-        let explicit = nm.engine != nil && engines.contains(nm.engine ?? "")
         check("new-machine-closed-chooser-names-the-selected-model",
-              nm.offerings.indices.contains(nm.selected) && nm.machinePickerTitle == nm.offerings[nm.selected].label,
+              nm.offerings.indices.contains(nm.selected) && nm.machinePickerTitle == nm.offerings[nm.selected].topologyName,
               ["title": nm.machinePickerTitle])
-        var kept = true, filtered = true
-        for e in engines {
-            let before = nm.offerings.indices.contains(nm.selected) ? nm.offerings[nm.selected].id : ""
-            let offered = nm.offerings.contains { $0.engine == e && $0.id == before }
-            nm.engine = e
-            filtered = filtered && !nm.visible.isEmpty && nm.visible.allSatisfy { nm.offerings[$0].engine == e }
-                && nm.offerings.indices.contains(nm.selected) && nm.offerings[nm.selected].engine == e
-            if offered { kept = kept && nm.offerings[nm.selected].id == before }
+        // One row for each model, found by any of its configurations' words.
+        let lines = NewMachineModel(app: app)
+        var said: [String] = []
+        lines.announce = { said.append($0) }
+        lines.load(); _ = waitFor(30) { !lines.loading && !lines.offerings.isEmpty }
+        let models = Set(lines.offerings.map(\.product))
+        let listed = lines.search("").values.flatMap { $0 }.map { lines.offerings[$0].product }
+        check("new-machine-lists-each-model-once", listed.count == models.count && Set(listed) == models, ["rows": listed])
+        check("new-machine-search-finds-a-model-by-any-configuration", lines.offerings.allSatisfy { o in
+            lines.search(o.label).values.joined().contains { lines.offerings[$0].product == o.product }
+        }, ["labels": lines.offerings.map(\.label)])
+        // A menu on the line moves to another configuration and says the line once; picking a model says nothing.
+        let several = lines.offerings.first { o in lines.offerings.contains { $0.product == o.product && $0.cpus != o.cpus } }?.product ?? ""
+        lines.chooseModel(several)
+        let quiet = said.isEmpty && lines.hasSelection && !lines.lineOpen && !lines.name.isEmpty
+        let before = lines.hasSelection ? lines.offerings[lines.selected].cpus : 0
+        let other = lines.choice?.cpus.first { $0.problem == nil && $0.cpus != before }?.cpus
+        if let other { lines.change(cpus: other); lines.change(cpus: other) }
+        lines.chooseModel(several)  // Picking the same model again keeps its choices.
+        check("new-machine-cpus-menu-changes-the-configuration-and-says-the-line-once",
+              quiet && other != nil && lines.hasSelection && lines.offerings[lines.selected].cpus == other
+              && lines.offerings[lines.selected].product == several && said == [lines.choice?.spoken ?? ""],
+              ["model": several, "said": said, "line": lines.choice?.line ?? "none"])
+        var engined = lines.hasSelection
+        for e in lines.choice?.engines ?? [] {
+            lines.change(engine: e)
+            engined = engined && lines.engine == e && lines.offerings[lines.selected].product == several
         }
-        check("new-machine-engine-is-explicit-and-keeps-the-model", !engines.isEmpty && explicit && filtered && kept && nm.canPickEngine == (engines.count > 1),
-              ["engines": engines, "offerings": nm.offerings.count, "engine": nm.engine ?? "none"])
+        check("new-machine-engine-menu-keeps-the-model", engined, ["engines": lines.choice?.engines ?? [], "engine": lines.engine ?? "none"])
+        if fake {
+            // The Model menu reaches every configuration of the chosen model, and no other.
+            var reached = Set<Int>()
+            for product in models {
+                lines.chooseModel(product)
+                for i in lines.configurations {
+                    lines.pick(i)
+                    if lines.selected == i && lines.offerings[i].product == product { reached.insert(i) }
+                }
+            }
+            check("new-machine-model-menu-reaches-every-configuration", reached.count == lines.offerings.count,
+                  ["reached": reached.count, "offerings": lines.offerings.count])
+        }
         if fake {
             nm.bootProm = library + "/prom.bin"
             var result: Bool?
@@ -855,6 +907,7 @@ func runSelfTest(library: String, out: String) {
                   ["active": app.current?.name ?? "none"])
             // The real sheet flow on the fake engine has no firmware to offer, so it must explain and stay.
             let bare = NewMachineModel(app: app); bare.load(); _ = waitFor(30) { !bare.loading }
+            bare.choose(bare.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             bare.name = "needs-firmware"; bare.disk = .noDisk
             var bareResult: Bool?
             bare.create { ok in bareResult = ok }
@@ -863,6 +916,7 @@ func runSelfTest(library: String, out: String) {
                   ["error": bare.error ?? "none"])
             // The same name again is refused: the error shows and the sheet stays.
             let again = NewMachineModel(app: app); again.load(); _ = waitFor(30) { !again.loading }
+            again.choose(again.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             again.bootProm = library + "/prom.bin"; again.name = "gamma"; again.disk = .noDisk
             var second: Bool?
             again.create { ok in second = ok }
@@ -1082,6 +1136,7 @@ func runSelfTest(library: String, out: String) {
             let nm = NewMachineModel(app: app)
             nm.load()
             _ = waitFor(60) { !nm.loading }
+            nm.choose(nm.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             nm.name = "ui-new-machine"
             nm.disk = .noDisk
             var result: Bool?
@@ -1522,6 +1577,10 @@ func runSelfTest(library: String, out: String) {
         let named = items.filter { ToolbarTip.byLabel[$0.label] != nil && $0.label != ui(.console) }
         check("toolbar-items-have-tooltips", named.count >= 6 && named.allSatisfy { $0.toolTip == ToolbarTip.byLabel[$0.label] },
               ["items": items.map { "\($0.label)|\($0.toolTip ?? "")|\($0.view?.toolTip ?? "")" }])
+        // No product has Ctrl+Alt+Del yet, so only its absence can be checked.
+        check("ordinary-machine-has-no-ctrl-alt-del-button-or-help-bar",
+              !items.contains { $0.label == ui(.ctrlAltDel) } && app.current?.canSendCtrlAltDel == false
+              && app.current?.startHelp == nil && !app.isEnabled(.sendCtrlAltDel), [:])
         let toggle = items.first { $0.label == ui(.console) }
         check("console-toggle-in-the-toolbar-has-the-tabs-tooltip", toggle != nil && toggle?.toolTip == (app.current?.stage?.tooltip ?? toggle?.toolTip),
               ["tooltip": toggle?.toolTip ?? "none", "tab": app.current?.stage?.tooltip ?? "none"])
@@ -1799,9 +1858,10 @@ func runSelfTest(library: String, out: String) {
             app.rescanNow()
         } catch { check("create-quit-test-machine", false, ["error": "\(error)"]) }
         let beta = app.model(named: "delta")
-        func plan() -> AppModel.QuitPlan {
+        func plan(meanwhile: () -> Void = {}) -> AppModel.QuitPlan {
             var r: AppModel.QuitPlan?
             app.quitPlan { r = $0 }
+            meanwhile()
             _ = waitFor(30) { r != nil }
             return r ?? .ask(["no answer"])
         }
@@ -1809,6 +1869,12 @@ func runSelfTest(library: String, out: String) {
         let one = plan()                            // one running (alpha) plus a stale beta
         check("quit-one-running-ignores-a-stale-entry", one == .ask([model.name]) && beta?.state == .stopped,
               ["plan": "\(one)", "stale_state_after": beta?.state.word ?? "none"])
+        app.rescanNow()                             // so the next rescanNow finds nothing new
+        beta?.injectStaleState(.running)
+        // Asked for after the quit check's listing and applied before it: its answer waits for the main queue.
+        let late = plan { app.rescanNow() }
+        check("quit-overtaken-by-a-later-listing-ignores-a-stale-entry", late == .ask([model.name]) && beta?.state == .stopped,
+              ["plan": "\(late)", "stale_state_after": beta?.state.word ?? "none"])
         if let beta {
             beta.start()
             _ = waitFor(60) { beta.state == .running }
@@ -1870,6 +1936,7 @@ func runSelfTest(library: String, out: String) {
         func made(_ name: String, _ setup: (NewMachineModel) -> Void) -> String? {
             let nm = NewMachineModel(app: app)
             nm.load(); _ = waitFor(30) { !nm.loading }
+            nm.choose(nm.offerings.firstIndex { $0.product == "octane2" } ?? 0)
             nm.bootProm = library + "/prom.bin"; nm.name = name
             setup(nm)
             var result: Bool?
@@ -1930,6 +1997,7 @@ func runSelfTest(library: String, out: String) {
     do {
         let nm = NewMachineModel(app: app)
         nm.load(); _ = waitFor(30) { !nm.loading }
+        nm.choose(nm.offerings.firstIndex { $0.runsIrix } ?? 0)
         nm.disk = .noDisk
         let offeredWithoutDisk = nm.offersInstall
         nm.disk = .empty

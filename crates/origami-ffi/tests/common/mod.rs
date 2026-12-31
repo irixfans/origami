@@ -33,6 +33,7 @@ pub fn create(core: &OrigamiCore, root: &Path, name: &str, offering: &str) -> St
             engine: None,
             system_disk: None,
             identity: None,
+            windows: None,
         })
         .unwrap();
     assert_eq!(op.wait(Some(WAIT_MS)), OrigamiOperationState::Succeeded);

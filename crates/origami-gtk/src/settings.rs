@@ -15,10 +15,12 @@ use crate::{input, window};
 use adw::prelude::*;
 use gtk::glib;
 use origami_core::facade::NetworkSetting;
-use origami_core::facade::{empty_state, engine_name, AlertKind, EmptyKind, UiString};
 use origami_core::facade::{
-    CreateRequest, DiskChoice, EngineRow, ErrorKind, IdentityField, ModulePane, Named,
-    OperationState, SystemDisk,
+    empty_state, engine_name, own_pointer_note, AlertKind, EmptyKind, Platform, UiString,
+};
+use origami_core::facade::{
+    model_choice, CreateRequest, DiskChoice, EngineRow, ErrorKind, IdentityField, Listed,
+    ModelChoice, ModelWanted, ModulePane, Named, OfferingSummary, OperationState, SystemDisk,
 };
 use origami_core::{Change, Line, NetworkMode};
 use std::cell::RefCell;
@@ -227,7 +229,7 @@ fn reopen_with(
     notes: Vec<Line>,
     modules: Option<ModulePane>,
 ) {
-    *m.entry.borrow_mut() = library::fresh(&app.core, &m.dir);
+    window::set_entry(app, m, library::fresh(&app.core, &m.dir));
     // The core drops this one when the machine changes.
     if m.machine.view().start_error.is_none() {
         m.error
@@ -791,7 +793,7 @@ fn build_machine_dialog(
             if !notes.is_empty() {
                 net.add(&notes_group(&notes, dialog.dialog.upcast_ref()));
             }
-            network_groups(app, parent, m, &dialog, &net, &l.network, running);
+            network_groups(app, parent, m, &dialog, &net, l, running);
             let fg = adw::PreferencesGroup::builder()
                 .title(UiString::PortForwards.text())
                 .build();
@@ -936,11 +938,15 @@ fn build_machine_dialog(
         .title(UiString::Input.text())
         .icon_name("input-mouse-symbolic")
         .build();
+    let own_pointer = m.entry.borrow().own_pointer();
     let g = adw::PreferencesGroup::builder()
         .title(UiString::Pointer.text())
-        .description(
-            "How the mouse reaches the guest. This machine overrides the default in Preferences.",
-        )
+        .description(match own_pointer {
+            true => own_pointer_note(Platform::Linux),
+            false => {
+                "How the mouse reaches the guest. This machine overrides the default in Preferences."
+            }
+        })
         .build();
     let combo = adw::ComboRow::builder()
         .title(UiString::Mode.text())
@@ -948,6 +954,7 @@ fn build_machine_dialog(
             "Follow my mouse",
             "Capture on click",
         ]))
+        .sensitive(!own_pointer)
         .build();
     combo.set_selected(if m.pointer.get() == PointerMode::Follow {
         0
@@ -1245,10 +1252,11 @@ fn network_groups(
     m: &Rc<MachineUi>,
     dialog: &Prefs,
     page: &adw::PreferencesPage,
-    n: &NetworkSetting,
+    l: &Loaded,
     running: bool,
 ) {
-    let choices = origami_core::facade::host_network_modes();
+    let n = &l.network;
+    let choices = origami_core::facade::network_modes_for(&l.file.machine.product);
     let setup = origami_core::facade::bridged_setup();
     let is_bridged = |mode: NetworkMode| matches!(mode, NetworkMode::Tap | NetworkMode::Vmnet);
     let current = choices.iter().position(|c| c.mode == n.mode);
@@ -1597,7 +1605,10 @@ fn add_image(
     };
     let (dialog, go, bar, line, stop, err) =
         edit_dialog("Add a disk image", "Add disk", &[&form.group]);
+    go.set_widget_name("disk.add");
     *go_ok.borrow_mut() = Some(go.clone());
+    let summary = m.entry.borrow().summary.clone();
+    form.set_place(&summary.map_or_else(String::new, |m| m.product), target);
     form.choose(parent);
     let present_on = settings.clone();
     let (app, parent, m, settings) = (app.clone(), parent.clone(), m.clone(), settings.clone());
@@ -1610,6 +1621,7 @@ fn add_image(
             go.set_sensitive(false);
             let request = origami_core::DriveRequest {
                 overlay,
+                windows: form.windows(),
                 ..origami_core::DriveRequest::new(file, origami_core::DriveKind::Disk, target)
             };
             match m.machine.import_drive(request, copy) {
@@ -1902,25 +1914,235 @@ fn open_new_machine(
     });
 }
 
-/// The offerings one engine lists; without an engine, all of them.
-fn for_engine(
-    offerings: &[origami_core::facade::OfferingSummary],
-    engine: Option<&str>,
-) -> Vec<origami_core::facade::OfferingSummary> {
-    offerings
-        .iter()
-        .filter(|o| engine.is_none_or(|e| o.engine == e))
-        .cloned()
-        .collect()
+/// A row of the machine list: one model, with what each of its configurations is searched by.
+struct ModelRow {
+    product: String,
+    label: String,
+    family: String,
+    terms: Vec<String>,
+}
+
+impl ModelRow {
+    /// One configuration has to hold every word.
+    fn matches(&self, query: &str) -> bool {
+        let query = query.to_lowercase();
+        self.terms
+            .iter()
+            .any(|terms| query.split_whitespace().all(|part| terms.contains(part)))
+    }
+}
+
+/// The models, in the list's order.
+fn model_rows(offerings: &[OfferingSummary]) -> Vec<ModelRow> {
+    let mut rows: Vec<ModelRow> = Vec::new();
+    for o in offerings {
+        let terms = format!("{} {} {}", o.product_label, o.label, o.search_terms).to_lowercase();
+        match rows.iter_mut().find(|row| row.product == o.product) {
+            Some(row) => row.terms.push(terms),
+            None => rows.push(ModelRow {
+                product: o.product.clone(),
+                label: o.product_label.clone(),
+                family: o.family.clone(),
+                terms: vec![terms],
+            }),
+        }
+    }
+    rows.sort_by(|a, b| (&a.family, &a.label).cmp(&(&b.family, &b.label)));
+    rows
+}
+
+/// The Model menu's words. A label two engines share also says which.
+fn model_labels(configurations: &[OfferingSummary]) -> Vec<String> {
+    let labels = configurations.iter().map(|o| {
+        let shared = (configurations.iter()).filter(|other| other.label == o.label);
+        if shared.count() > 1 {
+            format!("{}, {}", o.label, engine_name(&o.engine))
+        } else {
+            o.label.clone()
+        }
+    });
+    labels.collect()
+}
+
+/// One of the line's three values: a menu, or plain text where there is only one.
+#[derive(Clone)]
+struct ChoiceRow {
+    menu: adw::ComboRow,
+    only: adw::ActionRow,
+    value: gtk::Label,
+}
+
+impl ChoiceRow {
+    fn new(line: &adw::ExpanderRow, id: &str, title: &str) -> Self {
+        let menu = adw::ComboRow::builder().title(title).build();
+        menu.set_widget_name(&format!("new.choice.{id}"));
+        menu.set_list_factory(Some(&menu_items(&menu, Vec::new())));
+        let only = adw::ActionRow::builder()
+            .title(title)
+            .focusable(false)
+            .build();
+        only.set_widget_name(&format!("new.choice.{id}.only"));
+        let value = gtk::Label::new(None);
+        only.add_suffix(&value);
+        line.add_row(&menu);
+        line.add_row(&only);
+        Self { menu, only, value }
+    }
+
+    fn show(&self, items: &[String], selected: usize) {
+        let list = self.menu.model().and_downcast::<gtk::StringList>();
+        let same = list.is_some_and(|list| {
+            list.n_items() as usize == items.len()
+                && (items.iter().enumerate())
+                    .all(|(i, item)| list.string(i as u32).as_deref() == Some(item))
+        });
+        // A menu that keeps its choices keeps its model, so focus stays put.
+        if !same {
+            let items: Vec<&str> = items.iter().map(String::as_str).collect();
+            self.menu.set_model(Some(&gtk::StringList::new(&items)));
+        }
+        self.menu.set_selected(selected as u32);
+        self.menu.set_visible(items.len() > 1);
+        self.only.set_visible(items.len() == 1);
+        self.value.set_label(&items[selected]);
+    }
+}
+
+/// A menu's entries in full, where AdwComboRow's own cut them short. One with a
+/// problem, given by position, is greyed with its reason.
+fn menu_items(menu: &adw::ComboRow, problems: Vec<Option<String>>) -> gtk::ListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let menu = menu.downgrade();
+    factory.connect_bind(move |_, item| {
+        let (Some(menu), Some(item)) = (menu.upgrade(), item.downcast_ref::<gtk::ListItem>())
+        else {
+            return;
+        };
+        let text = item.item().and_downcast::<gtk::StringObject>();
+        let problem = problems
+            .get(item.position() as usize)
+            .and_then(Option::as_ref);
+        let label = |text: &str| {
+            gtk::Label::builder()
+                .label(text)
+                .xalign(0.0)
+                .wrap(true)
+                .max_width_chars(40)
+                .build()
+        };
+        let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let text = text.map(|t| t.string().to_string()).unwrap_or_default();
+        words.append(&label(&text));
+        if let Some(problem) = problem {
+            let reason = label(problem);
+            reason.add_css_class("caption");
+            words.append(&reason);
+        }
+        words.set_hexpand(true);
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        line.append(&words);
+        // By text, not position: a search moves entries without binding them again.
+        let check = gtk::Image::from_icon_name("object-select-symbolic");
+        menu.bind_property("selected-item", &check, "opacity")
+            .transform_to(move |_, chosen: Option<glib::Object>| {
+                let chosen = chosen.and_downcast::<gtk::StringObject>();
+                let ours = chosen.is_some_and(|c| c.string() == text);
+                Some(f64::from(u8::from(ours)))
+            })
+            .sync_create()
+            .build();
+        line.append(&check);
+        line.set_sensitive(problem.is_none());
+        item.set_activatable(problem.is_none());
+        item.set_selectable(problem.is_none());
+        item.set_child(Some(&line));
+    });
+    factory.upcast()
+}
+
+/// The line under the chosen model, which opens to its processor, CPUs and engine.
+#[derive(Clone)]
+struct ModelLine {
+    row: adw::ExpanderRow,
+    processor: ChoiceRow,
+    cpus: ChoiceRow,
+    engine: ChoiceRow,
+    /// What the three menus hold now.
+    shown: Rc<RefCell<Option<ModelChoice>>>,
+    /// Set while the app sets the menus itself, so that is not read as a choice.
+    writing: Rc<std::cell::Cell<bool>>,
+}
+
+impl ModelLine {
+    fn new() -> Self {
+        let row = adw::ExpanderRow::builder().visible(false).build();
+        row.set_widget_name("new.choice");
+        let processor = ChoiceRow::new(&row, "processor", UiString::Processor.text());
+        // Its name and cache size are too long to sit beside the title.
+        processor.menu.set_use_subtitle(true);
+        Self {
+            processor,
+            cpus: ChoiceRow::new(&row, "cpus", UiString::Cpus.text()),
+            engine: ChoiceRow::new(&row, "engine", UiString::Engine.text()),
+            row,
+            shown: Rc::default(),
+            writing: Rc::default(),
+        }
+    }
+
+    fn show(&self, choice: ModelChoice, chosen: &OfferingSummary) {
+        self.writing.set(true);
+        let at = |items: &[String], item: &str| items.iter().position(|i| i == item).unwrap_or(0);
+        let processors = &choice.processors;
+        self.processor
+            .show(processors, at(processors, &chosen.processor));
+        let counts: Vec<String> = choice.cpus.iter().map(|c| c.cpus.to_string()).collect();
+        self.cpus
+            .show(&counts, at(&counts, &chosen.cpus.to_string()));
+        let problems: Vec<_> = choice.cpus.iter().map(|c| c.problem.clone()).collect();
+        let items = menu_items(&self.cpus.menu, problems);
+        self.cpus.menu.set_list_factory(Some(&items));
+        let engines: Vec<String> = choice.engines.iter().map(|e| engine_name(e)).collect();
+        let engine = at(&choice.engines, &chosen.engine);
+        self.engine.show(&engines, engine);
+        self.row.set_title(&choice.line);
+        self.row.set_visible(true);
+        // The header inside the expander is what takes focus; it reads the commas.
+        let mut header = Vec::new();
+        crate::automation::descendants(
+            self.row.upcast_ref(),
+            &|w| w.is::<adw::ActionRow>(),
+            &mut header,
+        );
+        if let Some(header) = header.first() {
+            header.reset_relation(gtk::AccessibleRelation::LabelledBy);
+            header.update_property(&[gtk::accessible::Property::Label(&choice.spoken)]);
+        }
+        *self.shown.borrow_mut() = Some(choice);
+        self.writing.set(false);
+    }
+
+    /// The three menu values, as the choice to ask the core for. The configuration in
+    /// use goes too, so its node boards are kept where the new values still allow them.
+    fn wanted(&self, current: &str) -> Option<ModelWanted> {
+        let shown = self.shown.borrow();
+        let shown = shown.as_ref()?;
+        let at = |row: &ChoiceRow| row.menu.selected() as usize;
+        Some(ModelWanted {
+            processor: shown.processors.get(at(&self.processor)).cloned(),
+            cpus: shown.cpus.get(at(&self.cpus)).map(|c| c.cpus),
+            engine: shown.engines.get(at(&self.engine)).cloned(),
+            id: Some(current.into()),
+        })
+    }
 }
 
 fn machine_search(
     dialog: &adw::Dialog,
     browser: &adw::ExpanderRow,
-    mut offerings: Vec<origami_core::facade::OfferingSummary>,
-    choose: impl Fn(&str, &str) + 'static,
+    offerings: &[OfferingSummary],
+    choose: impl Fn(&str) + 'static,
 ) {
-    offerings.sort_by(|a, b| (&a.family, &a.product_label).cmp(&(&b.family, &b.product_label)));
     let search = gtk::SearchEntry::builder()
         .placeholder_text(UiString::SearchMachineCatalogue.text())
         .margin_start(12)
@@ -1941,26 +2163,20 @@ fn machine_search(
         .child(&list)
         .build();
     browser.add_row(&scroller);
-    let rows = Rc::new(offerings);
-    for offering in rows.iter() {
+    let rows = Rc::new(model_rows(offerings));
+    for model in rows.iter() {
         let row = adw::ActionRow::builder()
-            .title(&offering.label)
+            .title(&model.label)
             .activatable(true)
             .build();
-        row.set_subtitle(&engine_name(&offering.engine));
+        row.set_widget_name(&format!("new.offering.{}", model.product));
         list.append(&row);
     }
-    let (terms, query) = (rows.clone(), search.clone());
+    let (models, query) = (rows.clone(), search.clone());
     list.set_filter_func(move |row| {
-        let Some(o) = terms.get(row.index() as usize) else {
-            return false;
-        };
-        let terms = format!("{} {}", o.label, o.search_terms).to_lowercase();
-        query
-            .text()
-            .to_lowercase()
-            .split_whitespace()
-            .all(|part| terms.contains(part))
+        models
+            .get(row.index() as usize)
+            .is_some_and(|model| model.matches(&query.text()))
     });
     let families = rows.clone();
     list.set_header_func(move |row, before| {
@@ -1980,8 +2196,8 @@ fn machine_search(
     let select = {
         let (rows, browser) = (rows.clone(), browser.downgrade());
         Rc::new(move |row: &gtk::ListBoxRow| {
-            if let Some(o) = rows.get(row.index() as usize) {
-                choose(&o.engine, &o.id);
+            if let Some(model) = rows.get(row.index() as usize) {
+                choose(&model.product);
                 if let Some(browser) = browser.upgrade() {
                     browser.set_expanded(false);
                 }
@@ -2052,48 +2268,28 @@ fn new_machine_dialog(
     dialog.set_widget_name("new.dialog");
     let page = adw::PreferencesPage::new();
     let catalogue = offerings.clone();
+    let machine_chosen = Rc::new(std::cell::Cell::new(false));
     let g = adw::PreferencesGroup::builder()
-        .title(UiString::ChooseAMachine.text())
+        .title(UiString::Machine.text())
         .build();
     g.set_widget_name("new.machine");
-    // The engine comes first: it decides which models are offered.
-    let known = app.core.engines();
-    let engines: Vec<String> = known.iter().map(|e| e.id.clone()).collect();
-    let engine = adw::ComboRow::builder()
-        .title(UiString::Engine.text())
-        .model(&gtk::StringList::new(
-            &known.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
-        ))
-        .sensitive(engines.len() > 1)
-        .build();
-    engine.set_widget_name("new.engine");
-    let shown_offerings = Rc::new(RefCell::new(Vec::new()));
+    // The chosen model's configurations, as the Model menu lists them.
+    let shown_offerings = Rc::new(RefCell::new(Vec::<OfferingSummary>::new()));
     let combo = adw::ComboRow::builder()
         .title(UiString::Model.text())
         .enable_search(true)
+        .selected(gtk::INVALID_LIST_POSITION)
         .build();
     combo.set_widget_name("new.model");
-    let fill = {
-        let (offerings, engines, shown) =
-            (offerings.clone(), engines.clone(), shown_offerings.clone());
-        move |engine: &adw::ComboRow, combo: &adw::ComboRow| {
-            let id = engines.get(engine.selected() as usize).map(String::as_str);
-            let list = for_engine(&offerings, id);
-            let at = origami_core::facade::default_offering(
-                list.iter().map(|o| (o.id.as_str(), o.product.as_str())),
-            );
-            let model =
-                gtk::StringList::new(&list.iter().map(|o| o.label.as_str()).collect::<Vec<_>>());
-            *shown.borrow_mut() = list;
-            combo.set_model(Some(&model));
-            combo.set_selected(at.unwrap_or(0) as u32);
-        }
-    };
-    fill(&engine, &combo);
-    {
-        let combo = combo.clone();
-        engine.connect_selected_notify(move |engine| fill(engine, &combo));
-    }
+    // Its entries differ near their ends, so the chosen one goes under the title.
+    combo.set_use_subtitle(true);
+    combo.set_list_factory(Some(&menu_items(&combo, Vec::new())));
+    combo.set_expression(Some(&gtk::PropertyExpression::new(
+        gtk::StringObject::static_type(),
+        None::<&gtk::Expression>,
+        "string",
+    )));
+    combo.set_search_match_mode(gtk::StringFilterMatchMode::Substring);
     let offerings = shown_offerings;
     let name = adw::EntryRow::builder()
         .title(UiString::Name.text())
@@ -2101,10 +2297,27 @@ fn new_machine_dialog(
         .build();
     name.set_widget_name("new.name");
     let all_machines = adw::ExpanderRow::builder()
-        .title(UiString::AllMachines.text())
+        .title(UiString::ChooseAMachine.text())
         .build();
     all_machines.set_widget_name("new.all-machines");
     g.add(&all_machines);
+    let line = ModelLine::new();
+    g.add(&line.row);
+    // Which configurations have a ready-made disk; the core's starting choice asks.
+    let with_disk = Rc::new(RefCell::new(Vec::<String>::new()));
+    {
+        let (core, with_disk) = (app.core.clone(), with_disk.clone());
+        glib::spawn_future_local(async move {
+            let found = gtk::gio::spawn_blocking(move || core.ready_catalogue()).await;
+            if let Ok(Ok(found)) = found {
+                *with_disk.borrow_mut() = found
+                    .iter()
+                    .filter(|o| !o.disks.is_empty())
+                    .map(|o| format!("{}:{}", o.engine, o.offering))
+                    .collect();
+            }
+        });
+    }
     let suggested_name = {
         let (core, name) = (app.core.clone(), name.clone());
         let last = RefCell::new(String::new());
@@ -2116,58 +2329,26 @@ fn new_machine_dialog(
             }
         })
     };
-    let select_model = {
-        let (engine, combo, known, catalogue, suggested_name) = (
-            engine.clone(),
-            combo.clone(),
-            engines.clone(),
-            catalogue.clone(),
-            suggested_name.clone(),
-        );
-        Rc::new(move |id: &str, offering: &str| {
-            if let Some(engine_at) = known.iter().position(|engine| engine == id) {
-                engine.set_selected(engine_at as u32);
-                if let Some((model_at, model)) = catalogue
-                    .iter()
-                    .filter(|o| o.engine == id)
-                    .enumerate()
-                    .find(|(_, o)| o.id == offering)
-                {
-                    combo.set_selected(model_at as u32);
-                    suggested_name(&model.product);
-                }
-            }
-        })
-    };
-    machine_search(&dialog, &all_machines, catalogue, move |engine, id| {
-        select_model(engine, id);
-    });
-    let show_model = {
-        let offerings = offerings.clone();
-        Rc::new(move |row: &adw::ExpanderRow, combo: &adw::ComboRow| {
-            let offerings = offerings.borrow();
-            let title = if row.is_expanded() {
-                UiString::AllMachines.text()
-            } else {
-                offerings
-                    .get(combo.selected() as usize)
-                    .map_or(UiString::AllMachines.text(), |offering| &offering.label)
-            };
-            row.set_title(title);
-        })
-    };
-    show_model(&all_machines, &combo);
+    let screen_note = gtk::Label::builder()
+        .wrap(true)
+        .xalign(0.0)
+        .margin_top(8)
+        .margin_start(12)
+        .margin_end(12)
+        .css_classes(["dim-label"])
+        .visible(false)
+        .build();
+    screen_note.set_widget_name("new.screen-note");
     {
-        let (show_model, row) = (show_model.clone(), all_machines.downgrade());
+        let (offerings, screen_note) = (offerings.clone(), screen_note.clone());
         combo.connect_selected_notify(move |combo| {
-            if let Some(row) = row.upgrade() {
-                show_model(&row, combo);
-            }
+            let offerings = offerings.borrow();
+            let note = offerings
+                .get(combo.selected() as usize)
+                .and_then(|o| o.screen_note.as_deref());
+            screen_note.set_text(note.unwrap_or(""));
+            screen_note.set_visible(note.is_some());
         });
-    }
-    {
-        let combo = combo.clone();
-        all_machines.connect_expanded_notify(move |row| show_model(row, &combo));
     }
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
@@ -2178,6 +2359,7 @@ fn new_machine_dialog(
     prom_row.set_widget_name("new.prom");
     let prom = Rc::new(RefCell::new(None::<std::path::PathBuf>));
     g.add(&prom_row);
+    g.add(&screen_note);
     page.add(&g);
 
     // The disk: one radio row per way to get one, in the core's order and words.
@@ -2185,6 +2367,7 @@ fn new_machine_dialog(
         .title(UiString::Disk.text())
         .build();
     disk_group.set_widget_name("new.disk-group");
+    disk_group.set_visible(false);
     let disk_details = adw::ExpanderRow::builder()
         .title(UiString::ChangeSystemDisk.text())
         .build();
@@ -2294,17 +2477,17 @@ fn new_machine_dialog(
     ] {
         disk_details.add_row(w);
     }
-    page.add(&disk_group);
     let name_group = adw::PreferencesGroup::new();
     name_group.add(&name);
     page.add(&name_group);
+    page.add(&disk_group);
     let ready_chosen = Rc::new(std::cell::Cell::new(false));
     let ready_disks = Rc::new(RefCell::new(Vec::<origami_core::facade::ReadyDisk>::new()));
     let disk_words = Rc::new(RefCell::new(Vec::<origami_core::facade::DiskOption>::new()));
     let creating = Rc::new(std::cell::Cell::new(false));
     let image_ok = Rc::new(std::cell::Cell::new(false));
     let identity = IdentityForm::new();
-    identity.advanced.add_row(&engine);
+    identity.group.set_visible(false);
     identity.advanced.add_row(&combo);
     let create = gtk::Button::builder()
         .label(UiString::Create.text())
@@ -2324,11 +2507,20 @@ fn new_machine_dialog(
             ready_chosen.clone(),
             creating.clone(),
         );
+        let (machine_chosen, disk_group, identity_group) = (
+            machine_chosen.clone(),
+            disk_group.clone(),
+            identity.group.clone(),
+        );
         Rc::new(move || {
+            let chosen = machine_chosen.get();
+            disk_group.set_visible(chosen);
+            identity_group.set_visible(chosen);
             let named = !name.text().trim().is_empty();
             let has_prom = !prom_row.get_visible() || prom.borrow().is_some();
             create.set_sensitive(
-                named
+                chosen
+                    && named
                     && !creating.get()
                     && has_prom
                     && id_ok.get()
@@ -2357,33 +2549,24 @@ fn new_machine_dialog(
             ready();
         });
         ask();
-        let again = ask.clone();
-        combo.connect_selected_notify(move |_| again());
-        engine.connect_selected_notify(move |_| ask());
+        combo.connect_selected_notify(move |_| ask());
     }
-    // The preview follows the model, the engine and what is typed in Advanced.
+    // The preview follows the configuration and what is typed in Advanced.
     let refresh = {
-        let (app, identity, offerings, engine, combo, ready) = (
+        let (app, identity, offerings, combo, ready) = (
             app.clone(),
             identity.clone(),
             offerings.clone(),
-            engine.clone(),
             combo.clone(),
             ready.clone(),
         );
-        let engines = engines.clone();
         Rc::new(move || {
             let offering = offerings
                 .borrow()
                 .get(combo.selected() as usize)
-                .map(|o| o.id.clone());
-            if let Some(offering) = offering {
-                identity.refresh(
-                    &app,
-                    offering,
-                    engines.get(engine.selected() as usize).cloned(),
-                    ready.clone(),
-                );
+                .map(|o| (o.id.clone(), o.engine.clone()));
+            if let Some((offering, engine)) = offering {
+                identity.refresh(&app, offering, Some(engine), ready.clone());
             }
         })
     };
@@ -2391,10 +2574,6 @@ fn new_machine_dialog(
     {
         let refresh = refresh.clone();
         combo.connect_selected_notify(move |_| refresh());
-    }
-    {
-        let refresh = refresh.clone();
-        engine.connect_selected_notify(move |_| refresh());
     }
     refresh();
     let form = {
@@ -2443,7 +2622,17 @@ fn new_machine_dialog(
         release.connect_selected_notify(move |_| update());
     }
     let sync = {
-        let (choice, release, size, choose, form, ready, disk_summary, ready_chosen) = (
+        let (
+            choice,
+            release,
+            size,
+            choose,
+            form,
+            ready,
+            disk_summary,
+            ready_chosen,
+            machine_chosen,
+        ) = (
             choice.clone(),
             release.clone(),
             size.clone(),
@@ -2452,17 +2641,161 @@ fn new_machine_dialog(
             ready.clone(),
             disk_summary.clone(),
             ready_chosen.clone(),
+            machine_chosen.clone(),
         );
         Rc::new(move || {
             let c = choice.get();
             release.set_visible(c == DiskChoice::Ready && ready_chosen.get());
             size.set_visible(matches!(c, DiskChoice::Install | DiskChoice::Empty));
             choose.set_visible(c == DiskChoice::Image);
-            form.group.set_visible(c == DiskChoice::Image);
+            form.group
+                .set_visible(machine_chosen.get() && c == DiskChoice::Image);
             disk_summary();
             ready();
         })
     };
+    // Ask the core for a model's configuration and set the Model menu to it.
+    let configure = {
+        let (catalogue, offerings, combo, line, with_disk) = (
+            catalogue.clone(),
+            offerings.clone(),
+            combo.clone(),
+            line.clone(),
+            with_disk.clone(),
+        );
+        Rc::new(move |product: &str, wanted: ModelWanted| {
+            let listed: Vec<Listed> = catalogue.iter().map(Listed::from).collect();
+            let Some(choice) = model_choice(&listed, product, &wanted, &with_disk.borrow()) else {
+                return;
+            };
+            let at = choice
+                .configurations
+                .iter()
+                .position(|&i| i == choice.offering);
+            let at = at.unwrap_or(0) as u32;
+            let same = (offerings.borrow().first()).is_some_and(|o| o.product == product);
+            if same {
+                combo.set_selected(at);
+                return;
+            }
+            let list: Vec<OfferingSummary> = (choice.configurations.iter())
+                .map(|&i| catalogue[i].clone())
+                .collect();
+            let labels = model_labels(&list);
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let chosen = catalogue[choice.offering].clone();
+            line.writing.set(true);
+            *offerings.borrow_mut() = list;
+            combo.set_model(Some(&gtk::StringList::new(&labels)));
+            combo.set_selected(at);
+            line.row.set_expanded(false);
+            line.show(choice, &chosen);
+        })
+    };
+    // The line follows the configuration, whether the Model menu or the line chose it.
+    {
+        let (catalogue, offerings, line) = (catalogue.clone(), offerings.clone(), line.clone());
+        combo.connect_selected_notify(move |combo| {
+            if line.writing.get() {
+                return;
+            }
+            let Some(o) = offerings.borrow().get(combo.selected() as usize).cloned() else {
+                return;
+            };
+            let wanted = ModelWanted {
+                processor: Some(o.processor.clone()),
+                cpus: Some(o.cpus),
+                engine: Some(o.engine.clone()),
+                id: Some(o.id.clone()),
+            };
+            let listed: Vec<Listed> = catalogue.iter().map(Listed::from).collect();
+            if let Some(choice) = model_choice(&listed, &o.product, &wanted, &[]) {
+                let spoken = choice.spoken.clone();
+                line.show(choice, &o);
+                line.row
+                    .upcast_ref::<gtk::Widget>()
+                    .announce(&spoken, gtk::AccessibleAnnouncementPriority::Medium);
+            }
+        });
+    }
+    for menu in [&line.processor, &line.cpus, &line.engine] {
+        let (offerings, combo, line, configure) = (
+            offerings.clone(),
+            combo.clone(),
+            line.clone(),
+            configure.clone(),
+        );
+        menu.menu.connect_selected_notify(move |_| {
+            if line.writing.get() {
+                return;
+            }
+            let current = (offerings.borrow().get(combo.selected() as usize))
+                .map(|o| (o.product.clone(), o.id.clone()));
+            let Some((product, id)) = current else {
+                return;
+            };
+            if let Some(wanted) = line.wanted(&id) {
+                configure(&product, wanted);
+            }
+        });
+    }
+    let select_model = {
+        let (combo, offerings, suggested_name) =
+            (combo.clone(), offerings.clone(), suggested_name.clone());
+        let (chosen, choice, form, ready) = (
+            machine_chosen.clone(),
+            choice.clone(),
+            form.clone(),
+            ready.clone(),
+        );
+        Rc::new(move |product: &str| {
+            // Picking the chosen machine again keeps its boot PROM and disk.
+            if chosen.get()
+                && (offerings.borrow().get(combo.selected() as usize))
+                    .is_some_and(|o| o.product == product)
+            {
+                suggested_name(product);
+                return;
+            }
+            chosen.set(true);
+            configure(product, ModelWanted::default());
+            suggested_name(product);
+            form.group.set_visible(choice.get() == DiskChoice::Image);
+            ready();
+        })
+    };
+    machine_search(&dialog, &all_machines, &catalogue, move |product| {
+        select_model(product);
+    });
+    let show_model = {
+        let offerings = offerings.clone();
+        Rc::new(move |row: &adw::ExpanderRow, combo: &adw::ComboRow| {
+            let offerings = offerings.borrow();
+            let title = if row.is_expanded() {
+                UiString::AllMachines.text()
+            } else {
+                offerings
+                    .get(combo.selected() as usize)
+                    .map_or(UiString::ChooseAMachine.text(), |offering| {
+                        &offering.product_label
+                    })
+            };
+            row.set_title(title);
+        })
+    };
+    show_model(&all_machines, &combo);
+    {
+        let (show_model, row) = (show_model.clone(), all_machines.downgrade());
+        combo.connect_selected_notify(move |combo| {
+            if let Some(row) = row.upgrade() {
+                show_model(&row, combo);
+            }
+        });
+    }
+    {
+        let combo = combo.clone();
+        all_machines.connect_expanded_notify(move |row| show_model(row, &combo));
+    }
     // Whether the person has picked a way, so a ready-made disk arriving late does not override it.
     let touched = Rc::new(std::cell::Cell::new(false));
     let auto = Rc::new(std::cell::Cell::new(false));
@@ -2500,7 +2833,7 @@ fn new_machine_dialog(
         })
     };
     let apply_disk_options = {
-        let (radios, disk_words) = (radios.clone(), disk_words.clone());
+        let (radios, disk_words, form) = (radios.clone(), disk_words.clone(), form.clone());
         Rc::new(
             move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
                 let options = origami_core::facade::disk_options_for_machine(
@@ -2519,6 +2852,7 @@ fn new_machine_dialog(
                     }
                 }
                 *disk_words.borrow_mut() = options;
+                form.set_product(&offering.product);
             },
         )
     };
@@ -2643,10 +2977,6 @@ fn new_machine_dialog(
         retry.connect_activated(move |_| refresh(&combo));
     }
     {
-        let (combo, refresh) = (combo.clone(), refresh_disks.clone());
-        engine.connect_selected_notify(move |_| refresh(&combo));
-    }
-    {
         let (parent, prom, combo, refresh) = (
             parent.clone(),
             prom.clone(),
@@ -2722,11 +3052,9 @@ fn new_machine_dialog(
     dialog.set_default_widget(Some(&create));
     dialog.set_focus(Some(&all_machines));
     {
-        let engines = engines.clone();
-        let (app, dialog, engine, combo, name, err) = (
+        let (app, dialog, combo, name, err) = (
             app.clone(),
             dialog.clone(),
-            engine.clone(),
             combo.clone(),
             name.clone(),
             err.clone(),
@@ -2768,7 +3096,7 @@ fn new_machine_dialog(
                     mac: identity.mac(),
                     name: name.text().trim().to_string(),
                     offering: o.id.clone(),
-                    engine: engines.get(engine.selected() as usize).cloned(),
+                    engine: Some(o.engine.clone()),
                     system_disk: match choice.get() {
                         DiskChoice::Install | DiskChoice::Empty => Some(SystemDisk::Empty {
                             gb: size.value() as u32,
@@ -2789,6 +3117,9 @@ fn new_machine_dialog(
                             }),
                         DiskChoice::NoDisk => None,
                     },
+                    windows: (choice.get() == DiskChoice::Image)
+                        .then(|| form.windows())
+                        .flatten(),
                     boot_prom: prom.borrow().clone(),
                     ..Default::default()
                 };
@@ -3084,7 +3415,6 @@ impl IdentityForm {
 #[cfg(test)]
 mod engine_tests {
     use super::*;
-    use origami_core::facade::OfferingSummary;
 
     fn offering(id: &str, engine: &str) -> OfferingSummary {
         OfferingSummary {
@@ -3095,8 +3425,10 @@ mod engine_tests {
             product_label: String::new(),
             family: String::new(),
             search_terms: String::new(),
+            processor: String::new(),
             has_display: false,
             runs_irix: true,
+            screen_note: None,
             nodes: 1,
             cpus: 1,
             memory_default_mib: 0,
@@ -3106,18 +3438,48 @@ mod engine_tests {
         }
     }
 
+    fn configuration(product: &str, engine: &str, label: &str, terms: &str) -> OfferingSummary {
+        OfferingSummary {
+            label: label.into(),
+            product: product.into(),
+            product_label: product.to_uppercase(),
+            search_terms: terms.into(),
+            ..offering(label, engine)
+        }
+    }
+
     #[test]
-    fn a_chosen_engine_offers_only_its_own_models() {
-        let all = [offering("octane2", "qemu"), offering("indy", "iris")];
-        let ids = |e| {
-            for_engine(&all, e)
-                .into_iter()
-                .map(|o| o.id)
+    fn each_model_is_one_row_found_by_any_of_its_configurations() {
+        let rows = model_rows(&[
+            configuration("o2", "qemu", "O2 R5000", "r5000"),
+            configuration("indy", "iris", "Indy", "r4400"),
+            configuration("o2", "iris", "O2 R10000", "r10000"),
+        ]);
+        let found = |query| {
+            (rows.iter())
+                .filter(|row| row.matches(query))
+                .map(|row| row.label.as_str())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(ids(Some("iris")), ["indy"]);
-        assert_eq!(ids(Some("qemu")), ["octane2"]);
-        assert_eq!(ids(None), ["octane2", "indy"]);
+        assert_eq!(found(""), ["INDY", "O2"]);
+        assert_eq!(found("R10000"), ["O2"]);
+        assert_eq!(found("o2 r5000"), ["O2"]);
+        // Words from two different configurations are no match.
+        assert!(found("r5000 r10000").is_empty());
+    }
+
+    #[test]
+    fn the_model_menu_names_the_engine_where_two_share_a_label() {
+        let labels = model_labels(&[
+            configuration("o2", "qemu", "O2", ""),
+            configuration("o2", "iris", "O2", ""),
+            configuration("o2", "qemu", "O2 R12000", ""),
+        ]);
+        let both = [
+            format!("O2, {}", engine_name("qemu")),
+            format!("O2, {}", engine_name("iris")),
+        ];
+        assert_eq!(labels, [&both[0], &both[1], "O2 R12000"]);
     }
 
     #[test]

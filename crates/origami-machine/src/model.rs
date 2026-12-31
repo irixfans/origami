@@ -45,6 +45,8 @@ pub struct Machine {
     /// Guest RTC mode (`host`, `vm`, or ISO-8601 timestamp).
     pub rtc: Option<String>,
     pub bios: Option<crate::describe::Bios>,
+    /// The Windows on a Visual Workstation's system disk, where known.
+    pub windows: Option<crate::WindowsRelease>,
     pub identity: Option<Identity>,
     /// Neutral setting names to values.
     pub settings: BTreeMap<String, String>,
@@ -387,6 +389,7 @@ impl Machine {
             console: file.machine.console.clone(),
             rtc: file.machine.rtc.clone(),
             bios: file.machine.bios,
+            windows: file.machine.windows,
             identity: file.identity.clone(),
             settings: file.machine.inputs.clone(),
             firmware: file.firmware.clone(),
@@ -426,6 +429,7 @@ impl Machine {
             console: None,
             rtc: None,
             bios: build.bios(),
+            windows: None,
             identity,
             settings,
             firmware: None,
@@ -449,6 +453,7 @@ impl Machine {
                 console: self.console.clone(),
                 rtc: self.rtc.clone(),
                 bios: self.bios,
+                windows: self.windows,
             },
             identity: self.identity.clone(),
             network: self.network.clone(),

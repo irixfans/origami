@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +15,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import uniffi.origami_ffi.OrigamiUiString
+import uniffi.origami_ffi.OrigamiWindowsQuestion
+import uniffi.origami_ffi.OrigamiWindowsRelease
 import uniffi.origami_ffi.origamiDiskLabels
 import uniffi.origami_ffi.origamiUiString
 
@@ -22,7 +25,7 @@ class ChdDiskChoiceDialogTest {
 
     @Test fun defaultKeepsChangesApart() {
         var choice: Pair<String, Boolean>? = null
-        compose.setContent { ChdDiskChoiceDialog("run-1", { id, apart -> choice = id to apart }, {}) }
+        compose.setContent { DiskChoiceDialog("run-1", { id, apart, _ -> choice = id to apart }, {}) }
         compose.onNodeWithText(origamiUiString(OrigamiUiString.HOW_SHOULD_CHANGES_BE_KEPT)).assertIsDisplayed()
         compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).performClick()
         compose.runOnIdle { assertEquals("run-1" to true, choice) }
@@ -30,7 +33,7 @@ class ChdDiskChoiceDialogTest {
 
     @Test fun alternateSavesIntoTheCopiedImage() {
         var choice: Pair<String, Boolean>? = null
-        compose.setContent { ChdDiskChoiceDialog("run-2", { id, apart -> choice = id to apart }, {}) }
+        compose.setContent { DiskChoiceDialog("run-2", { id, apart, _ -> choice = id to apart }, {}) }
         compose.onNodeWithText(origamiDiskLabels().keep[1]).performClick()
         compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).performClick()
         compose.runOnIdle { assertEquals("run-2" to false, choice) }
@@ -39,7 +42,7 @@ class ChdDiskChoiceDialogTest {
     @Test fun cancelDoesNotChooseAnOverlay() {
         var cancelled = false
         var choice: Pair<String, Boolean>? = null
-        compose.setContent { ChdDiskChoiceDialog("run-3", { id, apart -> choice = id to apart }, { cancelled = true }) }
+        compose.setContent { DiskChoiceDialog("run-3", { id, apart, _ -> choice = id to apart }, { cancelled = true }) }
         compose.onNodeWithText(origamiUiString(OrigamiUiString.CANCEL)).performClick()
         compose.runOnIdle {
             assertTrue(cancelled)
@@ -51,7 +54,7 @@ class ChdDiskChoiceDialogTest {
         val restoration = StateRestorationTester(compose)
         var runId by mutableStateOf("old-run")
         var choice: Pair<String, Boolean>? = null
-        restoration.setContent { ChdDiskChoiceDialog(runId, { id, apart -> choice = id to apart }, {}) }
+        restoration.setContent { DiskChoiceDialog(runId, { id, apart, _ -> choice = id to apart }, {}) }
         compose.onNodeWithText(origamiDiskLabels().keep[1]).performClick()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).performClick()
@@ -61,5 +64,18 @@ class ChdDiskChoiceDialogTest {
         }
         compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).performClick()
         compose.runOnIdle { assertEquals("new-run" to true, choice) }
+    }
+
+    @Test fun aDiskThatDoesNotSayItsWindowsWaitsForTheAnswer() {
+        var choice: Triple<String, Boolean, OrigamiWindowsRelease?>? = null
+        compose.setContent {
+            DiskChoiceDialog("run-4", { id, apart, windows -> choice = Triple(id, apart, windows) }, {},
+                isChd = false, question = OrigamiWindowsQuestion("No Windows found", true))
+        }
+        compose.onNodeWithText("No Windows found").assertIsDisplayed()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).assertIsNotEnabled()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.WINDOWS2000)).performClick()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.CONTINUE)).performClick()
+        compose.runOnIdle { assertEquals(Triple("run-4", false, OrigamiWindowsRelease.WINDOWS2000), choice) }
     }
 }

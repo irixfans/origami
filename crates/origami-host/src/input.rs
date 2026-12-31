@@ -318,6 +318,10 @@ pub trait ScreenSource: Send + Sync + 'static {
     fn cursor_pos(&self, _head: u32) -> Option<(i32, i32)> {
         None
     }
+    /// Whether `head` takes a position and ignores relative steps, as a tablet does.
+    fn takes_positions(&self, _head: u32) -> bool {
+        false
+    }
     fn send_input(&self, _events: &[InputEvent]) -> Result<(), String> {
         Err("display input is not connected".into())
     }
@@ -584,7 +588,14 @@ impl InputExecutor {
         }
     }
 
-    fn maybe_wake(&self, source: &dyn ScreenSource, for_pointer: bool) -> Result<bool, String> {
+    /// `at` is where the pointer is about to go, when the step says.
+    fn maybe_wake(
+        &self,
+        source: &dyn ScreenSource,
+        head: u32,
+        for_pointer: bool,
+        at: Option<(i32, i32)>,
+    ) -> Result<bool, String> {
         let now = Instant::now();
         let should_wake = {
             let mut last = self.last_input.lock().unwrap_or_else(|e| e.into_inner());
@@ -595,7 +606,15 @@ impl InputExecutor {
         if !should_wake {
             return Ok(false);
         }
-        if for_pointer {
+        if for_pointer && source.takes_positions(head) {
+            // With no place to come back to, the press itself has to wake the guest.
+            let Some((x, y)) = at else { return Ok(false) };
+            let aside = if x > 0 { x - 1 } else { x + 1 };
+            source.send_input(&[InputEvent::PointerAt { head, x: aside, y }])?;
+            // QEMU joins positions that the guest has not read yet.
+            std::thread::sleep(self.steer.settle);
+            source.send_input(&[InputEvent::PointerAt { head, x, y }])?;
+        } else if for_pointer {
             source.send_input(&[
                 InputEvent::PointerMove { dx: 1, dy: 0 },
                 InputEvent::PointerMove { dx: -1, dy: 0 },
@@ -625,6 +644,13 @@ impl InputExecutor {
         measure: bool,
     ) -> Result<(usize, Option<(i32, i32)>), String> {
         let mut known = self.pointer.lock().unwrap_or_else(|e| e.into_inner());
+        // A tablet ignores relative steps and needs no hot spot.
+        if source.takes_positions(head) {
+            source.send_input(&[InputEvent::PointerAt { head, x, y }])?;
+            *known = None;
+            std::thread::sleep(self.steer.settle);
+            return Ok((1, None));
+        }
         let at = source.cursor_pos(head);
         let mut sent = 0;
         let mut hot = known.map_or((0, 0), |p| p.hot);
@@ -674,6 +700,12 @@ impl InputExecutor {
                 "move" if step.get("dx").is_some() => {
                     let dx = req_i32(step, "dx", idx)?;
                     let dy = req_i32(step, "dy", idx)?;
+                    if source.takes_positions(head) {
+                        return Err(format!(
+                            "step {idx}: this guest has a tablet, which has no relative motion; \
+                             move to a position instead"
+                        ));
+                    }
                     source.send_input(&[InputEvent::PointerMove { dx, dy }])?;
                     events_sent += 1;
                     cursor = source.cursor_pos(head);
@@ -691,7 +723,7 @@ impl InputExecutor {
                         .map(|b| parse_button(b).ok_or_else(|| format!("unknown button '{b}'")))
                         .transpose()?
                         .unwrap_or(PointerButton::Left);
-                    if down && self.maybe_wake(source, true)? {
+                    if down && self.maybe_wake(source, head, true, None)? {
                         woken = true;
                         events_sent += 2;
                     }
@@ -711,15 +743,15 @@ impl InputExecutor {
                         Some(Instant::now());
                 }
                 "click" => {
-                    if self.maybe_wake(source, true)? {
+                    let coordinate = |name| step.get(name).and_then(|v| v.as_i64());
+                    let at = coordinate("x").zip(coordinate("y"));
+                    let at = at.map(|(x, y)| (x as i32, y as i32));
+                    if self.maybe_wake(source, head, true, at)? {
                         woken = true;
                         events_sent += 2;
                     }
-                    if let (Some(x), Some(y)) = (
-                        step.get("x").and_then(|v| v.as_i64()),
-                        step.get("y").and_then(|v| v.as_i64()),
-                    ) {
-                        let (n, c) = self.point(source, head, (x as i32, y as i32), true)?;
+                    if let Some(at) = at {
+                        let (n, c) = self.point(source, head, at, true)?;
                         events_sent += n;
                         cursor = c;
                     }
@@ -739,12 +771,12 @@ impl InputExecutor {
                     events_sent += 2;
                 }
                 "drag" => {
-                    if self.maybe_wake(source, true)? {
+                    let fx = req_i32(step, "from_x", idx)?;
+                    let fy = req_i32(step, "from_y", idx)?;
+                    if self.maybe_wake(source, head, true, Some((fx, fy)))? {
                         woken = true;
                         events_sent += 2;
                     }
-                    let fx = req_i32(step, "from_x", idx)?;
-                    let fy = req_i32(step, "from_y", idx)?;
                     let tx = req_i32(step, "to_x", idx)?;
                     let ty = req_i32(step, "to_y", idx)?;
                     let segs = step
@@ -807,7 +839,7 @@ impl InputExecutor {
                         .get("text")
                         .and_then(|v| v.as_str())
                         .ok_or_else(|| format!("step {idx}: missing 'text'"))?;
-                    if self.maybe_wake(source, false)? {
+                    if self.maybe_wake(source, head, false, None)? {
                         woken = true;
                         events_sent += 2;
                     }
@@ -1336,6 +1368,80 @@ mod tests {
             .unwrap();
         assert_eq!(*screen.0.lock().unwrap(), (462, 931));
         assert_eq!(out["cursor"], json!({ "x": 462, "y": 931 }));
+    }
+
+    /// A guest with a tablet, which also reports where its cursor is.
+    struct Tablet(MockScreen);
+
+    impl ScreenSource for Tablet {
+        fn capture_frame(&self, head: u32) -> Result<RgbFrame, String> {
+            self.0.capture_frame(head)
+        }
+        fn cursor_pos(&self, head: u32) -> Option<(i32, i32)> {
+            self.0.cursor_pos(head)
+        }
+        fn takes_positions(&self, _head: u32) -> bool {
+            true
+        }
+        fn send_input(&self, events: &[InputEvent]) -> Result<(), String> {
+            self.0.send_input(events)
+        }
+    }
+
+    #[test]
+    fn a_tablet_is_sent_positions_and_no_steps() {
+        let screen = Tablet(MockScreen::new(vec![], Some((640, 512))));
+        let mut exec = InputExecutor::default();
+        exec.steer.settle = Duration::ZERO;
+        exec.execute(
+            &screen,
+            0,
+            &[
+                json!({"action": "move", "x": 10, "y": 20}),
+                json!({"action": "click", "x": 30, "y": 40}),
+            ],
+        )
+        .unwrap();
+        let log = screen.0.events.lock().unwrap();
+        let events: Vec<_> = log.iter().map(|(_, ev)| *ev).collect();
+        let at = |x, y| InputEvent::PointerAt { head: 0, x, y };
+        let button = |down| InputEvent::Button {
+            button: PointerButton::Left,
+            down,
+        };
+        assert_eq!(
+            events,
+            [at(10, 20), at(30, 40), button(true), button(false)]
+        );
+        drop(log);
+        let step = json!({"action": "move", "dx": 5, "dy": 0});
+        let refused = exec.execute(&screen, 0, &[step]).unwrap_err();
+        assert!(refused.contains("tablet"), "{refused}");
+        assert_eq!(screen.0.events.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_tablet_is_woken_by_a_change_of_position() {
+        let at = |x, y| InputEvent::PointerAt { head: 0, x, y };
+        let first = |step| {
+            let screen = Tablet(MockScreen::new(vec![], None));
+            let mut exec = InputExecutor::default();
+            exec.steer.settle = Duration::ZERO;
+            exec.pacing.press_hold = Duration::ZERO;
+            let out = exec.execute(&screen, 0, &[step]).unwrap();
+            (out["woken"] == true, sent(&screen.0))
+        };
+        let (woken, events) = first(json!({"action": "click", "x": 30, "y": 40}));
+        assert!(woken);
+        assert_eq!(events[..3], [at(29, 40), at(30, 40), at(30, 40)]);
+        let drag = json!({"action": "drag", "from_x": 0, "from_y": 5, "to_x": 9, "to_y": 9});
+        assert_eq!(first(drag).1[..2], [at(1, 5), at(0, 5)]);
+        // A click where the pointer already is must not move it.
+        let (woken, events) = first(json!({"action": "click"}));
+        assert!(!woken);
+        assert!(events
+            .iter()
+            .all(|e| matches!(e, InputEvent::Button { .. })));
     }
 
     #[test]

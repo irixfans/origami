@@ -136,7 +136,15 @@ fn headless_altix_reports_an_efi_shell_without_typing_at_start_or_reset() {
         }
     }
 
-    for product in ["altix330", "altix350"] {
+    for product in [
+        "altix330",
+        "altix350",
+        "altix450",
+        "altix4700",
+        "altix3000",
+        "altix3700bx2",
+        "prism",
+    ] {
         let root = tempfile::tempdir().unwrap();
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
             machines.machines.truncate(1);
@@ -296,6 +304,9 @@ fn the_library_lists_created_machines_and_the_catalogue_lists_offerings() {
     let f = fixture();
     assert!(f.core.list_machines().unwrap().is_empty());
     let offerings = f.core.catalogue().unwrap();
+    assert!(offerings
+        .iter()
+        .all(|o| o.screen_note.is_some() != o.has_display));
     assert_eq!(
         offerings.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(),
         [
@@ -379,7 +390,10 @@ fn a_burst_of_frames_reaches_the_observer_once_per_machine() {
     }
     impl Observer for Gate {
         fn on_event(&self, event: Event) {
-            if event.machine.is_some() && self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            // The start can raise other kinds late, and those are not the burst.
+            if event.kinds.contains(&EventKind::Display)
+                && self.calls.fetch_add(1, Ordering::SeqCst) == 0
+            {
                 self.entered.send(()).unwrap();
                 self.release.lock().unwrap().recv().unwrap();
             }
@@ -1437,6 +1451,31 @@ fn shares_policy_and_mount_lines_adapt_to_irix_linux_and_windows() {
     assert_eq!(err.message, win_policy.note);
 }
 
+/// A disk whose only partition, FAT16, has a Visual Workstation's loader in its root.
+pub(super) fn visws_disk() -> Vec<u8> {
+    let fat_secs = 20usize;
+    let fat_tot = 1 + 2 * fat_secs + 1 + 4100;
+    let mut disk = vec![0u8; (1 + fat_tot) * 512];
+    disk[446 + 4] = 0x06;
+    disk[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+    disk[446 + 12..446 + 16].copy_from_slice(&(fat_tot as u32).to_le_bytes());
+    disk[510..512].copy_from_slice(&[0x55, 0xAA]);
+    let p = 512;
+    disk[p..p + 3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
+    disk[p + 11..p + 13].copy_from_slice(&512u16.to_le_bytes());
+    disk[p + 13] = 1;
+    disk[p + 14..p + 16].copy_from_slice(&1u16.to_le_bytes());
+    disk[p + 16] = 2;
+    disk[p + 17..p + 19].copy_from_slice(&16u16.to_le_bytes());
+    disk[p + 19..p + 21].copy_from_slice(&(fat_tot as u16).to_le_bytes());
+    disk[p + 22..p + 24].copy_from_slice(&(fat_secs as u16).to_le_bytes());
+    disk[p + 510..p + 512].copy_from_slice(&[0x55, 0xAA]);
+    let root_off = p + (1 + 2 * fat_secs) * 512;
+    disk[root_off..root_off + 11].copy_from_slice(b"ARCLDR  EXE");
+    disk[root_off + 11] = 0x20;
+    disk
+}
+
 #[test]
 fn share_guest_os_detects_windows_and_gpt_linux_disks() {
     use super::disks;
@@ -1501,27 +1540,7 @@ fn share_guest_os_detects_windows_and_gpt_linux_disks() {
     gpt_disk[(ext_lba as usize) * 512..(ext_lba as usize) * 512 + ext2.len()]
         .copy_from_slice(&ext2);
 
-    // Minimal MBR + FAT16 SYSTEM volume with VisWS ARCLDR.EXE.
-    let fat_secs = 20usize;
-    let fat_tot = 1 + 2 * fat_secs + 1 + 4100;
-    let mut visws_disk = vec![0u8; (1 + fat_tot) * 512];
-    visws_disk[446 + 4] = 0x06;
-    visws_disk[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
-    visws_disk[446 + 12..446 + 16].copy_from_slice(&(fat_tot as u32).to_le_bytes());
-    visws_disk[510..512].copy_from_slice(&[0x55, 0xAA]);
-    let p = 512;
-    visws_disk[p..p + 3].copy_from_slice(&[0xEB, 0x3C, 0x90]);
-    visws_disk[p + 11..p + 13].copy_from_slice(&512u16.to_le_bytes());
-    visws_disk[p + 13] = 1;
-    visws_disk[p + 14..p + 16].copy_from_slice(&1u16.to_le_bytes());
-    visws_disk[p + 16] = 2;
-    visws_disk[p + 17..p + 19].copy_from_slice(&16u16.to_le_bytes());
-    visws_disk[p + 19..p + 21].copy_from_slice(&(fat_tot as u16).to_le_bytes());
-    visws_disk[p + 22..p + 24].copy_from_slice(&(fat_secs as u16).to_le_bytes());
-    visws_disk[p + 510..p + 512].copy_from_slice(&[0x55, 0xAA]);
-    let root_off = p + (1 + 2 * fat_secs) * 512;
-    visws_disk[root_off..root_off + 11].copy_from_slice(b"ARCLDR  EXE");
-    visws_disk[root_off + 11] = 0x20;
+    let visws_disk = visws_disk();
 
     let root = tempfile::tempdir().unwrap();
     let (core, _) = altix_core(root.path(), false);
@@ -1649,8 +1668,8 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
         super::disks::seed_label_for_test(&disk_path, label);
     };
 
-    // Altix 330/350/3000 and Prism ignore QEMU system_powerdown, so can_shut_down stays false even with Linux.
-    for ia64 in ["altix330", "altix350", "altix3000", "prism"] {
+    // Altix and Prism ignore QEMU system_powerdown, so can_shut_down stays false even with Linux.
+    for ia64 in ["altix330", "altix350", "altix3000", "altix3700bx2", "prism"] {
         let root = tempfile::tempdir().unwrap();
         let m = make(root.path(), ia64, true);
         seed_os(&m, "Linux (Debian GNU/Linux 12)");
@@ -1695,6 +1714,52 @@ fn can_shut_down_requires_acpi_hardware_power_button_engine_and_linux_os() {
     let f = fixture();
     let origin = f.core.open_machine(&f.create("irix", "fake.1")).unwrap();
     assert!(!origin.can_shut_down());
+}
+
+#[test]
+fn ctrl_alt_del_presses_the_keys_and_lifts_them_in_reverse() {
+    use origami_engine::Key::{AltLeft, ControlLeft, Delete};
+    let f = fixture();
+    let (machine, session) = f.started("nt");
+    machine.send_ctrl_alt_del().unwrap();
+    let key = |key, down| InputEvent::Key { key, down };
+    assert_eq!(
+        session.input(),
+        [
+            key(ControlLeft, true),
+            key(AltLeft, true),
+            key(Delete, true),
+            key(Delete, false),
+            key(AltLeft, false),
+            key(ControlLeft, false),
+        ]
+    );
+}
+
+#[test]
+fn start_help_shows_from_each_start_until_hidden() {
+    let f = fixture();
+    let (machine, _session) = f.started("nt");
+    // No flag, no bar.
+    assert!(!machine.view().can_send_ctrl_alt_del);
+    assert_eq!(machine.view().start_help, None);
+
+    machine.set_ctrl_alt_del_for_test(true);
+    assert!(machine.view().can_send_ctrl_alt_del);
+    let help = machine.view().start_help.unwrap();
+    assert_eq!(help.lines().count(), 2);
+
+    machine.hide_start_help();
+    assert_eq!(machine.view().start_help, None);
+
+    let stop = machine.stop(StopKind::Force).unwrap();
+    assert_eq!(stop.wait(Some(WAIT)), OperationState::Succeeded);
+    assert_eq!(machine.view().start_help, None);
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert_eq!(machine.view().start_help, Some(help));
 }
 
 #[test]
@@ -2356,8 +2421,10 @@ fn start_attaches_to_a_machine_left_running() {
     let dir = Path::new(machine.key());
     let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
     origami_machine::control::write(dir, &Default::default()).unwrap();
+    machine.set_ctrl_alt_del_for_test(true);
     let ended = machine.start().unwrap().wait(Some(WAIT));
     assert!(matches!(ended, OperationState::Succeeded), "{ended:?}");
+    assert_eq!(machine.view().start_help, None);
 }
 
 #[test]
@@ -2879,6 +2946,7 @@ fn an_image_is_attached_with_progress_and_refused_while_running() {
         product: None,
         serial: None,
         vendor_specific: None,
+        windows: None,
     };
     let op = machine.import_drive(request.clone(), true).unwrap();
     assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
@@ -2913,6 +2981,7 @@ fn the_cd_is_swapped_and_ejected_on_a_stopped_machine() {
         product: None,
         serial: None,
         vendor_specific: None,
+        windows: None,
     };
     machine.apply_change(&Change::AttachDrive(cd(&a))).unwrap();
     machine.change_media("cdrom4", Some(&b)).unwrap();
@@ -2945,7 +3014,11 @@ fn what_a_host_does_comes_from_its_profile_alone() {
     let phone = Config::for_host(super::HostProfile::android(), &layout);
     assert_eq!(
         phone.stage_timing.no_picture_after,
-        Some(Duration::from_secs(90))
+        Some(Duration::from_secs(if cfg!(feature = "selftest") {
+            20
+        } else {
+            90
+        }))
     );
     let entry = folder.path().join("machine");
     std::fs::create_dir(&entry).unwrap();
@@ -3039,6 +3112,7 @@ fn the_cd_is_swapped_and_ejected_on_a_running_machine_through_its_session() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let machine = f.core.start_machine(&key).unwrap();
@@ -3231,6 +3305,7 @@ fn an_image_verdict_says_the_same_words_for_every_app() {
         free_bytes: 1_200_000_000,
         used_by: used_by.map(Into::into),
         problem: problem.map(Into::into),
+        windows: Default::default(),
     };
     let v = image_verdict(&check(None, None), true);
     assert!(!v.ready && v.warning);
@@ -3572,6 +3647,68 @@ fn saved_ready_login_for_old_machines_requires_a_current_receipt_and_catalogue()
 }
 
 #[test]
+fn only_a_ready_disk_prepares_the_proms_store() {
+    let cache = tempfile::tempdir().unwrap();
+    let image = irix_disk();
+    let sha = origami_machine::sha256_hex(&image);
+    let folder = cache.path().join("disks").join(&sha);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.img"), &image).unwrap();
+    std::fs::write(
+        cache.path().join("disks/index.json"),
+        format!(
+            r#"{{"format":1,"disks":[{{"name":"irix/a.img","url":"https://origami-dist.irix.fans/irix/a.img",
+            "sha256":"{sha}","size":{},"version":"6.5.30","board":"ip27","machines":["origin200"]}}]}}"#,
+            image.len()
+        ),
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    // The fake's Origin 200, with a BASEIO PROM's store.
+    let engine = FakeEngine::second("fake", |machines| {
+        let builds = machines.builds.iter_mut();
+        for build in builds.filter(|build| build.product == "origin200") {
+            build.stores[0].size = 0x8000;
+        }
+    });
+    let mut config = Config::new(root.path().join("library"));
+    config.cache_dir = Some(cache.path().into());
+    let core = Core::new(config, vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("prom.bin");
+    std::fs::write(&prom, [0u8; 16]).unwrap();
+    let own = root.path().join("own.img");
+    std::fs::write(&own, &image).unwrap();
+    let ready = SystemDisk::Ready {
+        name: "irix/a.img".into(),
+    };
+    let image = SystemDisk::Image {
+        file: own,
+        copy: true,
+        overlay: false,
+    };
+    for (name, system_disk, prepared) in [
+        ("none", None, false),
+        ("empty", Some(SystemDisk::Empty { gb: 1 }), false),
+        ("own", Some(image), false),
+        ("ready", Some(ready), true),
+    ] {
+        let operation = core
+            .create_machine(CreateRequest {
+                name: name.into(),
+                offering: "origin200.1".into(),
+                boot_prom: Some(prom.clone()),
+                system_disk,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        let store = root.path().join("library").join(name);
+        let store = std::fs::read(store.join("state/nvram0.raw")).unwrap();
+        assert_eq!(store.iter().any(|&b| b != 0), prepared, "{name}");
+    }
+}
+
+#[test]
 fn a_games_disk_is_told_from_its_base_disk_in_the_downloaded_list() {
     let cache = tempfile::tempdir().unwrap();
     let (base, games) = ("a".repeat(64), "b".repeat(64));
@@ -3800,13 +3937,112 @@ fn r3000_indigo(root: &Path) -> (Core, String) {
 }
 
 #[test]
-fn an_indigo_is_not_offered_and_an_existing_one_still_runs() {
+fn new_machine_offers_the_r4000_indigo_and_not_the_r3000a() {
+    let root = tempfile::tempdir().unwrap();
+    let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+    let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+    }));
+    let machines = engine.describe().unwrap();
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let offered = core.catalogue().unwrap();
+    let indigos: Vec<_> = offered.iter().filter(|o| o.product == "indigo").collect();
+    let [offer] = indigos[..] else {
+        panic!("{} Indigos offered", indigos.len());
+    };
+    assert_eq!(offer.id, "indigo.1");
+    assert_eq!(offer.firmware, FirmwareSource::Downloaded);
+    assert!(offer.has_display);
+    assert!(offer.search_terms.to_ascii_lowercase().contains("ip20"));
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: offer.id.clone(),
+            engine: Some(offer.engine.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let file = origami_machine::read_machine(Path::new(&key)).unwrap();
+    let build = machines.build(&file.machine).unwrap();
+    assert_eq!(build.id, "indigo.1");
+    let boot_prom = build
+        .firmware
+        .iter()
+        .find(|input| input.name == "boot-prom" && input.required)
+        .unwrap();
+    assert_eq!(boot_prom.kind, "ip20-prom");
+    assert_eq!(file.pipe.len(), 1);
+    assert_eq!(file.pipe[0].product, "entry");
+}
+
+#[test]
+fn upgrade_asks_for_a_missing_user_supplied_indigo_prom() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = FakeEngine::second("qemu", |machines| {
+        let reply = include_str!("../../../../tests/fixtures/describe-mips64.json");
+        let reply = serde_json::from_str(reply).unwrap();
+        *machines = origami_engine::Description::read("qemu", reply).unwrap();
+        let build = machines
+            .builds
+            .iter_mut()
+            .find(|b| b.id == "indigo.1")
+            .unwrap();
+        // The QEMU adapter adds the kept PROM store to the raw description.
+        let mut prom = origami_machine::describe::Store::new("boot-prom", 524288, "boot-prom");
+        prom.read_only = true;
+        build.stores.push(prom);
+    });
+    let core = Core::new(Config::new(root.path()), vec![Arc::new(engine)], None).unwrap();
+    let prom = root.path().join("indigo-prom.bin");
+    let bytes = vec![7; 524288];
+    std::fs::write(&prom, &bytes).unwrap();
+    let created = core
+        .create_machine(CreateRequest {
+            name: "indigo".into(),
+            offering: "indigo.1".into(),
+            engine: Some("qemu".into()),
+            boot_prom: Some(prom),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = created.result_machine().unwrap();
+    let dir = Path::new(&key);
+    let saved = origami_machine::read_machine(dir).unwrap();
+    let record = saved.firmware.unwrap().boot_prom.unwrap();
+    assert_eq!(record.kind, "ip20-prom");
+    assert_eq!(record.sha256, origami_machine::sha256_hex(&bytes));
+    let config = dir.join("machine.toml");
+    let before = std::fs::read(&config).unwrap();
+    let kept = dir.join("state/boot-prom.raw");
+    std::fs::remove_file(&kept).unwrap();
+
+    let error = core.upgrade_machine(&key).unwrap_err();
+    assert_eq!(error.fix, ErrorFix::ChooseFirmware);
+    assert_eq!(
+        error.message,
+        "indigo can't be upgraded: it has no firmware files."
+    );
+    let detail = error.detail.unwrap();
+    assert!(
+        detail.contains("indigo was made with its own ip20-prom; supply --prom FILE"),
+        "{detail}"
+    );
+    assert!(
+        detail.ends_with("its machine.toml is unchanged"),
+        "{detail}"
+    );
+    assert_eq!(std::fs::read(&config).unwrap(), before);
+    assert!(!kept.exists());
+}
+
+#[test]
+fn an_existing_indigo_can_be_changed_and_started() {
     let root = tempfile::tempdir().unwrap();
     let (core, key) = r3000_indigo(root.path());
-    let offered = core.catalogue().unwrap();
-    assert!(!offered.is_empty());
-    assert!(offered.iter().all(|o| o.product != "indigo"));
-
     assert_eq!(core.list_machines().unwrap().len(), 1);
     let machine = core.open_machine(&key).unwrap();
     let change = Change::CreateDisk { size_mib: 64 };
@@ -4068,6 +4304,37 @@ fn the_boot_console_is_serial_for_a_headless_machine_and_screen_for_one_with_gra
 }
 
 #[test]
+fn a_new_onyx2_starts_on_the_serial_line_though_it_has_graphics() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("onyx2-deskside", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "onyx2-deskside".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "onyx2-deskside".into();
+            b.id.product = "onyx2-deskside".into();
+        }
+    }));
+    let core = Core::new(Config::new(root.path()), vec![engine], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "m".into(),
+            offering: "onyx2-deskside.1".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let key = op.result_machine().unwrap();
+    let toml = Path::new(&key).join("machine.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let pipe = "\n[[graphics]]\nslot = \"io4\"\nfamily = \"kona\"\nboard = \"ir2\"\n";
+    std::fs::write(&toml, format!("{text}{pipe}")).unwrap();
+    let machine = core.open_machine(&key).unwrap();
+    assert!(machine.view().has_display);
+    assert_eq!(machine.boot_console().unwrap(), BootConsole::Serial);
+}
+
+#[test]
 fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
     let create = |root: &Path, product: &str| {
         let product_name = product.to_string();
@@ -4096,6 +4363,13 @@ fn non_irix_boot_console_uses_screen_only_with_onboard_display() {
     let magnum = create(magnum_root.path(), "magnum");
     assert!(magnum.view().has_display);
     assert_eq!(magnum.boot_console().unwrap(), BootConsole::Screen);
+
+    let visws_root = tempfile::tempdir().unwrap();
+    let visws = create(visws_root.path(), "visws320");
+    assert!(visws.view().has_display);
+    assert_eq!(visws.boot_console().unwrap(), BootConsole::Screen);
+    let words = visws.stage(Platform::Linux).tooltip;
+    assert!(!words.contains("no screen"), "{words}");
 
     let altix_root = tempfile::tempdir().unwrap();
     let altix = create(altix_root.path(), "altix350");
@@ -4245,6 +4519,7 @@ fn a_machine_moves_to_the_trash_unless_it_runs() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     // The alert asks first, so the plan is known before anything moves.
@@ -4545,6 +4820,7 @@ fn the_drives_list_titles_each_drive_and_says_what_is_in_it() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     let rows = machine.drive_rows().unwrap();
@@ -5993,6 +6269,7 @@ fn ejecting_a_copied_cd_preserves_shared_and_symlinked_files() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }))
         .unwrap();
     machine.change_media("cdrom4", None).unwrap();

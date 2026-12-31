@@ -95,8 +95,7 @@ above already balance flat and tall machines.
 each still's name and colour. A colour is the median of the body pixels
 (opaque, 40th to 80th luminance percentile) of the machine's 512 pixel render.
 It is not re-measured when the archive changes, so a chassis tint does not move
-with the artwork. Machines the archive has no render for, such as the Onyx
-3400 with InfiniteReality, have no entry and show the generic icon.
+with the artwork. A machine with no entry shows a generic placeholder.
 
 The apps show every still as it is, with no badge for hinv's review status,
 which the archive's own manifest records. Several stills show a different
@@ -111,6 +110,7 @@ still), because hinv has no closer one.
 | `octane2` | Octane2 (R12000, R14000; VPro V6, V8, V10, V12) | `#2e354e` |
 | `o2` | O2 (R5000, R10000, R12000; first marks: cube and SiliconGraphics, O2 badge) | `#3d5a6d` |
 | `indy` | Indy (R4000, R4600, R5000) | `#5e7d93` |
+| `indigo-r4000` | IRIS Indigo (R4000) | `#384883` |
 | `indigo2-impact` | Indigo2 IMPACT (R10000, purple) | `#7e6a76` |
 | `tezro-tower` | Tezro (tower) | `#4c629c` |
 | `origin200-tower` | Origin 200 (tower) | `#080e1e` |
@@ -126,3 +126,16 @@ still), because hinv has no closer one.
 | `origin3900` | Origin 3900 | `#35373a` |
 | `onyx3000` | Onyx 3200 (V-brick, short rack) | `#55595b` |
 | `onyx4` | Onyx4 UltimateVision (G2 and G2N bricks) | `#a2a4a6` |
+| `origin3000-rack-39u` | Origin 3000 tall rack (39U) | `#2f3032` |
+| `altix330` | Altix 330 1U compute module | `#b4b5b6` |
+| `altix350` | Altix 350 2U compute module | `#a2a4a6` |
+| `altix450` | Altix 450 (20U short rack with four 5U IRUs) | `#666769` |
+| `altix4700` | Altix 4700 (42U rack with four 10U IRUs) | `#67686a` |
+| `altix3300` | Altix 3300 (short rack) | `#5e5e5a` |
+| `altix3700-bx2` | Altix 3700 Bx2 | `#b5b6b7` |
+| `prism` | Prism 2U compute module (Power and Team configurations) | `#b8b9ba` |
+| `vw320` | SGI Visual Workstation 320 | `#334d83` |
+| `vw540` | SGI Visual Workstation 540 | `#314c82` |
+| `o2plus` | O2+ (R12000A, RM7000) | `#4d4575` |
+| `origin3800` | Origin 3800 (compute rack) | `#303134` |
+| `tezro-rack` | Tezro (rackmount) | `#a2a4a6` |

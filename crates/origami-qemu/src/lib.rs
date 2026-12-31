@@ -48,11 +48,8 @@ pub fn machines(runtime: &Runtime) -> Result<Description> {
         if let Some(release) = describe::load_android_archive(data, runtime.release_digest())? {
             release.check_executable(&qemu)?;
             release.check_helpers(runtime)?;
-            let ia64 = runtime.qemu_for_arch("ia64");
-            let verified =
-                ia64 != qemu && ia64.is_file() && release.check_executable(&ia64).is_ok();
             return describe::load(&qemu, |program| {
-                program == qemu || (verified && program == ia64)
+                program == qemu || (program.is_file() && release.check_executable(program).is_ok())
             });
         }
     }
@@ -88,6 +85,8 @@ pub(crate) fn test_machines() -> Description {
     let mut machines = test_reply(include_str!("../../../tests/fixtures/describe-mips64.json"));
     let other = include_str!("../../../tests/fixtures/describe-mips64el.json");
     machines.merge(test_reply(other));
+    let other = include_str!("../../../tests/fixtures/describe-i386.json");
+    machines.merge(test_reply(other));
     machines
 }
 
@@ -101,7 +100,14 @@ pub(crate) fn test_released() -> Description {
 #[cfg(test)]
 pub(crate) fn test_list_v3() -> serde_json::Value {
     let packed = include_bytes!("../tests/fixtures/qemu-sgi-machines-11.1.90-16.json.gz");
-    serde_json::from_reader(flate2::read::GzDecoder::new(packed.as_slice())).unwrap()
+    // Unpacked first: from_reader reads byte by byte, which is slow without optimisation.
+    let mut text = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(packed.as_slice()),
+        &mut text,
+    )
+    .unwrap();
+    serde_json::from_slice(&text).unwrap()
 }
 
 #[cfg(test)]

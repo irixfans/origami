@@ -77,6 +77,12 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
   secs=$adb_secs capped=$adb_capped start=$(date +%s)
   # -k: a wedged adb client that ignores the TERM must not outlast the bound.
   timeout -k 30 "$secs" $adb shell am instrument -w -r $opts "$@" $runner > "$log" 2>&1 || status=$?
+  # Android can still be removing the last test's task and kill the new process with it, before any test code runs.
+  if grep -q 'shortMsg=failed to attach' "$log"; then
+    echo "$label did not attach, starting it again"
+    status=0
+    timeout -k 30 "$secs" $adb shell am instrument -w -r $opts "$@" $runner > "$log" 2>&1 || status=$?
+  fi
   # 137 after the bound is that KILL; sooner, something else (the OOM killer) ended it and it is DIED, not TIMEOUT.
   [ "$status" != 137 ] || [ $(( $(date +%s) - start )) -lt "$secs" ] || status=124
   # First, so a run cut off at the deadline still names its finished tests and the one it was in.
@@ -88,6 +94,8 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
     adbt 60 shell am force-stop $pkg.test > /dev/null 2>&1 || true
   fi
   adbt 60 logcat -d -b crash > "$out/$label${alone:+.$alone}.crash.txt" 2>&1 || true
+  # When each test started and finished.
+  adbt 60 logcat -d -s TestRunner:I > "$out/$label${alone:+.$alone}.times.txt" 2>&1 || true
   if [ "$status" = 124 ]; then echo "$label TIMEOUT" | tee -a "$out/results.txt"
   # A process that died before the first test leaves no status lines at all.
   elif ! grep -q '^INSTRUMENTATION_CODE:' "$log"; then echo "$label DIED" | tee -a "$out/results.txt"

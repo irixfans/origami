@@ -343,7 +343,17 @@ pub fn origami_suggest_share_name(dir: String) -> String {
 /// The modes this computer can run, in picker order.
 #[uniffi::export]
 pub fn origami_host_network_modes() -> Vec<OrigamiNetworkChoice> {
-    f::host_network_modes()
+    network_choices_to_ffi(f::host_network_modes())
+}
+
+/// The modes of `origami_host_network_modes` that `product` can use.
+#[uniffi::export]
+pub fn origami_network_modes_for(product: String) -> Vec<OrigamiNetworkChoice> {
+    network_choices_to_ffi(f::network_modes_for(&product))
+}
+
+fn network_choices_to_ffi(choices: Vec<f::NetworkChoice>) -> Vec<OrigamiNetworkChoice> {
+    choices
         .into_iter()
         .map(|c| OrigamiNetworkChoice {
             mode: c.mode.into(),
@@ -554,6 +564,10 @@ pub struct OrigamiMachineView {
     pub can_shut_down: bool,
     #[uniffi(default = false)]
     pub shut_down_slow: bool,
+    #[uniffi(default = false)]
+    pub can_send_ctrl_alt_del: bool,
+    #[uniffi(default = None)]
+    pub start_help: Option<String>,
 }
 
 /// One screen of a machine that has several.
@@ -625,6 +639,8 @@ impl From<f::MachineView> for OrigamiMachineView {
             operation: v.operation,
             can_shut_down: v.can_shut_down,
             shut_down_slow: v.shut_down_slow,
+            can_send_ctrl_alt_del: v.can_send_ctrl_alt_del,
+            start_help: v.start_help,
         }
     }
 }
@@ -1244,6 +1260,14 @@ impl OrigamiMachine {
         self.0.can_shut_down()
     }
 
+    pub fn send_ctrl_alt_del(&self) -> Res<()> {
+        Ok(self.0.send_ctrl_alt_del()?)
+    }
+
+    pub fn hide_start_help(&self) {
+        self.0.hide_start_help();
+    }
+
     /// The machine's Diagnostics group; see the core's `diagnostics_report` for the
     /// arguments. Reads the machine's folder, never waits on the engine.
     pub fn diagnostics_report(
@@ -1534,6 +1558,8 @@ mod machine_view_tests {
             },
             host_audio_muted: false,
             can_shut_down: false,
+            can_send_ctrl_alt_del: false,
+            start_help: None,
             shut_down_slow: false,
             operation: None,
         }

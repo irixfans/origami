@@ -36,7 +36,12 @@ pub fn init_arguments(
 
 /// The store that is the boot PROM's own image, which the init tool leaves out.
 fn kept_prom(build: &Build) -> Option<&Store> {
-    build.stores.iter().find(|store| store.is_prom())
+    build.stores.iter().find(|store| is_prom_image(store))
+}
+
+pub(crate) fn is_prom_image(store: &Store) -> bool {
+    let flash = |bind: &serde_json::Value| bind["kind"] == "pflash";
+    store.is_prom() || store.bind.as_ref().is_some_and(flash)
 }
 
 /// Run QEMU's init tool, which writes every storage file or nothing.
@@ -410,6 +415,35 @@ mod tests {
         assert_eq!(fs::read(state.join("nvram0.raw")).unwrap(), [0; 256]);
         let args = fs::read_to_string(format!("{}.args", tool.display())).unwrap();
         assert!(!args.contains("--boot-prom"), "{args}");
+    }
+
+    #[test]
+    fn both_indigo_boards_select_the_prom_qemu_names() {
+        let machines = crate::test_machines();
+        let manifest = assets::manifest().unwrap();
+        let list = crate::test_list_v3();
+        let offerings = list["offerings"].as_array().unwrap();
+        for (id, topology) in [
+            ("indigo.1", "indigo-ip20"),
+            ("indigo.1.r3000a-33-0m", "indigo-ip12"),
+        ] {
+            let build = crate::test_build(&machines, id);
+            let required = build
+                .firmware
+                .iter()
+                .find(|input| input.name == "boot-prom" && input.required)
+                .unwrap();
+            let recorded = offerings
+                .iter()
+                .find(|o| o["topology"].as_str() == Some(topology))
+                .unwrap();
+            let named = &recorded["firmware"];
+            assert_eq!(required.kind, named["kind"].as_str().unwrap(), "{id}");
+            let row = manifest.get(&required.kind).unwrap();
+            assert_eq!(Some(row.size), required.size, "{id}");
+            assert_eq!(row.size, named["size"].as_u64().unwrap(), "{id}");
+            assert_eq!(row.sha256, named["sha256"].as_str().unwrap(), "{id}");
+        }
     }
 
     #[cfg(unix)]

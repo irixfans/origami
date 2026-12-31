@@ -15,15 +15,7 @@ const IMAGE: &str = "localhost/origami-android-build";
 const PIDS_LIMIT: u32 = 32768;
 const MEMORY_GIB: u32 = 48;
 /// xtask options that read a file or directory, which the container gets as a read-only mount.
-const INPUT_OPTIONS: [&str; 7] = [
-    "--qemu-archive",
-    "--prebuilt",
-    "--arm64",
-    "--x86_64",
-    "--unsigned",
-    "--previous",
-    "--qualified",
-];
+const INPUT_OPTIONS: [&str; 4] = ["--qemu-archive", "--prebuilt", "--unsigned", "--previous"];
 
 /// The pinned compiler is checked where the build runs, then xtask replaces the shell.
 const ENTRY: &str = r#"want=$(cat apps/android/ci/rust-version); have=$(rustc --version | cut -d' ' -f2)

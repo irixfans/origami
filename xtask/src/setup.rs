@@ -39,9 +39,14 @@ fn parse_pins(text: &str) -> Result<Pins> {
             .remove(key)
             .ok_or_else(|| format!("sdk-pins has no {key}"))
     };
+    let (zip, sha256) = if cfg!(target_os = "macos") {
+        ("mac_tools_zip", "mac_tools_sha256")
+    } else {
+        ("tools_zip", "tools_sha256")
+    };
     Ok(Pins {
-        tools_zip: get("tools_zip")?,
-        tools_sha256: get("tools_sha256")?,
+        tools_zip: get(zip)?,
+        tools_sha256: get(sha256)?,
         platform: get("platform")?,
         build_tools: get("build_tools")?,
         ndk: get("ndk")?,

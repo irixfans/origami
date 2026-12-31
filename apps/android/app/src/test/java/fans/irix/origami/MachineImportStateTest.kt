@@ -230,6 +230,12 @@ class MachineImportStateTest {
         assertEquals(uniffi.origami_ffi.OrigamiSystemDisk.Image("/stage/disk", true, true), request.systemDisk)
     }
 
+    @Test fun localDiskRequestCarriesTheChosenWindows() {
+        val release = uniffi.origami_ffi.OrigamiWindowsRelease.NT40
+        val request = localMachineRequest("Windows", "visws320.1", "qemu", null, "/stage/disk", windows = release)
+        assertEquals(release, request.windows)
+    }
+
     @Test fun noDiskRequestDoesNotCreateABlankDisk() {
         val iris = localMachineRequest("Indy", "indy.1", "iris", "/stage/rom", null)
         assertEquals("/stage/rom", iris.bootProm)

@@ -49,6 +49,37 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
               want.allSatisfy { m.rowDescription.contains($0) } && !m.rowDescription.contains("Status"), ["description": m.rowDescription])
     }
 
+    // A Visual Workstation starts captured until the person chooses, and the choice outlives the app.
+    do {
+        var summary = syntheticSummary("capturetest")
+        summary.captureFirst = true
+        let saved = "pointerMode:\(summary.key)"
+        AppModel.defaults.removeObject(forKey: saved)
+        defer { AppModel.defaults.removeObject(forKey: saved) }
+        let m = MachineModel(summary: summary, host: host, defaultPointer: .follow)
+        let start = m.pointerMode
+        m.choosePointer(.follow)
+        m.defaultPointerChanged(to: .capture)
+        let next = MachineModel(summary: summary, host: host, defaultPointer: .capture).pointerMode
+        check("a-captured-start-lasts-until-the-person-chooses", start == .capture && m.pointerMode == .follow && next == .follow,
+              ["start": start.rawValue, "chosen": m.pointerMode.rawValue, "next": next.rawValue])
+    }
+
+    // With Windows 2000 the Mac's own pointer stays, whatever the person chose, and a swap to NT 4.0 gives capture back.
+    do {
+        var summary = syntheticSummary("ownpointertest")
+        let saved = "pointerMode:\(summary.key)"
+        AppModel.defaults.set(PointerMode.capture.rawValue, forKey: saved)
+        defer { AppModel.defaults.removeObject(forKey: saved) }
+        summary.ownPointer = true
+        let m = MachineModel(summary: summary, host: host, defaultPointer: .capture)
+        let own = m.pointerMode
+        summary.ownPointer = false
+        m.refresh(summary: summary)
+        check("a-machine-with-the-mac's-pointer-never-captures", own == .follow && m.pointerMode == .capture,
+              ["own": own.rawValue, "after": m.pointerMode.rawValue])
+    }
+
     // Cancel start is offered only while a machine starts, and Power off is not.
     do {
         let m = MachineModel(summary: syntheticSummary("starttest"), host: host, defaultPointer: .follow)
@@ -209,22 +240,31 @@ func uxChecksAtRest(app: AppModel, host: CoreHost, library: String, out: String,
         check("design-pictures-written", wrote, ["out": out])
     }
 
-    // New machine: the fields are labelled, the first disk choice is the default and Advanced opens from its header.
+    // New Machine starts without a choice, then offers disk options after selection.
     do {
         let nm = NewMachineModel(app: app)
         nm.load(); _ = waitFor(30) { !nm.loading }
+        check("new-machine-opens-with-no-model-or-name", !nm.hasSelection && nm.name.isEmpty && !nm.canCreate
+              && nm.machinePickerTitle == Labels.NewMachine.choose && nm.options.isEmpty,
+              ["title": nm.machinePickerTitle, "name": nm.name, "options": nm.options.count])
+        let chosen = nm.offerings.firstIndex { $0.product == "octane2" } ?? 0
+        nm.choose(chosen)
         let first = nm.options.first?.choice
-        check("new-machine-starts-on-the-core's-first-disk-choice", first != nil && nm.disk == DiskChoice(first!), ["first": "\(String(describing: first))"])
-        // The sheet sizes to its content so no disk choice falls below the fold, and the one-engine picker is left out.
+        check("new-machine-choice-fills-name-and-defaults-the-disk", !nm.name.isEmpty && first != nil && nm.disk == DiskChoice(first!),
+              ["name": nm.name, "first": "\(String(describing: first))"])
+        // The sheet sizes to its content so no disk choice falls below the fold, with the line under the model open or closed.
         let fit = NSHostingView(rootView: NewMachineSheet(model: nm).environmentObject(app))
         fit.layoutSubtreeIfNeeded()
-        check("new-machine-sheet-fits-its-content-and-hides-a-single-engine",
-              fit.fittingSize.height >= min(nm.sheetHeight, NewMachineSheet.screenRoom) - 1 && nm.canPickEngine == (nm.engines.count > 1),
-              ["fitting": "\(fit.fittingSize)", "wanted": nm.sheetHeight, "engines": nm.engines.count])
+        let closed = nm.sheetHeight
+        check("new-machine-sheet-fits-its-content", fit.fittingSize.height >= min(closed, NewMachineSheet.screenRoom) - 1,
+              ["fitting": "\(fit.fittingSize)", "wanted": closed])
+        nm.lineOpen = true; fit.layoutSubtreeIfNeeded()
+        check("new-machine-line-opens-and-the-sheet-grows", nm.sheetHeight > closed, ["closed": closed, "open": nm.sheetHeight])
+        nm.lineOpen = false
         let (_, win) = hosted(NewMachineSheet(model: nm).environmentObject(app), size: CGSize(width: 460, height: 640))
         for dark in [false, true] { _ = snapshotRetina(NewMachineSheet(model: nm).environmentObject(app), size: CGSize(width: 460, height: 640), dark: dark, to: "\(out)/ux-new-machine-\(dark ? "dark" : "light").png") }
         // Every field's label is a core word, never empty; Advanced is a model flag the header toggles.
-        let labels = [Labels.NewMachine.name, Labels.NewMachine.model, ui(.machineId), ui(.ethernetAddress), ui(.diskSize), ui(.fromTheMachineId), ui(.custom)]
+        let labels = [Labels.NewMachine.name, Labels.NewMachine.processor, Labels.NewMachine.cpus, Labels.NewMachine.engine, Labels.NewMachine.model, ui(.machineId), ui(.ethernetAddress), ui(.diskSize), ui(.fromTheMachineId), ui(.custom)]
         check("new-machine-fields-have-core-labels", labels.allSatisfy { !$0.isEmpty }, ["labels": labels])
         nm.advancedOpen.toggle(); spin(0.5)
         check("new-machine-advanced-opens", nm.advancedOpen, ["open": nm.advancedOpen])
