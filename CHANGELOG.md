@@ -5,7 +5,8 @@
 Features:
 - New Machine lists each model once. Its processor, number of CPUs and engine
   are on one line under it, which opens to change them. Searching for a
-  processor or a board still finds every model that can have it.
+  processor, or a graphics board such as V12, finds every model that can have
+  it. "Itanium" now finds the Altix and Prism.
 
 ## 0.12.0 - 2026-12-31
 
