@@ -1,0 +1,2 @@
+image = "ci/Containerfile"
+inputs = ["crates/origami-gtk/ci/packages.txt", ".github/scripts/fetch-ghostty.sh"]

@@ -12,7 +12,8 @@
 # screenshots workflow wants the build and the named scenario alone.
 # ONLY="NAME..." runs just those sessions, which pick.py chooses for a pull request.
 # SHARD=I/N runs every Nth session from the Ith (counting from 0), so N jobs split
-# the sessions. BUILD_ONLY=1 stops before the sessions and leaves what they need in
+# the sessions. CHECKS_ONLY=1 runs just the lint and the unit tests. BUILD_ONLY=1 skips
+# those, stops before the sessions and leaves what they need in
 # SCRATCH/built.tar; with that file in SCRATCH, PREBUILT=1 runs them and builds nothing.
 set -eu
 S=$(mkdir -p "$1" && cd "$1" && pwd); shift
@@ -21,11 +22,14 @@ ROOT=$(cd "$HERE/../../.." && pwd)
 SCEN=${*:-first-light settings engines modules layout upgrade popout sidebar diagnostics console headless hidpi forms new-machine-return remove shortcuts empty drops row-state cards captures-misc captures-alerts captures-saving captures-leftrunning restore no-drawing stopped keys library-close install hinv versions stop-captured late-resize capture-refused downloaded-prom crash-report}
 mkdir -p "$S/cache" "$S/work" "$S/out"
 CHECKS=1
-[ -z "${SHOTS_ONLY:-}" ] || CHECKS=
+[ -z "${SHOTS_ONLY:-}${BUILD_ONLY:-}" ] || CHECKS=
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends $(grep -v '^#' "$HERE/packages.txt")
+# The tools image already has them.
+if ! dpkg -s $(grep -v '^#' "$HERE/packages.txt") >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install -y --no-install-recommends $(grep -v '^#' "$HERE/packages.txt")
+fi
 checks() {
   cargo clippy --locked -p origami-gtk --features iris --all-targets -- -D warnings &&
   cargo test --locked -p origami-gtk -p origami-terminal &&
@@ -42,6 +46,7 @@ export CARGO_TARGET_DIR="$S/target"
 cd "$ROOT"
 # The app embeds the machine pictures, which xtask makes from the pinned archive.
 cargo xtask stills
+if [ -n "${CHECKS_ONLY:-}" ]; then checks; exit; fi
 # The checks build in target/debug and the app in target/release, so the two run side by side.
 checks=
 if [ -n "$CHECKS" ]; then checks >"$S/checks.log" 2>&1 & checks=$!; fi
