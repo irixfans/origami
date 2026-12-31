@@ -28,7 +28,7 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
     support::script(
         &wrapper,
         &format!(
-            "ORIGAMI_FAKE=\"schema-5,onyx350-display=dg5-2-tvo${{ORIGAMI_TEST_REFUSAL:-}}\" exec {} \"$@\"\n",
+            "ORIGAMI_FAKE=\"schema-5,onyx350-display=future-display${{ORIGAMI_TEST_REFUSAL:-}}\" exec {} \"$@\"\n",
             origami_machine::shell_quote(bundled.to_str().unwrap()),
         ),
     );
@@ -45,13 +45,13 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
         "--graphics-slot",
         "widget-10",
         "--graphics-setting",
-        "display=dg5-2-tvo",
+        "display=future-display",
         "--prom",
         prom.to_str().unwrap(),
     ];
     let bundled_refusal = fail(root, &args);
     assert!(
-        bundled_refusal.contains("does not offer display=dg5-2-tvo"),
+        bundled_refusal.contains("does not offer display=future-display"),
         "{bundled_refusal}"
     );
     assert!(!machine.exists());
@@ -92,7 +92,7 @@ fn create_uses_the_selected_qemu_catalogue_and_keeps_its_refusal() {
     selected.extend(["--qemu", custom.to_str().unwrap()]);
     ok(root, &selected);
     let file = read_machine(&machine).unwrap();
-    assert_eq!(file.pipe[0].settings["display"], "dg5-2-tvo");
+    assert_eq!(file.pipe[0].settings["display"], "future-display");
     assert_eq!(
         file.engine.developer().unwrap().unwrap().qemu_catalogue,
         Some(dunce::canonicalize(&custom).unwrap())
