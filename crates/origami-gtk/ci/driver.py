@@ -1546,6 +1546,29 @@ def stand_in_runtime():
     return own
 
 
+def no_network_runtime():
+    """The session's runtime tree with an ia64 QEMU that lists its machines without their
+    network cards, since every real machine has one. Returns the runtime directory to select."""
+    own = stand_in_runtime()
+    script = os.path.join(own, "qemu-system-ia64")
+    real = os.path.realpath(script)
+    os.remove(script)
+    with open(script, "w") as f:
+        f.write("""#!/usr/bin/env python3
+import json, subprocess, sys
+qemu = subprocess.Popen([%r] + sys.argv[1:], stdout=subprocess.PIPE, text=True)
+for line in qemu.stdout:
+    reply = json.loads(line)
+    returned = reply.get("return")
+    if isinstance(returned, dict) and returned.get("configuration"):
+        returned["configuration"]["networks"] = []
+    print(json.dumps(reply), flush=True)
+sys.exit(qemu.wait())
+""" % real)
+    os.chmod(script, 0o755)
+    return own
+
+
 def install():
     """The Install IRIX assistant through its own controls, from the release to Finish."""
     create_machine("origin200", "origin200-1")
@@ -1949,13 +1972,6 @@ def forms():
         check("Settings says Startup messages on", a.req("rows settings.startup-messages").get("rows", [{}])[0].get("title") == "Startup messages on", a.req("rows settings.startup-messages"))
         a.req("activate settings.dialog")
         time.sleep(1)
-        a.req("invoke machine.settings altix")
-        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
-        a.req("activate prefs.page.network")
-        time.sleep(1)
-        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
-        a.req("activate settings.dialog")
-        time.sleep(1)
         a.req("invoke machine.settings visws")
         a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
         a.req("pick " + os.path.join(work, "one.img"))
@@ -1982,6 +1998,14 @@ def forms():
         check("Windows 2000 keeps the person's pointer from Capture mouse", up and r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
         a.req("invoke machine.force-quit visws")
         a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
+        a.stop()
+        a = App({"ORIGAMI_RUNTIME_DIR": no_network_runtime()})
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("invoke machine.settings altix")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("activate prefs.page.network")
+        time.sleep(1)
+        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), rows("settings.network-row"))
     finally:
         a.stop()
 
