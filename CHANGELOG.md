@@ -8,6 +8,11 @@ Features:
   processor, or a graphics board such as V12, finds every model that can have
   it. "Itanium" now finds the Altix and Prism.
 
+Fixes:
+- Android: losing the network while a machine is being made no longer stops it
+  without a word. A disk copy carries on. A download says that it ended early
+  and that trying again carries on from where it stopped.
+
 ## 0.12.0 - 2026-12-31
 
 **Before you update on Windows or Android, shut down your machines and power
