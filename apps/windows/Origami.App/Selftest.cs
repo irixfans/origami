@@ -878,16 +878,29 @@ public static class Selftest
                     text.StartsWith("disk-irix-6.5.30.img") && FindButton(w, "Create") is { IsEnabled: true }, 10_000)
                     && dropName.Text == "From my disk", dropName.Text);
             Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
-            if (offers.FirstOrDefault(o => o.Product == "visws320") is { } windowsModel && FindOpen<Button>(w, "new.all") is { } toWindows)
+            var windowsModel = offers.First(o => o.Product == "visws320");
+            async Task Move(Offering to)
             {
-                await PickNewModel(toWindows, windowsModel);
-                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text == windowsModel.ProductName, 3000);
-                await PickNewModel(FindOpen<Button>(w, "new.all")!);
-                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text != windowsModel.ProductName, 3000);
-                Check("drop: a Windows machine and back leaves the image behind",
-                    FindOpen<TextBlock>(w, "disk.file") is not { Visibility: Visibility.Visible }
-                    && !(FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } shownDisk && shownDisk.Titles[shownDisk.SelectedIndex] == imageTitle));
+                await PickNewModel(FindOpen<Button>(w, "new.all")!, to);
+                await Until(() => FindOpen<TextBlock>(w, "new.model.title")?.Text == to.ProductName, 3000);
             }
+            bool NoImage() => FindOpen<TextBlock>(w, "disk.file") is not { Visibility: Visibility.Visible };
+            await Move(windowsModel);
+            await Move(Octane2(offers));
+            Check("drop: a Windows machine and back leaves the image behind", NoImage()
+                && !(FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } shownDisk && shownDisk.Titles[shownDisk.SelectedIndex] == imageTitle));
+            await Move(windowsModel);
+            if (FindOpen<Expander>(w, "new.disk.change") is { } windowsDisk) windowsDisk.IsExpanded = true;
+            PickDisk(uniffi.origami_ffi.OrigamiDiskChoice.Image);
+            PathPicker.Answers.Enqueue(irixDisk);
+            Press(FindOpen<Button>(w, "disk.choose"));
+            var questioned = await Until(() => FindOpen<ComboBox>(w, "disk.windows") is { Visibility: Visibility.Visible }, 5000);
+            if (questioned) FindOpen<ComboBox>(w, "disk.windows")!.SelectedIndex = 1;
+            await Move(Octane2(offers));
+            var emptied = NoImage();
+            await Move(windowsModel);
+            Check("new machine: a picked file and its Windows answer are not kept across", questioned && emptied && NoImage()
+                && FindOpen<ComboBox>(w, "disk.windows") is { SelectedIndex: -1 });
         }
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => DialogClosed(w), 2000);

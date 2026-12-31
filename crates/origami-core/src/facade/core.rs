@@ -2638,6 +2638,8 @@ mod altix_tests {
     #[test]
     fn new_machine_offers_a_visual_workstation_with_one_processor() {
         let engine = Arc::new(FakeEngine::second("qemu", |machines| {
+            machines.machines.retain(|m| m.name != "visws320");
+            machines.builds.retain(|b| b.product != "visws320");
             let mut machine = machines.machines[0].clone();
             machine.name = "visws320".into();
             machine.target = "i386".into();
