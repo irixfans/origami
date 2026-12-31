@@ -80,6 +80,9 @@ pub struct DriveRequest {
     pub serial: Option<String>,
     #[serde(default)]
     pub vendor_specific: Option<String>,
+    /// The Windows on a Visual Workstation's system disk, for one that does not say.
+    #[serde(default)]
+    pub windows: Option<crate::WindowsRelease>,
 }
 
 impl DriveRequest {
@@ -95,6 +98,7 @@ impl DriveRequest {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         }
     }
 }

@@ -23,6 +23,8 @@ use std::time::{Duration, Instant};
 
 /// How long a machine may run without a picture before the stage says so.
 const NO_PICTURE_AFTER: Duration = Duration::from_secs(25);
+/// How long pictures may arrive without one reaching the window.
+const NOT_DRAWN_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -30,6 +32,8 @@ pub enum State {
     Starting,
     Running,
     NoPicture,
+    /// Running, but its picture cannot be drawn here.
+    NotDrawn,
     Paused,
     Stopping,
     Crashed,
@@ -44,7 +48,7 @@ impl State {
             State::Starting | State::Running if installing => ShownState::Installing,
             State::Stopped => ShownState::Stopped,
             State::Starting => ShownState::Starting,
-            State::Running => ShownState::Running,
+            State::Running | State::NotDrawn => ShownState::Running,
             State::NoPicture => ShownState::NoPicture,
             State::Paused => ShownState::Paused,
             State::Stopping => ShownState::Saving,
@@ -59,6 +63,7 @@ impl State {
             State::Starting
                 | State::Running
                 | State::NoPicture
+                | State::NotDrawn
                 | State::Paused
                 | State::LeftRunning
                 | State::Stopping
@@ -69,7 +74,11 @@ impl State {
     pub fn confirms_power_off(self) -> bool {
         matches!(
             self,
-            State::Running | State::NoPicture | State::Paused | State::LeftRunning
+            State::Running
+                | State::NoPicture
+                | State::NotDrawn
+                | State::Paused
+                | State::LeftRunning
         )
     }
 
@@ -119,6 +128,12 @@ pub struct HeadView {
     pub pointer_at: Cell<(i32, i32)>,
     place: Cell<Place>,
     pub status: gtk::Label,
+    /// Since when pictures have arrived with none reaching the window.
+    pub undrawn_since: Cell<Option<Instant>>,
+    /// Drawing has given up on a picture that arrived.
+    pub gave_up: Cell<bool>,
+    /// The last drawing failure, for Show details.
+    pub draw_error: RefCell<Option<String>>,
 
     // display
     pub scanout: RefCell<Option<vk::Scanout>>,
@@ -211,8 +226,8 @@ pub struct MachineUi {
     pub disk_full_told: Cell<bool>,
     /// The slow shutdown prompt already shown while `shut_down_slow` stays true.
     pub shut_down_slow_told: Cell<bool>,
-    /// The state the hero card was last built for.
-    pub hero_state: Cell<Option<ShownState>>,
+    /// The state the hero card was last built for, and whether it was not drawn.
+    pub hero_state: Cell<Option<(ShownState, bool)>>,
     ready_login_hint: RefCell<Option<gtk::Label>>,
     ready_login_hint_request: Cell<u64>,
 
@@ -284,6 +299,9 @@ impl HeadView {
             pointer_at: Cell::new((-1, -1)),
             place: Cell::new(Place::default()),
             status,
+            undrawn_since: Cell::new(None),
+            gave_up: Cell::new(false),
+            draw_error: RefCell::new(None),
             scanout: RefCell::new(None),
             last: RefCell::new(None),
             shown_slot: Cell::new(None),
@@ -354,6 +372,21 @@ impl HeadView {
             .native()
             .and_then(|n| n.surface())
             .map_or_else(|| f64::from(self.screen.scale_factor()), |s| s.scale())
+    }
+
+    /// Forget drawing trouble: a picture reached the window, or its run is over.
+    pub fn drawn(&self) {
+        self.undrawn_since.set(None);
+        self.gave_up.set(false);
+        self.draw_error.take();
+    }
+
+    pub(crate) fn not_drawn(&self) -> bool {
+        self.gave_up.get()
+            || self
+                .undrawn_since
+                .get()
+                .is_some_and(|t| t.elapsed() >= NOT_DRAWN_AFTER)
     }
 
     /// Show a new picture, smoothed or not as the current layout wants.
@@ -608,7 +641,7 @@ impl MachineUi {
     pub fn new(app: &Rc<App>, entry: Entry, machine: Machine) -> Rc<MachineUi> {
         let (pointer, panel) = {
             let prefs = app.prefs.borrow();
-            (prefs.pointer_for(&entry.dir), prefs.panel_for(&entry.dir))
+            (entry.pointer(&prefs), prefs.panel_for(&entry.dir))
         };
         let view = HeadView::new(
             &machine,
@@ -815,6 +848,11 @@ impl MachineUi {
         self.state.get().shown(self.installing())
     }
 
+    /// What the cards depend on: `NotDrawn` reads as Running, but has its own.
+    pub fn hero_key(&self) -> (ShownState, bool) {
+        (self.shown(), self.state.get() == State::NotDrawn)
+    }
+
     pub fn label(&self) -> StateLabel {
         state_label(self.shown())
     }
@@ -854,7 +892,9 @@ impl MachineUi {
             }
             MachineState::Running => {
                 let active = v.heads.iter().any(|h| h.shown && h.active);
-                if active && self.size.get() != (0, 0) {
+                if active && self.not_drawn() {
+                    State::NotDrawn
+                } else if active && self.size.get() != (0, 0) {
                     State::Running
                 } else if active {
                     State::Starting
@@ -1051,6 +1091,10 @@ impl MachineUi {
         let panel = self.panel_on();
         let prev = self.shown_surface.replace(up.then_some(view.surface));
         self.term.report(&self.machine);
+        // The card takes over: let go of what the machine was holding.
+        if state == State::NotDrawn && before != state {
+            let _ = self.machine.release_all_keys();
+        }
         if state == State::Running && before != State::Running && self.root.is_mapped() {
             self.take_keyboard();
         }
@@ -1092,11 +1136,12 @@ impl MachineUi {
         self.console_note.set_visible(
             state == State::Running
                 && page == "console"
-                && matches!(machine.product.as_str(), "altix330" | "altix350")
+                && origami_core::facade::is_managed_altix(&machine.product)
                 && !note.is_empty(),
         );
         match state {
-            State::Running => self.status.set_visible(false),
+            // The card says it; the status line would lie over the card.
+            State::Running | State::NotDrawn => self.status.set_visible(false),
             State::Starting => {
                 for ((icon, _), done) in self.stages.iter().zip(self.stages_done()) {
                     icon.set_icon_name(Some(if done {
@@ -1115,6 +1160,9 @@ impl MachineUi {
             self.media.borrow_mut().clear();
             self.size.set((0, 0));
             self.sized.set(false);
+            for v in self.views() {
+                v.drawn();
+            }
             self.release_input();
         }
     }

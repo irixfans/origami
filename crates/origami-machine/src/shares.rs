@@ -143,6 +143,9 @@ pub const WINDOWS_UNSUPPORTED: &str =
 
 /// Picks the guest OS that governs share mount commands and support.
 pub fn resolve_guest_os(product: &str, detected: Option<GuestOs>) -> GuestOs {
+    if crate::vocabulary::get().runs_windows(product) {
+        return GuestOs::Windows;
+    }
     if let Some(os) = detected {
         return os;
     }
@@ -930,6 +933,7 @@ mod tests {
         assert_eq!(resolve_guest_os("altix350", None), GuestOs::Linux);
         assert_eq!(resolve_guest_os("prism", None), GuestOs::Linux);
         assert_eq!(resolve_guest_os("magnum", None), GuestOs::Linux);
+        assert_eq!(resolve_guest_os("visws320", None), GuestOs::Windows);
         assert_eq!(
             resolve_guest_os("magnum", Some(GuestOs::Windows)),
             GuestOs::Windows

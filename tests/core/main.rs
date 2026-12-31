@@ -117,6 +117,7 @@ fn a_failing_step_leaves_machine_toml_and_the_stores_untouched() {
             product: None,
             serial: None,
             vendor_specific: None,
+            windows: None,
         })
     };
     let nvram = Change::SetNvram(vec![("console".into(), "d".into())]);
@@ -411,6 +412,6 @@ fn iris_machines_nobody_has_started_on_android_are_refused_there() {
         assert_eq!(refused.len(), usize::from(untried), "{id} {refused:?}");
         assert!(refused
             .iter()
-            .all(|p| p.contains("not available on Android yet")));
+            .all(|p| p.contains("Iris can't run this machine on Android yet")));
     }
 }

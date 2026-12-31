@@ -339,6 +339,15 @@ fn visws_mbr_ntfs_and_ebr_fat16_system_arc_detects_windows() {
     assert_eq!(table.partitions[0].fs.as_deref(), Some("ntfs"));
     assert_eq!(table.partitions[1].fs.as_deref(), Some("fat16"));
     assert_eq!(detect(&dev, size), Detected::Windows { version: None });
+    let found = disk_detect::arc_windows_on(&dev, size).unwrap();
+    assert_eq!(
+        (found.version, found.loader.as_deref()),
+        (None, Some("\\arcldr.exe"))
+    );
+    assert_eq!(
+        (found.loader_partition, found.windows_partition),
+        (2, Some(1))
+    );
 
     // An os\winnt40 subdir without boot.ini yields Windows NT 4.0.
     let system_nt4 = minimal_fat16(
@@ -365,12 +374,100 @@ fn visws_mbr_ntfs_and_ebr_fat16_system_arc_detects_windows() {
     );
     disk2[ebr_off + 510..ebr_off + 512].copy_from_slice(&[0x55, 0xAA]);
     disk2[sys_off..sys_off + system_nt4.len()].copy_from_slice(&system_nt4);
+    // The folder that names Windows also holds its loader.
+    let mut loader = [0u8; 32];
+    loader[..12].copy_from_slice(b"ARCLDR  EXE\x20");
+    let system_w2k = minimal_fat16(
+        None,
+        &[],
+        Some((b"OS         ", &[(b"WINNT50    ", true, &loader)])),
+    );
+    let mut disk3 = disk2.clone();
+    disk3[sys_off..sys_off + system_w2k.len()].copy_from_slice(&system_w2k);
+    let found = disk_detect::arc_windows_on(&(Arc::new(disk3) as _), size).unwrap();
+    assert_eq!(found.version.as_deref(), Some("2000"));
+    assert_eq!(found.loader.as_deref(), Some(r"\os\winnt50\arcldr.exe"));
+    assert_eq!((found.loader_partition, found.windows_partition), (2, None));
+    // An upgraded disk can have both, so nothing says which one is wanted.
+    let children: [FatChild; 2] = [
+        (b"WINNT40    ", true, &loader),
+        (b"WINNT50    ", true, &loader),
+    ];
+    let system_both = minimal_fat16(None, &[], Some((b"OS         ", &children)));
+    let mut disk4 = disk2.clone();
+    disk4[sys_off..sys_off + system_both.len()].copy_from_slice(&system_both);
+    let found = disk_detect::arc_windows_on(&(Arc::new(disk4) as _), size).unwrap();
+    assert_eq!((found.version, found.loader), (None, None));
     assert_eq!(
         detect(&(Arc::new(disk2) as _), size),
         Detected::Windows {
             version: Some("NT 4.0".into()),
         }
     );
+}
+
+/// A disk image that counts what is read of it.
+struct Counted(Vec<u8>, std::sync::atomic::AtomicU64);
+
+impl disk_rofs::ReadAt for Counted {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.0.read_at(offset, buf)?;
+        self.1
+            .fetch_add(count as u64, std::sync::atomic::Ordering::Relaxed);
+        Ok(count)
+    }
+}
+
+#[test]
+fn a_disk_with_thousands_of_loader_folders_is_checked_quickly() {
+    let mut fat = minimal_fat16(None, &[], Some((b"OS         ", &[])));
+    let (table, data) = (512, 42 * 512);
+    // The folder's clusters 2 to 257, each full of folders that are this one.
+    for cluster in 2..258usize {
+        let next = if cluster == 257 { 0xffff } else { cluster + 1 };
+        fat[table + cluster * 2..][..2].copy_from_slice(&(next as u16).to_le_bytes());
+        for slot in 0..16 {
+            let entry = &mut fat[data + (cluster - 2) * 512 + slot * 32..][..32];
+            entry[..11].copy_from_slice(format!("{cluster:05}{slot:02}    ").as_bytes());
+            entry[11] = 0x10;
+            entry[26] = 2;
+        }
+    }
+    let mut disk = vec![0u8; 512];
+    write_mbr_entry(&mut disk[446..462], 0, 0x06, 1, (fat.len() / 512) as u32);
+    disk[510..].copy_from_slice(&[0x55, 0xAA]);
+    disk.extend(fat);
+    let size = disk.len() as u64;
+    let disk = Arc::new(Counted(disk, Default::default()));
+    let dev: disk_rofs::Dev = disk.clone();
+    assert_eq!(disk_detect::arc_windows_on(&dev, size), None);
+    detect(&dev, size);
+    // Each of the 4096 folders is 128 KiB to read.
+    let read = disk.1.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(read < 32 << 20, "{read}");
+}
+
+#[test]
+fn of_several_ntfs_partitions_none_is_taken_to_have_windows() {
+    let mut loader = [0u8; 32];
+    loader[..12].copy_from_slice(b"ARCLDR  EXE\x20");
+    let system = minimal_fat16(
+        None,
+        &[],
+        Some((b"OS         ", &[(b"WINNT40    ", true, &loader)])),
+    );
+    let mut disk = vec![0u8; 3 * 512];
+    disk[512..1024].copy_from_slice(&minimal_ntfs_sector());
+    disk[1024..].copy_from_slice(&minimal_ntfs_sector());
+    write_mbr_entry(&mut disk[446..462], 0, 0x07, 1, 1);
+    write_mbr_entry(&mut disk[462..478], 0, 0x07, 2, 1);
+    write_mbr_entry(&mut disk[478..494], 0, 0x06, 3, (system.len() / 512) as u32);
+    disk[510..512].copy_from_slice(&[0x55, 0xAA]);
+    disk.extend(system);
+    let size = disk.len() as u64;
+    let found = disk_detect::arc_windows_on(&(Arc::new(disk) as _), size).unwrap();
+    assert_eq!(found.version.as_deref(), Some("NT 4.0"));
+    assert_eq!((found.loader_partition, found.windows_partition), (3, None));
 }
 
 #[test]

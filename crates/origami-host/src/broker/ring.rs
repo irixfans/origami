@@ -56,8 +56,11 @@ pub enum WaitResult {
 
 pub fn new(capacity: usize) -> (RingWriter, Arc<Ring>) {
     let cap = capacity.max(1);
+    // Zeroed at once: setting 4 MiB a byte at a time is slow without optimisation.
+    // SAFETY: an `AtomicU8` of zero is a zero byte.
+    let buf = unsafe { Box::<[AtomicU8]>::new_zeroed_slice(cap).assume_init() };
     let ring = Arc::new(Ring {
-        buf: (0..cap).map(|_| AtomicU8::new(0)).collect(),
+        buf,
         cap: cap as u64,
         reserved: AtomicU64::new(0),
         head: AtomicU64::new(0),

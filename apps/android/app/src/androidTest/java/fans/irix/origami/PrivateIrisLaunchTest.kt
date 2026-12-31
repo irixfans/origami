@@ -48,7 +48,7 @@ class PrivateIrisLaunchTest {
         assertEquals("ad5c07c61c6e4f64eb3c864e3af501a3ffe13f5dead40102fd4322ca31dd02b5", original)
         val root = File(context.filesDir, "indy-${System.nanoTime()}")
         val core = openAndroidCore(root.absolutePath, context.applicationInfo.nativeLibraryDir,
-            File(context.filesDir, "qemu").absolutePath, "", context.cacheDir.absolutePath, null)
+            File(context.filesDir, "qemu").absolutePath, "", context.noBackupFilesDir, null)
         // The machine's own copy of the disk, which Iris protects with an overlay of the guest's writes.
         var base: File? = null
         try {
@@ -67,7 +67,7 @@ class PrivateIrisLaunchTest {
                 val dns = if (online) {
                     machine.setNetwork(OrigamiNetworkMode.USER, "", null, null)
                     assertEquals(OrigamiNetworkMode.USER, machine.settings().network.mode)
-                    val socket = File(context.cacheDir, "s/dns")
+                    val socket = File(androidSocketRoot(context.noBackupFilesDir), "dns")
                     assertTrue("DNS socket must be free before launch", !socket.exists())
                     val denied = machine.start().use { it.wait(120_000uL) }
                     assertTrue("online launch without a DNS endpoint returned $denied",

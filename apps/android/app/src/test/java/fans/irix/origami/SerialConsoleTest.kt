@@ -246,8 +246,134 @@ class SerialConsoleTest {
     }
 
     @Test fun rejectedImeTextIsRetainedForRetry() {
-        assertEquals("ifconfig", consoleInputAfterSend("ifconfig", false))
-        assertEquals("", consoleInputAfterSend("ifconfig", true))
+        val wire = ConsoleWire()
+        wire.full = true
+        wire.commit("ifconfig")
+        wire.commit(" -a")
+        assertEquals("ifconfig -a", wire.input.value.text)
+        wire.full = false
+        wire.input.retry(wire::send)
+        assertEquals("ifconfig -a", wire.received)
+        assertEquals("", wire.input.value.text)
+    }
+
+    @Test fun committedTextIsSentOnceAndForgotten() {
+        val wire = ConsoleWire()
+        wire.commit("ls")
+        wire.commit("\n")
+        wire.input.finish(wire::send)
+        wire.commit("\r\n")
+        wire.commit("\n")
+        assertEquals("ls\r\r\r", wire.received)
+    }
+
+    @Test fun pastedNonAsciiTextFromTheKeyboardArrivesWhole() {
+        val wire = ConsoleWire()
+        wire.commit("echo 日本語 é 😀\necho 中文\r\n")
+        assertEquals("echo 日本語 é 😀\recho 中文\r", wire.received)
+    }
+
+    @Test fun aComposingWordIsSentOnlyWhenItEnds() {
+        val wire = ConsoleWire()
+        listOf("t", "te", "teh", "the").forEach(wire.input::compose)
+        assertEquals("", wire.received)
+        wire.commit("the ")
+        wire.input.compose("にほんご")
+        wire.input.finish(wire::send)
+        wire.input.finish(wire::send)
+        assertEquals("the にほんご", wire.received)
+    }
+
+    @Test fun aKeyInMidWordArrivesAfterTheWordAndTheWordIsNotSentAgain() {
+        val wire = ConsoleWire()
+        wire.input.compose("yes")
+        wire.key(OrigamiTerminalKey.Enter)
+        wire.commit("yes")
+        wire.input.compose("ec")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.input.compose("ech")
+        wire.commit("echo ")
+        assertEquals("yes\rec\tho ", wire.received)
+    }
+
+    @Test fun aBackspaceKeyInMidWordDoesNotBringTheLetterBack() {
+        val wire = ConsoleWire()
+        wire.input.compose("hell")
+        wire.key(OrigamiTerminalKey.Backspace)
+        wire.input.compose("hel")
+        wire.input.finish(wire::send)
+        assertEquals("hell\b", wire.received)
+        wire.input.compose("hell")
+        wire.key(OrigamiTerminalKey.Backspace)
+        wire.input.compose("hello")
+        wire.commit("hello ")
+        assertEquals("hell\bhell\bo ", wire.received)
+    }
+
+    @Test fun aWordChangedAfterAKeySentItIsNotTypedAgain() {
+        val wire = ConsoleWire()
+        wire.input.compose("hell")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.input.compose("hel")
+        wire.input.compose("help")
+        wire.commit("help ")
+        assertEquals("hell\t ", wire.received)
+    }
+
+    @Test fun aRewrittenEmojiIsNeverSentInHalves() {
+        val wire = ConsoleWire()
+        wire.input.compose("a")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.input.compose("😀x")
+        wire.key(OrigamiTerminalKey.Tab)
+        wire.commit("😀x ")
+        assertEquals("a\tx\t ", wire.received)
+    }
+
+    @Test fun deletingSurroundingTextErasesBeforeTheComposingWord() {
+        val wire = ConsoleWire()
+        wire.commit("ab ")
+        wire.input.compose("cd")
+        wire.input.delete(1, wire::send)
+        wire.input.finish(wire::send)
+        assertEquals("ab \bcd", wire.received)
+    }
+
+    @Test fun aSillyDeleteCountIsLimited() {
+        val wire = ConsoleWire()
+        wire.input.delete(Int.MAX_VALUE, wire::send)
+        wire.input.delete(-1, wire::send)
+        assertEquals("\b".repeat(64), wire.received)
+    }
+
+    @Test fun backspaceShortensTextWaitingForRetry() {
+        val wire = ConsoleWire()
+        wire.full = true
+        wire.commit("ls 😀")
+        wire.input.delete(1, wire::send)
+        assertEquals("ls ", wire.input.value.text)
+    }
+
+    private class ConsoleWire {
+        val input = ConsoleInput()
+        var received = ""
+        var full = false
+        fun send(stroke: SerialKeyStroke): Boolean {
+            if (full) return false
+            received += when (val key = stroke.key) {
+                is OrigamiTerminalKey.Text -> key.text
+                OrigamiTerminalKey.Enter -> "\r"
+                OrigamiTerminalKey.Tab -> "\t"
+                else -> "\b"
+            }
+            return true
+        }
+        fun commit(text: String) = input.commit(text, ::send)
+        /** An app button or hardware key, as the console sends one. */
+        fun key(key: OrigamiTerminalKey) {
+            input.flush(::send)
+            send(SerialKeyStroke(key))
+        }
     }
 
     @Test fun retiredMachineWaitsForEveryTerminalLease() {

@@ -8,7 +8,7 @@ usage: driver.py OUTDIR x11|wayland SCENARIO [app args]
 Environment: APP, WORK, ORIGAMI_BIN, plus DISPLAY or WAYLAND_DISPLAY.
 Writes OUTDIR/results.json and exits non-zero if any check failed.
 """
-import difflib, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
+import difflib, fcntl, glob, json, os, re, shutil, signal, socket, subprocess, sys, threading, time
 
 out, mode, scenario = sys.argv[1], sys.argv[2], sys.argv[3]
 extra = sys.argv[4:]
@@ -1086,7 +1086,9 @@ def choose_new_machine(a, product):
     if not a.req("activate new.all-machines open").get("ok"):
         return False
     rows = a.req("rows new.offering").get("rows", [])
-    row = next((row for row in rows if product.lower() in row.get("title", "").lower()), None)
+    # An exact name first: "O2" is also in "Indigo2".
+    row = next((row for row in rows if product.lower() == row.get("title", "").lower()), None) or \
+        next((row for row in rows if product.lower() in row.get("title", "").lower()), None)
     return bool(row and a.req("activate " + row["name"]).get("ok"))
 
 
@@ -1255,7 +1257,7 @@ def settings():
         open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
         a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
         back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
-        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), a.req("widget settings.gpu"))
+        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), [a.req("widget settings.gpu"), a.state()["settings_builds"], read()[:400]])
         open(host_path, "w").write(saved)
         def act(cmd):
             a.quiet()
@@ -1312,10 +1314,11 @@ def settings():
         time.sleep(2)
         shot("new-machine")
         check("New Machine shows a collapsed machine browser", a.req("widget new.all-machines").get("mapped"))
-        a.req("activate new.advanced open")
-        # Opening Advanced moves the keyboard to the machine ID 400 ms later, where Return does nothing.
-        time.sleep(1)
-        check("Advanced can choose Iris", a.req("activate new.engine Iris").get("ok"))
+        a.req("activate new.all-machines open")
+        a.req("activate new.offering.o2")
+        time.sleep(2)
+        a.req("activate new.choice open")
+        check("the line under the model can choose Iris", a.req("activate new.choice.engine Iris").get("ok"))
         a.req("activate new.disk-details open")
         focused = a.wait("the name field", lambda: a.req("focus new.name").get("ok"), 30, 0.5)
         a.req("activate new.name irisbox")
@@ -1359,7 +1362,7 @@ def modules():
     a = App()
     read = lambda: open(os.path.join(lib, "o3200", "machine.toml")).read()
     row = lambda at: a.req("widget module.row." + at).get("found")
-    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5)
+    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5) or check("activate " + what, False)
     try:
         a.wait("library", lambda: a.state()["library"], 30)
         a.req("open o3200")
@@ -1385,7 +1388,14 @@ def modules():
         moved = a.wait("the move", lambda: 'at = "001i17"' in read() and row("001i17"), 60, 0.5)
         check("and moved", moved and "001i11" not in read(), read())
         act("cable.add")
-        act("cable.from 001c04/")
+        add = lambda: a.req("widget module.done").get("sensitive")
+        a.wait("the dialog", lambda: a.req("widget cable.to").get("mapped"), 10, 0.2)
+        shot("modules-cable")
+        opened = add()
+        act("cable.from 001i14/")
+        half = add()
+        act("cable.to 001i14/")
+        check("Add waits until both ends of a cable are chosen", [opened, half, add()] == [False, False, True], [opened, half, add()])
         act("module.done")
         texts = lambda: [r["subtitle"] for r in a.req("rows module.row").get("rows", [])]
         said = a.wait("the refusal", lambda: any("cable" in text or "itself" in text for text in texts()), 60, 0.5)
@@ -1410,7 +1420,8 @@ def engines():
     # QEMU has this processor and iris does not.
     r = sh(origami, "config", "set", "-m", os.path.join(lib, "o2"), "--processor", "r5000-200mhz-1mb")
     check("the O2 takes a processor iris lacks", r.returncode == 0, r.stderr)
-    a = App()
+    hold = os.path.join(work, "hold-copy")
+    a = App({"ORIGAMI_TEST_HOLD_COPY": hold})
     engine = lambda: re.search('^engine = "(.*)"', machine_files(os.path.join(lib, "octane2")), re.M).group(1)
     radio = lambda name: a.req("widget settings.engine." + name)
     def close():
@@ -1441,7 +1452,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(64 << 20)
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
@@ -1494,6 +1505,7 @@ def engines():
         asked = a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2) or {}
         check("moving with changes kept apart from a disk asks first", "Iris" in json.dumps(asked), asked)
         shot("engines-fold")
+        open(hold, "w").close()  # the copy waits, so Cancel is always pressed during it
         a.req("activate alert.dialog 1")
         a.wait("the alert to go", lambda: not a.req("alert").get("found"), 10, 0.2)
         a.wait("the copy", lambda: a.req("widget settings.fold.cancel").get("found"), 30, 0.2)
@@ -1507,6 +1519,7 @@ def engines():
         folder = os.path.join(lib, "octane2", "drives")
         left = [name for name in os.listdir(folder) if "fold" in name]
         check("Cancel stops the copy and changes no disk", open(file).read() == plain and not left and engine() == "qemu", left)
+        os.remove(hold)
         a.wait("the button", lambda: a.req("activate settings.fold.iris").get("ok"), 30, 0.5)
         a.wait("the alert", lambda: a.req("alert") if a.req("alert").get("found") else None, 10, 0.2)
         a.req("activate alert.dialog 1")
@@ -1532,6 +1545,29 @@ def stand_in_runtime():
         os.symlink(os.path.abspath(os.path.join(real, "..", "..", "share")), share)
     script = os.path.join(own, "instigator")
     open(script, "w").write('#!/bin/sh\ncase "$1" in check) cat >/dev/null ;; serve) exec sleep 100000 ;; esac\n')
+    os.chmod(script, 0o755)
+    return own
+
+
+def no_network_runtime():
+    """The session's runtime tree with an ia64 QEMU that lists its machines without their
+    network cards, since every real machine has one. Returns the runtime directory to select."""
+    own = stand_in_runtime()
+    script = os.path.join(own, "qemu-system-ia64")
+    real = os.path.realpath(script)
+    os.remove(script)
+    with open(script, "w") as f:
+        f.write("""#!/usr/bin/env python3
+import json, subprocess, sys
+qemu = subprocess.Popen([%r] + sys.argv[1:], stdout=subprocess.PIPE, text=True)
+for line in qemu.stdout:
+    reply = json.loads(line)
+    returned = reply.get("return")
+    if isinstance(returned, dict) and returned.get("configuration"):
+        returned["configuration"]["networks"] = []
+    print(json.dumps(reply), flush=True)
+sys.exit(qemu.wait())
+""" % real)
     os.chmod(script, 0o755)
     return own
 
@@ -1627,10 +1663,10 @@ def install():
         down = a.wait("down", lambda: (a.machine("origin200") or {}).get("state") == "Stopped", 60, 0.5)
         check("the machine is stopped", down, [r, a.machine("origin200")])
         # The core may still be finishing the stop, which Finish then reports as busy: press again.
+        closed = lambda: widget("install.step").get("found") is False
         def finish():
-            usable("install.continue")
-            ok("activate install.continue")
-            return widget("install.step").get("found") is False
+            a.wait("Finish", lambda: closed() or widget("install.continue").get("sensitive"), 60, 0.5)
+            return closed() or (ok("activate install.continue"), closed())[1]
         gone = a.wait("the window to close", finish, 60, 2)
         check("Finish closes the window", gone, [text("install.step"), text("install.error"), widget("install.continue")])
         read = lambda: machine_files(os.path.join(lib, "origin200"))
@@ -1810,6 +1846,7 @@ def forms():
     """New machine, Settings and the shortcuts window as the redesign lays them out, through the real controls."""
     create_machine("octane2")
     create_machine("altix", "altix330")
+    create_machine("visws", "visws320")
     a = App()
     try:
         a.wait("library", lambda: a.state()["library"], 30)
@@ -1854,6 +1891,26 @@ def forms():
         create_ready = a.wait("Create after selection", lambda: a.req("widget new.create").get("sensitive"), 30, 0.2)
         name = a.req("widget new.name").get("text") or ""
         check("an explicit machine choice fills an untouched name", selected and disk_ready and create_ready and bool(name), name)
+        # An open of a leased file waits for the lease, so the app stays at reading the second image.
+        images = [os.path.join(work, n) for n in ("read.img", "held.img")]
+        for path in images:
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        a.req("activate new.disk.image")
+        a.req("pick " + images[0])
+        a.req("activate new.image")
+        read = a.wait("the first image", create, 30, 0.2)
+        signal.signal(signal.SIGIO, signal.SIG_IGN)
+        with open(images[1], "rb+") as held:
+            fcntl.fcntl(held, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            a.req("pick " + images[1])
+            a.req("activate new.image")
+            time.sleep(1)
+            busy = fcntl.fcntl(held, fcntl.F_GETLEASE) != fcntl.F_WRLCK
+            off = create() is False
+        check("Create is off while another image is read, and on after", read and busy and off and a.wait("Create", create, 30, 0.2), [read, busy, off, create()])
+        a.req("activate new.disk.none")
         note = lambda: a.req("widget new.screen-note").get("mapped") and a.req("activate new.screen-note").get("text")
         check("a machine with a screen has no note under it", not note(), note())
         for product, want in (("Altix 330", "This machine has no screen. It runs Linux, not IRIX."), ("Origin 200", "This machine has no screen.")):
@@ -1866,6 +1923,34 @@ def forms():
         check("a ready-made disk, when offered, is first", "new.disk-row.ready" not in disk or list(disk)[0] == "new.disk-row.ready", list(disk))
         time.sleep(3)
         shot("forms-new-machine")
+        a.req("activate new.dialog")
+        a.wait("the dialog to close", lambda: not a.req("widget new.dialog").get("found"), 30, 0.2)
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        chosen = choose_new_machine(a, "Visual Workstation 320")
+        a.req("activate new.disk-details open")
+        a.wait("the image choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+        create = lambda: a.req("widget new.create").get("sensitive")
+        picked = lambda: [a.req("widget disk.windows." + w).get("active") for w in ("nt40", "2000")]
+        # The answer is about one disk, so another disk asks again.
+        for blank in ("one", "two"):
+            path = os.path.join(work, blank + ".img")
+            with open(path, "wb") as f:
+                f.truncate(1 << 20)
+            a.req("pick " + path)
+            a.req("activate new.image")
+            asked = a.wait("the question", lambda: a.req("widget disk.windows").get("mapped"), 30, 0.5)
+            check("disk %s: no Windows is picked and Create is off" % blank, chosen and asked and picked() == [False, False] and create() is False, [picked(), create()])
+            a.req("activate disk.windows.2000")
+            check("disk %s: picking a Windows turns Create on" % blank, a.wait("Create", create, 10, 0.2) and picked() == [False, True], [picked(), create()])
+        shot("forms-new-machine-windows")
+        a.req("activate new.dialog")
+        a.wait("the dialog to close", lambda: not a.req("widget new.dialog").get("found"), 30, 0.2)
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        choose_octane2()
+        a.req("activate new.disk-details open")
+        a.wait("No disk choice", lambda: a.req("widget new.disk-row.none").get("mapped"), 30, 0.5)
         a.req("activate new.name octane2")
         a.req("activate new.disk.none")
         a.wait("Create", lambda: a.req("activate new.create").get("ok"), 20, 0.5)
@@ -1890,13 +1975,40 @@ def forms():
         check("Settings says Startup messages on", a.req("rows settings.startup-messages").get("rows", [{}])[0].get("title") == "Startup messages on", a.req("rows settings.startup-messages"))
         a.req("activate settings.dialog")
         time.sleep(1)
+        a.req("invoke machine.settings visws")
+        a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
+        a.req("pick " + os.path.join(work, "one.img"))
+        a.wait("Add a disk image", lambda: a.req("activate drive.add-image").get("ok"), 30, 0.5)
+        asked = a.wait("the question", lambda: a.req("widget disk.windows").get("mapped"), 30, 0.5)
+        add = lambda: a.req("widget disk.add").get("sensitive")
+        check("Settings: no Windows is picked and Add disk is off", asked and picked() == [False, False] and add() is False, [picked(), add()])
+        a.req("activate disk.windows.nt40")
+        check("Settings: picking a Windows turns Add disk on", a.wait("Add disk", add, 10, 0.2) and picked() == [True, False], [picked(), add()])
+        shot("forms-settings-windows")
+        a.req("activate settings.dialog")
+        time.sleep(1)
+        a.stop()
+        with open(os.path.join(lib, "visws", "machine.toml"), "r+") as f:
+            text = f.read().replace("\nprocessors", '\nwindows = "2000"\nprocessors', 1)
+            f.seek(0)
+            f.write(text)
+        a = App()
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open visws")
+        a.req("invoke machine.start visws")
+        up = a.wait("up", lambda: a.machine("visws")["state"] in ("Starting", "Running") and a.machine("visws")["size"][0] > 0, 120, 0.5)
+        r = a.req("invoke machine.capture-mouse visws")
+        check("Windows 2000 keeps the person's pointer from Capture mouse", up and r.get("error") == "disabled" and not a.machine("visws")["captured"], r)
+        a.req("invoke machine.force-quit visws")
+        a.wait("down", lambda: a.machine("visws")["state"] == "Stopped", 60, 0.5)
+        a.stop()
+        a = App({"ORIGAMI_RUNTIME_DIR": no_network_runtime()})
+        a.wait("library", lambda: a.state()["library"], 30)
         a.req("invoke machine.settings altix")
         a.wait("the dialog", lambda: a.req("widget settings.dialog").get("found"), 30, 0.5)
         a.req("activate prefs.page.network")
         time.sleep(1)
-        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), a.req("widget settings.network.none"))
-        a.req("activate settings.dialog")
-        time.sleep(1)
+        check("a machine with no network has no network settings", a.req("widget settings.network.none").get("mapped") and not rows("settings.network-row"), rows("settings.network-row"))
     finally:
         a.stop()
 
@@ -1971,6 +2083,124 @@ def new_machine_return():
         a.stop()
 
 
+def model_line():
+    """New Machine lists each model once, and Processor, CPUs and Engine are on a line under the chosen one."""
+    a = App()
+    try:
+        a.state()
+        a.req("invoke machine.new")
+        a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
+        widget = lambda n: a.req("widget " + n)
+        line = lambda: widget("new.choice").get("title")
+        words = lambda n: a.req("audit " + n).get("labels", [])
+        listed = lambda: [r["title"] for r in a.req("rows new.offering.").get("rows", []) if widget(r["name"]).get("mapped")]
+        check("no line before a machine is chosen", not widget("new.choice").get("mapped"), widget("new.choice"))
+        a.req("activate new.all-machines open")
+        time.sleep(1)
+        rows = a.req("rows new.offering.").get("rows", [])
+        titles = [r["title"] for r in rows]
+        print("%d rows: %s" % (len(rows), ", ".join(titles)), flush=True)
+        check("the list shows each model once", titles and len(set(titles)) == len(titles), titles)
+        told = [r for r in rows if r["subtitle"] or re.search(r"\bCPUs?\b|MHz|R\d{4,5}|QEMU|Iris", r["title"])]
+        check("no row says a CPU count, processor or engine", not told, told)
+        shot("model-line-list")
+        a.req("focus new.search")
+        type_text("r16000")
+        # The list filters as the word is typed; wait for the last letters to take effect.
+        time.sleep(1)
+        found = listed()
+        check("a processor finds the models that come with it", "Origin 3900" in found and "Tezro" in found and "Indy" not in found, found)
+
+        def choose(model):
+            a.req("activate new.all-machines open")
+            return a.req("activate new.offering." + model).get("ok")
+
+        check("Origin 3900 is chosen", choose("origin3900"))
+        name = a.wait("the name", lambda: widget("new.name").get("text"), 30, 0.5)
+        closed = a.wait("the line", line, 10, 0.5)
+        time.sleep(1)
+        check("one closed line sums up the choice", re.fullmatch(r"\d+ CPUs · R16000 \d+ MHz · QEMU", closed or "") is not None and not widget("new.choice.cpus").get("mapped"), closed)
+        shot("model-line-closed")
+        a.req("activate new.choice open")
+        time.sleep(1)
+        shot("model-line-open")
+        check("one CPU menu, and plain text where there is one choice", widget("new.choice.cpus").get("mapped") and widget("new.choice.engine.only").get("mapped") and not widget("new.choice.engine").get("mapped") and words("new.choice.engine.only") == ["Engine", "QEMU (Origami)"], words("new.choice.engine.only"))
+        if mode == "x11":
+            a.req("focus new.choice.cpus")
+            key("Return")
+            time.sleep(0.5)
+            shot("model-line-cpu-menu")
+            key("Down")
+            key("Return")
+            time.sleep(1)
+            changed = line()
+            check("a CPU count from the keyboard changes the line and keeps the name", changed != closed and widget("new.name").get("text") == name, changed)
+            check("focus stays on the menu after it closes", widget("new.choice.cpus").get("focused"), widget("new.choice.cpus"))
+            key("Tab")
+            time.sleep(0.5)
+            check("Tab does not stop on a plain value", not widget("new.choice.engine.only").get("focused"), widget("new.choice.engine.only"))
+
+            check("picking the same model again keeps its choices", choose("origin3900") and line() == changed, line())
+
+        check("O2 is chosen", choose("o2"))
+        time.sleep(1)
+        check("another model closes the line", not widget("new.choice.processor").get("mapped"), line())
+        a.req("activate new.choice open")
+        time.sleep(1)
+        check("another model starts on QEMU with one CPU", (line() or "").startswith("1 CPU · ") and line().endswith(" · QEMU"), line())
+        check("the Engine menu moves to iris", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" · Iris"), line())
+        ready = a.wait("Create after a change", lambda: widget("new.create").get("sensitive"), 60, 0.5)
+        time.sleep(1)
+        check("the machine can still be created after the change", ready, widget("new.create"))
+        shot("model-line-o2-iris")
+        if mode == "x11":
+            a.req("activate new.choice.processor")
+            time.sleep(1)
+            menu = a.req("audit new.choice.processor")
+            check("every Processor entry reads in full", sum("MHz" in l for l in menu.get("labels", [])) > 2 and not menu.get("ellipsized"), menu)
+            shot("model-line-processor-menu")
+            key("Escape")
+            time.sleep(1)
+        a.req("activate new.advanced open")
+        time.sleep(1)
+        check("the Model menu lists only the chosen model", not a.req("activate new.model Indy").get("ok"), line())
+        check("a configuration from the Model menu sets the line", a.req("activate new.model O2").get("ok") and line().endswith(" · QEMU"), line())
+
+        check("Origin 2000 deskside is chosen", choose("origin2000-deskside"))
+        boards = "Origin 2000 deskside, 2 nodes, 2 CPUs"
+        picked = lambda: widget("new.model").get("selected") or ""
+        check("two node boards are picked from the Model menu", a.req("activate new.model " + boards).get("ok") and picked().startswith(boards), picked())
+        if mode == "x11":
+            # The open menu's entries and the closed row's chosen one.
+            entries = lambda: [t for t in words("new.model") if t.startswith("Origin 2000 deskside")]
+            whole = lambda menu: not a.req("audit " + menu).get("ellipsized")
+            a.req("activate new.model")
+            time.sleep(1)
+            every = entries()
+            check("every Model entry reads in full", len(every) > 2 and len(max(every, key=len)) > 30 and whole("new.model"), a.req("audit new.model"))
+            shot("model-line-model-menu")
+            type_text("2 nodes")
+            time.sleep(1)
+            narrowed = entries()
+            # The closed row's chosen entry is one of these, so ask for more than it.
+            check("search text narrows the Model menu", 2 < len(narrowed) < len(every) and all("2 nodes" in t for t in narrowed), narrowed)
+            shot("model-line-model-search")
+            key("Escape")
+            time.sleep(1)
+        fixture = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tests", "fixtures", "machines", "disk-irix-6.5.30.img"))
+        a.req("activate new.disk-details open")
+        a.wait("the image choice", lambda: a.req("activate new.disk.image").get("ok"), 30, 0.5)
+        a.req("pick " + fixture)
+        a.req("activate new.image")
+        note = a.wait("the image's note", lambda: a.req("activate disk.note").get("text") or None, 90, 0.5)
+        check("the engine changes under a picked layout", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" \u00b7 Iris"), line())
+        time.sleep(3)
+        check("the node boards survive an engine change", picked().startswith(boards), picked())
+        check("and so does the chosen disk image", widget("new.disk.image").get("active") and a.req("activate disk.note").get("text") == note, widget("new.disk.image"))
+    finally:
+        a.stop()
+
+
 def drops():
     """A CD image dropped on a machine's page changes its disc; a disk image dropped on the library
     starts New machine with it; anything else is refused."""
@@ -1992,7 +2222,7 @@ def drops():
         check("a CD image dropped on the page is accepted", r.get("ok"), r)
         check("and becomes the machine's CD", a.wait("the file", lambda: "dropped.iso" in toml(), 30, 0.5), toml()[-300:])
         r = a.req("drop library " + img)
-        opened = a.wait("New machine", lambda: a.req("widget new.dialog").get("found"), 30, 0.5)
+        opened = a.wait("New machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
         check("a disk image dropped on the library opens New machine", r.get("ok") and opened, r)
         chooser = a.req("widget new.all-machines")
         check("dropping an image still opens with no model and keeps Create disabled",
@@ -2004,6 +2234,7 @@ def drops():
         offers = a.req("rows new.offering").get("rows", [])
         octane = next((row for row in offers if "Octane2" in row.get("title", "")), None)
         selected = octane and a.req("activate " + octane["name"]).get("ok")
+        a.wait("disk choices", lambda: a.req("widget new.disk-group").get("mapped"), 30, 0.5)
         image = a.req("widget new.disk.image")
         check("choosing a machine after a drop preserves the image and its validation",
               selected and a.req("widget new.disk-group").get("mapped") and image.get("active"), image)
@@ -2078,6 +2309,91 @@ def cards():
         check("the title reads what the core says for a start that failed", a.state()["chrome"]["title"] == ["broken", "Stopped unexpectedly"], a.state()["chrome"]["title"])
     finally:
         a.stop()
+
+
+def no_drawing():
+    """A running machine whose picture cannot be drawn says so; one that has sent no picture never does."""
+    create_machine("octane2")
+
+    def run(how, body):
+        a = App({"ORIGAMI_TEST_NO_DRAW": how})
+        try:
+            a.wait("library", lambda: a.state()["library"], 30)
+            a.req("open octane2")
+            a.req("invoke machine.start octane2")
+            a.wait("up", lambda: (a.machine("octane2") or {}).get("state") in ("Starting", "Running"), 120, 0.5)
+            body(a)
+        finally:
+            a.req("invoke machine.force-quit octane2")
+            a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+            a.stop()
+
+    card = lambda a: a.req("widget card.details").get("mapped")
+    state = lambda a: (a.machine("octane2") or {}).get("state")
+
+    def slow(a):
+        early = a.wait("the card", lambda: card(a), 40, 1)  # the card's own wait is 30 s
+        m = a.machine("octane2")
+        check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
+
+    def stuck(a):
+        began = time.time()
+        a.wait("a screen", lambda: (a.machine("octane2") or {}).get("stages", [0, 0])[1], 60, 0.2)
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        waited = time.time() - began
+        check("a picture that never reaches the window shows the card", shown and state(a) == "Running", state(a))
+        check("after 30 seconds, not before", 25 <= waited <= 60, waited)
+        for scheme in ("light", "dark"):
+            a.req("scheme " + scheme)
+            time.sleep(1.5)
+            shot("no-drawing-" + scheme)
+        a.req("activate card.details open")
+        time.sleep(1)
+        shot("no-drawing-details")
+        a.req("invoke view.console octane2")
+        check("Show console opens the console", a.wait("console", lambda: state(a) == "Running" and not card(a), 10, 0.5), state(a))
+        a.req("surface screen octane2")
+        a.wait("the card again", lambda: card(a), 10, 0.5)
+        sent = lambda: a.machine("octane2")["inputs"]
+        before = sent()
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        key("a")
+        time.sleep(1)
+        check("nothing on the card reaches the machine", sent() == before, sent() - before)
+        key("Return")
+        check("and its first button has the keyboard", a.wait("console", lambda: a.machine("octane2")["surface"] == "console", 10, 0.5), [a.machine("octane2")[k] for k in ("surface", "keyboard")])
+
+    def gave_up(a):
+        began = time.time()
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        check("giving up shows the card at once", shown and state(a) == "Running" and time.time() - began < 25, [state(a), time.time() - began])
+
+    def late(a):
+        shown = a.wait("the card", lambda: card(a), 90, 0.5)
+        a.req("draw-once octane2")
+        gone = a.wait("the card to go", lambda: not card(a), 10, 0.5)
+        check("one late picture, then nothing, takes the card away", shown and gone, [bool(shown), bool(card(a))])
+        # A key held down when the card comes back: the machine gets its release.
+        b = a.machine("octane2")["screen_bounds"]
+        pointer_to(b[0] + 40, b[1] + 40)
+        sh("xdotool", "click", "1")
+        sent = a.machine("octane2")["inputs"]
+        sh("xdotool", "keydown", "shift")
+        try:
+            check("a key is held in the machine", a.wait("sent", lambda: a.machine("octane2")["inputs"] > sent, 5, 0.2), a.machine("octane2")["inputs"] - sent)
+            a.req("give-up octane2")
+            left = a.req("release-keys octane2").get("released")
+            check("and the machine gets the release", left == 0, left)
+            check("the card comes back", a.wait("the card", lambda: card(a), 10, 0.5))
+        finally:
+            sh("xdotool", "keyup", "shift")
+
+    run("none", slow)
+    run("drop", late)
+    run("drop", stuck)
+    run("give-up", gave_up)
 
 
 def captures_misc():
@@ -2687,7 +3003,7 @@ def late_resize():
         a.req("invoke machine.start octane2")
         check("first picture within 15 min", prom_ready(a, "octane2") is not None)
         win = app_window()
-        wm = sh("pgrep", "-x", "openbox").stdout.split()
+        wm = sh("pgrep", "-P", str(os.getppid()), "-x", "openbox").stdout.split()
         if not win or not wm:
             skip("late resize", "needs X11 and openbox")
             return
@@ -3365,18 +3681,17 @@ def docs():
         # New Machine: the Engine list open, then iris chosen and a name typed.
         a.req("invoke machine.new")
         a.wait("New Machine", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
-        check("the user picks Octane2 before changing its engine", choose_new_machine(a, "Octane2"))
-        a.req("activate new.advanced open")
+        check("the user picks O2 before changing its engine", choose_new_machine(a, "O2"))
+        a.req("activate new.choice open")
+        check("O2 has an Engine menu to show", a.wait("the Engine menu", lambda: a.req("widget new.choice.engine").get("mapped"), 10, 0.5))
         time.sleep(2)
-        a.req("activate new.engine")
+        a.req("activate new.choice.engine")
         time.sleep(1)
         doc_shot("linux-engine")
         key("Down")
         key("Return")
         time.sleep(1)
-        key("Tab")
-        key("Tab")
-        type_text("indy")
+        a.req("activate new.name o2")
         time.sleep(1)
         doc_shot("linux-new-machine")
         key("Escape")
@@ -3514,37 +3829,24 @@ def stop_captured():
         a.stop()
 
 
-def supplied_prom():
-    """An Indigo needs a PROM file nobody can download, so its dialog asks for one."""
+def downloaded_prom():
+    """An Indigo, like Octane2, can be created without picking a PROM file."""
     a = App()
     try:
-        prom = os.path.join(work, "indigo.bin")
-        with open(prom, "wb") as f:
-            f.write(bytes(512 << 10))
         a.req("invoke machine.new")
         a.wait("the dialog", lambda: a.req("widget new.dialog").get("mapped"), 30, 0.5)
-        if not choose_new_machine(a, "Octane2"):
-            check("New Machine selects Octane2 before testing its PROM", False)
-            return
-        a.req("activate new.disk-details open")
-        a.req("activate new.name indigo")
-        a.req("activate new.disk.none")
-        create = lambda: a.req("widget new.create").get("sensitive")
-        ready = a.wait("Create", create, 30, 0.5)
-        check("an Octane2 needs no PROM", ready and not a.req("widget new.prom").get("mapped"))
-        r = a.req("activate new.model IRIS Indigo")
-        if not r.get("ok"):
-            return skip("an Indigo waits for its PROM", "New machine does not list the Indigo")
-        shown = a.wait("the PROM row", lambda: a.req("widget new.prom").get("mapped"), 30, 0.5)
-        time.sleep(2)
-        check("an Indigo waits for its PROM", shown and not create(), [r, a.req("widget new.create")])
-        a.req("pick " + prom)
-        a.req("activate new.prom")
-        check("a chosen PROM lets it be created", a.wait("Create", create, 30, 0.5), a.req("widget new.prom"))
-        shot("new-machine-prom")
-        a.req("activate new.create")
-        listed = a.wait("created", lambda: "indigo" in a.state()["library"], 120, 1)
-        check("the Indigo is created", listed, a.state()["library"])
+        for product in ("Octane2", "IRIS Indigo"):
+            picked = choose_new_machine(a, product)
+            shown = a.req("widget new.all-machines").get("title") or ""
+            if not check("New Machine selects " + product, picked and product in shown, shown):
+                continue
+            a.req("activate new.disk-details open")
+            a.req("activate new.disk.none")
+            ready = a.wait("Create", lambda: a.req("widget new.create").get("sensitive"), 30, 0.5)
+            prom = a.req("widget new.prom")
+            check(product + " enables Create without a PROM chooser",
+                  ready and prom.get("found") and prom.get("mapped") is False, prom)
+        # Creating would fetch the real PROM with an empty cache; the core fixture tests saved identity.
     finally:
         a.stop()
 
@@ -3740,7 +4042,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "supplied-prom": supplied_prom, "cards": cards, "row-state": row_state, "drops": drops, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

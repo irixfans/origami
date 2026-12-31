@@ -2,24 +2,112 @@
 
 ## Unreleased
 
+Features:
+- New Machine lists each model once. Its processor, number of CPUs and engine
+  are on one line under it, which opens to change them. Searching for a
+  processor, or a graphics board such as V12, finds every model that can have
+  it. "Itanium" now finds the Altix and Prism.
+
+## 0.12.0 - 2026-12-31
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+This release adds more SGI machines, and new machines with a ready-made disk now
+start IRIX by themselves.
+
+Breaking:
+- Android, F-Droid: the repository has moved, and the old address gets no more
+  updates. F-Droid doesn't tell you: it says your apps are up to date. In
+  F-Droid's Repositories, delete Origami, then add
+  `https://irixfans.github.io/origami/fdroid/repo`. Origami and your machines
+  stay on the phone.
+
+Features:
+- Visual Workstation 320 and 540: SGI's Windows PCs. Choose a disk image of your
+  own that already has Windows NT 4.0 or Windows 2000 installed for one; Windows
+  from an ordinary PC won't start. Origami downloads the firmware. They have no
+  network on Android yet. Sign in with the Ctrl+Alt+Del button (on Android, Send
+  Ctrl+Alt+Del in the ⋮ menu). On a computer, Windows 2000 keeps your own
+  pointer in view and never captures the mouse. With NT 4.0 a click captures the
+  mouse, and for now its pointer disappears while it is over text.
+- Altix 3300, 450 and 4700: three more Itanium machines that run Linux. The 450
+  and 4700 have one blade with two processors; the 3300 has two nodes of two
+  processors and 2 GB each. They have no screen, and Origami downloads their
+  firmware.
+- Altix 3700 Bx2: New Machine offers it, with four nodes, eight processors and
+  8 GB. It runs Linux and has no screen, so you use its console.
+- Prism: New Machine offers it, with two nodes of two processors and 2 GB each.
+  It runs Linux and has no screen in Origami yet, so you use its console.
+- On Android, the Altix 3300 and the Prism need a device with 12 GB of memory,
+  and the Altix 3700 Bx2 one with 24 GB.
+- IRIS Indigo: New Machine offers the R4000 model, with Entry graphics. Origami
+  downloads the PROM. There is no ready-made disk: install IRIX 5.3 or 6.2 with
+  Install IRIX, or use a disk image you already have. Android has no Install
+  IRIX.
+
 Changed:
+- Android: the console sends what you type key by key, and Google's keyboard no
+  longer changes it or loses letters. Glide typing, and languages typed by
+  composing characters, such as Japanese and Chinese, don't work in the console.
+  You can paste text instead.
+- New Machine: a new server with a ready-made disk now starts IRIX by itself.
+  Most servers, such as an Origin, an Onyx2 or a Tezro rack, used to wait at the
+  PROM menu until you typed `1`. Machines you already have don't change.
+- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM
+  talks, instead of a black screen.
+- New Machine opens with no machine chosen, and Create waits until you pick one.
+  It says when a machine has no screen, and that an Altix runs Linux, not IRIX.
+- Altix 330: it now has a network, including on machines you already have,
+  except on Android.
+- Altix and Prism: to shut one down, type `poweroff`, wait for "Power down",
+  then choose Power off.
 - `origami config nvram` reads and changes the PROM settings of an Onyx4, an
   Origin 350, an Origin 3800 and a Tezro rack.
-- New Machine: a new server with a ready-made disk now starts IRIX by itself. An
-  Origin, an Onyx2, a Tezro rack and most other servers used to wait at the PROM
-  menu until you typed `1`. Machines you already have don't change.
-- A new Onyx2, Onyx 3000 or Onyx 3400 opens on its console, where its PROM talks,
-  instead of a black screen.
-- New Machine on macOS and Android no longer says that a Tezro on iris has no
-  screen.
-- New Machine opens with no machine chosen, and Create waits until you pick one.
-  No machine is recommended any more.
-- New Machine says when a machine has no screen, and that an Altix runs Linux,
-  not IRIX.
+- O2 and O2+ on QEMU: existing machines gain the VICE imaging chip, which real
+  ones have, the next time they start. IRIX's JPEG, MPEG-1 and DV converters use
+  it.
+- O2 and O2+ on QEMU: serial input arrives at the speed IRIX sets for the port,
+  and IRIX no longer loses most of a long paste. A few characters can still go
+  missing.
+- Downloads: Origami, its QEMU and its Homebrew tap are now under `irixfans` on
+  GitHub. With Homebrew, install with
+  `brew install --cask irixfans/origami/origami`.
+- Runtime: this release uses QEMU sgi-origami 11.1.90-27.
+- Downloads: every package now includes the x86 emulator, which adds about 9 to
+  19 MB, and 40 MB installed on Android.
 
 Fixes:
+- Linux app: when a machine's screen can't be drawn, its page now says "Couldn't
+  show the picture" and offers the console and Power off, instead of staying on
+  "Starting up the system…".
+- Linux app: New Machine no longer creates a machine without its disk when you
+  press Create while a second disk image is still being read. Add a cable opens
+  with both ends empty, and Add waits until you have chosen both.
+- Altix and Prism: when Linux stops halfway through its login prompt, Origami
+  presses Return for you, unless you have already typed something.
+- O2 and O2+ on QEMU: sound playback drops out less often.
+- O2 and O2+ on QEMU: IRIX no longer counts hundreds of false input errors on
+  the network port during a large copy.
+- Origin 3900: it no longer sometimes starts with only one of its node boards.
+- InfiniteReality: with the default CPU renderer, 12-bit windows now fill with
+  the right colours.
 - Every machine now has a picture. Seven had none, among them the O2+, the Altix
   330 and the Altix 350.
+- Windows: a QEMU machine no longer writes to a raw or qcow2 image attached with
+  `--overlay`, or to its disks in a run started with `--ephemeral`. Windows
+  can't keep those changes apart, so Origami refuses to start and says what to
+  do.
+- Windows: the Arm app and the command-line downloads no longer need Microsoft's
+  C++ runtime.
+- Android: when the phone runs low on storage, machines still start, and running
+  ones keep their controls.
+- Android: the Hide keyboard button now hides the keyboard.
+- Android: tapping the console brings the keyboard back after Back has hidden it.
+- Android: in the console, the Enter, Tab, Esc and Ctrl-C buttons now act after
+  the word you're typing, not before it.
+- Android: an old red "Stopped" card goes away once a later run of the machine
+  has ended.
 
 ## 0.11.1 - 2026-12-29
 

@@ -13,13 +13,17 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+use origami_core::{Change, FirmwareRequest, MachineSpec};
 use origami_engine::Engine;
+use origami_qemu::QemuEngine;
 use qapi::qmp;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{ChildStdout, Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The runtime directory the tests were pointed at.
@@ -41,11 +45,19 @@ fn runtime() -> PathBuf {
     dir
 }
 
+/// The QEMU engine, which reads the machine list once. Every `origami` command reads it again,
+/// at over a second each in a debug build, so only what needs the program runs it.
+fn engine() -> &'static QemuEngine {
+    static ENGINE: std::sync::LazyLock<QemuEngine> = std::sync::LazyLock::new(|| {
+        runtime();
+        QemuEngine::new(origami_qemu::Runtime::locate().expect("the origami test executable"))
+    });
+    &ENGINE
+}
+
 /// The real machine list.
-fn machines() -> origami_machine::Description {
-    runtime();
-    let runtime = origami_qemu::Runtime::locate().expect("the origami test executable");
-    origami_qemu::machines(&runtime).unwrap()
+fn machines() -> std::sync::Arc<origami_machine::Description> {
+    engine().describe().unwrap()
 }
 
 fn origami(root: &Path, args: &[&OsStr]) -> Output {
@@ -97,7 +109,7 @@ fn start_and_stop(root: &Path, machine: &Path) -> Result<(), String> {
         return Err(format!("QEMU did not wait for `cont`: {:?}", status.status));
     }
     run(root, "stop", machine, &[])?;
-    wait_stopped(root, machine)
+    wait_stopped(machine)
 }
 
 /// Windows charges a started machine its whole RAM against the commit limit, so there
@@ -108,7 +120,7 @@ fn one_at_a_time() -> Option<std::sync::MutexGuard<'static, ()>> {
 }
 
 fn start_paused(root: &Path, machine: &Path) -> Result<(), String> {
-    let start = ["-d", "--display", "none", "--engine-arg=-S"];
+    let start = ["-d", "--display", "none", "--hold"];
     run(root, "run", machine, &start).map_err(|error| {
         let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
         format!("{error}\n{log}")
@@ -116,16 +128,9 @@ fn start_paused(root: &Path, machine: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn wait_stopped(root: &Path, machine: &Path) -> Result<(), String> {
-    let stopped = |machine: &Path| {
-        run(root, "info", machine, &[]).map(|output| {
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .any(|l| l.starts_with("status: stopped"))
-        })
-    };
+fn wait_stopped(machine: &Path) -> Result<(), String> {
     for _ in 0..200 {
-        if stopped(machine)? {
+        if !origami_machine::control::is_locked(machine).map_err(|error| error.to_string())? {
             return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -142,11 +147,27 @@ impl Drop for KillOnDrop<'_> {
     }
 }
 
+/// QMP of a machine that must be running; if it does not answer, say whether QEMU is alive.
+fn running_qmp(machine: &Path) -> origami_qemu::control::Qmp {
+    let record = origami_machine::control::read(machine).unwrap();
+    origami_qemu::control::verified_qmp(&record).unwrap_or_else(|error| {
+        let pids = format!("{},{}", record.pid, record.qemu_pid);
+        let alive = Command::new("ps")
+            .args(["-o", "pid,stat,etime,rss,command", "-p", &pids])
+            .output()
+            .map_or_else(
+                |e| e.to_string(),
+                |ps| String::from_utf8_lossy(&ps.stdout).into_owned(),
+            );
+        let log = fs::read_to_string(machine.join("logs/runner.log")).unwrap_or_default();
+        panic!("{error}; runner,QEMU {pids}:\n{alive}\n{log}")
+    })
+}
+
 /// Run a `qemu-io` command on a drive of the running machine. The monitor
 /// answers with nothing, or with the command's error.
 fn qemu_io(machine: &Path, device: &str, command: &str) -> String {
-    let record = origami_machine::control::read(machine).unwrap();
-    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    let mut qmp = running_qmp(machine);
     qmp.execute(&qmp::human_monitor_command {
         command_line: format!("qemu-io {device} \"{command}\""),
         cpu_index: None,
@@ -156,8 +177,7 @@ fn qemu_io(machine: &Path, device: &str, command: &str) -> String {
 
 /// The running machine's one writable disk: its drive, image format and file.
 fn writable_disk(machine: &Path) -> (String, String, String) {
-    let record = origami_machine::control::read(machine).unwrap();
-    let mut qmp = origami_qemu::control::verified_qmp(&record).unwrap();
+    let mut qmp = running_qmp(machine);
     let mut disks: Vec<_> = qmp
         .execute(&qmp::query_block {})
         .unwrap()
@@ -170,6 +190,59 @@ fn writable_disk(machine: &Path) -> (String, String, String) {
         .collect();
     assert_eq!(disks.len(), 1, "{disks:?}");
     disks.remove(0)
+}
+
+/// Windows cannot keep a raw image as it is, so it refuses these starts.
+/// Elsewhere the guest's write must land outside the image.
+#[test]
+#[ignore = "needs the QEMU runtime: set ORIGAMI_RUNTIME_DIR"]
+fn a_start_leaves_an_image_that_is_to_be_kept_as_it_was() {
+    let _turn = one_at_a_time();
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let machines = machines();
+    let build = &origami_machine::preset(&machines, "origin200-1").unwrap();
+    let cases: [(&str, &[&str], &[&str], &str); 2] = [
+        ("overlay", &["--overlay"], &[], "keep its changes apart"),
+        (
+            "ephemeral",
+            &[],
+            &["--ephemeral"],
+            "discard a run's changes",
+        ),
+    ];
+    for (name, attach_with, run_with, refusal) in cases {
+        let machine = create(root, name, "origin200-1", build, None).unwrap();
+        let image = root.join(format!("{name}.raw"));
+        fs::write(&image, vec![0; 1 << 20]).unwrap();
+        let hash = || origami_machine::sha256_hex(&fs::read(&image).unwrap());
+        let before = hash();
+        let mut attach = vec!["--type", "disk", "--target", "1"];
+        attach.extend(attach_with);
+        attach.push(image.to_str().unwrap());
+        run(root, "drive attach", &machine, &attach).unwrap();
+
+        let mut start = vec!["-d", "--display", "none", "--engine-arg=-S"];
+        start.extend(run_with);
+        let started = run(root, "run", &machine, &start);
+        // A start that should have been refused writes too, to show in the hash.
+        if let Ok(output) = &started {
+            let said = String::from_utf8_lossy(&output.stdout);
+            let disposable = said.lines().find_map(|l| l.strip_prefix("ephemeral: "));
+            let running = disposable.map_or(machine.clone(), PathBuf::from);
+            let _guard = KillOnDrop(root, &running);
+            let (device, _, _) = writable_disk(&running);
+            assert_eq!(qemu_io(&running, &device, "write -P 0x5a 0 64k"), "");
+            run(root, "stop", &running, &["-f"]).unwrap();
+        }
+        assert_eq!(hash(), before, "{name}: the image changed");
+        if cfg!(unix) {
+            started.unwrap();
+        } else {
+            let error = started.unwrap_err();
+            assert!(error.contains(refusal), "{name}: {error}");
+        }
+    }
 }
 
 /// A force stop kills QEMU, and what it had told the guest was written must
@@ -202,7 +275,7 @@ fn a_stopped_qemu_keeps_the_writes_it_acknowledged() {
     let chd = include_bytes!("../../crates/origami-qemu/tests/fixtures/synthetic.chd");
     fs::write(&base, chd).unwrap();
     for name in ["chd", "qcow2"] {
-        let machine = create(root, name, "origin200-1", build, &[]).unwrap();
+        let machine = create(root, name, "origin200-1", build, None).unwrap();
         if name == "chd" {
             let image = base.to_str().unwrap();
             let attach = ["--type", "disk", "--target", "1", "--overlay", image];
@@ -243,12 +316,12 @@ fn a_stopped_qemu_keeps_the_writes_it_acknowledged() {
         let wrong = qemu_io(&machine, &device, "read -P 0xaa 0 64k");
         assert!(wrong.contains("verification failed"), "{name}: {wrong:?}");
         run(root, "stop", &machine, &["-f"]).unwrap();
-        wait_stopped(root, &machine).unwrap();
+        wait_stopped(&machine).unwrap();
 
         start_paused(root, &machine).unwrap();
         check(&device);
         run(root, "stop", &machine, &["-f"]).unwrap();
-        wait_stopped(root, &machine).unwrap();
+        wait_stopped(&machine).unwrap();
     }
 }
 
@@ -260,6 +333,11 @@ fn synthetic_image(path: &Path, kind: &str) -> Vec<u8> {
         "ip35-prom" => 1_476_264,
         // QEMU takes an Itanium machine's firmware at this size only.
         "snprom" => 6 * 1024 * 1024,
+        // An Indigo reads its PROM file at each start, at the exact size.
+        "ip20-prom" => 512 * 1024,
+        "ip12-prom" => 256 * 1024,
+        "visws-prom" => 512 * 1024,
+        "snprom-shub2" => 12 * 1024 * 1024,
         _ => 64 * 1024,
     };
     let mut image = vec![0x10, 0x00, 0xff, 0xff, 0, 0, 0, 0];
@@ -274,45 +352,46 @@ fn create(
     name: &str,
     preset: &str,
     build: &origami_machine::Build,
-    extra: &[&str],
+    memory_per_node_mib: Option<u32>,
 ) -> Result<PathBuf, String> {
     let machine = root.join(name);
-    let mut args: Vec<OsString> = vec!["--preset".into(), preset.into()];
+    let mut firmware = FirmwareRequest::default();
     for input in &build.firmware {
         let image = root.join(format!("{name}-{}.bin", input.name));
         synthetic_image(&image, &input.kind);
-        let option = if input.name == "boot-prom" {
-            "--prom"
+        if input.name == "boot-prom" {
+            firmware.boot_prom = Some(image);
         } else {
-            "--io-prom"
-        };
-        args.extend([option.into(), image.into()]);
+            firmware.io_prom = Some(image);
+        }
     }
-    args.extend(extra.iter().map(OsString::from));
-    let args: Vec<_> = args.iter().map(|arg| arg.to_str().unwrap()).collect();
-    run(root, "create", &machine, &args)?;
+    let spec = MachineSpec {
+        firmware,
+        memory_per_node_mib,
+        ..MachineSpec::new(&machine, preset)
+    };
+    origami_core::create(engine(), &spec).map_err(|error| format!("create: {error}"))?;
     Ok(machine)
 }
 
-/// Whether the runtime's QEMU was built with the configuration's machine type. The
+/// Whether the QEMU that runs the configuration was built with its machine type. The
 /// release leaves out the O2's, which only a test build has.
 fn builds_machine_type(build: &origami_machine::Build) -> bool {
-    static TYPES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let listed = TYPES.get_or_init(|| {
-        let qemu = runtime().join(if cfg!(windows) {
-            "qemu-system-mips64.exe"
-        } else {
-            "qemu-system-mips64"
+    static TYPES: Mutex<BTreeMap<PathBuf, String>> = Mutex::new(BTreeMap::new());
+    let runtime = origami_qemu::Runtime::locate().expect("the origami test executable");
+    let mut types = TYPES.lock().unwrap();
+    let listed = types
+        .entry(runtime.qemu_for_build(build))
+        .or_insert_with_key(|qemu| {
+            let out = Command::new(qemu).args(["-machine", "help"]).output();
+            String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
         });
-        let out = Command::new(qemu).args(["-machine", "help"]).output();
-        String::from_utf8_lossy(&out.unwrap().stdout).into_owned()
-    });
     listed
         .lines()
         .any(|line| line.split_whitespace().next() == Some(&build.product))
 }
 
-/// The machines whose I-brick has no PS/2 ports.
+/// The machines with no PS/2 ports, which get USB input.
 const USB_ONLY: &[&str] = &[
     "onyx3000",
     "onyx3400",
@@ -336,9 +415,8 @@ fn check_preset(root: &Path, name: &str, build: &origami_machine::Build) -> Vec<
     // QEMU maps all guest RAM up front, so the smallest memory the configuration
     // accepts is enough to start it; a preset still too big is not started.
     let min_memory = *build.memory.accepted.iter().min().unwrap();
-    let memory = min_memory.to_string();
-    let extra = ["--memory-per-node", memory.as_str()];
-    let machine = match create(root, &format!("{name}, with comma"), name, build, &extra) {
+    let folder = format!("{name}, with comma");
+    let machine = match create(root, &folder, name, build, Some(min_memory)) {
         Ok(machine) => machine,
         Err(error) => {
             failures.push(format!("{name}: {error}"));
@@ -354,7 +432,9 @@ fn check_preset(root: &Path, name: &str, build: &origami_machine::Build) -> Vec<
     }
     // The machine has the system disk its machine list offers, so QEMU
     // is also handed that drive.
-    match run(root, "drive create", &machine, &["16"]) {
+    let disk = Change::CreateDisk { size_mib: 16 };
+    let disk = origami_core::apply_change(engine(), &machine, &disk);
+    match disk.map_err(|error| error.to_string()) {
         Ok(_) => {
             let image = machine.join("drives/system.qcow2");
             let head = fs::read(&image).unwrap_or_default();
@@ -365,7 +445,8 @@ fn check_preset(root: &Path, name: &str, build: &origami_machine::Build) -> Vec<
         Err(error) if error.contains("no system disk target") => {}
         Err(error) => failures.push(format!("{name}: {error}")),
     }
-    let result = run(root, "config validate", &machine, &[])
+    let result = origami_core::validate(engine(), &machine)
+        .map_err(|error| format!("validate: {error}"))
         .and_then(|_| run(root, "info", &machine, &["--command"]))
         .and_then(|shown| {
             // Only an Origin 3000, whose I-brick has no PS/2, gets USB
@@ -506,7 +587,7 @@ fn each_network_mode_starts_paused() {
     ];
     let mut failures = Vec::new();
     for (name, network) in cases {
-        let machine = create(root, name, "origin200-1", build, &[]).unwrap();
+        let machine = create(root, name, "origin200-1", build, None).unwrap();
         let mut set = vec!["--mode", "user"];
         if !network.is_empty() {
             set = network;
@@ -550,7 +631,7 @@ fn qemu_refusing_an_argument_fails_the_start() {
     let root = root.path();
     let machines = machines();
     let build = &origami_machine::preset(&machines, "origin200-1").unwrap();
-    let machine = create(root, "machine", "origin200-1", build, &[]).unwrap();
+    let machine = create(root, "machine", "origin200-1", build, None).unwrap();
     let error = run(
         root,
         "run",
@@ -634,38 +715,43 @@ fn is_cut_from(cut: &serde_json::Value, whole: &serde_json::Value) -> bool {
 
 /// QEMU's `query-sgi-machines` reply, unparsed.
 fn real_machine_list() -> serde_json::Value {
-    let qemu = runtime().join(if cfg!(windows) {
-        "qemu-system-mips64.exe"
-    } else {
-        "qemu-system-mips64"
-    });
-    let mut child = Command::new(qemu)
-        .args([
-            "-M",
-            "none",
-            "-qmp",
-            "stdio",
-            "-nodefaults",
-            "-display",
-            "none",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    lines.next().unwrap().unwrap(); // greeting
-    let mut ask = |command: &str| -> serde_json::Value {
-        writeln!(stdin, r#"{{"execute": "{command}"}}"#).unwrap();
-        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
-    };
-    ask("qmp_capabilities");
-    let reply = ask("query-sgi-machines");
-    let _ = child.kill();
-    let _ = child.wait();
-    reply["return"].clone()
+    RealQemu::start("mips64").execute("query-sgi-machines", serde_json::json!({}))
+}
+
+/// A QEMU with no machine, to ask over QMP by hand.
+struct RealQemu(std::process::Child, std::io::Lines<BufReader<ChildStdout>>);
+
+impl RealQemu {
+    fn start(arch: &str) -> Self {
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let mut child = Command::new(runtime().join(format!("qemu-system-{arch}{suffix}")))
+            .args(["-M", "none", "-qmp", "stdio"])
+            .args(["-nodefaults", "-display", "none"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        lines.next().unwrap().unwrap(); // greeting
+        let mut qemu = Self(child, lines);
+        qemu.execute("qmp_capabilities", serde_json::json!({}));
+        qemu
+    }
+
+    fn execute(&mut self, command: &str, arguments: serde_json::Value) -> serde_json::Value {
+        let request = serde_json::json!({"execute": command, "arguments": arguments});
+        writeln!(self.0.stdin.as_mut().unwrap(), "{request}").unwrap();
+        let reply = self.1.next().unwrap().unwrap();
+        serde_json::from_str::<serde_json::Value>(&reply).unwrap()["return"].take()
+    }
+}
+
+impl Drop for RealQemu {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// The runtime's own tools answer, so a layout or packaging change that
@@ -678,6 +764,7 @@ fn the_runtime_carries_its_tools() {
     for tool in [
         "qemu-system-mips64",
         "qemu-system-ia64",
+        "qemu-system-i386",
         "qemu-img",
         "qemu-sgi-machine-init",
     ] {
@@ -686,6 +773,8 @@ fn the_runtime_carries_its_tools() {
             "{tool}"
         );
     }
+    let rom = runtime().join("../../share/origami/qemu/pxe-eepro100.rom");
+    assert!(rom.is_file());
     let img = Command::new(runtime().join(format!("qemu-img{suffix}")))
         .arg("--version")
         .output()
@@ -743,9 +832,9 @@ fn machines_with_the_051_topology_names_upgrade_and_start() {
         fs::remove_file(machine.join("host.toml")).unwrap();
         let before = fs::read(machine.join(format!("state/{}.raw", build.stores[0].name))).unwrap();
 
-        run(root, "config validate", &machine, &[]).unwrap();
-        run(root, "config upgrade", &machine, &[]).unwrap();
-        run(root, "config validate", &machine, &[]).unwrap();
+        origami_core::validate(engine(), &machine).unwrap();
+        origami_core::upgrade(engine(), &machine, None, None).unwrap();
+        origami_core::validate(engine(), &machine).unwrap();
         let after = fs::read(machine.join(format!("state/{}.raw", build.stores[0].name))).unwrap();
         assert!(
             before == after,
@@ -788,13 +877,7 @@ fn format1_origin2000_without_a_topology_upgrades_and_starts() {
     let io_prom = root.join("io6prom.bin");
     synthetic_image(&io_prom, "io6-prom");
 
-    run(
-        root,
-        "config upgrade",
-        &machine,
-        &["--io-prom", io_prom.to_str().unwrap()],
-    )
-    .unwrap();
+    origami_core::upgrade(engine(), &machine, None, Some(&io_prom)).unwrap();
     for node in 0..4u8 {
         let flash = fs::read(machine.join(format!("state/node{node}-flash.raw"))).unwrap();
         assert_eq!(flash[prom.len()], node + 1, "node {node} flash");
@@ -803,7 +886,7 @@ fn format1_origin2000_without_a_topology_upgrades_and_starts() {
         fs::read(machine.join("state/nvram0.raw")).unwrap(),
         [0x5a; 32768]
     );
-    run(root, "config validate", &machine, &[]).unwrap();
+    origami_core::validate(engine(), &machine).unwrap();
     start_and_stop(root, &machine).unwrap();
 }
 
@@ -812,9 +895,25 @@ fn format1_origin2000_without_a_topology_upgrades_and_starts() {
 #[test]
 #[ignore = "needs the QEMU runtime: set ORIGAMI_RUNTIME_DIR"]
 fn a_module_keeps_its_files_when_others_come_and_go() {
-    use origami_machine::describe::Request;
+    use origami_machine::describe::{Ask, Request};
     use origami_machine::modules::Module;
-    let machines = machines();
+    let mut machines = (*machines()).clone();
+    // The engine starts a QEMU for each question, and there are hundreds here.
+    let programs = std::sync::Mutex::new(HashMap::new());
+    machines.ask = Some(Ask::new(move |machine, request| {
+        let mut programs = programs.lock().unwrap();
+        let qemu = programs
+            .entry(machine.target.clone())
+            .or_insert_with(|| RealQemu::start(&machine.target));
+        let asked = serde_json::json!({"machine": machine.name, "modules": request.modules});
+        let mut reply = qemu.execute("check-sgi-machine", asked);
+        let mut configuration = reply["configuration"].take();
+        if configuration.is_null() || reply["problems"] != serde_json::json!([]) {
+            return Err(vec![]);
+        }
+        configuration["machine"] = machine.name.as_str().into();
+        Ok(configuration)
+    }));
     let mut failures = vec![];
     for machine in &machines.machines {
         let find = |modules: &[Module]| {
@@ -905,7 +1004,7 @@ fn paused_start_with_gdb_holds_at_reset_vector_and_serves_rsp() {
     let machines = machines();
     let build = origami_machine::preset(&machines, "origin200-1").unwrap();
     let root = tempfile::tempdir().unwrap();
-    let machine = create(root.path(), "gdb-hold", "origin200-1", &build, &[]).unwrap();
+    let machine = create(root.path(), "gdb-hold", "origin200-1", &build, None).unwrap();
 
     let started = run(
         root.path(),

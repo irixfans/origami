@@ -1,0 +1,21 @@
+image = "ci/Containerfile"
+inputs = ["crates/origami-gtk/ci/packages.txt", ".github/scripts/fetch-ghostty.sh"]
+
+[hooks]
+fetch = ".github/scripts/cargo-fetch.sh"
+
+[targets.scripts]
+check = "ci/scripts.sh"
+paths = ["build/**", ".github/**", "tools/**", "apps/android/ci/**", "crates/origami-gtk/ci/**"]
+fetch = ""
+timeout = 600
+
+[targets.gui]
+check = "ci/gui.sh"
+paths = ["crates/origami-gui/**", "!**/*.md"]
+timeout = 3600
+
+[targets.bindings]
+check = "ci/bindings.sh"
+paths = ["crates/origami-ffi/**", "!**/*.md"]
+timeout = 3600

@@ -682,6 +682,7 @@ mod tests {
                 engine: None,
                 system_disk: None,
                 identity: None,
+                windows: None,
             })
             .unwrap();
         assert_eq!(op.wait(Some(60_000)), OrigamiOperationState::Succeeded);
@@ -842,6 +843,7 @@ mod tests {
                 engine: None,
                 system_disk: None,
                 identity: None,
+                windows: None,
             })
             .unwrap();
         assert_eq!(op.wait(Some(60_000)), OrigamiOperationState::Succeeded);
@@ -999,6 +1001,10 @@ mod tests {
     fn paste_ends_lines_with_carriage_returns() {
         let s = State::new(5, 20);
         assert_eq!(s.term.paste_bytes("a\r\nb\nc"), b"a\rb\rc");
+        assert_eq!(
+            s.term.paste_bytes("日本語\né 😀"),
+            "日本語\ré 😀".as_bytes()
+        );
     }
 
     #[test]

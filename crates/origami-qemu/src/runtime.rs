@@ -1034,6 +1034,10 @@ fn origin300_bios_hint(stderr: &str) -> Option<&'static str> {
     ))
 }
 
+/// The `-M` piece that gets a Visual Workstation's firmware past its failed
+/// self-test without a key.
+const AUTO_CONTINUE: &str = ",auto-continue=on";
+
 /// The `-M` piece that parks an idle guest CPU.
 const IDLE_PARK: &str = ",idle-detect=on";
 
@@ -1299,6 +1303,9 @@ fn launch_arguments(
     {
         machine.push_str(IDLE_PARK);
     }
+    if origami_machine::vocabulary::get().runs_windows(&build.product) {
+        machine.push_str(AUTO_CONTINUE);
+    }
     let mut args = vec![
         // Default devices create a second, empty SDL window beside RAD4.
         "-nodefaults".into(),
@@ -1341,8 +1348,16 @@ fn launch_arguments(
         args.extend(["-rtc".into(), rtc]);
     }
     args.extend(storage);
+    // Windows 2000 can read a tablet, so the person's own pointer can lead it.
+    let tablet = build.usb_input
+        && build.target == "i386"
+        && file.machine.windows == Some(origami_machine::WindowsRelease::Windows2000);
     match display {
-        Display::Local => args.extend(["-display".into(), "sdl,window-close=off".into()]),
+        Display::Local => {
+            // SDL hides the person's pointer over the picture unless told not to.
+            let cursor = if tablet { ",show-cursor=on" } else { "" };
+            args.extend(["-display".into(), format!("sdl,window-close=off{cursor}")]);
+        }
         Display::Vnc { port } => {
             let ports = vnc_ports(build, file, port)?;
             if ports.len() > 1 {
@@ -1395,12 +1410,19 @@ fn launch_arguments(
     // present from power-on on every run. A relative mouse: IRIX reads a
     // tablet's absolute coordinates as signed relative motion.
     if build.usb_input {
-        args.extend([
-            "-device".into(),
-            "usb-kbd,bus=usb-bus.0".into(),
-            "-device".into(),
-            "usb-mouse,bus=usb-bus.0".into(),
-        ]);
+        // A Visual Workstation has two ports, and QEMU puts the second device
+        // behind a hub, which NT 4.0 cannot use, unless told the port.
+        let ports = match build.target.as_str() {
+            "i386" => [",port=1", ",port=2"],
+            _ => ["", ""],
+        };
+        let pointer = match tablet {
+            true => "usb-tablet",
+            false => "usb-mouse",
+        };
+        for (device, port) in ["usb-kbd", pointer].into_iter().zip(ports) {
+            args.extend(["-device".into(), format!("{device},bus=usb-bus.0{port}")]);
+        }
     }
     for (index, drive) in file.drive.iter().enumerate() {
         add_drive(
@@ -1500,15 +1522,21 @@ fn bound_store(bind: &serde_json::Value, item: &Store, path: &Path) -> Result<[S
     enum Bind {
         /// The PROM image itself.
         Bios,
+        /// The PROM image in flash that the guest writes.
+        Pflash,
         Global {
             device: String,
             property: String,
         },
     }
-    let path = path.display();
     match serde::Deserialize::deserialize(bind) {
-        Ok(Bind::Bios) => Ok(["-bios".into(), path.to_string()]),
+        Ok(Bind::Bios) => Ok(["-bios".into(), path.display().to_string()]),
+        Ok(Bind::Pflash) => {
+            let file = qemu_path_option(path);
+            Ok(["-drive".into(), format!("if=pflash,format=raw,file={file}")])
+        }
         Ok(Bind::Global { device, property }) => {
+            let path = path.display();
             Ok(["-global".into(), format!("{device}.{property}={path}")])
         }
         Err(error) => Err(format!("cannot attach the machine's {}: {error}", item.name).into()),
@@ -1614,6 +1642,36 @@ fn sas_wwn(dir: &Path, identity: Option<&origami_machine::Identity>, drive: &Dri
     0x5080_0690_0000_0000 | bits
 }
 
+/// Without the Unix qcow2 overlays nothing is disposable, and only a CHD
+/// keeps `--overlay` writes apart.
+fn refuse_unkept_writes(dir: &Path, drives: &[Drive], disposable: bool) -> Result<()> {
+    for drive in drives.iter().filter(|d| d.overlay && !d.read_only) {
+        let image = resolve(dir, &drive.image);
+        if origami_machine::disk_format(&image) != "chd" {
+            return Err(format!(
+                "drive {} is set to keep its changes apart (--overlay), which Origami can't \
+                 do on Windows for this image, so starting would change {}; detach the \
+                 drive, then attach a copy of the image without --overlay",
+                drive.name,
+                image.display()
+            )
+            .into());
+        }
+    }
+    let written = |d: &&Drive| !d.read_only && d.kind != "cdrom";
+    if let Some(drive) = drives.iter().find(written).filter(|_| disposable) {
+        return Err(format!(
+            "Origami can't discard a run's changes on Windows, so this run would write to \
+             {} (drive {}); run it without --ephemeral, or make a copy with `origami clone` \
+             and run that",
+            resolve(dir, &drive.image).display(),
+            drive.name
+        )
+        .into());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn add_drive(
     args: &mut Vec<String>,
@@ -1648,11 +1706,23 @@ fn add_drive(
             if drive.read_only { "on" } else { "off" }
         ),
     ]);
+    let ide = build.scsi_bus(drive.bus).is_some_and(|bus| bus.is_ide());
     let mut device = match drive.kind.as_str() {
+        "cdrom" if ide => "ide-cd",
+        "disk" if ide => "ide-hd",
+        kind if ide => return Err(format!("an IDE bus takes no {kind} drive").into()),
         "cdrom" => "scsi-cd",
         "tape" => "scsi-tape",
         _ => "scsi-hd",
     };
+    let scsi_only = [&drive.vendor, &drive.product, &drive.vendor_specific];
+    if ide && scsi_only.into_iter().flatten().any(|s| !s.is_empty()) {
+        return Err(format!(
+            "drive '{}' sets a vendor, product or vendor-specific INQUIRY string, which an IDE drive does not have",
+            drive.name
+        )
+        .into());
+    }
     let bus = build.scsi_bus_name(drive.bus);
     let bus_kind = build
         .scsi_bus(drive.bus)
@@ -1705,12 +1775,13 @@ fn add_drive(
             }
         }
     }
+    let at = match ide {
+        true => format!("unit={}", drive.target),
+        false => format!("scsi-id={},lun=0", drive.target),
+    };
     args.extend([
         "-device".into(),
-        format!(
-            "{device},bus={bus},scsi-id={},lun=0,drive={id}{loop_names}{block_size}{inquiry}",
-            drive.target
-        ),
+        format!("{device},bus={bus},{at},drive={id}{loop_names}{block_size}{inquiry}"),
     ]);
     Ok(())
 }
@@ -2345,6 +2416,9 @@ pub fn launch(
     origami_machine::peripherals::refuse(file)?;
     let state_dir = options.ephemeral_dir.as_deref().unwrap_or(dir);
     let ephemeral = options.ephemeral || options.ephemeral_dir.is_some();
+    if cfg!(not(unix)) && !options.prom_only {
+        refuse_unkept_writes(dir, &file.drive, ephemeral)?;
+    }
     let cancel_file = start_cancel_file(state_dir);
     let held = interrupt.is_some();
     // A foreground run has no starter whose cancel it could be before it holds
@@ -4057,6 +4131,13 @@ mod tests {
             devices("origin3200"),
             ["usb-kbd,bus=usb-bus.0", "usb-mouse,bus=usb-bus.0"]
         );
+        assert_eq!(
+            devices("visws320"),
+            [
+                "usb-kbd,bus=usb-bus.0,port=1",
+                "usb-mouse,bus=usb-bus.0,port=2"
+            ]
+        );
         // Fuel, Octane and Origin 200 keep their PS/2 ports.
         for name in ["fuel-1", "octane-impact", "origin200-1"] {
             assert!(devices(name).is_empty(), "{name}");
@@ -4381,6 +4462,54 @@ mod tests {
             drive_option(true),
             "if=none,id=drive0,file=/images/irix.chd,format=chd,readonly=off,overlay=on"
         );
+    }
+
+    #[test]
+    fn an_overlay_that_only_unix_can_keep_apart_is_refused() {
+        let drive = |image: &str, read_only, overlay| Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: image.into(),
+            read_only,
+            overlay,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let refuse = |d, ephemeral| refuse_unkept_writes(Path::new("/machine"), &[d], ephemeral);
+        let refused = |d| refuse(d, false).is_err();
+        for image in ["irix.raw", "irix.qcow2"] {
+            assert!(refused(drive(image, false, true)), "{image}");
+            assert!(!refused(drive(image, true, true)), "{image}");
+            assert!(!refused(drive(image, false, false)), "{image}");
+        }
+        assert!(!refused(drive("irix.chd", false, true)));
+    }
+
+    #[test]
+    fn a_disposable_run_that_could_only_write_the_images_is_refused() {
+        let mut drive = Drive {
+            name: "disk1".into(),
+            kind: "disk".into(),
+            bus: 0,
+            target: 1,
+            image: "irix.chd".into(),
+            read_only: false,
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        let refused = |d: &Drive| {
+            refuse_unkept_writes(Path::new("/machine"), std::slice::from_ref(d), true).is_err()
+        };
+        assert!(refused(&drive));
+        drive.read_only = true;
+        assert!(!refused(&drive));
     }
 
     #[test]
@@ -4912,6 +5041,72 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("vendor-specific"), "{err}");
+    }
+
+    #[test]
+    fn only_a_visual_workstation_with_windows_2000_gets_a_tablet() {
+        use origami_machine::WindowsRelease as W;
+        let machines = test_machines();
+        // The pointer device, and the window that `origami run` opens.
+        let pointer = |name: &str, windows| {
+            let build = &preset(&machines, name).unwrap();
+            let mut file = machine(build);
+            file.machine.windows = windows;
+            let dir = Path::new("/m");
+            let args = arguments(&machines, dir, &file, build, Display::Local).unwrap();
+            let last = |start: &str| args.iter().rfind(|arg| arg.starts_with(start)).cloned();
+            let device = last("usb-tablet").or_else(|| last("usb-mouse"));
+            (device.unwrap(), last("sdl").unwrap())
+        };
+        let window = "sdl,window-close=off";
+        let mouse = ("usb-mouse,bus=usb-bus.0,port=2".into(), window.into());
+        assert_eq!(pointer("visws320", None), mouse);
+        assert_eq!(pointer("visws540", Some(W::Nt40)), mouse);
+        let tablet = (
+            "usb-tablet,bus=usb-bus.0,port=2".into(),
+            format!("{window},show-cursor=on"),
+        );
+        assert_eq!(pointer("visws540", Some(W::Windows2000)), tablet);
+        let other = pointer("onyx3400-infinite-reality", Some(W::Windows2000));
+        assert_eq!(other, ("usb-mouse,bus=usb-bus.0".into(), window.into()));
+    }
+
+    #[test]
+    fn an_ide_drive_takes_a_serial_and_no_scsi_inquiry_names() {
+        let machines = test_machines();
+        let build = &preset(&machines, "visws320").unwrap();
+        let launch = |edit: fn(&mut origami_machine::Drive)| {
+            let mut file = machine(build);
+            let mut drive = origami_machine::Drive {
+                name: "disk0".into(),
+                kind: "disk".into(),
+                bus: 0,
+                target: 0,
+                image: "nt.raw".into(),
+                read_only: false,
+                overlay: false,
+                vendor: None,
+                product: None,
+                serial: Some("S1".into()),
+                vendor_specific: None,
+            };
+            edit(&mut drive);
+            file.drive = vec![drive];
+            arguments(&machines, Path::new("/m"), &file, build, Display::None)
+        };
+        let args = launch(|_| ()).unwrap();
+        assert!(args
+            .iter()
+            .any(|a| a == "ide-hd,bus=ide.0,unit=0,drive=drive0,serial=S1"));
+        let edits: [fn(&mut origami_machine::Drive); 3] = [
+            |drive| drive.vendor = Some("SGI".into()),
+            |drive| drive.product = Some("ST373453FC".into()),
+            |drive| drive.vendor_specific = Some("REV".into()),
+        ];
+        for edit in edits {
+            let error = launch(edit).unwrap_err().to_string();
+            assert!(error.contains("an IDE drive does not have"), "{error}");
+        }
     }
 
     #[test]
@@ -5635,6 +5830,69 @@ mod tests {
             args.windows(2).find(|pair| pair[0] == "-netdev").unwrap()[1]
                 .starts_with("user,id=net0")
         );
+    }
+
+    #[test]
+    fn a_new_altix_450_asks_qemu_for_one_blade() {
+        // QEMU's own default 450, four blades, is listed first.
+        let size = |nodes: u32| serde_json::json!({"smp": 2 * nodes, "nodes": nodes});
+        let configuration = |nodes: usize| {
+            serde_json::json!({
+                "machine": "altix450", "processor": "madison-1600-3m",
+                "population": vec![2; nodes], "memory-per-node-mib": 2048,
+                "serial-lines": [{
+                    "name": "l1", "serial": 0, "chardev": "l1", "node": 0,
+                    "local-name": "l1", "kind": "console"
+                }],
+                "firmware": [{
+                    "name": "boot-prom", "kind": "snprom-shub2",
+                    "required": true, "size": 12_582_912
+                }],
+            })
+        };
+        let machines = crate::describe::read(&serde_json::json!({
+            "schema": {"major": 5, "minor": 1},
+            "machines": [{
+                "name": "altix450", "target": "ia64", "usb-input": false, "hostid-source": "address",
+                "sizes": [size(4), size(1)],
+                "processors": [{
+                    "id": "madison-1600-3m", "default": true, "cpu-type": "madison-1600-3m",
+                    "cpus-per-node": [2], "clock-hz": 1_600_000_000u64, "cache-mib": 3,
+                    "memory": {"accepted-mib": [2048], "default-mib": 2048},
+                }],
+            }],
+            "configurations": [configuration(4), configuration(1)],
+        }))
+        .unwrap();
+        let build = preset(&machines, "altix450").unwrap();
+        let args = arguments(
+            &machines,
+            Path::new("/machine"),
+            &machine(&build),
+            &build,
+            Display::None,
+        )
+        .unwrap();
+        let after = |flag: &str| &args[args.iter().position(|arg| arg == flag).unwrap() + 1];
+        assert!(
+            after("-M").starts_with("altix450,processor=madison-1600-3m,nodes=1,population=2"),
+            "{args:?}"
+        );
+        assert_eq!(after("-smp"), "2");
+        assert!(after("-bios").ends_with("boot-prom.raw"), "{args:?}");
+        assert!(
+            !args
+                .iter()
+                .any(|arg| arg.contains("pflash") || arg.contains("-flash=")),
+            "{args:?}"
+        );
+
+        // Without a preset, `create --product altix450` takes the same one blade.
+        let request = origami_machine::describe::Request {
+            product: "altix450".into(),
+            ..Default::default()
+        };
+        assert_eq!(machines.find(&request).unwrap().cpus, 2);
     }
 
     #[test]

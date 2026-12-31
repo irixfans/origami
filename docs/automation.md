@@ -27,7 +27,8 @@ them on exit. On Linux they are kept in `ephemeral/` under
 `$XDG_CACHE_HOME/origami` (usually `~/.cache/origami`), or under
 `$ORIGAMI_CACHE_DIR` when that is set; on macOS and Windows, in `ephemeral/`
 under the runtime directory above. `ORIGAMI_EPHEMERAL_DIR` names another
-directory.
+directory. Windows refuses a disposable run of a QEMU machine with a writable
+disk or tape; see [Run it](usage.md#run-it).
 
 For a renamed qcow2 backing file, record a `.qcow2` symbolic link as the
 drive's image in `host.toml`. The link's suffix declares the backing format
@@ -119,7 +120,8 @@ origami attach -m my-o200
 
 `input move --relative` sends mouse motion as given, for guests or screens
 where Origami cannot place the cursor. The guest's pointer acceleration
-applies to it. A button stays down after `input button down` until `input
+applies to it. It fails when the guest has a tablet, which takes only
+positions. A button stays down after `input button down` until `input
 button up`, or a `click` or `drag` with the same button.
 
 `origami attach` opens the machine in the desktop app. Choose Keep running

@@ -43,6 +43,9 @@ case "$*" in
   *"am instrument"*)
     code=0
     case "$*" in *"#works"*) ;; *) code=${FAKE_TEST_CODE:-0} ;; esac
+    if [ "$(grep -c 'am instrument' "$FAKE_ADB_LOG")" -le "${FAKE_NO_ATTACH:-0}" ]; then
+      printf 'INSTRUMENTATION_RESULT: shortMsg=failed to attach\nINSTRUMENTATION_CODE: 0\n'; exit 0
+    fi
     # A process that crashed before its first test still ends with a code.
     [ -z "${FAKE_NO_TESTS:-}" ] || { echo "INSTRUMENTATION_CODE: 0"; exit 0; }
     echo "INSTRUMENTATION_STATUS: class=fans.irix.origami.FooTest"
@@ -132,6 +135,15 @@ class InstrumentedRun(unittest.TestCase):
         rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1")
         self.assertEqual(rc, 0, stderr)
         self.assertEqual(self.read("results.txt"), "together PASS FooTest#works\n")
+
+    def test_a_process_android_killed_before_it_attached_is_started_again_once(self):
+        rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_NO_ATTACH="1")
+        self.assertEqual(rc, 0, stderr)
+        self.assertEqual(self.read("results.txt"), "together PASS FooTest#works\n")
+        self.assertIn("together did not attach", stdout)
+        rc, _, _ = self.run_script(TOGETHER_ONLY="1", FAKE_NO_ATTACH="2")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("together NOTESTS", self.read("results.txt"))
 
     def test_together_only_runs_a_skipped_test_alone(self):
         rc, stdout, stderr = self.run_script(TOGETHER_ONLY="1", FAKE_TEST_CODE="-4")

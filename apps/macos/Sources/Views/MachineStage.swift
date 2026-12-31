@@ -19,6 +19,7 @@ struct MachineDisplay: NSViewRepresentable {
 
     func updateNSView(_ view: MachineView, context: Context) {
         view.absolutePointer = model.pointerMode == .follow
+        view.ownPointer = model.record.summary.ownPointer
         if model.pointerMode == .follow && view.captured { view.endCapture() }
     }
 
@@ -38,6 +39,7 @@ extension MachineModel {
         self.view = view
         view.onCaptureChange = { [weak self] on in self?.captureChanged(on) }
         view.absolutePointer = pointerMode == .follow
+        view.ownPointer = record.summary.ownPointer
         return view
     }
 }
@@ -49,9 +51,14 @@ struct MachineStage: View {
     @State private var dropping = false
 
     var body: some View {
-        content
-            .dropDestination(for: URL.self) { urls, _ in app.dropOnMachine(urls, model) } isTargeted: { dropping = $0 }
-            .overlay { if dropping && model.isRunning { DropHint() } }
+        VStack(spacing: 0) {
+            if let help = model.startHelp {
+                StartHelpBar(text: help) { model.hideStartHelp(); model.focusPicture() }
+            }
+            content
+                .dropDestination(for: URL.self) { urls, _ in app.dropOnMachine(urls, model) } isTargeted: { dropping = $0 }
+                .overlay { if dropping && model.isRunning { DropHint() } }
+        }
             .onChange(of: model.stage?.surface) { old, surface in
                 if old != nil, let surface { Self.announce(ui(surface == .console ? .showingTheConsole : .showingTheScreen)) }
             }
@@ -101,6 +108,24 @@ struct MachineStage: View {
         case .paused: stage.overlay { PausedOverlay(model: model) }
         case .noPicture, .stopping, .stoppedUnexpectedly, .leftRunning, .needsUpgrade: StateCard(model: model)
         }
+    }
+}
+
+/// How to sign in, in the core's words.
+struct StartHelpBar: View {
+    let text: String
+    let close: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: close) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help(ui(.close)).accessibilityLabel(ui(.close))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

@@ -2,6 +2,7 @@
   "topologies": {},
   "products": {
     "fuel": "fuel",
+    "indigo": "indigo-r4000",
     "indigo2": "indigo2-impact",
     "indigo2-ip28": "indigo2-impact",
     "indy": "indy",
@@ -27,7 +28,14 @@
     "tezro": "tezro-tower",
     "tezro-rack": "tezro-rack",
     "altix330": "altix330",
-    "altix350": "altix350"
+    "altix350": "altix350",
+    "altix450": "altix450",
+    "altix4700": "altix4700",
+    "altix3000": "altix3300",
+    "altix3700bx2": "altix3700-bx2",
+    "prism": "prism",
+    "visws320": "vw320",
+    "visws540": "vw540"
   },
   "stills": {
     "fuel": {
@@ -49,6 +57,10 @@
     "indy": {
       "name": "Indy (R4000, R4600, R5000)",
       "colour": "#5e7d93"
+    },
+    "indigo-r4000": {
+      "name": "IRIS Indigo (R4000)",
+      "colour": "#384883"
     },
     "indigo2-impact": {
       "name": "Indigo2 IMPACT (R10000, purple)",
@@ -121,6 +133,34 @@
     "altix350": {
       "name": "Altix 350 2U compute module",
       "colour": "#a2a4a6"
+    },
+    "altix450": {
+      "name": "Altix 450 (20U short rack with four 5U IRUs)",
+      "colour": "#666769"
+    },
+    "altix4700": {
+      "name": "Altix 4700 (42U rack with four 10U IRUs)",
+      "colour": "#67686a"
+    },
+    "altix3300": {
+      "name": "Altix 3300 (short rack)",
+      "colour": "#5e5e5a"
+    },
+    "altix3700-bx2": {
+      "name": "Altix 3700 Bx2",
+      "colour": "#b5b6b7"
+    },
+    "prism": {
+      "name": "Prism 2U compute module (Power and Team configurations)",
+      "colour": "#b8b9ba"
+    },
+    "vw320": {
+      "name": "SGI Visual Workstation 320",
+      "colour": "#334d83"
+    },
+    "vw540": {
+      "name": "SGI Visual Workstation 540",
+      "colour": "#314c82"
     },
     "o2plus": {
       "name": "O2+ (R12000A, RM7000)",

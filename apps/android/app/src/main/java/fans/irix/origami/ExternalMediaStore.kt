@@ -83,6 +83,7 @@ internal class ExternalMediaStore(private val root: File) {
     }
 
     @Synchronized fun pending(): ExternalMediaSelection? = selected?.selection
+    @Synchronized fun pendingFile(): File? = selected?.file
 
     @Synchronized fun claim(id: String): File? {
         val current = selected?.takeIf { it.selection.id == id } ?: return null

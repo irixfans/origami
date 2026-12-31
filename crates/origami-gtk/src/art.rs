@@ -71,11 +71,12 @@ macro_rules! stills {
 }
 
 stills!(
-    "fuel" "octane" "octane2" "o2" "indy" "indigo2-impact" "tezro-tower"
+    "fuel" "octane" "octane2" "o2" "indy" "indigo-r4000" "indigo2-impact" "tezro-tower"
     "origin200-tower" "origin2000-deskside" "origin2000-rack" "onyx2-deskside"
     "onyx2-rack" "origin300" "origin350" "onyx350" "origin3000" "origin3200"
     "origin3900" "onyx3000" "onyx4"
-    "origin3000-rack-39u" "altix330" "altix350" "o2plus" "origin3800" "tezro-rack"
+    "origin3000-rack-39u" "altix330" "altix350" "altix450" "altix4700" "altix3300" "altix3700-bx2" "prism" "o2plus" "origin3800"
+    "tezro-rack" "vw320" "vw540"
 );
 
 type Listener = Box<dyn Fn(bool) -> bool>;

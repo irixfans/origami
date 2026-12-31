@@ -49,6 +49,21 @@ Test("keyboard: repeat is not a new press; release all lifts each key once", () 
     Eq(true, up.All(e => e.Kind == InputKind.Key && !e.Down));
 });
 
+Test("settings: a machine that starts captured follows once the person says so", () =>
+{
+    var s = new AppSettings();
+    Eq(PointerMode.Capture, s.ModeFor("visws", true));
+    s.PointerModeByMachine["visws"] = PointerMode.Follow;
+    Eq(PointerMode.Follow, s.ModeFor("visws", true));
+});
+
+Test("settings: a machine with the person's own pointer never captures", () =>
+{
+    var s = new AppSettings { DefaultPointerMode = PointerMode.Capture };
+    s.PointerModeByMachine["visws"] = PointerMode.Capture;
+    Eq(PointerMode.Follow, s.ModeFor("visws", ownPointer: true));
+});
+
 Test("settings: a renamed machine keeps what was chosen for it", () =>
 {
     var s = new AppSettings();
@@ -222,16 +237,15 @@ Test("new machine: labels and when Create is offered", () =>
 {
     var a = new Offering("indy-r4400", "qemu", "Indy", "ip24", 1, 1, Label: "Indy, 1 CPU");
     var b = new Offering("octane2-vpro", "qemu", "Octane2", "ip30", 1, 2, Label: "Octane2, 2 CPUs");
-    Eq("Indy, 1 CPU", NewMachine.Label(a), "the core's label");
-    Eq("Octane2, 2 CPUs", NewMachine.Label(b), "not rebuilt from the id");
-    Eq(false, NewMachine.CanCreate("   ", 0), "blank name");
-    Eq(false, NewMachine.CanCreate("x", -1), "no model");
-    Eq(true, NewMachine.CanCreate(" x ", 0), "name and model");
-    Eq(false, NewMachine.CanCreate("x", 0, needsProm: true), "no PROM");
-    Eq(true, NewMachine.CanCreate("x", 0, needsProm: true, prom: "ip12.bin"), "PROM picked");
-    var indigo = new[] { new Offering("indigo", "qemu", "Indigo", "", 1, 1, NeedsProm: true), new Offering("indigo", "iris", "Indigo", "", 1, 1) };
-    Eq(true, NewMachine.NeedsProm(indigo, "indigo", "qemu"), "QEMU's Indigo needs a PROM");
-    Eq(false, NewMachine.NeedsProm(indigo, "indigo", "iris"), "iris carries its own");
+    Eq("Indy, 1 CPU", NewMachine.ConfigurationLabel(a, new[] { a }, e => e), "the core's label");
+    Eq("Octane2, 2 CPUs", NewMachine.ConfigurationLabel(b, new[] { b }, e => e), "not rebuilt from the id");
+    var iris = b with { Engine = "iris" };
+    Eq("Octane2, 2 CPUs, Iris", NewMachine.ConfigurationLabel(iris, new[] { b, iris }, _ => "Iris"), "two engines told apart");
+    Eq(false, NewMachine.CanCreate("   ", true), "blank name");
+    Eq(false, NewMachine.CanCreate("x", false), "no model");
+    Eq(true, NewMachine.CanCreate(" x ", true), "name and model");
+    Eq(false, NewMachine.CanCreate("x", true, needsProm: true), "no PROM");
+    Eq(true, NewMachine.CanCreate("x", true, needsProm: true, prom: "ip12.bin"), "PROM picked");
 });
 
 Test("settings: editable only when stopped, add rules, share name", () =>
@@ -254,15 +268,16 @@ Test("new machine: search combines terms from the catalogue", () =>
     Eq(0, NewMachine.Search(new[] { indy, octane }, "indy vpro").Count());
 });
 
-Test("new machine: one model per id, engines that offer it", () =>
+Test("new machine: one row per model, found by any of its configurations", () =>
 {
-    var a = new Offering("x", "qemu", "P", "t", 1, 1);
-    var b = new Offering("x", "iris", "P", "t", 1, 1);
-    var c = new Offering("y", "qemu", "P", "t", 1, 1);
-    var all = new[] { a, b, c };
-    Eq(2, NewMachine.Models(all).Count, "models");
-    Eq("qemu,iris", string.Join(",", NewMachine.EnginesFor(all, "x")), "engines of x");
-    Eq("qemu", string.Join(",", NewMachine.EnginesFor(all, "y")), "engines of y");
+    var one = new Offering("x.1", "qemu", "x", "x", 1, 1, ProductName: "X", SearchTerms: "R12000");
+    var two = new Offering("x.2", "iris", "x", "x", 1, 2, ProductName: "X", SearchTerms: "R16000", Processor: "R16000 700 MHz");
+    var other = new Offering("y.1", "qemu", "y", "y", 1, 1, ProductName: "Y", SearchTerms: "R12000");
+    var all = new[] { one, two, other };
+    Eq("X,Y", string.Join(",", NewMachine.Models(all).Select(o => o.ProductName)), "models");
+    Eq("X", string.Join(",", NewMachine.Search(all, "r16000").Select(o => o.ProductName)), "a later configuration's processor");
+    Eq(0, NewMachine.Search(all, "r12000 r16000").Count(), "the words of one configuration");
+    Eq(new ModelWanted("R16000 700 MHz", 2, "iris", "x.2"), NewMachine.Wanted(two), "the Model menu's pick");
 });
 
 Test("terminal palette: ansi, cube, greys, true colour, default", () =>
@@ -420,7 +435,7 @@ Test("cpu panel: a bar in words and the empty text", () =>
 });
 
 const string CreditsJson = """
-{"copyright":"© 2026 James Braid","licence_name":"BSD 3-Clause licence","project_url":"https://github.com/jamesbraid/origami","trademark":"SGI, IRIX and all product names are trademarks of their respective owners.",
+{"copyright":"© 2026 James Braid","licence_name":"BSD 3-Clause licence","project_url":"https://github.com/irixfans/origami","trademark":"SGI, IRIX and all product names are trademarks of their respective owners.",
  "built_on":[{"name":"QEMU","by":"the QEMU project","url":"https://example.org/q","licence":"GPL-2.0","note":"n"}],
  "thanks":[{"name":"jrra.zone","for":"the archive","url":"https://jrra.zone/sgi/"}],
  "photographs":[{"title":"Howe Sound","author":"Roy Luck","year":"2011","licence":"CC BY 2.0","licence_url":"https://creativecommons.org/licenses/by/2.0/","source":"https://commons.wikimedia.org/wiki/File:x.jpg","changes":"Cropped"}],
@@ -488,6 +503,19 @@ Test("input readiness: with several problems the desktop refusing input comes fi
     Eq(true, InputReadiness.Problem(all with { Accepted = true }, true)!.Contains("pointer did not move"), "no move");
     Eq(true, InputReadiness.Problem(all with { Accepted = true, CursorMoved = true }, true)!.Contains("covers"), "cover");
     Eq(true, InputReadiness.Problem(all with { Accepted = true, CursorMoved = true, PointsAreOurs = true }, true)!.Contains("foreground"), "foreground");
+});
+
+Test("an image waits for the Windows on it only when the core asks", () =>
+{
+    var image = new ImageChoice { Path = "disk.img", Verdict = new ImageVerdict(null, false, true) };
+    Eq(true, image.Ready, "not asked");
+    image.Question = new WindowsQuestion(null, true);
+    Eq(false, image.Ready, "asked");
+    image.Windows = WindowsRelease.Nt40;
+    Eq(new SystemDisk.Image("disk.img", true, false, WindowsRelease.Nt40), image.System as SystemDisk.Image, "answered");
+    image.Question = new WindowsQuestion(null, false);
+    Eq(new SystemDisk.Image("disk.img", true, false), image.System as SystemDisk.Image, "an old answer");
+    Eq(null, image.Answer, "an old answer for Settings");
 });
 
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");

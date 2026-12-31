@@ -2,10 +2,10 @@ Categories:
   - System
 License: BSD-3-Clause AND GPL-2.0-only
 AuthorName: James Braid
-WebSite: https://github.com/jamesbraid/origami
-SourceCode: https://github.com/jamesbraid/origami
-IssueTracker: https://github.com/jamesbraid/origami/issues
-Changelog: https://github.com/jamesbraid/origami/blob/HEAD/CHANGELOG.md
+WebSite: https://github.com/irixfans/origami
+SourceCode: https://github.com/irixfans/origami
+IssueTracker: https://github.com/irixfans/origami/issues
+Changelog: https://github.com/irixfans/origami/blob/HEAD/CHANGELOG.md
 
 AntiFeatures:
   NonFreeNet:
@@ -15,9 +15,10 @@ Name: Origami
 Summary: Run emulated Silicon Graphics (SGI) computers
 Description: |-
   Origami runs emulated Silicon Graphics (SGI) computers on your phone or tablet:
-  IRIX, SGI's Unix, on machines such as the Indy and Octane2, and Linux on the
-  Altix 330 and 350. Which machines your device can run depends on its memory,
-  and the app says when it can't run one. This is experimental software.
+  IRIX, SGI's Unix, on machines such as the Indy and Octane2, Linux on Altix
+  servers, and Windows on the Visual Workstation 320 and 540. Which machines your
+  device can run depends on its memory, and the app says when it can't run one.
+  This is experimental software.
 
   Pick a machine and let the app download a ready-made disk, or choose a disk image
   you already have. The machine runs with touch and keyboard input and a serial

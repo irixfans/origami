@@ -5,6 +5,7 @@
 
 use origami_core::facade::{Config, Core, CreateRequest, OperationState, StopKind};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -98,46 +99,59 @@ fn no_iris_machine_serves_its_monitor_or_a_serial_line_on_a_port() {
     for preset in ["tezro.4", "origin3200.4-4", "onyx3000.4-4"] {
         assert!(machines.iter().any(|id| id == preset), "{preset}");
     }
-    for (idx, id) in machines.into_iter().enumerate() {
-        let name = format!("m-{idx}");
-        let created = core
-            .create_machine(CreateRequest {
-                name: name.clone(),
-                offering: id.clone(),
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(created.wait(None), OperationState::Succeeded, "{id}");
-        let machine = core
-            .start_machine(&name)
-            .unwrap_or_else(|e| panic!("{id}: {e}"));
-        let dir = root.path().join(&name);
-        let read = |path: &Path| {
-            let bytes = std::fs::read(path).unwrap_or_default();
-            String::from_utf8_lossy(&bytes).into_owned()
-        };
-
-        // The system controller's line prints whatever the PROM's console is.
-        if ["fuel.", "tezro.", "origin3200.", "onyx3000."]
-            .iter()
-            .any(|kind| id.starts_with(kind))
-        {
-            wait_for(
-                &format!("{id}'s console"),
-                || read(&dir.join("logs/serial.log")),
-                |text| !text.trim().is_empty(),
-            );
+    // A few at a time: most of the time is the Origin 3000 PROMs reaching their first line.
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(id) = machines.get(next.fetch_add(1, Ordering::SeqCst)) {
+                    start_without_a_listener(&core, root.path(), id);
+                }
+            });
         }
-        let log = read(&dir.join("logs/runner.log"));
-        assert!(!log.contains("Monitor listening on "), "{id}: {log}");
-        let record = origami_machine::control::read(&dir).unwrap();
-        assert_eq!((record.control_port, record.engine_console), (0, 0), "{id}");
-        let open = listening(record.pid);
-        assert!(open.is_empty(), "{id} listens on {open:?}: {log}");
-        println!("{id}: started, 0 TCP listeners");
-        let stopped = machine.stop(StopKind::Clean).unwrap().wait(None);
-        assert_eq!(stopped, OperationState::Succeeded, "{id}");
-        let removed = std::fs::remove_dir_all(&dir);
-        assert!(removed.is_ok(), "{id}: {removed:?}");
+    });
+}
+
+/// Start machine `id`, look for the ports its runner listens on, and stop it.
+fn start_without_a_listener(core: &Core, root: &Path, id: &str) {
+    let name = format!("m-{id}");
+    let created = core
+        .create_machine(CreateRequest {
+            name: name.clone(),
+            offering: id.to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(created.wait(None), OperationState::Succeeded, "{id}");
+    let machine = core
+        .start_machine(&name)
+        .unwrap_or_else(|e| panic!("{id}: {e}"));
+    let dir = root.join(&name);
+    let read = |path: &Path| {
+        let bytes = std::fs::read(path).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+
+    // The system controller's line prints whatever the PROM's console is.
+    if ["fuel.", "tezro.", "origin3200.", "onyx3000."]
+        .iter()
+        .any(|kind| id.starts_with(kind))
+    {
+        wait_for(
+            &format!("{id}'s console"),
+            || read(&dir.join("logs/serial.log")),
+            |text| !text.trim().is_empty(),
+        );
     }
+    let log = read(&dir.join("logs/runner.log"));
+    assert!(!log.contains("Monitor listening on "), "{id}: {log}");
+    let record = origami_machine::control::read(&dir).unwrap();
+    assert_eq!((record.control_port, record.engine_console), (0, 0), "{id}");
+    let open = listening(record.pid);
+    assert!(open.is_empty(), "{id} listens on {open:?}: {log}");
+    println!("{id}: started, 0 TCP listeners");
+    let stopped = machine.stop(StopKind::Clean).unwrap().wait(None);
+    assert_eq!(stopped, OperationState::Succeeded, "{id}");
+    let removed = std::fs::remove_dir_all(&dir);
+    assert!(removed.is_ok(), "{id}: {removed:?}");
 }

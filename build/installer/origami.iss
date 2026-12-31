@@ -15,7 +15,7 @@ AppId={{1EC46053-31E6-486A-8AE3-C2DE12CE825F}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=James Braid
-AppPublisherURL=https://github.com/jamesbraid/origami
+AppPublisherURL=https://github.com/irixfans/origami
 VersionInfoVersion={#NumVersion}
 UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\app\Origami.exe
@@ -33,8 +33,13 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 SetupIconFile=..\..\apps\windows\Origami.App\Origami.ico
 WizardStyle=modern
+#ifdef Stale
+; The upgrade test's older build is never published, so build it quickly.
+Compression=zip/1
+#else
 Compression=lzma2
 SolidCompression=yes
+#endif
 ChangesEnvironment=yes
 CloseApplications=yes
 RestartApplications=no

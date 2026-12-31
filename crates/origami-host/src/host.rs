@@ -1,8 +1,6 @@
 //! What the runner answers on its control socket.
 
-use crate::broker::{
-    pump, Broker, ConnId, Connection, InputError, InputSink, Notice, Notifier, Reader,
-};
+use crate::broker::{pump, Broker, ConnId, Connection, InputError, Notice, Notifier, Reader};
 use crate::debug::{analyze_hang, DebugBackend, DebugError};
 use crate::input::{wait_screen, InputExecutor, RgbFrame, ScreenSource};
 use crate::link::{Link, LinkSink};
@@ -378,7 +376,7 @@ impl Host {
             let Some(line) = line.filter(|_| !bound) else {
                 continue;
             };
-            let sent = LinkSink(line.link.clone()).write_input(input, Duration::from_secs(2));
+            let sent = line.link.send_untyped(input, Duration::from_secs(2));
             if let Err(e) = sent {
                 eprintln!("origami: cannot start the console on a serial line: {e}");
             }
@@ -1855,7 +1853,7 @@ impl Handler for Host {
             screen: s.as_ref(),
             executor: &self.input_executor,
             head: 0,
-            quiet_ms: 2500,
+            quiet_ms: crate::guest::DESKTOP_QUIET_MS,
             poll_ms: 100,
         });
         crate::guest::boot_to_with_desktop(&mut sess, target_state, &opts, desktop, timeout)
@@ -2613,6 +2611,7 @@ mod multi_uart_tests {
         let mut sent = [0; 1];
         l1_peer.read_exact(&mut sent).unwrap();
         assert_eq!(sent, [5]);
+        assert!(!host.resolve_line("l1").unwrap().link.typed());
 
         l1_peer.write_all(b"L1> ").unwrap();
         a_peer.write_all(b"IRIX login: ").unwrap();

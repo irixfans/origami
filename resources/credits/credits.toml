@@ -2,13 +2,13 @@
 # `platforms` limits an entry to builds for those targets (`std::env::consts::OS`
 # names such as "android"); an entry without it shows everywhere.
 
-project_url = "https://github.com/jamesbraid/origami"
+project_url = "https://github.com/irixfans/origami"
 trademark = "SGI, IRIX and all product names are trademarks of their respective owners."
 
 [[built_on]]
 name = "QEMU (Origami)"
 by = "The QEMU project and the sgi-origami branch"
-url = "https://github.com/jamesbraid/qemu-sgi-origami"
+url = "https://github.com/irixfans/qemu-sgi-origami"
 licence = "GPL-2.0"
 note = "Machines run on this build of QEMU."
 

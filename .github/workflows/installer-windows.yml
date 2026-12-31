@@ -1,7 +1,7 @@
 name: Windows installer
 
 # Builds the Windows setups from the app zips and installs, upgrades and uninstalls each on its own
-# architecture. Release calls it (a v* tag signs); by hand, give the run whose zips to use.
+# architecture. Release calls it and says whether to sign. By hand, give the run whose zips to use; nothing is signed.
 on:
   workflow_call:
     inputs:
@@ -9,6 +9,10 @@ on:
         description: Run whose app zip artifacts to use; this run when empty
         type: string
         default: ''
+      sign:
+        description: Sign them; release.yml has checked the credentials
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       run-id:
@@ -22,14 +26,14 @@ jobs:
   build:
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest
-    timeout-minutes: 30
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    timeout-minutes: 20
+    environment: ${{ inputs.sign && 'release' || '' }}
     permissions:
       contents: read
       actions: read
       id-token: write
     outputs:
-      signed: ${{ steps.sign-win.outputs.sign }}
+      signed: ${{ inputs.sign }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,20 +45,8 @@ jobs:
           merge-multiple: true
           run-id: ${{ inputs.run-id || github.run_id }}
           github-token: ${{ github.token }}
-      - name: Signing plan
-        id: sign-win
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: windows
-          required: |
-            AZURE_TENANT_ID=${{ vars.AZURE_TENANT_ID != '' }}
-            AZURE_CLIENT_ID=${{ vars.AZURE_CLIENT_ID != '' }}
-            AZURE_SUBSCRIPTION_ID=${{ vars.AZURE_SUBSCRIPTION_ID != '' }}
-            AZURE_SIGNING_ENDPOINT=${{ vars.AZURE_SIGNING_ENDPOINT != '' }}
-            AZURE_SIGNING_ACCOUNT=${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
-            AZURE_SIGNING_PROFILE=${{ vars.AZURE_SIGNING_PROFILE != '' }}
       - name: Azure login
-        if: steps.sign-win.outputs.sign == 'true'
+        if: inputs.sign
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -62,7 +54,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: SignTool with the Artifact Signing dlib
         id: tools
-        if: steps.sign-win.outputs.sign == 'true'
+        if: inputs.sign
         shell: pwsh
         run: >
           build/installer/signing-tools.ps1
@@ -99,7 +91,7 @@ jobs:
           if ($jobs | Where-Object State -ne 'Completed') { throw 'an installer build failed' }
           Get-ChildItem out, old | Select-Object FullName, Length
       - name: The setups and their uninstallers are signed
-        if: steps.sign-win.outputs.sign == 'true'
+        if: inputs.sign
         shell: pwsh
         run: |
           foreach ($f in Get-ChildItem out\origami-*-setup.exe) {
@@ -136,7 +128,7 @@ jobs:
           - { runner: windows-latest, arch: x86_64 }
           - { runner: windows-11-arm, arch: arm64 }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -160,6 +152,6 @@ jobs:
           $setup = (Get-ChildItem setup\origami-*-setup.exe).FullName
           $old = (Get-ChildItem "old\origami-*-windows-${{ matrix.arch }}-setup.exe").FullName
           $a = @{ Setup = $setup; Old = $old; Work = "$env:RUNNER_TEMP\installer-test" }
-          if ($env:SIGNED -eq 'true' -or '${{ startsWith(github.ref, 'refs/tags/v') }}' -eq 'true') { $a.ExpectSigned = $true }
+          if ($env:SIGNED -eq 'true') { $a.ExpectSigned = $true }
           if ('${{ matrix.arch }}' -eq 'arm64') { $a.NoFocus = $true }
           build/installer/test.ps1 @a

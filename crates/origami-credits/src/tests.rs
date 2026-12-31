@@ -136,7 +136,7 @@ fn qemu_source_is_the_tag_in_the_lock() {
     assert_eq!(c.qemu.tag, tag);
     assert_eq!(
         c.qemu.url,
-        format!("https://github.com/jamesbraid/qemu-sgi-origami/tree/{tag}")
+        format!("https://github.com/irixfans/qemu-sgi-origami/tree/{tag}")
     );
     assert!(c.qemu.note.contains(&c.qemu.label));
     let file = qemu_source_file().unwrap();

@@ -1,18 +1,11 @@
 name: Bindings
 
-# origami-ffi is outside the workspace's default members, so the CLI checks do
-# not build it. Linux builds and tests it on the fake engine, keeps the
-# checked-in C header current, runs the C test program and generates the Swift
-# and C# bindings. macOS compiles and runs the Swift program (on pushes to main,
-# app-macos.yml does that nightly instead); Windows builds and runs the C# program.
+# Builds and runs the C# program on GitHub's Windows. ci/bindings.sh checks the rest on Linux,
+# and app-macos.yml runs the Swift program nightly.
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'crates/origami-gtk/**', 'crates/origami-gui/**']
-  pull_request:
-    branches: [main]
-    paths-ignore: ['docs/**', '**.md', 'crates/origami-gtk/**', 'crates/origami-gui/**']
+  schedule:
+    - cron: '41 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -22,92 +15,7 @@ concurrency:
   group: bindings-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CBINDGEN_VERSION: 0.29.4
-
 jobs:
-  linux:
-    if: github.server_url != 'https://github.com'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Install Rust and the Windows cross compiler
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
-          curl --fail --show-error --silent --proto '=https' --tlsv1.2 \
-            https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
-          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --component clippy,rustfmt \
-            --default-toolchain stable --target x86_64-pc-windows-gnu
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: bindings
-          cache-targets: false
-          save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Install cbindgen
-        uses: ./.github/actions/cargo-bin
-        with:
-          bin: cbindgen
-          key: cbindgen-${{ env.CBINDGEN_VERSION }}
-          install: cargo install cbindgen --version "$CBINDGEN_VERSION" --locked
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Lint
-        run: cargo clippy --locked -p origami-core -p origami-ffi --features fake --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --locked -p origami-core -p origami-ffi --features fake
-      - name: Check the C header is up to date
-        run: |
-          crates/origami-ffi/bindings/gen-header.sh
-          git diff --exit-code -- crates/origami-ffi/include
-      - name: Check the generated UI tokens are up to date
-        run: cargo xtask tokens --check
-      - name: Check the Android launcher icon is up to date
-        run: cargo xtask icons --check
-      - name: Compile and run the C program
-        run: crates/origami-ffi/bindings/c/run.sh
-      - name: Generate the Swift bindings
-        run: cargo xtask bindings swift --out "$RUNNER_TEMP/swift"
-      - name: Generate the C# bindings
-        run: cargo xtask bindings csharp --out "$RUNNER_TEMP/csharp"
-      - name: Check the desktop bindings name nothing Android-only
-        run: |
-          # Only the Platform value `android` may appear; Android's words and helpers are gated to its target.
-          found=$(grep -ohiE '[a-z0-9_]*android[a-z0-9_]*' "$RUNNER_TEMP"/swift/*.swift "$RUNNER_TEMP"/csharp/*.cs \
-            | grep -vxi android | sort -u || true)
-          if [ -n "$found" ]; then echo "$found"; exit 1; fi
-      - name: Check for Windows
-        run: cargo check --locked --target x86_64-pc-windows-gnu -p origami-ffi --features fake
-
-  macos:
-    if: github.server_url == 'https://github.com' && github.event_name != 'push'
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Install Rust
-        run: |
-          curl --fail --show-error --silent --proto '=https' --tlsv1.2 \
-            https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
-          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Generate the Swift bindings, compile the test program and run it
-        run: crates/origami-ffi/bindings/swift/run.sh
-
   windows:
     if: github.server_url == 'https://github.com'
     runs-on: windows-latest

@@ -39,9 +39,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import uniffi.origami_ffi.OrigamiModelWanted
 import uniffi.origami_ffi.OrigamiOffering
 import uniffi.origami_ffi.OrigamiUiString
-import uniffi.origami_ffi.origamiEngineName
+import uniffi.origami_ffi.origamiModelChoice
 import uniffi.origami_ffi.origamiUiString
 
 internal fun OrigamiOffering.setupKey(): String = "$engine:$id"
@@ -62,19 +63,27 @@ internal data class AndroidBrowseRow(val offering: OrigamiOffering, val problem:
 
 internal fun androidBrowseRows(
     offerings: List<OrigamiOffering>, query: String, onlyReady: Boolean,
-    readyKeys: Set<String>?, note: (OrigamiOffering) -> String? = { null },
+    readyKeys: Set<String>?, selected: OrigamiOffering? = null, note: (OrigamiOffering) -> String? = { null },
     problem: (OrigamiOffering) -> String?,
 ): List<AndroidBrowseRow> {
     val terms = query.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
-    return offerings.filter { offering ->
-        (!onlyReady || readyKeys?.contains(offering.setupKey()) == true) &&
+    return offerings.groupBy { it.product }.mapNotNull { (product, configurations) ->
+        val usable = configurations.filter { !onlyReady || readyKeys?.contains(it.setupKey()) == true }
+        val matches = usable.any { offering ->
             terms.all { term ->
                 listOf(offering.topologyName, offering.label, offering.searchTerms, offering.family, offering.engine)
                     .any { it.contains(term, ignoreCase = true) }
             }
-    }.groupBy { it.product }.values.map { variants ->
-        variants.map { AndroidBrowseRow(it, problem(it), note(it)) }
-            .minWith(compareBy<AndroidBrowseRow> { it.problem != null }.thenBy { it.note != null }.thenBy { it.offering.cpus })
+        }
+        if (!matches) return@mapNotNull null
+        // Picking the chosen model again keeps its choices, if they still fit in memory.
+        usable.firstOrNull { it.setupKey() == selected?.setupKey() && problem(it) == null }
+            ?.let { return@mapNotNull AndroidBrowseRow(it, null, note(it)) }
+        // Not only the search matches, so a search never changes where a model starts.
+        origamiModelChoice(usable, product, OrigamiModelWanted(), readyKeys.orEmpty().toList())?.let {
+            val start = usable[it.offering.toInt()]
+            AndroidBrowseRow(start, problem(start), note(start))
+        }
     }
 }
 
@@ -82,7 +91,7 @@ internal fun androidBrowseRows(
 internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffering?) {
     TextButton(onClick = { chooser.onBrowse("") }, modifier = Modifier.testTag("all-machines")) {
         Column {
-            Text(selected?.label ?: origamiUiString(OrigamiUiString.CHOOSE_A_MACHINE))
+            Text(selected?.topologyName ?: origamiUiString(OrigamiUiString.CHOOSE_A_MACHINE))
             if (selected == null) {
                 Text(origamiUiString(OrigamiUiString.SEARCH_MACHINE_CATALOGUE),
                     style = MaterialTheme.typography.bodySmall)
@@ -94,10 +103,10 @@ internal fun SetupCatalogueButton(chooser: AndroidChooser, selected: OrigamiOffe
 @Composable
 internal fun BrowseSetupMachines(
     chooser: AndroidChooser, offerings: List<OrigamiOffering>, readyKeys: Set<String>?,
-    hasLocalDisk: Boolean, modifier: Modifier = Modifier,
+    hasLocalDisk: Boolean, selected: OrigamiOffering?, modifier: Modifier = Modifier,
 ) {
     var onlyReady by rememberSaveable { mutableStateOf(false) }
-    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, note = { offering ->
+    val rows = androidBrowseRows(offerings, chooser.query, onlyReady, readyKeys, selected, note = { offering ->
         setupDiskImageNote(offering, readyKeys, hasLocalDisk).takeUnless { chooser.offline }
             ?: origamiUiString(OrigamiUiString.CONNECT_TO_DOWNLOAD_THE_DISK).takeIf {
                 chooser.offline && !hasLocalDisk && readyKeys?.contains(offering.setupKey()) == true &&
@@ -171,8 +180,6 @@ private fun BrowseModel(row: AndroidBrowseRow, readyKeys: Set<String>?, choose: 
         headlineContent = { Text(offering.topologyName) },
         supportingContent = {
             Column {
-                Text(offering.label)
-                Text(origamiEngineName(offering.engine))
                 if (row.problem != null) Text(row.problem, color = MaterialTheme.colorScheme.error)
                 else if (row.note != null) Text(row.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (readyKeys?.contains(offering.setupKey()) == true)

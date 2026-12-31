@@ -106,6 +106,8 @@ struct Definition {
     firstboot: Option<FirstBoot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bios: Option<crate::describe::Bios>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    windows: Option<crate::WindowsRelease>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -370,6 +372,7 @@ fn split(file: &MachineFile) -> (Definition, Host) {
         console: machine.console.clone(),
         rtc: machine.rtc.clone(),
         bios: machine.bios,
+        windows: machine.windows,
         identity: file.identity.clone(),
         settings,
         module: machine.modules.clone(),
@@ -480,6 +483,7 @@ fn join(definition: Definition, mut host: Host) -> Result<MachineFile> {
             console: definition.console,
             rtc: definition.rtc,
             bios: definition.bios,
+            windows: definition.windows,
         },
         identity: definition.identity,
         network: host.network,

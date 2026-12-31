@@ -463,7 +463,7 @@ internal object SessionDns {
 
     @Synchronized fun open(context: Context): Closeable {
         check(owner == null) { "Another session owns the DNS endpoint" }
-        val root = File(context.cacheDir, "s")
+        val root = androidSocketRoot(context.noBackupFilesDir)
         val directory = try {
             try {
                 Os.mkdir(root.path, OsConstants.S_IRWXU)

@@ -27,6 +27,10 @@ public interface ICoreClient : IDisposable
 
     /// <summary>What can be created. The first call may start an engine's program: call it off the UI thread.</summary>
     IReadOnlyList<Offering> Catalogue();
+    /// <summary>The configuration of a model for what its menus want, from the last catalogue. <paramref name="ready"/> is from <see cref="ReadyMachinesAsync"/>.</summary>
+    ModelChoice? Choose(string product, ModelWanted wanted, IReadOnlyList<string> ready);
+    /// <summary><c>engine:id</c> of each configuration with a ready-made disk; asks the disk server.</summary>
+    Task<IReadOnlyList<string>> ReadyMachinesAsync();
     Task<string> SuggestedMachineNameAsync(string model);
     Task<string?> MachineNameProblemAsync(string name);
     /// <summary>Creates a machine from an offering and returns its key; the core fetches any firmware. <paramref name="engine"/> null takes the first engine that offers it.</summary>
@@ -53,14 +57,18 @@ public interface ICoreClient : IDisposable
     Task<string> StartupValueAsync(string key);
     /// <summary>What to say about a checked image and whether it can be added, given whether it is copied in.</summary>
     ImageVerdict Verdict(DiskImageCheck check, bool copy);
+    /// <summary>What to say and ask about the Windows on an image for a new <paramref name="product"/>.</summary>
+    WindowsQuestion AskWindows(string product, WindowsOnDisk windows);
+    /// <summary>The same for a disk that Settings adds at <paramref name="target"/>.</summary>
+    WindowsQuestion AskWindowsAt(string product, WindowsOnDisk windows, ScsiAddress target);
     /// <summary>The disk choices and how an image is kept, in the core's words.</summary>
     DiskLabels Labels();
     /// <summary>The engine as a person knows it, such as "QEMU (Origami)".</summary>
     string EngineName(string id);
     /// <summary>A byte count as every app shows it, such as "3.3 GB".</summary>
     string SizeLabel(ulong bytes);
-    /// <summary>Adds a disk image to a stopped machine, used where it is or copied into its folder.</summary>
-    Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, IProgress<CopyProgress>? progress = null, CancellationToken ct = default);
+    /// <summary>Adds a disk image to a stopped machine, used where it is or copied into its folder. <paramref name="windows"/> is the person's answer, when the core asks.</summary>
+    Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, WindowsRelease? windows, IProgress<CopyProgress>? progress = null, CancellationToken ct = default);
     /// <summary>Puts <paramref name="image"/> in a CD-ROM drive, or ejects with null. A running machine changes at once; a stopped one's file changes.</summary>
     Task ChangeMediaAsync(string key, string drive, string? image);
 
@@ -80,8 +88,8 @@ public interface ICoreClient : IDisposable
     Task<ModulePane?> ChangeModulesAsync(string key, ModuleAction action);
     /// <summary>Whether <paramref name="entry"/> says all that a module of <paramref name="kind"/> needs.</summary>
     bool ModuleComplete(ModuleKind kind, ModuleEntry entry);
-    /// <summary>The modes this computer can run, in picker order.</summary>
-    IReadOnlyList<NetworkChoice> NetworkModes();
+    /// <summary>The modes this computer can run <paramref name="product"/> in, in picker order.</summary>
+    IReadOnlyList<NetworkChoice> NetworkModes(string product = "");
     BridgedSetup HostBridgedSetup();
     /// <summary>The share name to offer for a host folder: its own name, made valid.</summary>
     string SuggestShareName(string dir);
@@ -141,6 +149,9 @@ public interface ICoreClient : IDisposable
     /// <summary>Ask the guest to shut down via ACPI. Returns true when patience elapsed without power off.</summary>
     Task<bool> ShutDownAsync(string key, bool keepWaiting = false, CancellationToken ct = default);
     Task ForceQuitAsync(string key, CancellationToken ct = default);
+    Task SendCtrlAltDelAsync(string key);
+    /// <summary>Puts the start help away until the machine's next start.</summary>
+    Task HideStartHelpAsync(string key);
     Task ControlAsync(string key, MachineControl what, CancellationToken ct = default);
     /// <summary>Silences the machine's output on this computer, or restores it. The guest's sound hardware is untouched.</summary>
     Task SetHostAudioMutedAsync(string key, bool muted, CancellationToken ct = default);

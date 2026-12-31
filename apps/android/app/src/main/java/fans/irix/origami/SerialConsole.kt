@@ -12,7 +12,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.InputType
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -49,6 +55,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -317,7 +328,142 @@ internal fun serialScrollLines(keyCode: Int, shift: Boolean, rows: Int): Int? {
     }
 }
 
-internal fun consoleInputAfterSend(text: String, accepted: Boolean): String = if (accepted) "" else text
+// The keyboard is given nothing to read or rewrite. A word it composes anyway waits here until it
+// ends, so no letter is ever sent that might have to be taken back.
+internal class ConsoleInput {
+    private var composing = ""
+    /** The part of that word a key has already sent. */
+    private var sent = ""
+    var value by mutableStateOf(TextFieldValue())
+        private set
+    var blocked by mutableStateOf(false)
+        private set
+
+    fun compose(text: String) {
+        if (text.isEmpty()) sent = ""
+        composing = unsent(text)
+    }
+
+    fun commit(text: String, send: (SerialKeyStroke) -> Boolean) {
+        val rest = unsent(text)
+        composing = ""
+        sent = ""
+        forward(rest, send)
+    }
+
+    fun finish(send: (SerialKeyStroke) -> Boolean) {
+        val rest = composing
+        composing = ""
+        sent = ""
+        forward(rest, send)
+    }
+
+    /** Sends the word ahead of a key or a paste; the keyboard's later commit of it adds nothing. */
+    fun flush(send: (SerialKeyStroke) -> Boolean) {
+        val rest = composing
+        composing = ""
+        sent += rest
+        forward(rest, send)
+    }
+
+    fun delete(count: Int, send: (SerialKeyStroke) -> Boolean) {
+        // Fewer than the input queue holds.
+        repeat(count.coerceIn(0, 64)) {
+            if (blocked) {
+                val kept = value.text
+                if (kept.isNotEmpty()) show(kept.dropLast(Character.charCount(kept.codePointBefore(kept.length))))
+            } else if (!send(SerialKeyStroke(OrigamiTerminalKey.Backspace))) return
+        }
+    }
+
+    fun edit(next: TextFieldValue) { value = next }
+
+    fun retry(send: (SerialKeyStroke) -> Boolean) {
+        val text = value.text
+        blocked = false
+        value = TextFieldValue()
+        forward(text, send)
+    }
+
+    private fun unsent(text: String) = text.drop(sent.length)
+
+    private fun show(text: String) { value = TextFieldValue(text, TextRange(text.length)) }
+
+    private fun forward(typed: String, send: (SerialKeyStroke) -> Boolean) {
+        // Counting off what a key sent can cut a rewritten emoji in half.
+        val text = typed.dropWhile(Char::isLowSurrogate)
+        if (text.isEmpty()) return
+        val line = text.replace("\r\n", "\r").replace('\n', '\r')
+        if (!blocked && send(SerialKeyStroke(OrigamiTerminalKey.Text(line)))) return
+        show(value.text + text)
+        blocked = true
+    }
+}
+
+internal class ConsoleKeys(
+    val send: (SerialKeyStroke) -> Boolean,
+    val key: (KeyEvent) -> Boolean,
+    val paste: () -> Unit,
+)
+
+private class ConsoleConnection(
+    view: View,
+    private val input: ConsoleInput,
+    private val keys: () -> ConsoleKeys,
+) : BaseInputConnection(view, false) {
+    override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+        input.commit(text.toString(), keys().send)
+        return true
+    }
+
+    override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+        input.compose(text.toString())
+        return true
+    }
+
+    override fun finishComposingText(): Boolean {
+        input.finish(keys().send)
+        return true
+    }
+
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        input.delete(beforeLength, keys().send)
+        return true
+    }
+
+    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int) =
+        deleteSurroundingText(beforeLength, afterLength)
+
+    override fun performContextMenuAction(id: Int): Boolean {
+        if (id != android.R.id.paste && id != android.R.id.pasteAsPlainText) return false
+        keys().paste()
+        return true
+    }
+
+    // Handled here rather than dispatched later, so a key cannot overtake the text after it.
+    override fun sendKeyEvent(event: KeyEvent): Boolean =
+        event.action == KeyEvent.ACTION_DOWN && keys().key(event) || super.sendKeyEvent(event)
+}
+
+/** Gives the keyboard a different input type, and optionally our own connection, for one field. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun KeyboardAs(
+    inputType: (Int) -> Int,
+    connection: (InputConnection) -> InputConnection = { it },
+    content: @Composable () -> Unit,
+) {
+    val interceptor = remember {
+        PlatformTextInputInterceptor { request, next ->
+            next.startInputMethod(PlatformTextInputMethodRequest { editor ->
+                val own = request.createInputConnection(editor)
+                editor.inputType = inputType(editor.inputType)
+                connection(own)
+            })
+        }
+    }
+    InterceptPlatformTextInput(interceptor, content)
+}
 
 internal fun serialInputFits(stroke: SerialKeyStroke): Boolean =
     (stroke.key as? OrigamiTerminalKey.Text)?.text?.length?.let { it <= 65536 } ?: true
@@ -653,6 +799,7 @@ internal fun SerialConsole(
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
+    val hostView = LocalView.current
     val preferences = remember(context) { context.getSharedPreferences(PreferenceKeys.FILE, Context.MODE_PRIVATE) }
     var fontSize by remember(preferences) {
         val saved = preferences.getFloat(PreferenceKeys.CONSOLE_FONT_SIZE, 14f)
@@ -716,7 +863,7 @@ internal fun SerialConsole(
         }
     }
     var cursor by remember(machine) { mutableStateOf<Pair<Int, Int>?>(null) }
-    var input by remember(machine) { mutableStateOf(TextFieldValue()) }
+    val input = remember(machine) { ConsoleInput() }
     var error by remember(machine) { mutableStateOf<String?>(null) }
     var inputError by remember(machine) { mutableStateOf<String?>(null) }
     var disconnected by remember(machine) { mutableStateOf<String?>(null) }
@@ -727,7 +874,6 @@ internal fun SerialConsole(
             animationsEnabled,
         )
     }
-    var inputBlocked by remember(machine) { mutableStateOf(false) }
     val main = remember { Handler(Looper.getMainLooper()) }
     val inputFull = origamiAndroidError(OrigamiAndroidError.CONSOLE_INPUT_IS_FULL_TRY_AGAIN)
     val inputStopped = origamiAndroidError(OrigamiAndroidError.CONSOLE_INPUT_STOPPED_SOME_TEXT_WAS)
@@ -851,7 +997,7 @@ internal fun SerialConsole(
     }
     fun send(stroke: SerialKeyStroke): Boolean {
         val current = resources.writer ?: return false
-        if (inputBlocked || !serialInputFits(stroke) || !current.offer(SerialInputWork(requireNotNull(resources.terminal), SerialCommand.Key(stroke)))) {
+        if (input.blocked || !serialInputFits(stroke) || !current.offer(SerialInputWork(requireNotNull(resources.terminal), SerialCommand.Key(stroke)))) {
             if (current.isOpen) {
                 inputError = when {
                     current.isFailed -> inputStopped
@@ -865,7 +1011,6 @@ internal fun SerialConsole(
         latestConsoleKeyed()
         return true
     }
-    fun sendText(text: String): Boolean = text.isEmpty() || send(SerialKeyStroke(OrigamiTerminalKey.Text(text)))
     fun copySelection(): Boolean {
         val selected = selection ?: return false
         clipboard.setPrimaryClip(ClipData.newPlainText("", serialSelectionText(selected.rows, selected.start, selected.end)))
@@ -874,8 +1019,9 @@ internal fun SerialConsole(
     fun pasteClipboard(): Boolean {
         val clip = clipboard.primaryClip ?: return false
         val text = if (clip.itemCount > 0) clip.getItemAt(0).text ?: return false else return false
+        input.flush(::send)
         val current = resources.writer ?: return false
-        if (inputBlocked || text.length > 65536 || !current.offer(SerialInputWork(requireNotNull(resources.terminal), SerialCommand.Paste(text.toString())))) {
+        if (input.blocked || text.length > 65536 || !current.offer(SerialInputWork(requireNotNull(resources.terminal), SerialCommand.Paste(text.toString())))) {
             inputError = when {
                 current.isFailed -> inputStopped
                 text.length > 65536 -> inputTooLong
@@ -886,6 +1032,38 @@ internal fun SerialConsole(
         }
         latestConsoleKeyed()
         clearSelection()
+        return true
+    }
+    fun sendKey(stroke: SerialKeyStroke) {
+        input.flush(::send)
+        send(stroke)
+    }
+    var accent by remember(machine) { mutableStateOf(0) }
+    val rowCount by rememberUpdatedState(grid?.rows ?: 1)
+    fun pressKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        val scroll = serialScrollLines(event.keyCode, event.isShiftPressed, rowCount)
+        if (scroll != null) {
+            clearSelection()
+            terminal?.scroll(scroll)
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_PASTE) {
+            pasteClipboard()
+            return true
+        }
+        var unicode = event.unicodeChar
+        if (unicode and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            accent = unicode and KeyCharacterMap.COMBINING_ACCENT_MASK
+            return true
+        }
+        if (accent != 0 && unicode != 0) {
+            unicode = KeyCharacterMap.getDeadChar(accent, unicode).takeIf { it != 0 } ?: unicode
+            accent = 0
+        }
+        val stroke = serialKey(event.keyCode, unicode, event.isShiftPressed, event.isCtrlPressed, event.isAltPressed)
+            ?: return false
+        sendKey(stroke)
         return true
     }
     var windowPosition by remember { mutableStateOf(Offset.Zero) }
@@ -906,7 +1084,13 @@ internal fun SerialConsole(
                         copyText { copySelection() }
                     }
                 }
-                .clickable { if (selection != null) clearSelection() else runCatching { focusRequester.requestFocus() } }
+                .clickable {
+                    if (selection != null) clearSelection() else {
+                        runCatching { focusRequester.requestFocus() }
+                        // Back hides the keyboard but leaves focus, so asking for focus again shows nothing.
+                        context.getSystemService(InputMethodManager::class.java).showSoftInput(hostView, 0)
+                    }
+                }
                 .onGloballyPositioned { windowPosition = it.positionInWindow() }
                 .onSizeChanged { measured = it }
                 .pointerInput(machine, cellWidth, cellHeight, selectionHandlesEnabled) {
@@ -1123,43 +1307,27 @@ internal fun SerialConsole(
                         pasteText { pasteClipboard() }
                     })
             }
-            BasicTextField(
-                value = input,
-                onValueChange = { next ->
-                    if (inputBlocked || next.composition != null) {
-                        input = next
-                    } else {
-                        val accepted = sendText(next.text)
-                        val remaining = consoleInputAfterSend(next.text, accepted)
-                        input = if (remaining.isEmpty()) TextFieldValue("") else next
-                        inputBlocked = !accepted && remaining.isNotEmpty()
-                    }
-                },
-                modifier = Modifier.offset(x = (-100).dp, y = (-100).dp).size(1.dp).alpha(0.01f).focusRequester(focusRequester).testTag("serial-input")
-                    .onFocusChanged { inputFocused = it.isFocused }
-                    .onPreviewKeyEvent { event ->
-                        val keyEvent = event.nativeKeyEvent
-                        if (keyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
-                        val scroll = serialScrollLines(keyEvent.keyCode, keyEvent.isShiftPressed, grid?.rows ?: 1)
-                        if (scroll != null) {
-                            clearSelection()
-                            terminal?.scroll(scroll)
-                            return@onPreviewKeyEvent true
-                        }
-                        val stroke = serialKey(
-                            keyEvent.keyCode,
-                            keyEvent.unicodeChar,
-                            keyEvent.isShiftPressed,
-                            keyEvent.isCtrlPressed,
-                            keyEvent.isAltPressed,
-                        ) ?: return@onPreviewKeyEvent false
-                        send(stroke)
-                        true
-                    },
-                textStyle = TextStyle(color = Color.Transparent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.None),
-                singleLine = true,
-            )
+            // Keyed, so a connection left over from another machine keeps that machine's keys.
+            key(input) {
+                val view = LocalView.current
+                val keys by rememberUpdatedState(ConsoleKeys(::send, ::pressKey, { pasteClipboard() }))
+                // Terminal apps use this type, with no text class, to get single commits and keys.
+                KeyboardAs(
+                    { InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS },
+                    { ConsoleConnection(view, input) { keys } },
+                ) {
+                    BasicTextField(
+                        value = TextFieldValue(),
+                        onValueChange = {},
+                        modifier = Modifier.offset(x = (-100).dp, y = (-100).dp).size(1.dp).alpha(0.01f).focusRequester(focusRequester).testTag("serial-input")
+                            .onFocusChanged { inputFocused = it.isFocused }
+                            .onPreviewKeyEvent { pressKey(it.nativeKeyEvent) },
+                        textStyle = TextStyle(color = Color.Transparent),
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Text, imeAction = ImeAction.None),
+                        singleLine = true,
+                    )
+                }
+            }
             disconnected?.let { message ->
                 Text(message, modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()
                     .background(MaterialTheme.colorScheme.errorContainer).padding(8.dp),
@@ -1168,18 +1336,25 @@ internal fun SerialConsole(
             (inputError ?: error)?.let { message ->
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer).padding(8.dp)) {
                     Text(message, color = MaterialTheme.colorScheme.onErrorContainer)
-                    if (inputBlocked) {
-                        OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
+                    if (input.blocked) {
+                        KeyboardAs({ it or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS }) {
+                            OutlinedTextField(
+                                value = input.value,
+                                onValueChange = input::edit,
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 3,
+                                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                            )
+                        }
                     }
                     Row {
-                        if (inputBlocked && resources.writer?.isFailed == false) {
+                        if (input.blocked && resources.writer?.isFailed == false) {
                             TextButton(onClick = {
-                                inputBlocked = false
-                                if (sendText(input.text)) { input = TextFieldValue(""); inputError = null }
-                                else inputBlocked = true
+                                input.retry(::send)
+                                if (!input.blocked) inputError = null
                             }) { Text(origamiGuestLabel(OrigamiGuestLabel.RETRY)) }
                         }
-                        if (!inputBlocked && resources.writer?.isFailed != true && inputError != null) {
+                        if (!input.blocked && resources.writer?.isFailed != true && inputError != null) {
                             TextButton(onClick = { inputError = null }) { Text(origamiUiString(OrigamiUiString.OK)) }
                         }
                     }
@@ -1191,10 +1366,10 @@ internal fun SerialConsole(
                 .horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KeyButton(origamiKeyCap(OrigamiKeyName.ENTER)) { send(SerialKeyStroke(OrigamiTerminalKey.Enter)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.ESC)) { send(SerialKeyStroke(OrigamiTerminalKey.Escape)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.TAB)) { send(SerialKeyStroke(OrigamiTerminalKey.Tab)) }
-            KeyButton(origamiKeyCap(OrigamiKeyName.CTRL_C)) { send(SerialKeyStroke(OrigamiTerminalKey.Text("c"), ctrl = true)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.ENTER)) { sendKey(SerialKeyStroke(OrigamiTerminalKey.Enter)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.ESC)) { sendKey(SerialKeyStroke(OrigamiTerminalKey.Escape)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.TAB)) { sendKey(SerialKeyStroke(OrigamiTerminalKey.Tab)) }
+            KeyButton(origamiKeyCap(OrigamiKeyName.CTRL_C)) { sendKey(SerialKeyStroke(OrigamiTerminalKey.Text("c"), ctrl = true)) }
         }
     }
 }

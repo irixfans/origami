@@ -8,10 +8,10 @@ Put the version you downloaded in place of `VERSION` in the examples.
 
 ## Install the archive
 
-On macOS, `brew install jamesbraid/origami/origami-cli` installs the command.
+On macOS, `brew install irixfans/origami/origami-cli` installs the command.
 
 Download the command-line archive for your host from the
-[release page](https://github.com/jamesbraid/origami/releases): the one named
+[release page](https://github.com/irixfans/origami/releases): the one named
 `origami-cli-<version>-<platform>`, with `<platform>` one of `linux-x86_64`,
 `linux-arm64`, `macos-universal` (Apple silicon and Intel), `windows-x86_64`
 or `windows-arm64`.
@@ -56,6 +56,7 @@ processor modules and settings. `origami presets --all` shows them all.
 |---|---|---|
 | `indy` | Indy, on iris | XL |
 | `indigo2` | Indigo2, on iris | XL |
+| `indigo` | IRIS Indigo (R4000), 1 CPU | Entry |
 | `octane2-iris` | Octane2, on iris | VPro V12 |
 | `origin200-1`, `origin200-2` | Origin 200, 1 or 2 CPUs | none |
 | `origin200-dual` | Origin 200, two chassis, 4 CPUs | none |
@@ -80,11 +81,18 @@ processor modules and settings. `origami presets --all` shows them all.
 | `tezro` | Tezro tower, 4 CPUs | VPro V12 |
 | `altix330` | Altix 330, 1 CPU | none |
 | `altix350` | Altix 350, 1 CPU | none |
-| `prism` | Prism, 4 CPUs | FireGL |
+| `altix4700` | Altix 4700, 2 CPUs | none |
+| `altix450` | Altix 450, one blade, 2 CPUs | none |
+| `altix3300` | Altix 3300, 4 CPUs | none |
+| `altix3700bx2` | Altix 3700 Bx2, 8 CPUs | none |
+| `prism` | Prism, 4 CPUs | FireGL; none in the apps |
+| `visws320` | Visual Workstation 320, 1 CPU | onboard |
+| `visws540` | Visual Workstation 540, 1 CPU | onboard |
 
 The Altix machines and Prism are Itanium computers that run
-[Linux](#altix-330-and-350-with-linux), not IRIX. The apps don't offer Prism yet,
-and its screen doesn't work yet.
+[Linux](#altix-with-linux), not IRIX. The Prism's screen doesn't work yet, so
+New Machine makes it without graphics. The Visual Workstations run
+[Windows](#visual-workstation-with-windows).
 
 ## Create a machine
 
@@ -266,8 +274,11 @@ machine directory and are never folded back, so the image may be read-only and
 several machines may share it. The first start reads the whole image to record
 its checksum, which takes a while for a large one. Afterwards the machine
 refuses to start if the image's contents have changed; if only its timestamps or
-device number have, it reads it all again to check. On Windows, `--overlay` on a CHD
-instead keeps the `.diff.chd`.
+device number have, it reads it all again to check.
+
+On Windows, QEMU machines keep `--overlay` writes apart only for a CHD, in its
+`.diff.chd`, and refuse to start with `--overlay` on a writable qcow2 or raw
+image. Attach a copy of that image without `--overlay` instead.
 
 A machine on iris never folds the diff back, because that recompresses the whole
 image. It keeps the guest's writes in `.diff.chd` and attaches it again at the
@@ -402,6 +413,9 @@ it writes. It reads those files, so it is refused while the machine is running,
 and the machine cannot start until the disposable run has stopped. Several
 disposable runs can run at once.
 
+On Windows, a QEMU machine with a writable disk or tape has no disposable run.
+To try something on it, run a copy made with `origami clone`.
+
 With the built-in iris engine a disposable run copies the saved changes when it
 starts, and nothing stops you from starting the machine meanwhile: do not, if it
 writes to an image in place. Windows refuses a disposable run with this engine.
@@ -463,10 +477,25 @@ A new O2's PROM talks on the graphics head, not the serial line, and
 `console` variable to `d` at its Command Monitor to move the console to
 serial line A.
 
-## Altix 330 and 350 with Linux
+## The IRIS Indigo
 
-New Machine lists the Altix 330 and 350 with one processor. Choose the
-ready-made Linux disk, your own image, or No disk. On the command line:
+`--preset indigo` makes an R4000 Indigo, and `create` downloads its PROM. For
+an R3000A one, add `--processor r3000a-33-0m`; the apps don't offer it, because
+its pointer drifts away from your mouse. With no disk, both reach the PROM's
+System Maintenance Menu in the graphics window after you press a key at the
+failed SCSI diagnostic.
+
+There is no ready-made disk. To [install IRIX](#install-irix), pass `--release`
+to `install init`: `5.3` on either model, or `6.2` on the R4000. On the R3000A
+the disk formatter is `fx.IP12`, not `fx.ARCS`. We've installed both releases on
+the R4000, and haven't tried an install on the R3000A.
+
+## Altix with Linux
+
+New Machine lists the Altix 330 and 350 with one processor, the Altix 450 and
+4700 with one blade of two processors, the Altix 3300 and the Prism with four,
+and the Altix 3700 Bx2 with eight. Choose the ready-made Linux disk, your own
+image, or No disk. On the command line:
 
 ```sh
 origami create my-altix --preset altix350
@@ -477,8 +506,12 @@ origami run -m my-altix
 
 `create` downloads the firmware. The disk holds Debian 7.11 and uses the
 serial console, which `run` puts in your terminal. Sign in as `root`; there is
-no password. `--preset altix330` makes an Altix 330, which boots the same disk
-and has no network.
+no password. `--preset altix330` makes an Altix 330, which boots the same
+disk. `--preset altix450` and `--preset altix4700` make the
+other two; `origami create --product altix450` also gives one blade.
+`--preset altix3300` makes an Altix 3300; its product name on the command
+line is `altix3000`. `--preset altix3700bx2` makes an Altix 3700 Bx2, which has
+8 GiB of memory.
 
 An Altix can print bursts of `timer tick before it's due` lines on its
 console. They're harmless. They mean the computer is busy: the machine is
@@ -488,10 +521,28 @@ the prompt again.
 On Android an Altix can take about half an hour to reach its login. If
 console lines hide the prompt, press Return to show it again.
 
-Shut Linux down from its console before you stop the machine. On the Altix
-330 with the ready-made Debian disk, sign in as root and run `poweroff`. Wait
-for “Power down” before stopping the machine. On a desktop you can choose
-**No disk** to start without a system disk.
+Shut Linux down from its console before you stop the machine: sign in as root,
+run `poweroff` and wait for “Power down”. An Altix can stay on after that
+message, and may print “BUG: soft lockup”. Your disk is safe by then, so stop
+the machine.
+
+On a desktop you can choose **No disk** to start without a system disk.
+
+## Visual Workstation with Windows
+
+You need a disk image that already has Windows NT 4.0 or Windows 2000 installed
+for a Visual Workstation. Windows from an ordinary PC won't start on one.
+
+```sh
+origami create my-visws --preset visws320
+origami drive attach -m my-visws windows.qcow2 --type disk --target 0
+origami run -m my-visws
+```
+
+`create` downloads the firmware and gives the machine 256 MB of memory. The
+firmware's settings are kept in the machine's own copy of it. Attaching the disk
+sets the firmware to start the Windows on it, when the disk says which it is. The
+disks are IDE: bus 0 and, on the 320, bus 1 each take targets 0 and 1.
 
 ## Install IRIX
 
@@ -531,8 +582,9 @@ at start.
   `--profile minimal` installs the six overlay, foundation and NFS discs.
 - `--release 6.5.22` installs IRIX 6.5.22 instead, standard profile only. Use
   `6.5.22` where this guide says `6.5.30`, in paths and `--media-root`.
-- `--release 6.2` and `--release 5.3` install on the Indy and Indigo2,
-  standard profile only, with no add-ons. They differ from 6.5 at the steps below.
+- `--release 6.2` and `--release 5.3` install on the Indy, Indigo2 and R4000
+  Indigo, and `--release 5.3` on the R3000A Indigo, standard profile only,
+  with no add-ons. They differ from 6.5 at the steps below.
 - `--media-root DIR` reads local discs from `DIR/6.5.30/` and
   `DIR/6.5-base/`, named `.image`.
 
@@ -635,7 +687,7 @@ window manager gives keyboard focus to the window under the pointer.
 
 ### IRIX 5.3 and 6.2
 
-On an Indy or Indigo2 the steps differ from the ones above:
+On an Indy, Indigo2 or R4000 Indigo the steps differ from the ones above:
 
 - The formatter is `boot -f bootp():/5.3/stand/fx.ARCS` (`/6.2/` for 6.2), and
   Remote Directory is menu entry `2`.
@@ -652,7 +704,7 @@ On an Indy or Indigo2 the steps differ from the ones above:
   were successful.`, then `quit` and `y`. `install apply` types all of this.
 - The first boot reaches a serial or graphics login as `root`, with no password.
 
-These steps have installed both releases on an Indy.
+These steps have installed both releases on an Indy and an R4000 Indigo.
 
 ### 7. After installation
 
@@ -918,7 +970,7 @@ graphics head as the console instead, and the serial line stays quiet.
 On a machine of several modules, `l1` is that of the module QEMU says the PROM
 uses, which need not be the first one listed.
 
-An Altix 3000's `l1` starts in the controller's command mode and prints nothing until
+An Altix 3300's `l1` starts in the controller's command mode and prints nothing until
 it gets Ctrl-D. Origami sends that at each start and guest reset, unless `[[port]]`
 connects `l1` to a socket of yours: then you have to send it.
 

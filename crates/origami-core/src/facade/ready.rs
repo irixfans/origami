@@ -57,13 +57,7 @@ pub struct CachedDisk {
 
 /// Whether `disk` is for a machine of this product with this processor.
 pub(super) fn fits(disk: &ready::Disk, machine: (&str, &str)) -> bool {
-    let (product, _) = machine;
-    let exact_model = disk
-        .machines
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(product));
-    (!matches!(product, "altix330" | "altix350") || exact_model)
-        && origami_machine::vocabulary::get().takes_disk(machine, &disk.machines, &disk.board)
+    origami_machine::vocabulary::get().takes_disk(machine, &disk.machines, &disk.board)
 }
 
 /// The release, with a mark when the disk adds games to its base disk.
@@ -417,6 +411,13 @@ impl Core {
         boot_prom: Option<&std::path::Path>,
     ) -> CoreResult<ReadyRefresh<ReadyDisk>> {
         let (_, build) = self.inner.find_offering(offering, Some(engine))?;
+        // There are none, so nothing asks the person to connect for them.
+        if origami_machine::vocabulary::get().runs_windows(&build.product) {
+            return Ok(ReadyRefresh {
+                entries: vec![],
+                fetched: true,
+            });
+        }
         let cache = ready::Cache::selected(self.inner.config.cache_dir.as_deref())
             .map_err(CoreError::machine)?;
         let refresh = cache.refresh_index().map_err(CoreError::machine)?;

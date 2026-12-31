@@ -20,6 +20,65 @@ pub struct DiskImageCheck {
     pub used_by: Option<String>,
     /// Why the file cannot be attached, in the core's words.
     pub problem: Option<String>,
+    pub windows: WindowsOnDisk,
+}
+
+/// Whether a disk has Windows for a Visual Workstation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WindowsOnDisk {
+    #[default]
+    NotFound,
+    /// It has, and does not say which.
+    Unnamed,
+    Found,
+}
+
+impl WindowsOnDisk {
+    /// For an image that is open and has no path, as a document on Android.
+    pub fn in_file(file: std::fs::File) -> Self {
+        Self::of(disk_detect::arc_windows_in(file, Path::new("")))
+    }
+
+    pub(super) fn of(disk: std::io::Result<Option<disk_detect::ArcWindows>>) -> Self {
+        match disk.ok().flatten() {
+            None => Self::NotFound,
+            Some(disk) if crate::start_up::release_on(&disk).is_none() => Self::Unnamed,
+            Some(_) => Self::Found,
+        }
+    }
+}
+
+/// What to say and ask about the Windows on a chosen image.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowsQuestion {
+    pub warning: Option<&'static str>,
+    /// Ask which Windows it is, and wait with Create or Add for the answer.
+    pub ask: bool,
+}
+
+pub fn windows_question(product: &str, windows: WindowsOnDisk) -> WindowsQuestion {
+    if !origami_machine::vocabulary::get().runs_windows(product) {
+        return WindowsQuestion::default();
+    }
+    WindowsQuestion {
+        warning: (windows == WindowsOnDisk::NotFound).then_some(
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.",
+        ),
+        ask: windows != WindowsOnDisk::Found,
+    }
+}
+
+/// The same for a disk that Settings adds `at` a place, which asks only about the one it starts from.
+pub fn windows_question_at(
+    product: &str,
+    windows: WindowsOnDisk,
+    at: crate::ScsiAddress,
+) -> WindowsQuestion {
+    let system = origami_machine::vocabulary::get().system_target(product);
+    if (at.bus, at.target) != (0, system) {
+        return WindowsQuestion::default();
+    }
+    windows_question(product, windows)
 }
 
 /// What to say under the choices for an image, and whether it can be added.
@@ -163,7 +222,21 @@ pub fn disk_options_for_machine(
     runs_irix: bool,
     platform: super::Platform,
 ) -> Vec<DiskOption> {
-    let altix = matches!(product, "altix330" | "altix350");
+    let vocabulary = origami_machine::vocabulary::get();
+    if vocabulary.runs_windows(product) {
+        let mut options = disk_options_for(false, false);
+        options.retain(|option| match option.choice {
+            DiskChoice::NoDisk => platform != super::Platform::Android,
+            choice => choice == DiskChoice::Image,
+        });
+        options[0].caption = format!(
+            "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a {}. \
+             Windows from an ordinary PC won't start on this machine.",
+            vocabulary.product_label(product)
+        );
+        return options;
+    }
+    let altix = super::core::is_managed_altix(product);
     let mut options = disk_options_for(ready_available, runs_irix && !altix);
     if altix {
         options.retain(|option| option.choice != DiskChoice::Empty);
@@ -800,7 +873,15 @@ mod tests {
             crate::facade::Platform::Linux,
             crate::facade::Platform::Android,
         ] {
-            for product in ["altix330", "altix350"] {
+            for product in [
+                "altix330",
+                "altix350",
+                "altix4700",
+                "altix450",
+                "altix3000",
+                "altix3700bx2",
+                "prism",
+            ] {
                 let options = disk_options_for_machine(true, product, false, platform);
                 assert_eq!(
                     options
@@ -815,6 +896,55 @@ mod tests {
                     &options[1..]
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_visual_workstation_takes_a_disk_image_that_has_its_windows() {
+        use crate::facade::Platform;
+        for (product, name) in [
+            ("visws320", "Visual Workstation 320"),
+            ("visws540", "Visual Workstation 540"),
+        ] {
+            let desktop = disk_options_for_machine(false, product, false, Platform::Windows);
+            let choices: Vec<_> = desktop.iter().map(|option| option.choice).collect();
+            assert_eq!(choices, [DiskChoice::Image, DiskChoice::NoDisk]);
+            assert_eq!(desktop[0].title, "Use a disk image I already have");
+            assert_eq!(
+                desktop[0].caption,
+                format!(
+                    "Use a disk that already has Windows NT 4.0 or Windows 2000 installed for a \
+                     {name}. Windows from an ordinary PC won't start on this machine."
+                )
+            );
+            assert_eq!(
+                disk_options_for_machine(false, product, false, Platform::Android),
+                &desktop[..1]
+            );
+        }
+    }
+
+    #[test]
+    fn a_visual_workstations_system_disk_is_asked_about_only_when_it_does_not_say() {
+        let missing =
+            "Origami didn't find Visual Workstation Windows on this disk. It may not start.";
+        for (windows, warning, ask) in [
+            (WindowsOnDisk::NotFound, Some(missing), true),
+            (WindowsOnDisk::Unnamed, None, true),
+            (WindowsOnDisk::Found, None, false),
+        ] {
+            assert_eq!(
+                windows_question("visws540", windows),
+                WindowsQuestion { warning, ask }
+            );
+            assert_eq!(windows_question("octane", windows), Default::default());
+            let at = |bus, target| {
+                let at = crate::ScsiAddress { bus, target };
+                windows_question_at("visws320", windows, at)
+            };
+            assert_eq!(at(0, 0), WindowsQuestion { warning, ask });
+            assert_eq!(at(0, 1), Default::default());
+            assert_eq!(at(1, 0), Default::default());
         }
     }
 

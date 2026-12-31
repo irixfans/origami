@@ -161,6 +161,10 @@ struct OrigamiCommands: Commands {
             if app.current?.canShutDown == true {
                 Button(c.title) { app.invoke(c) }.disabled(!enabled)
             }
+        case .sendCtrlAltDel:
+            if app.current?.canSendCtrlAltDel == true {
+                Button(c.title) { app.invoke(c) }.disabled(!enabled)
+            }
         default:
             if let key = c.info.key {
                 Button(c.title) { app.invoke(c) }.keyboardShortcut(key, modifiers: c.info.modifiers).disabled(!enabled)
@@ -184,7 +188,7 @@ struct OrigamiCommands: Commands {
             Divider()
             item(.pause); item(.mute); item(.screenshot)
             Divider()
-            item(.captureInput); item(.followMouse); item(.pasteAsTyping)
+            item(.captureInput); item(.followMouse); item(.pasteAsTyping); item(.sendCtrlAltDel)
             Divider()
             item(.settings); item(.installIrix); item(.showInFinder)
             Divider()

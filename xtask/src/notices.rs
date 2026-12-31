@@ -8,6 +8,9 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+/// Where a package keeps its notices.
+pub const FILE: &str = "share/origami/licenses/THIRD_PARTY_NOTICES";
+
 pub struct Krate {
     pub name: String,
     pub version: String,

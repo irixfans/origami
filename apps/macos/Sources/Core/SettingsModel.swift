@@ -37,13 +37,16 @@ final class SettingsModel: ObservableObject {
     /// A folder picked to share, waiting for the name the guest will call it.
     struct ShareDraft: Identifiable { let dir: URL; var name: String; var id: String { dir.path } }
     @Published var draft: ShareDraft?
-    let networkChoices = origamiHostNetworkModes()
+    let networkChoices: [OrigamiNetworkChoice]
     private var operation: OrigamiOperation?
     private var ticker: Timer?
     /// The newest read of the rows; an older one that lands later is dropped.
     private var reading = 0
 
-    init(machine: MachineModel) { self.machine = machine }
+    init(machine: MachineModel) {
+        self.machine = machine
+        networkChoices = origamiNetworkModesFor(product: machine.record.productName)
+    }
 
     /// Whether edits are allowed: the machine file changes only while it is stopped.
     var locked: Bool { machine.isRunning }
@@ -75,12 +78,12 @@ final class SettingsModel: ObservableObject {
         guard !working, let path = choice.path else { return }
         if locked { error = ui(.powerOffToChangeHardwareSettings); return }
         (working, copying) = (true, true)
-        let (copy, overlay) = (choice.copy, choice.overlay)
+        let (copy, overlay, windows) = (choice.copy, choice.overlay, choice.answer)
         let host = machine.coreHost, key = machine.record.key
         DispatchQueue.global(qos: .userInitiated).async {
             var failure: String?
             do {
-                let op = try host.core.openMachine(key: key).importDrive(path: path.path, kind: .disk, target: target, overlay: overlay, copy: copy)
+                let op = try host.core.openMachine(key: key).importDrive(path: path.path, kind: .disk, target: target, overlay: overlay, copy: copy, windows: windows)
                 DispatchQueue.main.async { MainActor.assumeIsolated { self.watch(op) } }
                 if case .failed(_, let message) = op.wait(timeoutMs: nil) { failure = message }
             } catch { failure = Self.say(error) }

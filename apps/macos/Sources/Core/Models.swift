@@ -91,6 +91,9 @@ final class MachineModel: ObservableObject, Identifiable {
     /// The emulator is up (the first starting stage).
     @Published private(set) var emulatorUp = false
     @Published private(set) var canShutDown = false
+    @Published private(set) var canSendCtrlAltDel = false
+    /// The core's help bar above the picture; nil for no bar.
+    @Published private(set) var startHelp: String?
 
     weak var view: MachineView?
     /// The machine's screens, when it has several, and the windows open on them.
@@ -130,18 +133,36 @@ final class MachineModel: ObservableObject, Identifiable {
     init(summary: OrigamiMachineSummary, host: CoreHost, defaultPointer: PointerMode) {
         record = MachineRecord(summary)
         self.host = host
-        pointerMode = defaultPointer
+        pointerMode = Self.pointer(for: summary, default: defaultPointer)
         consolePanel = AppModel.defaults.bool(forKey: "consolePanel:\(summary.key)")
         let saved = AppModel.defaults.double(forKey: "consolePanelHeight:\(summary.key)")
         if saved > 0 { panelHeight = CGFloat(saved) }
         refresh(summary: summary)
     }
 
+    /// The person's choice for the machine, else its own start, else the app's default. A machine that uses the
+    /// Mac's own pointer can only follow it.
+    private static func pointer(for summary: OrigamiMachineSummary, default mode: PointerMode) -> PointerMode {
+        if summary.ownPointer { return .follow }
+        let chosen = AppModel.defaults.string(forKey: "pointerMode:\(summary.key)").flatMap(PointerMode.init(rawValue:))
+        return chosen ?? (summary.captureFirst ? .capture : mode)
+    }
+
+    /// Set the mode for this machine, and keep it between launches.
+    func choosePointer(_ mode: PointerMode) {
+        AppModel.defaults.set(mode.rawValue, forKey: "pointerMode:\(record.key)")
+        pointerMode = mode
+    }
+
+    func defaultPointerChanged(to mode: PointerMode) { pointerMode = Self.pointer(for: record.summary, default: mode) }
+
     // MARK: state
 
     /// Take in a library summary: what the machine was before this app opened it.
     func refresh(summary: OrigamiMachineSummary) {
+        let ownPointer = record.summary.ownPointer
         record = MachineRecord(summary)
+        if ownPointer != summary.ownPointer { pointerMode = Self.pointer(for: summary, default: pointerMode) }
         if summary.needsUpgrade { set(.needsUpgrade); return }
         if state == .needsUpgrade { set(.stopped) }
         if session == nil {
@@ -215,7 +236,7 @@ final class MachineModel: ObservableObject, Identifiable {
 
     func apply(_ view: OrigamiMachineView, stage readStage: OrigamiStage? = nil) {
         coreView = view
-        let note = view.state == .running && ["altix330", "altix350"].contains(view.product) ? view.note : nil
+        let note = view.state == .running && origamiIsManagedAltix(product: view.product) ? view.note : nil
         if runningConsoleNote != note { runningConsoleNote = note }
         if muted != view.hostAudioMuted { muted = view.hostAudioMuted }
         session?.setHeads(from: view)
@@ -231,6 +252,8 @@ final class MachineModel: ObservableObject, Identifiable {
         let full = view.problem == .diskWriteNoSpace ? view.lastError : nil
         if diskFull != full { diskFull = full }
         if canShutDown != view.canShutDown { canShutDown = view.canShutDown }
+        if canSendCtrlAltDel != view.canSendCtrlAltDel { canSendCtrlAltDel = view.canSendCtrlAltDel }
+        if startHelp != view.startHelp { startHelp = view.startHelp }
         let up = view.state == .running || view.state == .paused
         if emulatorUp != up { emulatorUp = up }
         // What the stage shows means nothing while the emulator is down.
@@ -523,6 +546,26 @@ final class MachineModel: ObservableObject, Identifiable {
                 }
             }
         }
+    }
+
+    func sendCtrlAltDel(done: @escaping @MainActor (Error?) -> Void) {
+        guard let machine = session?.machine, state == .running else { done(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: Error?
+            do { try machine.sendCtrlAltDel() } catch let e { failure = e }
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(failure) } }
+        }
+    }
+
+    func hideStartHelp() {
+        session?.machine.hideStartHelp()
+        startHelp = nil
+        refresh()   // a read already in flight may still carry the text
+    }
+
+    /// Give the keyboard back to the picture after a click on a control around it.
+    func focusPicture() {
+        if let view { view.window?.makeFirstResponder(view) }
     }
 
     /// Save a screen of the machine, `head` or the one its page shows, to `url` as a PNG.
@@ -838,7 +881,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func speak(_ text: String) {
+    static func speak(_ text: String) {
         guard let element = NSApp.mainWindow ?? NSApp.keyWindow else { return }
         NSAccessibility.post(element: element, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
@@ -1058,8 +1101,8 @@ final class AppModel: ObservableObject {
         rescanNow()
     }
 
-    /// The Input preference changed: every machine follows it at once.
-    func defaultPointerChanged() { for m in models { m.pointerMode = defaultPointer } }
+    /// The Input preference changed: every machine without a choice of its own follows it at once.
+    func defaultPointerChanged() { for m in models { m.defaultPointerChanged(to: defaultPointer) } }
 
     // MARK: commands
 
@@ -1078,8 +1121,9 @@ final class AppModel: ObservableObject {
         case .resume: return m?.state == .paused
         case .mute: return m?.isUp ?? false
         case .screenshot: return (m?.state == .running || m?.state == .paused) && m?.busy == nil
-        case .captureInput: return m?.state == .running && !(m?.captured ?? false)
-        case .followMouse: return m != nil
+        case .captureInput: return m?.state == .running && !(m?.captured ?? false) && m?.record.summary.ownPointer == false
+        case .followMouse: return m?.record.summary.ownPointer == false
+        case .sendCtrlAltDel: return (m?.canSendCtrlAltDel ?? false) && m?.state == .running
         case .settings: return m != nil && m?.state != .needsUpgrade
         case .installIrix: return m?.record.runsIrix == true && (m?.state == .stopped || m?.state == .stoppedUnexpectedly)
         case .diagnostics, .copyVersions: return host != nil
@@ -1138,6 +1182,7 @@ final class AppModel: ObservableObject {
         case .pause: m?.pause()
         case .resume: m?.resume()
         case .mute: m?.toggleMute { [weak self] e in if let e { self?.announce(Self.sentence(of: e)) } }
+        case .sendCtrlAltDel: m?.sendCtrlAltDel { [weak self] e in if let e { self?.announce(Self.sentence(of: e)) } }
         case .cancelStart: m?.stop(force: true)
         case .cpuLoad: showsCpu.toggle()
         case .screenshot:
@@ -1152,7 +1197,7 @@ final class AppModel: ObservableObject {
         case .captureInput: if let k = keyMonitor { k.view.beginCapture() } else { m?.capture() }
         case .followMouse:
             if let m {
-                m.pointerMode = m.pointerMode == .follow ? .capture : .follow
+                m.choosePointer(m.pointerMode == .follow ? .capture : .follow)
                 if m.pointerMode == .follow { m.release() }
             }
         case .diagnostics: openWindow?("diagnostics")

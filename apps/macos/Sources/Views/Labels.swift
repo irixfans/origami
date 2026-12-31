@@ -7,10 +7,10 @@ enum Labels {
 
     /// The New Machine fields in the main form and under Advanced.
     enum NewMachine {
-        static let engine = "Engine", model = "Model", name = "Name", disk = "Disk", advanced = "Advanced"
+        static let processor = "Processor", cpus = "CPUs", engine = "Engine", model = "Model", name = "Name", disk = "Disk", advanced = "Advanced"
         static var release: String { origamiDiskLabels().release }
         static let machine = ui(.machine), choose = ui(.chooseAMachine), all = ui(.allMachines)
         static let fields = [machine, all, name, disk, advanced]
-        static let expertFields = [engine, model]
+        static let expertFields = [model]
     }
 }

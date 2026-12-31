@@ -37,8 +37,36 @@ size = 365328
 sha256 = "024d2f28b526933e8f00d964fefdfcd9b0e873d504a43d9307099579e2b59ae9"
 
 [[proms]]
+kind = "snprom-shub2"
+version = "10.54"
+path = "prom/shub2snprom-10.54.bin"
+size = 12582912
+sha256 = "3ea833181fda8968a5297043f2260d2fc255983ecca1d418292ee008b5e2c793"
+
+[[proms]]
 kind = "snprom"
 version = "10.54"
 path = "prom/snprom-10.54.bin"
 size = 6291456
 sha256 = "51ccf9ad830b85ee6c88d6d73d2512322a86454e63db51c57454679283a34617"
+
+[[proms]]
+kind = "ip20-prom"
+version = "4.0.5D"
+path = "prom/ip20prom-4.0.5dreva.bin"
+size = 524288
+sha256 = "e6e1f1ed90d5979ef5829f823c2a4ff65ea24c3273a2b065a8b71abeba97f82f"
+
+[[proms]]
+kind = "ip12-prom"
+version = "4.0.1C"
+path = "prom/ip12prom-4.0.1revc-19920709.bin"
+size = 262144
+sha256 = "00b9565112db09e5d5d8a9592152bdf5bd9207dcc1986dc807e0d3b802754c01"
+
+[[proms]]
+kind = "visws-prom"
+version = "1.1005"
+path = "prom/viswsprom-1.1005.bin"
+size = 524288
+sha256 = "9367dc0b496b78283acee7201405c7871f2ec24e957917f6affbbc927a1b2ec3"

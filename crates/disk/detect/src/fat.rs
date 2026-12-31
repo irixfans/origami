@@ -159,6 +159,10 @@ impl FatVol {
         Some(entries)
     }
 
+    pub fn list(&self, folder: &FatEntry) -> Vec<FatEntry> {
+        self.read_cluster_dir(folder.cluster)
+    }
+
     pub fn exists(&self, path: &str) -> bool {
         self.find_entry(path).is_some()
     }

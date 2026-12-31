@@ -103,7 +103,9 @@ ui_strings! {
     Cpu => "CPU",
     CpuLoad => "CPU load",
     CpuUse => "CPU use",
+    Cpus => "CPUs",
     Create => "Create",
+    CtrlAltDel => "Ctrl+Alt+Del",
     Custom => "Custom",
     Delete => "Delete",
     Detach => "Detach",
@@ -262,6 +264,7 @@ ui_strings! {
     ThisComputer => "This computer",
     ThisMachineHasNoCdDrive => "This machine has no CD drive.",
     ThisMachineHasNoScreen => "This machine has no screen.",
+    ThisMachineHasNoScreenInOrigamiYet => "This machine has no screen in Origami yet.",
     ThisMachineIsRunningHardware => "This machine is running. Hardware settings are locked until it is powered off.",
     TwoTimes => "2×",
     TypeIt => "Type it",
@@ -275,6 +278,9 @@ ui_strings! {
     WatchFor => "Watch for",
     WhereShouldTheDiscsComeFrom => "Where should the discs come from?",
     WhereShouldTheDiskLive => "Where should the disk live?",
+    WhichWindowsIsOnThisDisk => "Which Windows is on this disk?",
+    WindowsNt40 => "Windows NT 4.0",
+    Windows2000 => "Windows 2000",
 }
 
 // Keys on the on-screen keyboard and the console's key row: the cap, and the name a screen reader says.
@@ -607,10 +613,15 @@ pub fn machine_id_caption(next: u32) -> String {
     format!("Sets the machine's serial number, host ID and Ethernet address. {next} is the next free ID.")
 }
 
-pub fn new_machine_network_notice(platform: super::Platform) -> Option<&'static str> {
-    super::HostProfile::for_platform(platform)
-        .offline_by_default
-        .then_some("This machine starts with networking off.")
+pub fn new_machine_network_notice(
+    platform: super::Platform,
+    product: &str,
+) -> Option<&'static str> {
+    let profile = super::HostProfile::for_platform(platform);
+    profile.offline_by_default.then(|| {
+        super::network::mode_problem(&profile, product, crate::NetworkMode::User)
+            .unwrap_or("This machine starts with networking off.")
+    })
 }
 
 /// The pointer hint over the picture while the mouse is captured.
@@ -621,6 +632,33 @@ pub fn capture_hint(platform: super::Platform) -> String {
         "Ctrl+Alt"
     };
     format!("Mouse captured. Press {keys} to release.")
+}
+
+/// Why a machine with Windows 2000 keeps the person's own pointer.
+pub fn own_pointer_note(platform: super::Platform) -> &'static str {
+    match platform {
+        super::Platform::Android => {
+            "Origami can't always show Windows 2000's pointer. Touch goes where your finger is, \
+             and a connected mouse keeps its own pointer. Trackpad and capture are off."
+        }
+        _ => {
+            "Origami can't always show Windows 2000's pointer, so this machine uses yours and \
+             can't capture the mouse."
+        }
+    }
+}
+
+/// The help above a starting Windows machine's picture; `name` is the product's.
+pub fn start_help(platform: super::Platform, name: &str) -> String {
+    let sign_in = if platform == super::Platform::Android {
+        "choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again"
+    } else {
+        "click Ctrl+Alt+Del. If nothing happens, click it again"
+    };
+    format!(
+        "If Windows never appears, this disk may not be for a {name}.\n\
+         To sign in, {sign_in}."
+    )
 }
 
 /// The line shown while a machine powers off; `force` is a force quit.
@@ -668,11 +706,15 @@ mod tests {
     fn new_machine_network_notice_matches_the_host_default() {
         use super::super::Platform;
         assert_eq!(
-            new_machine_network_notice(Platform::Android),
+            new_machine_network_notice(Platform::Android, "octane"),
             Some("This machine starts with networking off.")
         );
+        assert_eq!(
+            new_machine_network_notice(Platform::Android, "visws320"),
+            Some("This machine has no network on Android yet.")
+        );
         for platform in [Platform::Linux, Platform::Macos, Platform::Windows] {
-            assert_eq!(new_machine_network_notice(platform), None);
+            assert_eq!(new_machine_network_notice(platform, "visws320"), None);
         }
     }
 
@@ -695,6 +737,23 @@ mod tests {
         );
         assert_eq!(power_off_progress("Fuel", false), "Powering off Fuel…");
         assert_eq!(power_off_progress("Fuel", true), "Force quitting Fuel…");
+    }
+
+    #[test]
+    fn the_start_help_names_each_platforms_keys() {
+        use super::super::Platform;
+        for desktop in [Platform::Linux, Platform::Windows, Platform::Macos] {
+            assert_eq!(
+                start_help(desktop, "Fuel"),
+                "If Windows never appears, this disk may not be for a Fuel.\n\
+                 To sign in, click Ctrl+Alt+Del. If nothing happens, click it again."
+            );
+        }
+        assert_eq!(
+            start_help(Platform::Android, "Fuel"),
+            "If Windows never appears, this disk may not be for a Fuel.\n\
+             To sign in, choose Send Ctrl+Alt+Del in ⋮. If nothing happens, choose it again."
+        );
     }
 
     #[test]

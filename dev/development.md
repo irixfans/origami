@@ -31,7 +31,7 @@ where `<version>` is the description without the `v` (`0.4.1`, or
 
 The product is a Cargo workspace. It builds neither QEMU nor Instigator: it
 pins their published releases in `runtime.lock` (a QEMU release from
-[qemu-sgi-origami](https://github.com/jamesbraid/qemu-sgi-origami/releases)
+[qemu-sgi-origami](https://github.com/irixfans/qemu-sgi-origami/releases)
 and an Instigator release from
 [instigator](https://github.com/jamesbraid/instigator/releases)), and a
 small task runner, `xtask`, downloads, verifies and lays them out. Install a
@@ -63,19 +63,19 @@ for the platform it runs on: `linux-x86_64`, `linux-arm64`, `macos-arm64`,
 `origami-cli-<version>/` with:
 
 - `bin/origami` and `bin/instigator`;
-- `libexec/origami/` with `qemu-system-mips64`, `qemu-system-ia64`, `qemu-img`,
-  `qemu-sgi-machine-init` and, on Windows, QEMU's DLLs;
-- `share/origami/qemu/keymaps/`;
+- `libexec/origami/` with `qemu-system-mips64`, `qemu-system-ia64`,
+  `qemu-system-i386`, `qemu-img`, `qemu-sgi-machine-init` and, on Windows, QEMU's DLLs;
+- `share/origami/qemu/` with `keymaps/` and `pxe-eepro100.rom`;
 - `share/origami/licenses/`, which gathers the licences from both archives
   and from this repository.
 
 A QEMU release archive has a fixed layout: `bin/{qemu-system-mips64,
-qemu-system-ia64,qemu-img,qemu-sgi-machine-init}` (plus DLLs on Windows), `share/qemu/keymaps/`
-(`share/keymaps/` in releases before 11.1.90) and `licenses/`. `xtask` moves
-them to the paths above. The archive may hold other emulators: `QEMU_PROGRAMS`
+qemu-system-ia64,qemu-system-i386,qemu-img,qemu-sgi-machine-init}` (plus DLLs on
+Windows), `share/qemu/keymaps/` (`share/keymaps/` in releases before 11.1.90),
+`share/qemu/pxe-eepro100.rom` and `licenses/`. `xtask` moves them to the paths above. The archive may hold other emulators: `QEMU_PROGRAMS`
 in `xtask/src/main.rs` names the ones the packages carry, `QEMU_LEFT_OUT` the
 ones they do not, and `xtask` refuses an archive with a program in neither.
-It ships no firmware and no shared libraries: the host provides its display,
+It ships no machine firmware and no shared libraries: the host provides its display,
 audio and system libraries, as the QEMU repository's packaging notes describe.
 
 ### The console's terminal library
@@ -95,6 +95,10 @@ keeps the library optimised in debug builds.
   `brew install zig@0.15`, which is patched for it.
 - Android: the build also needs `ANDROID_NDK_HOME` naming the pinned NDK.
   `cargo xtask` sets it.
+
+Zig 0.15.2 has a race between its threads that rarely fails this build, in CI
+or locally, with `No available targets are compatible with triple` and
+`UnableToWriteArchive`. Run the job again. Later Zig versions fix it.
 
 ### iris
 
@@ -188,7 +192,7 @@ It targets API 37 and runs on API 30 or later. Release packages are
 `arm64-v8a`; a bare `assembleDebug` packages `x86_64`, for an emulator's
 instrumented tests.
 
-Build on x86-64 Linux with JDK 17 or later, a Rust toolchain with the
+Build on x86-64 Linux or an Apple silicon Mac with JDK 17 or later, a Rust toolchain with the
 `aarch64-linux-android` target, [Zig](#the-consoles-terminal-library), and an Android SDK that `ANDROID_HOME` (or
 `ANDROID_SDK_ROOT`) names, holding Platform 37.0, Build Tools 37.0.0 and NDK
 r28c (28.2.13676358). `cargo xtask setup android` installs those, and the Rust
@@ -201,8 +205,7 @@ alone, `emulator` (the emulator, platform tools and the API 34 x86-64 system ima
 the pinned toolchain rustup's default, which CI does and a developer's machine should be
 asked for. `--check` installs nothing and names each missing package, exiting non-zero.
 The release signing job installs the build tools with a few lines of shell reading the
-same pins, and Rust only after the keystore is removed, so no cargo build script runs
-while it is on disk. The `apps/android` directory has the Gradle 9.3.1 wrapper.
+same pins. It has no Rust, so no cargo build script runs beside the keystore. The `apps/android` directory has the Gradle 9.3.1 wrapper.
 
 ### Building in a container
 
@@ -217,8 +220,8 @@ comes from `apps/android/ci/Containerfile` with the Rust version in
 `--image REF` names another image, which is pulled if it is not local and must
 have that Rust. The command fetches `v*` tags the checkout lacks, and mounts the
 checkout, its git directory and the `--out` directory, which it makes absolute
-first. Files and directories named by `--qemu-archive`, `--prebuilt`, `--arm64`,
-`--x86_64`, `--unsigned`, `--previous` and `--qualified` are mounted read-only, and a missing one is an error; no other
+first. Files and directories named by `--qemu-archive`, `--prebuilt`,
+`--unsigned` and `--previous` are mounted read-only, and a missing one is an error; no other
 path is visible in the container. `HOME`, the JDK's home, Cargo, the target
 directory and `GRADLE_USER_HOME` share one cache (`--cache DIR`, default
 `~/.cache/origami-android-build`), so later builds reuse the downloads. The
@@ -326,7 +329,7 @@ with `zipalign` for 16 KiB pages and signs it with `apksigner`, and then
 
 ```sh
 cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] \
-  [--qualified APK] [--qemu-archive FILE]
+  [--qemu-archive FILE]
 ```
 
 This fails unless the APK is signed by the certificate with that SHA-256
@@ -334,12 +337,7 @@ fingerprint alone, is 16 KiB aligned, is named for the checkout's version with
 its version code, and carries the QEMU archive's files and no native library
 beyond the ones the app ships. With `--previous`, the
 earlier release's APK must have the same signer and a lower version code, so
-the new one installs as an update. With `--qualified`, the release candidate's
-APK, which must be signed by the same certificate, is the one tested on
-devices: the APK must carry its native libraries byte for byte, except
-`liborigami.so` and `liborigami_ffi.so`, which embed the version text and need
-only the same Rust toolchain, the one in `apps/android/ci/rust-version` that
-the build and sign jobs install. It prints a JSON receipt of the
+the new one installs as an update. It prints a JSON receipt of the
 certificate, the version, the QEMU archive, each native file and the APKs it
 was given.
 
@@ -362,8 +360,8 @@ the file also lists the macOS and Windows jars by hand: add theirs, from
 The launcher icon's layers in `apps/android/app/src/main/res` are generated from
 the app icon, `resources/linux/icons/hicolor/scalable/apps/fans.irix.Origami.svg`.
 Run `cargo xtask icons` after changing the SVG and commit the result;
-`cargo xtask icons --check` fails when the output is stale. It runs in
-`app-android.yml`, `bindings.yml` and `gtk.yml`, beside `cargo xtask tokens --check`.
+`cargo xtask icons --check` fails when the output is stale. The fast check
+runs it on every pull request.
 
 ### Android cfg guard
 
@@ -377,7 +375,7 @@ unlisted file with a site fails, a count above the list fails, and so does a cou
 whoever removes Android code lowers or deletes that file's line in the same change. Adding a file
 or raising a count needs the review of whoever owns the list. A predicate it cannot parse, or a
 cfg value written with an escape, fails the whole check on purpose: a skipped site could hide
-Android code. The `android-cfg.yml` workflow runs it on every change.
+Android code. The fast check runs it on every pull request.
 
 ### Tests and debug builds
 
@@ -385,7 +383,7 @@ JVM and device tests run from `apps/android` against native files staged
 outside the project: the JNI library built with `cargo xtask ndk-cargo build`,
 and the Kotlin bindings generated from it. `.github/workflows/app-android.yml`
 runs the first three steps below, then the JVM tests and the build of the
-instrumented tests, on Forgejo and on GitHub:
+instrumented tests, on Forgejo:
 
 ```sh
 cargo xtask ndk-cargo build --locked -p origami-ffi --lib --no-default-features \
@@ -418,7 +416,7 @@ fails the run as `STALLED`, and a run past `DEADLINE_SECONDS` fails as `DEADLINE
 `evidence*.txt` (processes, load, emulator log, logcat) beside the results.
 The `instrumented` job of `app-android.yml` does this on
 a phone emulator on Forgejo's `podman-kvm` runner, the only one with
-`/dev/kvm`. On a pull request or a push to `main` it sets `TOGETHER_ONLY=1`, which runs all classes
+`/dev/kvm`. On a pull request it sets `TOGETHER_ONLY=1`, which runs all classes
 in one process and then alone only the tests that skipped; the nightly run and a manual one run both parts. It boots the emulator with `NO_FILE_PICKER=1`, since
 Android's file picker can start the app while a test is starting. The tests that boot a guest (`privateQemu`, `privateIris`,
 `realRuntime`, `privateGuestDisplay`, `overlayProbe`, `realDns`,
@@ -512,8 +510,9 @@ needs new machine list data needs the matching QEMU pin.
 The CLI reads schema 5, in which QEMU lists its products and modules and
 answers `check-sgi-machine` for one whole machine, and version 3, which
 releases up to 11.1.90-19 report. It refuses any other. The Rust tests read
-`tests/fixtures/describe-mips64.json` and `describe-mips64el.json`, a schema 5
-QEMU's own replies with its answers for the machines the tests use:
+`tests/fixtures/describe-mips64.json`, `describe-mips64el.json` and
+`describe-i386.json`, a schema 5 QEMU's own replies with its answers for the
+machines the tests use:
 
 ```sh
 tests/fixtures/generate-machines.py QEMU-SYSTEM-MIPS64 > tests/fixtures/describe-mips64.json
@@ -712,43 +711,63 @@ the QEMU repository's `subprojects/` at the release tag named in
 ## Release archive workflow
 
 `.github/workflows/build.yml` is a reusable workflow. On each of
-ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-latest and windows-11-arm it checks out the product, runs
+ubuntu-24.04, ubuntu-24.04-arm, windows-latest and windows-11-arm it checks out the product, runs
 `cargo xtask test` and `cargo xtask dist`, and uploads
 `origami-<platform>` containing the archive. It also runs
 `cargo xtask dist --app` and uploads `origami-app-<platform>`: the GTK tarball
-on Linux, the `.app` zip on macOS (ad hoc signed, or Developer ID signed and notarized), and the WinUI app zip on
+on Linux and the WinUI app zip on
 Windows, whose Rust parts are cross-built with MinGW on Linux first. An
 `app-android` job runs `cargo xtask dist --app --platform android-arm64` and
 uploads the unsigned `origami-app-android-arm64` APK, with the Rust toolchain
 pinned in `apps/android/ci/rust-version`.
-A last job joins the arm64 and x86_64 macOS packages with
-`cargo xtask universal` (every Mach-O through `lipo`, then one ad hoc
-signature) into `origami-macos-universal`, which is what a release publishes
-for macOS; the thin ones stay artifacts. A release has `SHA256SUMS` only, no
-per-file checksums. The signing step is `universal::sign`, between the join
-and the zip.
+It calls `package-macos.yml` for macOS. Two jobs on Intel Macs run
+`cargo xtask universal --platform P --out parts`, one for each architecture. A third runs
+`cargo xtask universal --join parts`, which compiles nothing, joins every Mach-O with `lipo`, signs ad hoc
+and writes the app zip and the command-line archive. The last signs, notarizes and starts them
+and uploads `origami-macos-universal`. To try it without signing, run
+`gh workflow run package-macos.yml --ref BRANCH`.
+The Rust tests run on our Apple silicon Mac (`fast.yml`, and `mac.yml` at night) and on no Intel Mac; the nightly `functional`
+workflow boots IRIX with the x86_64 half. A release has `SHA256SUMS` only, no per-file checksums.
 `.github/workflows/release.yml` calls it for `v*` tags and publishes a GitHub
 release with the ten archives, the two Windows installers, the Android APK and
-`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pushes to `main` on GitHub run
-`build.yml` too, so the native Windows and macOS tests fail on the push that broke them;
-pull requests do not. Running the Release workflow by hand (Actions, or
-`gh workflow run release.yml --ref BRANCH`) is a dry run: it builds every
-package unsigned, checks the ten archives, the installers and the APK are named for `git describe` and
-sums them, and stops before upload, signing, notarization, the tap and the F-Droid repository.
-Both runs first check that the QEMU in `runtime.lock` builds its display producer from the
-same tree as this commit (`.github/scripts/check-producer-pin.sh`).
+`SHA256SUMS`, and the `CHANGELOG.md` section for that version. Pull requests
+do not run `build.yml`, and a merge to `main` starts nothing. The nightly `functional` and `integration-network` workflows
+do, and they fill the caches a tag build reads. Running the Release workflow by hand (Actions, or
+`gh workflow run release.yml --ref BRANCH`) is a rehearsal: it runs the
+release's own jobs up to `assemble`, which checks that every platform's files are there and writes the
+release page, and stops before publishing, the tap
+and the F-Droid repository. A rehearsal of a `release-X.Y.Z` branch is
+signed, and one of any other branch is unsigned.
+Both runs start with the `preflight` job, and nothing is built until it passes. It checks that the
+QEMU in `runtime.lock` builds its display producer from the same tree as this commit
+(`.github/scripts/check-producer-pin.sh`). For a tag, `.github/scripts/preflight.sh` also checks that
+the tag has a changelog section, is on `main` or on its own version's `release-X.Y.Z` branch, and is
+not public yet, and that every signing and publishing credential works. All its failures show in one run.
+A `release-X.Y.Z` branch needs the credentials and its version's changelog section. `release-0.0.0` needs
+no section: it stands for no version, as in `Cargo.toml`, and is only for rehearsals. Push a release
+branch to GitHub as well as to Forgejo, because the mirror copies no branch but `main`.
 
-Cut a release candidate only from a commit whose dry run passed, and after starting a
-machine in the dry run's own macOS app, Windows app and APK. A boot through the `origami`
-command does not count: the apps hand QEMU their display socket, which the command does not.
-On a Mac, `Origami.app/Contents/MacOS/OrigamiApp --selftest MACHINES OUT` starts the first
-machine in MACHINES; its `start-returns` and `emulator-up-by-event` steps must pass. Fix
-everything one dry run finds before running the next.
-Forgejo's required check is `cli.yml`: formatting, Clippy and
-`cargo test` on Linux. `app-android.yml` lints the Android Rust with the NDK,
-checks the launcher icon and runs the JVM tests, and `bindings.yml` and `gtk.yml`
+Cut a release candidate only from a commit whose rehearsal passed, and after starting a
+machine in the rehearsal's own APK. Fix everything one rehearsal finds before running the next.
+The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
+display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
+the Windows app's `--selftest` in `build.yml`.
+Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
+yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
+default tests. `app-android.yml`, `app-windows.yml`, `gtk.yml`, `mac.yml` and
+`cli.yml` run for a pull request only when it changes their own app or crate. `check.yml` runs the targets
+in `ci.toml` whose `paths` it changes: the build scripts, the shared desktop UI and the bindings.
+All of these also run every night on `main`. A change to a
+shared crate can therefore break an app's build and show only the next morning: to check first, start
+that app's workflow by hand on the branch. `app-android.yml` lints the Android Rust with the NDK,
+checks the launcher icon and runs the JVM tests, and `ci/bindings.sh` and `gtk.yml`
 check the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
+
+`gtk.yml` and `check.yml` run in the image that `ci/Containerfile` describes, with Rust, Zig and the Linux app's
+packages. `check.yml` runs its scripts without a network, after `cargo fetch`.
+[betterci](https://github.com/you-had-one-job/betterci) builds and stores it when that file or an input
+listed in `ci.toml` changes. A pull request from a fork can use the image but can't change it.
 
 Each job also extracts its archive to a path with spaces and checks that
 `origami version` reaches QEMU and Instigator. Boot checks are the functional
@@ -757,18 +776,16 @@ guest media are not included.
 
 ### Code signing
 
-`v*` tag builds sign the macOS and Windows archives and the Android APK. Their jobs run in the
+`v*` tag builds sign the macOS and Windows archives and the Android APK. Rehearsals of a `release-X.Y.Z`
+branch sign the same. The signing jobs run in the
 `release` environment, which holds the signing secrets and variables and allows
-only `v*` tags. Other runs (manual runs on
-a branch, forks, the nightly checks) never enter it, build unsigned and say so
-in a notice. A tag build fails if signing is only partly configured or any
-signing step fails. A tag build with nothing configured fails on macOS, which
-would publish unsigned archives, and skips Windows signing with a notice.
-Android fails the same way: a tag build never publishes an unsigned APK.
+only `v*` tags and `release-*.*.*` branches, which only an admin can create. `release.yml` alone decides
+whether to sign, and passes that to the workflows it calls. Run in any other way, they build unsigned
+and stay out of the environment. A signed build fails if any credential is missing or any signing
+step fails, so it never publishes an unsigned package.
 The scripts are in `build/sign/`. They unpack an archive, sign it and pack it
-again before `SHA256SUMS` is computed at publish. macOS is signed once, in the
-`macos-universal` job after `cargo xtask universal` joins the two builds, so the
-thin per-architecture packages stay ad hoc signed. Windows is signed by
+again before the `assemble` job computes `SHA256SUMS`. macOS is signed once, in the
+`sign` job of `package-macos.yml`, which can be run again alone. Windows is signed by
 the four-leg `sign-windows` job in `build.yml`, which re-uploads each Windows
 artifact, and the installers are built from those; neither waits for the macOS
 apps. Only those jobs request `id-token: write`, so every workflow that calls
@@ -784,23 +801,24 @@ off by default in a release build, so the `MAP_JIT` path is the one taken; a
 `debug_tcg` build or `-accel tcg,split-wx=on` would also need
 `allow-unsigned-executable-memory`). The app is notarized and stapled; the
 command-line archive is notarized but cannot be stapled. After signing, the job
-starts the signed `qemu-system-mips64` once (`build/sign/macos-smoke.sh`).
+removes the keys, then starts the signed `qemu-system-mips64` (`build/sign/macos-smoke.sh`)
+and both `origami` programs (`build/sign/macos-start.sh`).
 
 Windows signing uses Azure Artifact Signing over OIDC, with no stored secret.
 Environment variables `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_SUBSCRIPTION_ID`,
 `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE`.
 The Entra app's federated credential subject must be the one GitHub presents,
 which for this repository carries immutable IDs:
-`repo:jamesbraid@251628/origami@1396565476:environment:release`. A login that
+`repo:irixfans@371550097/origami@1396565476:environment:release`. A login that
 fails with AADSTS700213 prints the subject it saw. The app needs the Artifact
 Signing Certificate Profile Signer role. Only PE files with no signature yet
 are signed, which leaves Microsoft's own DLLs alone.
 
 The Android APK is signed by the `sign-android` job in `build.yml`, which
-downloads the unsigned APK, signs it with `build/sign/android-sign.sh`, checks
-it with `build/sign/android-verify.sh` and re-uploads it. The keystore secrets are
-in the signing step alone, which runs no Cargo, so no dependency's build script
-sees them; the check that builds xtask gets only the certificate fingerprint.
+downloads the unsigned APK, signs it with `build/sign/android-sign.sh` and
+re-uploads it. The job runs no Cargo, so no dependency's build script sees the
+keystore. `verify-android` then checks the APK with `build/sign/android-verify.sh`,
+which builds xtask and gets only the certificate fingerprint.
 The `release` environment holds the secrets
 `ANDROID_KEYSTORE_BASE64` (the release keystore, base64 encoded) and
 `ANDROID_KEYSTORE_PASSWORD`. The repository variable `ANDROID_CERT_SHA256`
@@ -812,26 +830,16 @@ removes it even when signing fails. Keep an offline backup of the key. Losing it
 ends updates for every installed copy, so do not rotate or re-create it without
 that backup.
 
-A release candidate is optional: a `vX.Y.Z` tag may be cut directly when no
-`vX.Y.Z-rcN` tag exists anywhere. If any `vX.Y.Z-rcN` tag exists, the `vX.Y.Z`
-tag must be on the same commit as a candidate; `build/sign/android-previous.sh`
-then downloads that candidate's APK from its GitHub release page, and the release
-must carry its native libraries.
-Keep the candidate's release page until the release built from it is published:
-deleting it breaks that release. The script checks that the tag being released
-points at the checked-out commit, not what `git describe` names: `actions/checkout`
-refetches a tag ref by commit and so makes it lightweight, and `git describe`
-prefers an annotated candidate at the same commit to a lightweight tag. The script
-also downloads the previous release's APK to check the new one can update it. It
-fails on any `gh` or network error: only a release listing no APK counts as having none. A `-rcN` tag skips the
-candidate check, and a candidate publishes as a prerelease with the notes of the
-`## X.Y.Z` section of `CHANGELOG.md`, so write that section before the first
-candidate. The signing receipt is printed in the job's log.
+A release candidate is optional. A `-rcN` tag publishes as a prerelease with the notes of the
+`## X.Y.Z` section of `CHANGELOG.md`, so write that section before the first candidate.
+`build/sign/android-previous.sh` downloads the last release's APK to check the new one can update
+it. It fails on any `gh` or network error: only a release listing no APK counts as having none. The
+signing receipt is printed in the `verify-android` job's log.
 
 ### F-Droid repository
 
-After `publish`, the `fdroid` job in `release.yml` rebuilds Origami's F-Droid repository from scratch
-and `fdroid-deploy` publishes it with GitHub Pages at `https://jamesbraid.github.io/origami/fdroid/repo`.
+After `publish`, `release.yml` runs `fdroid.yml`. Its `fdroid` job rebuilds Origami's F-Droid
+repository from scratch and `fdroid-deploy` publishes it with GitHub Pages at `https://irixfans.github.io/origami/fdroid/repo`.
 No APK is kept in git. Like `tap` the job runs in the `release` environment and only for an
 unsuffixed `v*` tag, so a release candidate leaves the repository alone.
 `.github/scripts/update-fdroid.sh` (tested by `build/tests/test_update_fdroid.py`) takes the newest
@@ -841,14 +849,15 @@ publishes only after three checks: both jars are signed by the key pinned in
 `FDROID_INDEX_CERT_SHA256`, the index lists exactly those releases, and each is signed by
 `ANDROID_CERT_SHA256`. The triggering tag must be among them, and an older release drops out when a
 newer one arrives. Each run replaces the whole Pages site of this repository, so anything else
-published there would have to join the same artifact.
+published there would have to join the same artifact. If the tap or F-Droid job fails, run that job
+again: neither touches the release, and an older release's tap job leaves a newer tap alone.
 
 Pages deploys only for the repository whose workflow runs, so the site is this repository's.
 The repository's `config.yml`, category and anti-feature definitions and app description
 (`metadata/fans.irix.origami.yml`) are in `.github/fdroid/repo-config/`, copied into a working
 directory by the job. `fdroid update` reads `config.yml` inside the container that holds the index
 keystore, so those files must come from the reviewed workflow commit and not from another repository.
-The `github-pages` environment allows deployments from `v*` tags only. It is a job of its own
+The `github-pages` environment allows deployments from `v*` tags and `release-*.*.*` branches only. It is a job of its own
 because a job has one environment, and `release` holds the secrets. The repository URL is inside
 the signed index, so changing it means readding the repository on every device.
 
@@ -869,6 +878,13 @@ keystore with alias `fdroid`) and `FDROID_KEYSTORE_PASSWORD` (its store and key 
 repository variable `FDROID_INDEX_CERT_SHA256` pins the index certificate. The keystore is written to
 the checkout with mode 600 and removed by a step that runs even on failure. No step that runs Cargo
 or the image build sees it.
+
+To correct the repository without a release, push the fix to a `release-X.Y.Z` branch on GitHub, which
+only an admin may do, and run the workflow from there with the newest release's tag:
+
+```sh
+gh workflow run fdroid.yml --ref release-X.Y.Z -f tag=vX.Y.Z
+```
 
 ## Machine window behaviour
 

@@ -1,0 +1,28 @@
+name: Fast check
+
+# The one check every pull request gets, on the Mac that keeps its files between jobs.
+on:
+  pull_request:
+    branches: [main, 'release-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: github.server_url != 'https://github.com'
+    runs-on: gpu
+    timeout-minutes: 15
+    steps:
+      # Full history so the version can describe the nearest v* tag.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Two jobs at once would change the kept sources under each other.
+      - run: lockf -k "$HOME/origami-fast-check.lock" .github/scripts/fast-check.sh

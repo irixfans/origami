@@ -152,6 +152,8 @@ fn view(state: MachineState) -> MachineView {
         },
         host_audio_muted: false,
         can_shut_down: false,
+        can_send_ctrl_alt_del: false,
+        start_help: None,
         shut_down_slow: false,
         operation: None,
     }
@@ -321,6 +323,7 @@ fn shared() -> String {
         free_bytes: 1_000,
         used_by: used_by.map(Into::into),
         problem: problem.map(Into::into),
+        windows: Default::default(),
     };
     for (what, c) in [
         ("fits", check(500, None, None)),
@@ -642,6 +645,7 @@ fn platform(p: Platform) -> String {
         );
     }
     w.item("capture hint", capture_hint(p));
+    w.item("own pointer", own_pointer_note(p));
     w.item("display keys", display_keys(p, "Alt+Cmd+P"));
     w.item("network modes", host_network_modes_for(p));
     w.item("bridged setup", bridged_setup_for(p, None));
@@ -673,6 +677,8 @@ fn platform(p: Platform) -> String {
             p,
         ),
     );
+
+    w.item("no drawing card", no_drawing_card("fuel", p));
 
     w.section("status bar");
     for (follows, captured) in [(false, false), (true, false), (false, true)] {

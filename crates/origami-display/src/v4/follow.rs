@@ -57,6 +57,8 @@ pub enum Seen {
     /// On another head: to the left of this one, or to the right.
     Left(Cursor),
     Right(Cursor),
+    /// Here, on a head that takes positions: known, not followed.
+    Placed(Cursor),
 }
 
 /// A pointer on its way over the edge of one X screen to the next.
@@ -315,6 +317,11 @@ pub struct Link {
     sink: Sink,
 }
 
+/// The cursor to follow: none on a head that takes positions.
+fn followed(seen: Option<Seen>) -> Option<Seen> {
+    seen.filter(|s| !matches!(s, Seen::Placed(_)))
+}
+
 fn reports(msgs: Vec<Vec<u8>>, out: &mut Vec<u8>) {
     for m in msgs {
         out.extend(m);
@@ -345,7 +352,7 @@ impl Link {
     pub fn cursor(&self) -> Option<Cursor> {
         let head = self.lock().head;
         match (self.cursor)(head) {
-            Some(Seen::Here(c)) => Some(c),
+            Some(Seen::Here(c) | Seen::Placed(c)) => Some(c),
             _ => None,
         }
     }
@@ -354,7 +361,7 @@ impl Link {
     pub fn send(&self, head: u32, items: Vec<Item>) -> io::Result<()> {
         let mut st = self.lock();
         let mut out = Vec::new();
-        let cursor = (self.cursor)(head);
+        let cursor = followed((self.cursor)(head));
         // What was clicked on the head just left belongs there.
         let left = std::mem::replace(&mut st.head, head) != head;
         if cursor.is_none() || left {
@@ -403,11 +410,11 @@ impl Link {
                 continue;
             }
             let now = Instant::now();
-            let step = match (self.cursor)(st.head) {
+            let step = match followed((self.cursor)(st.head)) {
                 Some(Seen::Here(c)) => st.follow.poll(now, c),
                 Some(Seen::Left(c)) => st.follow.walk(now, c, true),
                 Some(Seen::Right(c)) => st.follow.walk(now, c, false),
-                None => Step {
+                Some(Seen::Placed(_)) | None => Step {
                     packet: None,
                     release: st.follow.cancel(),
                 },

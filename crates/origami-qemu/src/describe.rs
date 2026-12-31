@@ -63,6 +63,10 @@ pub fn launch_data(build: &Build) -> Result<LaunchData> {
 }
 
 fn machine_options(build: &Build) -> String {
+    // QEMU's PC machines take no processor or node options.
+    if build.target == "i386" {
+        return build.product.clone();
+    }
     let mut options = format!("{},processor={}", build.product, build.processor.id);
     if !build.listed {
         let population = build.population();
@@ -125,7 +129,7 @@ pub(crate) fn load(qemu: &Path, can_use: impl Fn(&Path) -> bool) -> Result<Descr
         machines.builds.retain(|build| !absent(&build.target));
         return Ok(machines);
     }
-    for arch in ["ia64", "mips64el", "x86_64"] {
+    for arch in ["ia64", "mips64el", "i386", "x86_64"] {
         let other = program_for(qemu, arch);
         if !available(arch) {
             machines.absent_programs.push(qemu_binary_name(arch));
@@ -158,7 +162,7 @@ pub fn program_for(qemu: &Path, arch: &str) -> PathBuf {
         Some(name) if name.starts_with("qemu-system-") => {
             qemu.with_file_name(qemu_binary_name(arch))
         }
-        Some("libqemu-system-mips64.so" | "libqemu-system-ia64.so") => {
+        Some("libqemu-system-mips64.so" | "libqemu-system-ia64.so" | "libqemu-system-i386.so") => {
             android_binary_name(arch).map_or_else(|| qemu.into(), |name| qemu.with_file_name(name))
         }
         _ => qemu.into(),
@@ -169,6 +173,7 @@ fn android_binary_name(arch: &str) -> Option<&'static str> {
     match arch {
         "mips64" => Some("libqemu-system-mips64.so"),
         "ia64" => Some("libqemu-system-ia64.so"),
+        "i386" => Some("libqemu-system-i386.so"),
         _ => None,
     }
 }
@@ -258,6 +263,7 @@ pub fn check(qemu: &Path, machine: &Machine, build: &Build) -> Vec<Problem> {
 
 const ANDROID_QEMU_PROGRAM: &str = "lib/arm64-v8a/libqemu-system-mips64.so";
 const ANDROID_IA64_PROGRAM: &str = "lib/arm64-v8a/libqemu-system-ia64.so";
+const ANDROID_I386_PROGRAM: &str = "lib/arm64-v8a/libqemu-system-i386.so";
 const ANDROID_QEMU_IMG: &str = "lib/arm64-v8a/libqemu-img.so";
 const ANDROID_QEMU_INIT: &str = "lib/arm64-v8a/libqemu-sgi-machine-init.so";
 const ANDROID_QEMU_RECEIPT: &str = "assets/qemu/android-build-receipt.json";
@@ -295,6 +301,7 @@ impl AndroidQemuArchive {
         let member = match path.file_name().and_then(|name| name.to_str()) {
             Some("libqemu-system-mips64.so") => ANDROID_QEMU_PROGRAM,
             Some("libqemu-system-ia64.so") => ANDROID_IA64_PROGRAM,
+            Some("libqemu-system-i386.so") => ANDROID_I386_PROGRAM,
             _ => return Err("The Android QEMU executable is not a packaged program.".into()),
         };
         self.check_file(member, path)
@@ -699,7 +706,8 @@ fn drop_pipe_settings(machines: &mut Description) {
 }
 
 /// Give a machine whose PROM QEMU reads from a file at each start, rather than
-/// from a flash store, a store that is that file.
+/// from a flash store, a store that is that file. A Visual Workstation's PROM
+/// keeps its settings in the same flash, so its guest writes to the file.
 fn keep_prom(configuration: &mut Value) {
     let list = |key: &str| configuration[key].as_array().cloned().unwrap_or_default();
     let image = list("firmware").into_iter().find(|image| {
@@ -709,12 +717,13 @@ fn keep_prom(configuration: &mut Value) {
     let Some(image) = image.filter(|_| !stores.iter().any(|s| s["initial"] == BOOT_PROM)) else {
         return;
     };
+    let flash = image["kind"] == "visws-prom";
     stores.push(json!({
         "name": BOOT_PROM,
         "size": image["size"].as_u64().unwrap_or_default(),
-        "read-only": true,
+        "read-only": !flash,
         "initial": BOOT_PROM,
-        "bind": { "kind": "bios" },
+        "bind": { "kind": if flash { "pflash" } else { "bios" } },
     }));
     configuration["stores"] = stores.into();
 }
@@ -778,14 +787,17 @@ mod tests {
 
         let executable = data.join("libqemu-system-mips64.so");
         let ia64 = data.join("libqemu-system-ia64.so");
+        let i386 = data.join("libqemu-system-i386.so");
         std::fs::write(&executable, b"qemu").unwrap();
         std::fs::write(&ia64, b"ia64 qemu").unwrap();
+        std::fs::write(&i386, b"i386 qemu").unwrap();
         let mut manifest = serde_json::json!({
             "archive_sha256": "b".repeat(64),
             "capabilities": { "direct_chd": true, "display_protocol": 4, "android_ahb": true },
             "files": {
                 ANDROID_QEMU_PROGRAM: origami_machine::sha256_hex(b"qemu"),
                 ANDROID_IA64_PROGRAM: origami_machine::sha256_hex(b"ia64 qemu"),
+                ANDROID_I386_PROGRAM: origami_machine::sha256_hex(b"i386 qemu"),
                 ANDROID_QEMU_IMG: origami_machine::sha256_hex(b"image tool"),
                 ANDROID_QEMU_INIT: origami_machine::sha256_hex(b"machine init"),
                 ANDROID_QEMU_RECEIPT: origami_machine::sha256_hex(b"build receipt"),
@@ -814,6 +826,7 @@ mod tests {
         assert!(archive.qualified());
         archive.check_executable(&executable).unwrap();
         archive.check_executable(&ia64).unwrap();
+        archive.check_executable(&i386).unwrap();
         assert!(archive.qualified_executable(&executable));
         assert!(!archive.qualified_executable(&ia64));
         std::fs::write(&ia64, b"qemu").unwrap();
@@ -975,6 +988,7 @@ mod tests {
         };
         answering(&program("mips64"), &reply("octane"));
         answering(&program("ia64"), &reply("prism"));
+        answering(&program("i386"), &reply("visws320"));
         // One without the query, and one of the old form, add nothing.
         script(&program("mips64el"), "exit 1");
         answering(
@@ -983,20 +997,19 @@ mod tests {
         );
         let machines = load(&program("mips64"), |_| true).unwrap();
         let found: Vec<_> = machines.builds.iter().map(|b| b.id.to_string()).collect();
-        assert_eq!(found, ["octane.1", "prism.1"]);
+        assert_eq!(found, ["octane.1", "prism.1", "visws320.1"]);
         assert!(machines.absent_programs.is_empty());
 
         let android_mips = root.path().join("libqemu-system-mips64.so");
         let android_ia64 = root.path().join("libqemu-system-ia64.so");
+        let android_i386 = root.path().join("libqemu-system-i386.so");
         answering(&android_mips, &reply("octane"));
         answering(&android_ia64, &reply("prism"));
+        answering(&android_i386, &reply("visws320"));
         let refused = load(&android_mips, |path| path == android_mips).unwrap();
-        assert!(refused.machine("prism").is_none());
-        let approved = load(&android_mips, |path| {
-            path == android_mips || path == android_ia64
-        })
-        .unwrap();
-        assert!(approved.machine("prism").is_some());
+        assert!(refused.machine("prism").is_none() && refused.machine("visws320").is_none());
+        let approved = load(&android_mips, |_| true).unwrap();
+        assert!(approved.machine("prism").is_some() && approved.machine("visws320").is_some());
 
         std::fs::remove_file(program("mips64el")).unwrap();
         let machines = load(&program("mips64"), |_| true).unwrap();

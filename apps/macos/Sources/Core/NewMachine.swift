@@ -27,25 +27,17 @@ enum DiskChoice: Int, CaseIterable, Identifiable {
 final class NewMachineModel: ObservableObject {
     @Published private(set) var offerings: [OrigamiOffering] = []
     private var suggestedName = ""
-    private var selecting = false
-    @Published var selected = -1 {
-        didSet {
-            guard selected != oldValue, !selecting else { return }
-            // A PROM fits one model, so another choice asks again.
-            bootProm = nil
-            loadReady()
-            refreshIdentity()
-        }
-    }
-    /// The engine the machine will run on. It is always explicit; the catalogue's first engine until the person picks.
-    @Published var engine: String? {
-        didSet {
-            guard !selecting, offerings.indices.contains(selected), offerings[selected].engine != engine else { return }
-            // Keep the model when the new engine offers it; otherwise take that engine's first.
-            let id = offerings[selected].id
-            selected = offerings.firstIndex { $0.engine == engine && $0.id == id } ?? offerings.firstIndex { $0.engine == engine } ?? selected
-        }
-    }
+    @Published private(set) var selected = -1
+    /// The chosen configuration as the line under the model and its menus show it.
+    @Published private(set) var choice: OrigamiModelChoice?
+    /// The chosen model's configurations, as indexes into `offerings`, for the Model menu.
+    @Published private(set) var configurations: [Int] = []
+    /// The line under the model is open.
+    @Published var lineOpen = false
+    /// `engine:id` of the configurations with a ready-made disk, for the core's starting choice.
+    private var ready: [String] = []
+    /// Says the line to a screen reader after a menu changes it.
+    var announce: @MainActor (String) -> Void = { AppModel.speak($0) }
     @Published var name = ""
     /// Advanced: the machine ID, prefilled with the next free one, and an Ethernet address to use instead of the one it makes.
     @Published var idText = "" { didSet { if !writing { refreshIdentity() } } }
@@ -102,20 +94,15 @@ final class NewMachineModel: ObservableObject {
         imageChanges = image.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
 
-    /// The engines the catalogue offers machines on, in the catalogue's order.
-    var engines: [String] { offerings.reduce(into: [String]()) { if !$0.contains($1.engine) { $0.append($1.engine) } } }
-
     var hasSelection: Bool { offerings.indices.contains(selected) }
 
-    /// The offerings the picked engine can run, as indexes into `offerings`.
-    var visible: [Int] { offerings.indices.filter { engine == nil || offerings[$0].engine == engine } }
-
-    /// More than one engine to choose between; with one the picker is left out.
-    var canPickEngine: Bool { engines.count > 1 }
+    /// The engine the machine will run on: the chosen configuration's.
+    var engine: String? { hasSelection ? offerings[selected].engine : nil }
 
     /// The sheet's height: its content, so no choice falls below the fold. The Form scrolls only past the screen.
     var sheetHeight: CGFloat {
         var height: CGFloat = 345
+        if hasSelection { height += lineOpen ? 176 : 56 }
         if needsProm { height += 44 }
         if readyProblem != nil { height += 56 }
         if disk == .ready, readyDisk?.loginHint != nil { height += 44 }
@@ -123,9 +110,9 @@ final class NewMachineModel: ObservableObject {
         if diskExpanded {
             height += 46 * CGFloat(options.count)
             if disk == .ready || disk == .empty { height += 44 }
-            if disk == .image { height += 150 }
+            if disk == .image { height += image.question?.ask == true ? 250 : 150 }
         }
-        if advancedOpen { height += canPickEngine ? 360 : 316 }
+        if advancedOpen { height += 316 }
         return height
     }
 
@@ -146,30 +133,66 @@ final class NewMachineModel: ObservableObject {
 
     var diskTitle: String { options.first { DiskChoice($0.choice) == disk }?.title ?? ui(.disk) }
 
+    /// The core's choice among `model`'s configurations, as indexes into `offerings`.
+    private func resolve(_ model: String, _ wanted: OrigamiModelWanted) -> (index: Int, choice: OrigamiModelChoice, all: [Int])? {
+        let mine = offerings.indices.filter { offerings[$0].product == model }
+        guard let choice = origamiModelChoice(catalogue: mine.map { offerings[$0] }, model: model, wanted: wanted, ready: ready) else { return nil }
+        return (mine[Int(choice.offering)], choice, choice.configurations.map { mine[Int($0)] })
+    }
+
+    /// A model picked from the list starts where the core says. Picking the chosen one again keeps its choices.
+    func chooseModel(_ model: String) {
+        if hasSelection, offerings[selected].product == model { return }
+        guard let start = resolve(model, OrigamiModelWanted()) else { return }
+        lineOpen = false
+        choose(start.index)
+    }
+
+    /// A menu on the line changed; the core keeps the other two where it can.
+    func change(processor: String? = nil, cpus: UInt32? = nil, engine: String? = nil) {
+        guard hasSelection else { return }
+        let now = offerings[selected]
+        // With the ID, a node-board layout from the Model menu survives an engine change.
+        let wanted = OrigamiModelWanted(processor: processor ?? now.processor, cpus: cpus ?? now.cpus, engine: engine ?? now.engine, id: now.id)
+        if let next = resolve(now.product, wanted) { pick(next.index) }
+    }
+
+    /// A menu picked configuration `index`.
+    func pick(_ index: Int) {
+        guard index != selected else { return }
+        choose(index)
+        if let choice { announce(choice.spoken) }
+    }
+
     func choose(_ index: Int) {
         guard offerings.indices.contains(index), let core = app.host?.core else { return }
         let offering = offerings[index]
-        selecting = true
-        engine = offering.engine
+        // A PROM fits one model, so another choice asks again.
         if selected != index { bootProm = nil }
         selected = index
-        selecting = false
-        if !offering.hasDisplay { diskExpanded = true }
+        let exact = OrigamiModelWanted(processor: offering.processor, cpus: offering.cpus, engine: offering.engine, id: offering.id)
+        let now = resolve(offering.product, exact)
+        choice = now?.choice
+        configurations = now?.all ?? []
         if name.isEmpty || name == suggestedName {
             suggestedName = core.suggestedMachineName(model: offering.product)
             name = suggestedName
         }
         loadReady()
+        // With no ready-made disk the person has to choose one.
+        if !offering.hasDisplay || !options.contains(where: { $0.choice == .ready }) { diskExpanded = true }
         refreshIdentity()
     }
 
+    /// Each model with a matching configuration, once, by family, as that configuration's index.
     func search(_ query: String) -> [String: [Int]] {
         let parts = query.lowercased().split(whereSeparator: \.isWhitespace)
+        var seen = Set<String>()
         let matching = offerings.indices.filter { index in
             let offering = offerings[index]
             let text = "\(offering.label) \(offering.searchTerms)".lowercased()
-            return parts.allSatisfy { text.contains($0) }
-        }.sorted { offerings[$0].label.localizedStandardCompare(offerings[$1].label) == .orderedAscending }
+            return parts.allSatisfy { text.contains($0) } && seen.insert(offering.product).inserted
+        }.sorted { offerings[$0].topologyName.localizedStandardCompare(offerings[$1].topologyName) == .orderedAscending }
         return Dictionary(grouping: matching) { offerings[$0].family }
     }
 
@@ -188,6 +211,7 @@ final class NewMachineModel: ObservableObject {
         asked += 1
         let turn = asked, offering = offerings[selected], lookup = readyLookup, prom = bootProm
         let preferred = preservingSelection ? readyDisk?.name : nil
+        image.product = offering.product
         readyDisks = []
         readyPick = 0
         readyProblem = nil
@@ -254,7 +278,7 @@ final class NewMachineModel: ObservableObject {
     func refreshIdentity() {
         guard let core = app.host?.core, offerings.indices.contains(selected) else { return }
         identityRound += 1
-        let round = identityRound, offering = offerings[selected].id, chosen = self.engine ?? offerings[selected].engine
+        let round = identityRound, offering = offerings[selected].id, chosen = offerings[selected].engine
         let typed = idText, mac = useAddress && !addressText.isEmpty ? addressText : nil
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try core.previewNewIdentity(offering: offering, engine: chosen, emuId: typed, mac: mac) }
@@ -291,10 +315,15 @@ final class NewMachineModel: ObservableObject {
     }
 
     var machinePickerTitle: String {
-        hasSelection ? label(offerings[selected]) : Labels.NewMachine.choose
+        hasSelection ? offerings[selected].topologyName : Labels.NewMachine.choose
     }
 
-    func label(_ o: OrigamiOffering) -> String { o.label }
+    /// The Model menu's entry, naming the engine where the model has more than one.
+    func configurationLabel(_ index: Int) -> String {
+        let o = offerings[index]
+        guard configurations.contains(where: { offerings[$0].engine != o.engine }) else { return o.label }
+        return "\(o.label), \(engineName(o.engine))"
+    }
 
     /// The engine as a person knows it, from the core.
     func engineName(_ id: String) -> String { app.host?.core.engines().first { $0.id == id }?.name ?? id }
@@ -310,10 +339,9 @@ final class NewMachineModel: ObservableObject {
                     switch result {
                     case .success(let o):
                         self.offerings = o
-                        self.selecting = true
                         self.selected = -1
-                        self.engine = nil
-                        self.selecting = false
+                        self.choice = nil
+                        self.configurations = []
                         // A dropped image stays chosen when the catalogue returns.
                         if let url = self.app.droppedDisk {
                             self.disk = .image
@@ -326,6 +354,11 @@ final class NewMachineModel: ObservableObject {
                     case .failure(let e): self.error = "The machines could not be listed: \(e)"
                     }
                 }
+            }
+            // After the list, so a slow disk server does not hold the sheet.
+            let disks = (try? core.readyCatalogue()) ?? []
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self.ready = disks.map { "\($0.engine):\($0.offering)" } }
             }
         }
     }
@@ -345,8 +378,8 @@ final class NewMachineModel: ObservableObject {
         case .ready: systemDisk = .ready(name: readyDisks[readyPick].name)
         }
         let request = OrigamiCreateRequest(name: trimmedName, offering: offerings[selected].id, memoryPerNodeMib: nil,
-                                           graphics: nil, bootProm: bootProm, ioProm: nil, engine: engine ?? offerings[selected].engine,
-                                           systemDisk: systemDisk, identity: identityRequest)
+                                           graphics: nil, bootProm: bootProm, ioProm: nil, engine: offerings[selected].engine,
+                                           systemDisk: systemDisk, identity: identityRequest, windows: disk == .image ? image.answer : nil)
         creating = true; error = nil
         DispatchQueue.global(qos: .userInitiated).async {
             var key: String?
