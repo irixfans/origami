@@ -88,6 +88,8 @@ run() { # run LABEL EXTRA_ARGS...: one instrumentation process
     adbt 60 shell am force-stop $pkg.test > /dev/null 2>&1 || true
   fi
   adbt 60 logcat -d -b crash > "$out/$label${alone:+.$alone}.crash.txt" 2>&1 || true
+  # When each test started and finished.
+  adbt 60 logcat -d -s TestRunner:I > "$out/$label${alone:+.$alone}.times.txt" 2>&1 || true
   if [ "$status" = 124 ]; then echo "$label TIMEOUT" | tee -a "$out/results.txt"
   # A process that died before the first test leaves no status lines at all.
   elif ! grep -q '^INSTRUMENTATION_CODE:' "$log"; then echo "$label DIED" | tee -a "$out/results.txt"

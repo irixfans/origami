@@ -142,9 +142,11 @@ mod tests {
                 });
             }
             let _stop = Stop(&stop);
-            for i in 0..200 {
+            // Large, so that a write from this process would last while the others fork.
+            let body = format!("exit 0\n{}", "#".repeat(4 << 20));
+            for i in 0..20 {
                 let tool = dir.path().join(format!("tool{i}"));
-                script(&tool, "exit 0");
+                script(&tool, &body);
                 assert!(Command::new(&tool).status().unwrap().success());
             }
         });

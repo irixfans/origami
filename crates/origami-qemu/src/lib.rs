@@ -101,7 +101,14 @@ pub(crate) fn test_released() -> Description {
 #[cfg(test)]
 pub(crate) fn test_list_v3() -> serde_json::Value {
     let packed = include_bytes!("../tests/fixtures/qemu-sgi-machines-11.1.90-16.json.gz");
-    serde_json::from_reader(flate2::read::GzDecoder::new(packed.as_slice())).unwrap()
+    // Unpacked first: from_reader reads byte by byte, which is slow without optimisation.
+    let mut text = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(packed.as_slice()),
+        &mut text,
+    )
+    .unwrap();
+    serde_json::from_slice(&text).unwrap()
 }
 
 #[cfg(test)]

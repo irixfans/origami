@@ -1,0 +1,4 @@
+# The longest tests start first, so that none is left running alone at the end.
+[[profile.default.overrides]]
+filter = 'test(/_reference_producer_passes$|a_c_host_passes_the_conformance_suite$/)'
+priority = 100

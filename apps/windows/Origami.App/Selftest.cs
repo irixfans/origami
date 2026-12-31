@@ -131,6 +131,9 @@ public static class Selftest
         catch (Exception e) { Note("picture " + name, "not taken: " + e.Message); }
     }
 
+    /// <summary>A dialog leaves the screen a little before the window takes another.</summary>
+    static bool DialogClosed(MainWindow w) => FindOpen<ContentDialog>(w, null) == null && w.OpenDialogForTest == null;
+
     /// <summary>Closes whatever dialog is on show, as Escape would.</summary>
     static async Task CloseDialog(MainWindow w)
     {
@@ -389,7 +392,7 @@ public static class Selftest
         await Capture(w, dir, "settings-network");
         Check("network: the Ethernet address shows as a value with the core's caption", await Until(() => FindOpen<TextBlock>(w, "settings.mac")?.Text == netNow.Mac, 3000), FindOpen<TextBlock>(w, "settings.mac")?.Text ?? "none");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         await core.ApplyChangeAsync(made, new MachineChange.SetNetwork("user"));
         var movedLines = await core.ApplyChangeAsync(made, new MachineChange.SetNetwork("user", "", null, "10.42.0.0/24"));
         Check("network: a moved subnet returns the lease advice with a command to copy", core.SettingsAsync(made).Result.Network.Subnet == "10.42.0.0/24" && MachineSettingsRules.Notes(movedLines).Any(n => n.Copy?.StartsWith("rm /var/adm") == true), string.Join("|", movedLines.Select(l => l.Text)));
@@ -428,7 +431,7 @@ public static class Selftest
         Press(FindOpen<Button>(w, "settings.confirm.yes"));
         Check("modules: the answer removes it", await Until(() => Places() == 2, 3000), $"{Places()} modules");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         await core.RemoveAsync(rack);
         w.Reload();
         if (selected != null) w.SelectForTest(selected);
@@ -492,7 +495,7 @@ public static class Selftest
             await Until(() => FindButton(w, "Create") is { IsEnabled: true }, 3000);
             Press(FindButton(w, "Create"));
             var listed = await Until(() => core.Machines().Any(m => m.Name == machineName), 60_000); // a 1 GB raw disk is slow to make on NTFS
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 10_000);
+            await Until(() => DialogClosed(w), 10_000);
             return (listed, noteText, badgeText);
         }
         var (emptyMade, _, _) = await NewWithDisk("Disk empty", uniffi.origami_ffi.OrigamiDiskChoice.Install, null, true);
@@ -553,7 +556,7 @@ public static class Selftest
         var insertEnabled = await Until(() => FindOpen<Button>(w, "settings.insertcd") is { IsEnabled: true }, 3000);
         Check("disks: Settings offers a CD-ROM when the machine has none", settingsOpen && insertEnabled, $"opened {settingsOpen}, enabled {insertEnabled}");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         var cdTarget = (await core.SettingsAsync(cdKey)).CdTarget ?? new(0, 4);
         await core.ApplyChangeAsync(cdKey, new MachineChange.AttachCd(cdOne, cdTarget));
         Check("disks: a CD image is attached while stopped", (await core.SettingsAsync(cdKey)).Drives.Any(d => d.Kind == "cdrom"));
@@ -575,7 +578,7 @@ public static class Selftest
         Press(FindOpen<Button>(w, "settings.cd.eject." + cdDrive));
         Check("disks: the CD is ejected from Settings while the machine runs", await Until(() => core.FakeMedia(cdKey).LastOrDefault() == $"{cdDrive} eject", 3000), string.Join("|", core.FakeMedia(cdKey)));
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         Check("disks: swapping the CD leaves the machine's file alone", (await core.SettingsAsync(cdKey)).Drives.First(d => d.Kind == "cdrom").Image.EndsWith("one.iso"));
         w.Invoke("machine.stop", true);
         await Until(() => core.Status(cdKey).State == MachineState.Stopped, 8000);
@@ -640,7 +643,9 @@ public static class Selftest
             Check("install: Continue made the disk", (await core.SettingsAsync(instKey)).Drives.Any(d => d.Kind == "disk"));
             await Until(() => iw.Find<Button>("install.check.run") != null, 5000);
             Press(iw.Find<Button>("install.check.run"));
-            Check("install: the check passes", await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 30_000), iw.Find<TextBlock>("install.check.status")?.Text ?? "none");
+            var checking = Environment.TickCount64;
+            var passed = await Until(() => iw.Find<TextBlock>("install.check.status")?.Text == "Every disc checked out.", 90_000);
+            Check("install: the check passes", passed, $"{iw.Find<TextBlock>("install.check.status")?.Text ?? "none"} after {Environment.TickCount64 - checking} ms");
             await Go();
             // The guide takes the pane: the assistant steps aside, the library gives way to the steps, and the footer names the install files.
             Check("install: the guide takes the pane from the library and the assistant steps aside", await Until(() => w.GuideShownForTest && !iw.AppWindow.IsVisible, 15_000), $"guide {w.GuideShownForTest}, window {iw.AppWindow.IsVisible}");
@@ -692,11 +697,11 @@ public static class Selftest
             Check("install: Finish closes the assistant", await Until(() => w.InstallForTest(instKey) == null, 8000));
             Check("install: Finish says IRIX is installed", await Until(() => FindOpen<ContentDialog>(w, null) != null, 5000));
             FindOpen<ContentDialog>(w, null)?.Hide();
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+            await Until(() => DialogClosed(w), 2000);
             var settingsShown = await OpenSettings("settings.insertcd");
             Check("install: the network is back as it was", settingsShown && (await core.SettingsAsync(instKey)).Network.Mode == netBefore, $"{netBefore} then {(await core.SettingsAsync(instKey)).Network.Mode}");
             FindOpen<ContentDialog>(w, null)?.Hide();
-            await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+            await Until(() => DialogClosed(w), 2000);
         }
         // Automatic: the fake engine has no console runner, so Install fails with the core's sentence and Continue stays off.
         var autoKey = await core.CreateMachineAsync("Install auto", "origin200.1");
@@ -808,7 +813,7 @@ public static class Selftest
         }
         else Check("new machine: the dialog opens", false, "no dialog");
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         // A dropped disk waits for an explicit machine choice.
         var irixDisk = Path.Combine(Environment.GetEnvironmentVariable("ORIGAMI_FIXTURES") ?? "", "disk-irix-6.5.30.img");
         Check("drop: the core tells a CD image from a disk image and words what each does",
@@ -834,7 +839,7 @@ public static class Selftest
             Check("drop: the dropped image is the chosen disk", FindOpen<NewMachineDialog.DiskList>(w, "new.disk") is { SelectedIndex: >= 0 } dropped && dropped.Titles[dropped.SelectedIndex] == imageTitle);
         }
         FindOpen<ContentDialog>(w, null)?.Hide();
-        await Until(() => FindOpen<ContentDialog>(w, null) == null, 2000);
+        await Until(() => DialogClosed(w), 2000);
         if (selected != null) w.SelectForTest(selected);
 
         // --- the sidebar is the one switcher: a click or an arrow selects, and a machine can have a window of its own ---

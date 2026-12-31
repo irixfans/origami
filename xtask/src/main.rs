@@ -9,8 +9,8 @@
 //! cargo xtask dist --app --platform android-arm64 [--debug] [--qemu-archive FILE] [--out DIR]
 //! cargo xtask container [--image REF] [--cache DIR] [--pids-limit N] [--memory-gib N] -- ARGS...
 //! cargo xtask ndk-cargo SUBCOMMAND [ARGS...]
-//! cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qualified APK] [--qemu-archive FILE]
-//! cargo xtask universal --arm64 FILE --x86_64 FILE [--out DIR]
+//! cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qemu-archive FILE]
+//! cargo xtask universal --platform P | --join DIR [--out DIR]
 //! cargo xtask bump    qemu|instigator TAG
 //! cargo xtask stills
 //! cargo xtask tokens [--check]
@@ -81,12 +81,10 @@ struct Options {
     target: Option<String>,
     prebuild: Option<PathBuf>,
     prebuilt: Option<PathBuf>,
-    arm64: Option<PathBuf>,
-    x86_64: Option<PathBuf>,
+    join: Option<PathBuf>,
     cert: Option<String>,
     unsigned: Option<PathBuf>,
     previous: Option<PathBuf>,
-    qualified: Option<PathBuf>,
     positional: Vec<String>,
 }
 
@@ -110,12 +108,10 @@ fn parse(args: &[String]) -> Result<Options> {
             "--target" => options.target = Some(value("--target")?),
             "--prebuild" => options.prebuild = Some(value("--prebuild")?.into()),
             "--prebuilt" => options.prebuilt = Some(value("--prebuilt")?.into()),
-            "--arm64" => options.arm64 = Some(value("--arm64")?.into()),
-            "--x86_64" => options.x86_64 = Some(value("--x86_64")?.into()),
+            "--join" => options.join = Some(value("--join")?.into()),
             "--cert" => options.cert = Some(value("--cert")?),
             "--unsigned" => options.unsigned = Some(value("--unsigned")?.into()),
             "--previous" => options.previous = Some(value("--previous")?.into()),
-            "--qualified" => options.qualified = Some(value("--qualified")?.into()),
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}").into()),
             _ => options.positional.push(arg.clone()),
         }
@@ -313,15 +309,12 @@ fn native(options: &Options) -> Result<&'static str> {
 
 fn native_on(host: &'static str, options: &Options) -> Result<&'static str> {
     if let Some(platform) = &options.platform {
-        let apple = host == "macos-x86_64"
-            && platform == "macos-arm64"
-            && options.target.as_deref() == Some("aarch64-apple-darwin");
         let cross = options.app
             && ((platform == "windows-x86_64"
                 && (options.target.is_some() || options.prebuilt.is_some()))
                 // The NDK's compilers run only on x86-64 Linux.
                 || (platform == lock::QEMU_ANDROID_PLATFORM && host == "linux-x86_64"));
-        if platform != host && !cross && !apple {
+        if platform != host && !cross {
             return Err(format!("this task builds for {host}, not {platform}").into());
         }
         if let Some(known) = PLATFORMS.iter().find(|p| **p == platform) {
@@ -490,13 +483,37 @@ fn skips_plain_runner(options: &Options) -> bool {
     options.app && options.prebuilt.is_none()
 }
 
-fn dist(options: &Options) -> Result<()> {
-    let platform = native(options)?;
+/// This checkout's version, which the builds that follow embed, so the CLI,
+/// the app and its bundle name the same one.
+fn embed_version() -> String {
     let version = describe();
-    // The builds below embed this, so the CLI, the app and its bundle name the same version.
     if version.starts_with(|c: char| c.is_ascii_digit()) && version.contains('.') {
         std::env::set_var("ORIGAMI_VERSION", &version);
     }
+    version
+}
+
+/// Stages a package's tree, all but `bin/origami`.
+fn lay_out(platform: &str, qemu_archive: Option<&Path>, notices: &str) -> Result<PathBuf> {
+    let tree = runtime(platform, qemu_archive)?;
+    let stage = target_dir().join("dist").join(platform).join("tree");
+    if stage.exists() {
+        fs::remove_dir_all(&stage)?;
+    }
+    archive::copy_tree(&tree, &stage)?;
+    let licenses = stage.join("share/origami/licenses");
+    archive::copy_file(&root().join("LICENSE"), &licenses.join("origami.LICENSE"))?;
+    fs::write(
+        licenses.join("QEMU_SOURCE.txt"),
+        origami_credits::qemu_source_file()?,
+    )?;
+    fs::write(stage.join(notices::FILE), notices)?;
+    Ok(stage)
+}
+
+fn dist(options: &Options) -> Result<()> {
+    let platform = native(options)?;
+    let version = embed_version();
     if options.debug && platform != lock::QEMU_ANDROID_PLATFORM {
         return Err(
             "--debug builds the Android debug variant; use --platform android-arm64".into(),
@@ -519,8 +536,17 @@ fn dist(options: &Options) -> Result<()> {
             &out,
         );
     }
-    let tree = runtime(platform, options.qemu_archive.as_deref())?;
     let prebuilt = options.prebuilt.as_deref();
+    // A cross-built package has no cargo where it is assembled; its notices
+    // were generated with the Rust parts.
+    let notices = match prebuilt {
+        Some(dir) => fs::read_to_string(dir.join("THIRD_PARTY_NOTICES"))?,
+        None => {
+            let base = fs::read_to_string(root().join("THIRD_PARTY_NOTICES"))?;
+            notices::cli(&base, notices::triple(platform, options.target.as_deref()))?
+        }
+    };
+    let stage = lay_out(platform, options.qemu_archive.as_deref(), &notices)?;
     let release = match &options.target {
         Some(target) => target_dir().join(target).join("release"),
         None => target_dir().join("release"),
@@ -537,31 +563,9 @@ fn dist(options: &Options) -> Result<()> {
         }
     };
     let top = format!("origami-cli-{version}");
-    let stage = target_dir().join("dist").join(platform).join("tree");
-    if stage.exists() {
-        fs::remove_dir_all(&stage)?;
-    }
-    archive::copy_tree(&tree, &stage)?;
     if !skip_plain {
         archive::copy_file(&built, &stage.join("bin").join(&name))?;
     }
-    let licenses = stage.join("share/origami/licenses");
-    archive::copy_file(&root().join("LICENSE"), &licenses.join("origami.LICENSE"))?;
-    fs::write(
-        licenses.join("QEMU_SOURCE.txt"),
-        origami_credits::qemu_source_file()?,
-    )?;
-    // A cross-built package has no cargo where it is assembled; its notices
-    // were generated with the Rust parts.
-    let notices = match prebuilt {
-        Some(dir) => fs::read_to_string(dir.join("THIRD_PARTY_NOTICES"))?,
-        None => {
-            let base = fs::read_to_string(root().join("THIRD_PARTY_NOTICES"))?;
-            notices::cli(&base, notices::triple(platform, options.target.as_deref()))?
-        }
-    };
-    fs::create_dir_all(&licenses)?;
-    fs::write(licenses.join("THIRD_PARTY_NOTICES"), notices)?;
 
     let out = options
         .out
@@ -811,18 +815,15 @@ fn main() {
                 );
                 Ok(())
             }
-            "universal" => match (&options.arm64, &options.x86_64) {
-                (Some(arm64), Some(x86_64)) => {
-                    let out = options
-                        .out
-                        .clone()
-                        .unwrap_or_else(|| target_dir().join("dist"));
-                    universal::run_universal(arm64, x86_64, &out)
+            "universal" => {
+                let out = options.out.clone();
+                let out = out.unwrap_or_else(|| target_dir().join("dist"));
+                match (&options.platform, &options.join) {
+                    (Some(platform), None) => universal::part(platform, &out),
+                    (None, Some(parts)) => universal::join(parts, &out),
+                    _ => Err("usage: cargo xtask universal --platform P | --join DIR [--out DIR]".into()),
                 }
-                _ => Err(
-                    "usage: cargo xtask universal --arm64 FILE --x86_64 FILE [--out DIR]".into(),
-                ),
-            },
+            }
             "selftest" if options.display => selftest::run_display(options.out.clone()),
             "selftest" => Err("usage: cargo xtask selftest --display [--out DIR]".into()),
             "test" => test(&options),
@@ -833,14 +834,13 @@ fn main() {
                         cert,
                         unsigned: options.unsigned.as_deref(),
                         previous: options.previous.as_deref(),
-                        qualified: options.qualified.as_deref(),
                         qemu_archive: options.qemu_archive.as_deref(),
                     };
                     let receipt = android::verify(&signed, &describe())?;
                     println!("{}", serde_json::to_string_pretty(&receipt)?);
                     Ok(())
                 }
-                _ => Err("usage: cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qualified APK] [--qemu-archive FILE]".into()),
+                _ => Err("usage: cargo xtask verify-apk APK --cert SHA256 [--unsigned APK] [--previous APK] [--qemu-archive FILE]".into()),
             },
             "dist" => dist(&options),
             "bump" => match options.positional.as_slice() {
@@ -931,18 +931,6 @@ mod tests {
         assert!(test_parts(Some("both")).is_err());
         let options = parse(&["--only".into(), "workflows".into()]).unwrap();
         assert_eq!(options.only.as_deref(), Some("workflows"));
-    }
-
-    #[test]
-    fn an_intel_mac_builds_for_apple_silicon_only_when_given_the_target() {
-        let mut options = Options {
-            platform: Some("macos-arm64".into()),
-            ..Options::default()
-        };
-        assert!(native_on("macos-x86_64", &options).is_err());
-        options.target = Some("aarch64-apple-darwin".into());
-        assert_eq!(native_on("macos-x86_64", &options).unwrap(), "macos-arm64");
-        assert!(native_on("linux-x86_64", &options).is_err());
     }
 
     #[test]

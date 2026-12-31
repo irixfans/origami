@@ -270,8 +270,9 @@ impl V {
             .ok_or_else(|| format!("no FRAME arrived: {what}"))
     }
 
-    /// Expect no frame for `d`.
+    /// Expect no frame for `d` after the producer has acted on everything sent so far.
     pub fn quiet(&mut self, d: Duration, what: &str) -> R<()> {
+        self.sync()?;
         match self.frame(d)? {
             None => Ok(()),
             Some(f) => Err(format!(
@@ -458,38 +459,37 @@ impl Raw {
     /// Read until `d` passes or the stream ends, parsing what arrives.
     pub fn read(&mut self, d: Duration) -> R<()> {
         let end = Instant::now() + d;
-        loop {
-            loop {
-                let got = self
-                    .reader
-                    .next_with(|h, m, fd| (ToViewer::decode(h, m), h, m.to_vec(), fd))
-                    .map_err(|f| format!("{f:?}"))?;
-                match got {
-                    Some((m, h, raw, fd)) => {
-                        self.received
-                            .push((m.map_err(|e| e.0.to_string())?, h, raw, fd))
-                    }
-                    None => break,
-                }
-            }
-            if self.closed || Instant::now() >= end {
-                return Ok(());
-            }
-            let left = end.saturating_duration_since(Instant::now());
-            if !origami_display::v4::session::wait_readable(&self.sock, Some(left))
-                .map_err(|e| e.to_string())?
-            {
-                return Ok(());
-            }
-            match self.reader.fill(self.sock.sock()) {
-                Ok(0) => self.closed = true,
-                Ok(_) => {}
-                Err(Fault::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => {
-                    self.closed = true
-                }
-                Err(e) => return Err(format!("{e:?}")),
-            }
+        while !self.closed && Instant::now() < end {
+            self.read_some(end.saturating_duration_since(Instant::now()))?;
         }
+        Ok(())
+    }
+
+    /// Wait up to `d` for the producer to send something, and parse what came.
+    pub fn read_some(&mut self, d: Duration) -> R<()> {
+        if self.closed
+            || !origami_display::v4::session::wait_readable(&self.sock, Some(d))
+                .map_err(|e| e.to_string())?
+        {
+            return Ok(());
+        }
+        match self.reader.fill(self.sock.sock()) {
+            Ok(0) => self.closed = true,
+            Ok(_) => {}
+            Err(Fault::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionReset => {
+                self.closed = true
+            }
+            Err(e) => return Err(format!("{e:?}")),
+        }
+        while let Some((m, h, raw, fd)) = self
+            .reader
+            .next_with(|h, m, fd| (ToViewer::decode(h, m), h, m.to_vec(), fd))
+            .map_err(|f| format!("{f:?}"))?
+        {
+            self.received
+                .push((m.map_err(|e| e.0.to_string())?, h, raw, fd));
+        }
+        Ok(())
     }
 
     /// The first `ERROR` the producer sends, reading up to `d`.
@@ -510,6 +510,11 @@ impl Raw {
     /// Say `HELLO` and read through `READY`.
     pub fn handshake(&mut self, credit: u32) -> R<()> {
         self.send(&Raw::hello(credit).encode())?;
+        self.ready()
+    }
+
+    /// Read through `READY`.
+    pub fn ready(&mut self) -> R<()> {
         let end = Instant::now() + Duration::from_secs(5);
         while !self
             .received
@@ -517,7 +522,7 @@ impl Raw {
             .any(|(m, ..)| matches!(m, ToViewer::Ready))
         {
             ensure!(Instant::now() < end && !self.closed, "no READY");
-            self.read(Duration::from_millis(100))?;
+            self.read_some(Duration::from_millis(100))?;
         }
         Ok(())
     }

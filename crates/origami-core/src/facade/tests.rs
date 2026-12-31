@@ -3006,7 +3006,11 @@ fn what_a_host_does_comes_from_its_profile_alone() {
     let phone = Config::for_host(super::HostProfile::android(), &layout);
     assert_eq!(
         phone.stage_timing.no_picture_after,
-        Some(Duration::from_secs(90))
+        Some(Duration::from_secs(if cfg!(feature = "selftest") {
+            20
+        } else {
+            90
+        }))
     );
     let entry = folder.path().join("machine");
     std::fs::create_dir(&entry).unwrap();

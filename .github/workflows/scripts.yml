@@ -1,0 +1,30 @@
+name: Script tests
+
+# The build and release scripts. cli.yml runs these nightly with Rust, which one of them needs.
+on:
+  pull_request:
+    branches: [main, 'release-*']
+    paths: ['build/**', '.github/**', 'tools/**', 'apps/android/ci/**', 'crates/origami-gtk/ci/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.server_url != 'https://github.com'
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends python3-pil jq
+          # All at once: most of their time is spent waiting for a deadline to pass.
+          printf '%s\n' build/tests/test_*.py | xargs -n 1 -P 0 python3 -m unittest

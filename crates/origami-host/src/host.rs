@@ -1853,7 +1853,7 @@ impl Handler for Host {
             screen: s.as_ref(),
             executor: &self.input_executor,
             head: 0,
-            quiet_ms: 2500,
+            quiet_ms: crate::guest::DESKTOP_QUIET_MS,
             poll_ms: 100,
         });
         crate::guest::boot_to_with_desktop(&mut sess, target_state, &opts, desktop, timeout)

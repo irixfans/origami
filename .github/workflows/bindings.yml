@@ -3,16 +3,15 @@ name: Bindings
 # origami-ffi is outside the workspace's default members, so the CLI checks do
 # not build it. Linux builds and tests it on the fake engine, keeps the
 # checked-in C header current, runs the C test program and generates the Swift
-# and C# bindings. macOS compiles and runs the Swift program (on pushes to main,
-# app-macos.yml does that nightly instead); Windows builds and runs the C# program.
+# and C# bindings. GitHub's Windows builds and runs the C# program, and
+# app-macos.yml runs the Swift one nightly.
 
 on:
-  push:
-    branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/bindings.yml', '!docs/**', '!**.md', '!crates/origami-gtk/**', '!crates/origami-gui/**']
   pull_request:
     branches: [main]
-    paths: ['**', '!.github/workflows/**', '.github/workflows/bindings.yml', '!docs/**', '!**.md', '!crates/origami-gtk/**', '!crates/origami-gui/**']
+    paths: ['crates/origami-ffi/**', '.github/workflows/bindings.yml', '.github/actions/cargo-bin/**', '!**.md']
+  schedule:
+    - cron: '41 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -87,26 +86,6 @@ jobs:
           if [ -n "$found" ]; then echo "$found"; exit 1; fi
       - name: Check for Windows
         run: cargo check --locked --target x86_64-pc-windows-gnu -p origami-ffi --features fake
-
-  macos:
-    if: github.server_url == 'https://github.com' && github.event_name != 'push'
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Install Rust
-        run: |
-          curl --fail --show-error --silent --proto '=https' --tlsv1.2 \
-            https://sh.rustup.rs -o "$RUNNER_TEMP/rustup-init.sh"
-          sh "$RUNNER_TEMP/rustup-init.sh" -y --profile minimal --default-toolchain stable
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-      - name: Generate the Swift bindings, compile the test program and run it
-        run: crates/origami-ffi/bindings/swift/run.sh
 
   windows:
     if: github.server_url == 'https://github.com'

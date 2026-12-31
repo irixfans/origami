@@ -4,6 +4,7 @@
 //! as Origami 0.2.1's create and first run left them.
 
 use crate::support;
+use origami_qemu::{QemuEngine, Runtime};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1238,59 +1239,62 @@ const UPGRADES: &[Case] = &[
 #[test]
 fn every_earlier_topology_name_upgrades_to_the_one_the_catalogue_now_has() {
     let root = tempfile::tempdir().unwrap();
+    // One engine reads the machine list once. A process for each command read it over 100 times.
+    let programs = support::fake_runtime(root.path());
+    let engine = QemuEngine::new(Runtime::with_paths(programs, "", None));
+    let validate = |dir: &Path| {
+        origami_core::validate(&engine, dir)
+            .map(drop)
+            .map_err(|error| error.to_string())
+    };
+    let upgrade = |dir: &Path, name: &str| match origami_core::upgrade(&engine, dir, None, None) {
+        Ok(report) => {
+            let lines = report.lines.iter().map(ToString::to_string);
+            lines.collect::<Vec<_>>().join("\n")
+        }
+        Err(incomplete) => panic!("{name}: {}", incomplete.error),
+    };
     for (index, case) in UPGRADES.iter().enumerate() {
         let dir = root.path().join(format!("{index}-{}", case.topology));
         fs::create_dir_all(dir.join("logs")).unwrap();
         let toml = stored_machine(case.id, case.topology, case.board, case.processor, "");
         fs::write(dir.join("machine.toml"), &toml).unwrap();
         catalogue_state(&dir, case.id);
-        let path = dir.to_str().unwrap();
         let name = format!("{} board {:?}", case.topology, case.board);
         let renamed = case.now != case.topology;
 
-        let output = origami(root.path(), &["config", "validate", "-m", path]);
+        let valid = validate(&dir);
         if case.board.is_some() {
             // The machine list no longer reads this file as it is, and the
             // refusal says how to move on.
-            assert!(!output.status.success(), "{name}");
-            assert!(
-                stderr(&output).contains("origami config upgrade"),
-                "{name}: {}",
-                stderr(&output)
-            );
+            let error = valid.expect_err(&name);
+            assert!(error.contains("origami config upgrade"), "{name}: {error}");
         } else {
-            assert!(output.status.success(), "{name}: {}", stderr(&output));
+            assert_eq!(valid, Ok(()), "{name}");
         }
 
         let before = snapshot(&dir);
-        let output = origami(root.path(), &["config", "upgrade", "-m", path]);
-        let stdout = String::from_utf8_lossy(&output.stdout);
+        let said = upgrade(&dir, &name);
         if !renamed && case.board.is_none() {
             // Nothing is renamed, but the file is still format 4.
-            assert!(output.status.success(), "{name}: {}", stderr(&output));
             assert!(
-                stdout.contains("machine.toml is now format 6"),
-                "{name}: {stdout}"
+                said.contains("machine.toml is now format 6"),
+                "{name}: {said}"
             );
-            let output = origami(root.path(), &["config", "upgrade", "-m", path]);
-            assert!(
-                String::from_utf8_lossy(&output.stdout).contains("is current"),
-                "{name}"
-            );
+            assert!(upgrade(&dir, &name).contains("is current"), "{name}");
             continue;
         }
-        assert!(output.status.success(), "{name}: {}", stderr(&output));
         if renamed {
             assert!(
-                stdout.contains(&format!(
+                said.contains(&format!(
                     "note: topology {} is now {}",
                     case.topology, case.now
                 )),
-                "{name}: {stdout}"
+                "{name}: {said}"
             );
         }
         // Only names change; the guest sees nothing.
-        assert!(!stdout.contains("the guest sees"), "{name}: {stdout}");
+        assert!(!said.contains("the guest sees"), "{name}: {said}");
         let text = fs::read_to_string(dir.join("machine.toml")).unwrap();
         let table: toml::Table = text.parse().unwrap();
         assert_eq!(table["product"].as_str(), Some(case.now), "{name}: {text}");
@@ -1312,13 +1316,8 @@ fn every_earlier_topology_name_upgrades_to_the_one_the_catalogue_now_has() {
                 assert_eq!(&after[file], bytes, "{name}: {}", file.display());
             }
         }
-        let output = origami(root.path(), &["config", "validate", "-m", path]);
-        assert!(output.status.success(), "{name}: {}", stderr(&output));
-        let output = origami(root.path(), &["config", "upgrade", "-m", path]);
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains("is current"),
-            "{name}"
-        );
+        assert_eq!(validate(&dir), Ok(()), "{name}");
+        assert!(upgrade(&dir, &name).contains("is current"), "{name}");
     }
 }
 

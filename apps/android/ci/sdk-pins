@@ -2,6 +2,8 @@
 # job, which installs the build tools in shell because it must run no cargo near the keystore.
 tools_zip='commandlinetools-linux-17093898_latest.zip'
 tools_sha256='c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3'
+mac_tools_zip='commandlinetools-mac_arm64-17093898_latest.zip'
+mac_tools_sha256='ad8b5eb52d4c3138caa7cc23533d6ac2fb2768276c4c2ccf903965e89a39bb9a'
 platform='platforms;android-37.0'
 build_tools='37.0.0'
 ndk='28.2.13676358'

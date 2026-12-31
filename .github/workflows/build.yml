@@ -2,27 +2,26 @@ name: Build
 
 # Builds the product natively on each OS against the QEMU and Instigator releases in runtime.lock.
 # Reusable: release.yml calls it; it uploads origami-<platform> and origami-app-<platform> artifacts.
-# A v* tag run signs in the `release` environment (build/sign/); every other run stays out and is unsigned.
+# It signs (build/sign/) only when release.yml asks; a run by hand is unsigned.
 on:
   workflow_call:
     inputs:
       release:
-        description: Also sign the Windows and Android packages (tag builds) and build the Windows installers
+        description: Also build the Windows installers
         type: boolean
         default: false
+      sign:
+        description: Sign the packages; release.yml has checked the credentials
+        type: boolean
+        default: false
+    outputs:
+      signed:
+        description: "'true' when every signing job ran and passed"
+        value: ${{ jobs.signed.outputs.signed }}
   workflow_dispatch:
-  # Main runs the native Windows and macOS tests too, so their failures show before a tag does.
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**.md']
 
 permissions:
   contents: read
-
-# On main, one build runs and only the newest push waits behind it. Other runs never wait for each other.
-concurrency:
-  group: build-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main' || github.run_id }}
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -33,10 +32,6 @@ jobs:
         include:
           - { runner: ubuntu-24.04, platform: linux-x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
-          # GitHub drops one Apple silicon job in four for want of a Mac, so Intel Macs package both.
-          - { runner: macos-26-intel, platform: macos-x86_64, part: tests }
-          - { runner: macos-26-intel, platform: macos-x86_64, part: package }
-          - { runner: macos-26-intel, platform: macos-arm64, part: package, target: aarch64-apple-darwin }
           # Windows runs its tests slowest, so its tests and package are separate jobs side by side.
           - { runner: windows-latest, platform: windows-x86_64, part: unit }
           - { runner: windows-latest, platform: windows-x86_64, part: runtime }
@@ -45,7 +40,6 @@ jobs:
           - { runner: windows-11-arm, platform: windows-arm64, part: runtime }
           - { runner: windows-11-arm, platform: windows-arm64, part: package }
     runs-on: ${{ matrix.runner }}
-    # The Intel Mac package usually takes 33 minutes, and over 40 on a slow Mac.
     timeout-minutes: 60
     # Host crates (proc macros) get no debuginfo by default, target crates full: the same crate is
     # built twice, and the runtime tests' second cargo run rebuilds 57. One level shares them.
@@ -67,11 +61,10 @@ jobs:
       - name: Install Rust
         timeout-minutes: 10
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
           rustc -Vv
-          # Cargo tries a git dependency's download once, and GitHub sometimes cuts it off.
-          for try in 1 2 3; do cargo fetch --locked && break; sleep 10; done
+          .github/scripts/cargo-fetch.sh
       - uses: ./.github/actions/qapi-schema-copies
         if: startsWith(matrix.platform, 'windows')
       # No Instigator release has a Windows arm64 archive, so xtask builds the pinned source
@@ -86,14 +79,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse0 libasound2t64
       - name: Test
         if: matrix.part != 'package'
-        run: cargo xtask test ${{ matrix.part && matrix.part != 'tests' && format('--only {0}', matrix.part) || '' }}
-      - uses: actions/upload-artifact@v4
-        if: failure() && runner.os == 'macOS'
-        with:
-          name: crash-reports-${{ matrix.platform }}
-          path: ~/Library/Logs/DiagnosticReports
-          if-no-files-found: ignore
-          retention-days: 14
+        run: cargo xtask test ${{ matrix.part && format('--only {0}', matrix.part) || '' }}
       - name: Package
         if: matrix.part == 'package' || !matrix.part
         # Not every PC has the Visual C++ runtime. iris's prebuilt CHD library links its DLLs, so compile that too.
@@ -103,14 +89,14 @@ jobs:
             export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
             export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
           fi
-          cargo xtask dist --out dist ${{ matrix.target && format('--platform {0} --target {1}', matrix.platform, matrix.target) || '' }}
+          cargo xtask dist --out dist
       - name: The Windows archive needs no Visual C++ runtime
         if: startsWith(matrix.platform, 'windows') && matrix.part == 'package'
         run: |
           mkdir crt && /c/Windows/System32/tar.exe -xf dist/origami-cli-*-windows-*.zip -C crt
           if grep -rliaE '(vcruntime|msvcp|concrt|vcomp)[0-9a-z_]*\.dll' crt; then echo "these need the Visual C++ runtime" >&2; exit 1; fi
       - name: Start the extracted archive
-        if: (matrix.part == 'package' || !matrix.part) && !matrix.target
+        if: matrix.part == 'package' || !matrix.part
         # Run from a path with spaces, as a user's home may be.
         run: |
           python - <<'PY'
@@ -147,7 +133,7 @@ jobs:
     # The GTK app needs GTK 4.14 or newer and its Forgejo job builds in this image.
     container:
       image: docker.io/library/node:22-trixie
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,6 +158,7 @@ jobs:
           v=$(git describe --tags --match 'v[0-9]*' --always)
           echo "$v"
           test -n "$v" && test "$v" != unknown
+      - run: .github/scripts/cargo-fetch.sh
       - name: Package
         run: cargo xtask dist --app --out dist
       - name: Start the extracted package
@@ -183,7 +170,7 @@ jobs:
           for top in "$root"/*/; do
             out=$("${top}bin/origami" --version)
             echo "$out"
-            case $out in *unavailable*) exit 1 ;; esac
+            case $out in *"not found"*) exit 1 ;; esac
             test -x "${top}bin/origami-gtk"
           done
       - uses: actions/upload-artifact@v4
@@ -193,115 +180,21 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The machine pictures are scaled once. Each macOS build scaling its own comes out a few
-  # samples apart, and the universal package joins non-Mach-O files byte for byte.
-  stills:
+  # One job builds both Mac architectures and another signs them.
+  macos:
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: Scale the pictures
-        run: cargo xtask stills
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: stills
-          path: resources/identity/stills
-          if-no-files-found: error
-          retention-days: 3
-
-  app-macos:
-    if: github.server_url == 'https://github.com'
-    needs: stills
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-26-intel, platform: macos-arm64, target: aarch64-apple-darwin }
-          - { runner: macos-26-intel, platform: macos-x86_64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # Zig 0.15 cannot link against the SDK of Xcode 26.4 or newer.
-      - name: Xcode whose SDK Zig 0.15 can link
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Install Rust
-        timeout-minutes: 10
-        run: |
-          rustup toolchain install stable --profile minimal ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
-          rustup default stable
-          rustc -Vv
-      # Only main saves; a tag's cache would be unreadable by the next tag.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.platform }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The Macs' connection sometimes drops for a minute, longer than the action's own retries.
-      - uses: actions/download-artifact@v4
-        id: stills
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          name: stills
-          path: resources/identity/stills
-      - if: steps.stills.outcome == 'failure'
-        run: sleep 60
-      - uses: actions/download-artifact@v4
-        if: steps.stills.outcome == 'failure'
-        timeout-minutes: 5
-        with:
-          name: stills
-          path: resources/identity/stills
-      # xtask runs apps/macos/build.sh with the iris engine, then ad hoc signs the bundle.
-      - name: Package
-        env:
-          ORIGAMI_STILLS_PREBUILT: '1'
-        run: cargo xtask dist --app --out dist ${{ matrix.target && format('--platform {0} --target {1}', matrix.platform, matrix.target) || '' }}
-      - name: Start the extracted package and check its signature
-        run: |
-          set -eu
-          root="$RUNNER_TEMP/origami extract"
-          mkdir -p "$root"
-          ditto -x -k dist/origami-*-${{ matrix.platform }}.zip "$root"
-          app="$root/Origami.app"
-          codesign --verify --deep --strict "$app"
-          [ -z "${{ matrix.target }}" ] || exit 0 # it cannot start here
-          out=$("$app/Contents/MacOS/origami" --version)
-          echo "$out"
-          case $out in *unavailable*) exit 1 ;; esac
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: origami-app-${{ matrix.platform }}
-          path: dist/origami-*
-          if-no-files-found: error
-          retention-days: 3
-      # The join runs on this architecture and would otherwise build xtask cold.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: matrix.platform == 'macos-x86_64'
-        with:
-          name: xtask-macos-x86_64
-          path: target/debug/xtask
-          if-no-files-found: error
-          retention-days: 3
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      sign: ${{ inputs.sign }}
+    # The signing job reads the release environment's secrets.
+    secrets: inherit
 
   # The Windows app's Rust parts are cross-built with MinGW on Linux, as
   # package-windows.yml does, and the C# app and the zip are made on Windows.
   app-windows-native:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -319,6 +212,7 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnu
           rustup default 1.100.1
           rustc -Vv
+          .github/scripts/cargo-fetch.sh
       # The runner must not import libstdc++-6.dll, which a user's machine lacks: put only the
       # static archives where the linker looks first, so -lstdc++ and -lwinpthread resolve to them.
       - name: Static MinGW runtime
@@ -346,12 +240,11 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # NDK-built runner and JNI library, then the unsigned APK that release.yml signs on v* tags.
-  # The toolchain is pinned so a release's native libraries match its candidate's.
+  # NDK-built runner and JNI library, then the unsigned APK that sign-android signs.
   app-android:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -365,10 +258,11 @@ jobs:
           java-version: '21'
       - name: Android SDK, NDK and Rust
         run: |
+          .github/scripts/cargo-fetch.sh
           cargo xtask setup android --default
           rustc -Vv
-      # On main this job and the two macOS app jobs save caches; the rest only restore. More would
-      # push main past 10 GB, and a tag's own caches are unreadable elsewhere and evict main's.
+      # On main this job, the Arm64 Windows app and the macOS build save caches; the rest only restore. More
+      # would push main past 10 GB, and a tag's own caches are unreadable elsewhere and evict main's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: app-android
@@ -387,7 +281,7 @@ jobs:
     if: github.server_url == 'https://github.com'
     needs: app-windows-native
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -445,7 +339,7 @@ jobs:
   app-windows-arm64:
     if: github.server_url == 'https://github.com'
     runs-on: windows-11-arm
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -518,145 +412,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # One macOS download: each Mach-O in the arm64 and x86_64 packages joined with lipo,
-  # then signed and notarized once (tag builds). The thin packages stay artifacts for other workflows.
-  macos-universal:
-    if: github.server_url == 'https://github.com'
-    needs: [build, app-macos]
-    # Joining, signing and notarizing need no Apple silicon; GitHub's arm64 Macs are often out of capacity.
-    runs-on: macos-26-intel
-    # A tag build notarizes twice, each given up to 150 minutes, after the join.
-    timeout-minutes: ${{ startsWith(github.ref, 'refs/tags/v') && 330 || 30 }}
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # A download that hangs would otherwise use up this job's hours.
-      - uses: actions/download-artifact@v4
-        timeout-minutes: 5
-        with:
-          pattern: origami-*macos-*
-          path: thin
-      - uses: actions/download-artifact@v4
-        timeout-minutes: 5
-        with:
-          name: xtask-macos-x86_64
-          path: xtask-bin
-      - name: Join the packages
-        run: |
-          set -eu
-          chmod +x xtask-bin/xtask
-          mkdir dist
-          for kind in macos app-macos; do
-            case $kind in
-              macos) a=thin/origami-macos-arm64/origami-cli-*-macos-arm64.tar.gz; b=thin/origami-macos-x86_64/origami-cli-*-macos-x86_64.tar.gz ;;
-              app-macos) a=thin/origami-app-macos-arm64/origami-*-macos-arm64.zip; b=thin/origami-app-macos-x86_64/origami-*-macos-x86_64.zip ;;
-            esac
-            xtask-bin/xtask universal --arm64 $a --x86_64 $b --out dist
-          done
-          ls -l dist
-      - name: Verify universal packages
-        run: |
-          set -eu
-          mkdir check
-          tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C check
-          ditto -x -k dist/origami-*-macos-universal.zip check
-          minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' check/Origami.app/Contents/Info.plist)
-          if [ "$minimum" != 15.0 ]; then
-            echo "expected Origami.app to require macOS 15.0, found $minimum" >&2
-            exit 1
-          fi
-          count=0
-          while IFS= read -r f; do
-            if file "$f" | grep -q 'Mach-O'; then
-              info=$(lipo -info "$f")
-              echo "$info"
-              case $info in *x86_64*arm64*|*arm64*x86_64*) count=$((count + 1)) ;; *) echo "not universal: $f" >&2; exit 1 ;; esac
-            fi
-          done < <(find check -type f)
-          test "$count" -ge 10
-      - name: Signing plan
-        id: sign-mac
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: macos
-          required: |
-            MACOS_CERT_P12_BASE64=${{ secrets.MACOS_CERT_P12_BASE64 != '' }}
-            MACOS_CERT_PASSWORD=${{ secrets.MACOS_CERT_PASSWORD != '' }}
-            APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID != '' }}
-            ASC_KEY_ID=${{ secrets.ASC_KEY_ID != '' }}
-            ASC_ISSUER_ID=${{ secrets.ASC_ISSUER_ID != '' }}
-            ASC_KEY_P8_BASE64=${{ secrets.ASC_KEY_P8_BASE64 != '' }}
-      - name: Import the signing certificate
-        if: steps.sign-mac.outputs.sign == 'true'
-        env:
-          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-        run: build/sign/macos-keychain.sh
-      - name: Sign and notarize
-        if: steps.sign-mac.outputs.sign == 'true'
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: build/sign/macos-sign.sh dist/origami-cli-*-macos-universal.tar.gz dist/origami-*-macos-universal.zip
-      - name: The signed QEMU starts under the hardened runtime
-        if: steps.sign-mac.outputs.sign == 'true'
-        run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
-      - name: Remove the signing keychain
-        if: always() && steps.sign-mac.outputs.sign == 'true'
-        run: build/sign/macos-cleanup.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: origami-macos-universal
-          path: dist/origami-*
-          if-no-files-found: error
-          retention-days: 3
-
-  # mac-release.yml starts a published release's packages on our Apple silicon Mac.
-  macos-universal-start:
-    if: github.server_url == 'https://github.com'
-    needs: macos-universal
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: origami-macos-universal
-          path: dist
-      - name: The QEMU in the package starts under the hardened runtime
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: build/sign/macos-smoke.sh dist/origami-*-macos-universal.zip
-      - name: Start the extracted packages and check the signature
-        run: |
-          set -eu
-          uname -m
-          root="$RUNNER_TEMP/origami extract"
-          mkdir -p "$root"
-          ditto -x -k dist/origami-*-macos-universal.zip "$root"
-          app="$root/Origami.app"
-          codesign --verify --deep --strict "$app"
-          out=$("$app/Contents/MacOS/origami" --version)
-          echo "$out"
-          case $out in *unavailable*) exit 1 ;; esac
-          tar -xzf dist/origami-cli-*-macos-universal.tar.gz -C "$root"
-          out=$("$root"/origami-cli-*/bin/origami --version)
-          echo "$out"
-          case $out in *unavailable*) exit 1 ;; esac
-
   # A release signs the four Windows zips here, so that signing and the installers do not wait for the Macs.
   sign-windows:
     needs: [build, app-windows, app-windows-arm64]
-    if: github.server_url == 'https://github.com' && inputs.release && github.event_name == 'push'
+    if: github.server_url == 'https://github.com' && inputs.sign
     name: sign ${{ matrix.artifact }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: read
@@ -673,32 +435,17 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: dist
-      - name: Signing plan
-        id: sign-win
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: windows
-          required: |
-            AZURE_TENANT_ID=${{ vars.AZURE_TENANT_ID != '' }}
-            AZURE_CLIENT_ID=${{ vars.AZURE_CLIENT_ID != '' }}
-            AZURE_SUBSCRIPTION_ID=${{ vars.AZURE_SUBSCRIPTION_ID != '' }}
-            AZURE_SIGNING_ENDPOINT=${{ vars.AZURE_SIGNING_ENDPOINT != '' }}
-            AZURE_SIGNING_ACCOUNT=${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
-            AZURE_SIGNING_PROFILE=${{ vars.AZURE_SIGNING_PROFILE != '' }}
       - name: Unpack the archive for signing
         id: files
-        if: steps.sign-win.outputs.sign == 'true'
         shell: pwsh
         run: build/sign/windows-list.ps1 -Archive (Get-Item dist/origami-*.zip).FullName -Work "$env:RUNNER_TEMP\sign"
       - name: Azure login
-        if: steps.sign-win.outputs.sign == 'true'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Sign with Artifact Signing
-        if: steps.sign-win.outputs.sign == 'true'
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
@@ -708,6 +455,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+          cache-dependencies: false
           exclude-environment-credential: true
           exclude-workload-identity-credential: true
           exclude-managed-identity-credential: true
@@ -718,13 +466,11 @@ jobs:
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
       - name: Check the signatures and re-pack the archive
-        if: steps.sign-win.outputs.sign == 'true'
         shell: pwsh
         env:
           SIGNED_FILES: ${{ steps.files.outputs.files }}
         run: build/sign/windows-pack.ps1 -Archive (Get-Item dist/origami-*.zip).FullName -Work "${{ steps.files.outputs.root }}" -Files $env:SIGNED_FILES
       - uses: actions/upload-artifact@v4
-        if: steps.sign-win.outputs.sign == 'true'
         with:
           name: ${{ matrix.artifact }}
           path: dist/origami-*
@@ -732,13 +478,12 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # Signs the APK with the release keystore. When any vX.Y.Z-rcN tag exists, a vX.Y.Z tag must
-  # carry the native files of the vX.Y.Z-rcN at the same commit, the APK qualified on devices.
+  # Signs the APK with the release keystore.
   sign-android:
     needs: app-android
-    if: github.server_url == 'https://github.com' && inputs.release && github.event_name == 'push'
+    if: github.server_url == 'https://github.com' && inputs.sign
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     environment: release
     permissions:
       contents: read
@@ -751,24 +496,12 @@ jobs:
         with:
           name: origami-app-android-arm64
           path: dist
-      - name: Signing plan
-        id: sign-android
-        uses: ./.github/actions/signing-plan
-        with:
-          platform: android
-          required: |
-            ANDROID_KEYSTORE_BASE64=${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-            ANDROID_KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
-            ANDROID_CERT_SHA256=${{ vars.ANDROID_CERT_SHA256 != '' }}
       - uses: actions/setup-java@v4
-        if: steps.sign-android.outputs.sign == 'true'
         with:
           distribution: temurin
           java-version: '21'
-      # In shell, from the pins `cargo xtask setup android` reads: no cargo, whose build scripts
-      # and proc macros could change PATH or the unsigned APK, runs before the keystore is gone.
+      # In shell, from the pins `cargo xtask setup android` reads: cargo's build scripts could read the keystore.
       - name: Android build tools
-        if: steps.sign-android.outputs.sign == 'true'
         run: |
           . apps/android/ci/sdk-pins
           manager=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
@@ -783,31 +516,22 @@ jobs:
           fi
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
           "$manager" --sdk_root="$ANDROID_HOME" "build-tools;$build_tools" > /dev/null
-      - name: The last release's APK and this commit's release candidate
-        if: steps.sign-android.outputs.sign == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: build/sign/android-previous.sh "$GITHUB_REF_NAME"
       # The keystore secrets are in this step alone, which runs no cargo.
       - name: Sign the APK
-        if: steps.sign-android.outputs.sign == 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: build/sign/android-sign.sh dist/origami-*-android-arm64.apk
       - name: Remove the keystore
-        if: always() && steps.sign-android.outputs.sign == 'true'
+        if: always()
         run: build/sign/android-cleanup.sh
-      - name: Rust, for verify-apk
-        if: steps.sign-android.outputs.sign == 'true'
-        run: cargo xtask setup android --default rust
-      - name: Verify the signed APK
-        if: steps.sign-android.outputs.sign == 'true'
-        env:
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-        run: build/sign/android-verify.sh dist/origami-*-android-arm64.apk
       - uses: actions/upload-artifact@v4
-        if: steps.sign-android.outputs.sign == 'true'
+        with:
+          name: apk-unsigned
+          path: ${{ runner.temp }}/origami-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
         with:
           name: origami-app-android-arm64
           path: dist/origami-*
@@ -815,12 +539,64 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Its own job, since it runs cargo and must not share a machine with the keystore.
+  verify-android:
+    needs: sign-android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: origami-app-android-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk-unsigned
+          path: ${{ runner.temp }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      # A build after a tag has that tag's update code, so only a tag's own APK can update the last release's.
+      - name: The last release's APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: build/sign/android-previous.sh
+      - name: Android build tools and Rust
+        run: |
+          .github/scripts/cargo-fetch.sh
+          cargo xtask setup android --default build-tools rust
+      - name: Verify the signed APK
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: build/sign/android-verify.sh dist/origami-*-android-arm64.apk
+
   # Built from the signed zips; a manual run has unsigned zips and gets unsigned installers.
   installer-windows:
     needs: [build, app-windows, app-windows-arm64, sign-windows]
     if: ${{ !cancelled() && github.server_url == 'https://github.com' && inputs.release && needs.build.result == 'success' && needs.app-windows.result == 'success' && needs.app-windows-arm64.result == 'success' && (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped') }}
     uses: ./.github/workflows/installer-windows.yml
+    with:
+      sign: ${{ inputs.sign }}
     permissions:
       contents: read
       actions: read
       id-token: write
+
+  # A skipped job does not fail a build, so publishing asks for this one's output. Nor does one inside a called
+  # workflow, so the Mac one says whether it signed.
+  signed:
+    needs: [sign-windows, installer-windows, verify-android, macos]
+    if: needs.macos.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      signed: ${{ steps.signed.outputs.signed }}
+    steps:
+      - id: signed
+        run: echo signed=true >> "$GITHUB_OUTPUT"

@@ -1359,7 +1359,7 @@ def modules():
     a = App()
     read = lambda: open(os.path.join(lib, "o3200", "machine.toml")).read()
     row = lambda at: a.req("widget module.row." + at).get("found")
-    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5)
+    act = lambda what: a.wait(what, lambda: a.req("activate " + what).get("ok"), 30, 0.5) or check("activate " + what, False)
     try:
         a.wait("library", lambda: a.state()["library"], 30)
         a.req("open o3200")
@@ -1385,7 +1385,8 @@ def modules():
         moved = a.wait("the move", lambda: 'at = "001i17"' in read() and row("001i17"), 60, 0.5)
         check("and moved", moved and "001i11" not in read(), read())
         act("cable.add")
-        act("cable.from 001c04/")
+        act("cable.from 001i14/")
+        act("cable.to 001i14/")
         act("module.done")
         texts = lambda: [r["subtitle"] for r in a.req("rows module.row").get("rows", [])]
         said = a.wait("the refusal", lambda: any("cable" in text or "itself" in text for text in texts()), 60, 0.5)
@@ -1441,7 +1442,7 @@ def engines():
         file = os.path.join(lib, "octane2", "machine.toml")
         disk = os.path.join(work, "shared.img")
         with open(disk, "wb") as f:
-            f.truncate(8 << 30)  # all holes, and long enough to copy that Cancel can be pressed
+            f.truncate(2 << 30)  # all holes, and long enough to copy that Cancel can be pressed
         plain = open(file).read()
         part = '\n[[part]]\nat = "processor/0"\nrevision = "9.9"\n'
         with open(file, "a") as f:
@@ -1627,10 +1628,10 @@ def install():
         down = a.wait("down", lambda: (a.machine("origin200") or {}).get("state") == "Stopped", 60, 0.5)
         check("the machine is stopped", down, [r, a.machine("origin200")])
         # The core may still be finishing the stop, which Finish then reports as busy: press again.
+        closed = lambda: widget("install.step").get("found") is False
         def finish():
-            usable("install.continue")
-            ok("activate install.continue")
-            return widget("install.step").get("found") is False
+            a.wait("Finish", lambda: closed() or widget("install.continue").get("sensitive"), 60, 0.5)
+            return closed() or (ok("activate install.continue"), closed())[1]
         gone = a.wait("the window to close", finish, 60, 2)
         check("Finish closes the window", gone, [text("install.step"), text("install.error"), widget("install.continue")])
         read = lambda: machine_files(os.path.join(lib, "origin200"))
@@ -2101,7 +2102,7 @@ def no_drawing():
     state = lambda a: (a.machine("octane2") or {}).get("state")
 
     def slow(a):
-        early = a.wait("the card", lambda: card(a), 75, 1)
+        early = a.wait("the card", lambda: card(a), 40, 1)  # the card's own wait is 30 s
         m = a.machine("octane2")
         check("a machine that has sent no picture never shows the card", not early and m["state"] == "Starting" and m["stages"][1], [bool(early), m])
 
