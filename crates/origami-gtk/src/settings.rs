@@ -2263,7 +2263,7 @@ fn new_machine_dialog(
     let dialog = adw::Dialog::builder()
         .title(UiString::NewMachine.text())
         .content_width(460)
-        .content_height(620)
+        .content_height(680)
         .build();
     dialog.set_widget_name("new.dialog");
     let page = adw::PreferencesPage::new();
