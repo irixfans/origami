@@ -289,6 +289,14 @@ public static class Selftest
             await Until(() => w.CommandShownForTest("PowerHost"), 3000);
             w.Invoke("machine.stop", true);
             Check("left running: power off ends it", await Until(() => core.Status(key).State == MachineState.Stopped, 6000), core.Status(key).Reason);
+            File.WriteAllText(Path.Combine(runState, "run.json"), """{"pid":0,"qmp_port":0,"console_port":0,"name":"left"}""");
+            core.Relist();
+            await Until(() => w.PillTextForTest == "Left running", 6000);
+            // Without its own re-read, Force quit would wait up to 3 s for the next one.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await core.ForceQuitAsync(key);
+            var ended = await Until(() => core.Status(key).State == MachineState.Stopped && w.PillTextForTest == "Stopped", 1000);
+            Check("left running: Force quit updates the page promptly", ended, $"{clock.ElapsedMilliseconds} ms, {w.PillTextForTest}");
             runner.Unlock(0, 1);
         }
 
