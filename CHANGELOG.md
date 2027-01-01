@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.13.0 - 2027-01-01
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+New Machine has a shorter list, with one row for each model. On Android, making a
+machine copes better with no network, or with losing it part way.
 
 Features:
 - New Machine lists each model once. Its processor, number of CPUs and engine
