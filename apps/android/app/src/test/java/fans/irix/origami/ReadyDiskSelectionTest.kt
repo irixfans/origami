@@ -37,6 +37,19 @@ class ReadyDiskSelectionTest {
         assertFalse(MachineImportSource.Ready("one", null, download = false).needsDownloadJob(34))
     }
 
+    @Test fun aRereadWithoutANetworkKeepsTheChosenDiskThatIsNotDownloaded() {
+        val selection = ReadyDiskSelection()
+        selection.complete(selection.load("iris:indy.1"), listOf(cached, download))
+        selection.select("two")
+        for (firmwareHere in listOf(true, false)) {
+            val request = selection.load("iris:indy.1", selection.selectedName)
+            selection.complete(request, readyDisksListed(listOf(cached, download), false, firmwareHere, "two"))
+            assertEquals(download, selection.selected)
+        }
+        // Nothing chosen yet, as on opening New Machine: only what is downloaded.
+        assertEquals(listOf(cached), readyDisksListed(listOf(cached, download), false, true, null))
+    }
+
     @Test fun loadingAnotherMachineClearsTheSelection() {
         val selection = ReadyDiskSelection()
         selection.complete(selection.load("iris:indy.1"), listOf(cached))

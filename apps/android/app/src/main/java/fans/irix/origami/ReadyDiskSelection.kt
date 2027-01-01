@@ -15,6 +15,10 @@ internal fun readyStart(onDevice: Boolean, online: Boolean, metered: Boolean) = 
     else -> ReadyStart.DOWNLOAD
 }
 
+// Offline keeps the chosen disk, so Create never quietly uses another and can resume its download.
+internal fun readyDisksListed(listed: List<OrigamiReadyDisk>, online: Boolean, firmwareHere: Boolean, chosen: String?) =
+    listed.filter { online || it.name == chosen || it.cached && firmwareHere }
+
 internal class ReadyDiskSelection {
     data class Request(val offering: String, val generation: Long)
 

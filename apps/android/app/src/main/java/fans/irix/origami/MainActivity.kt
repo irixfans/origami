@@ -1135,7 +1135,7 @@ class MainActivity : ComponentActivity() {
         val request = readyDisks.load(key, restore)
         val listed = catalogue[key].orEmpty()
         val firmwareAvailable = key in offlineFirmwareKeys || offering.needsLocalProm()
-        val disks = if (setupOnline) listed else listed.filter { it.cached && firmwareAvailable }
+        val disks = readyDisksListed(listed, setupOnline, firmwareAvailable, restore)
         readyDisks.complete(request, disks)
         if (!diskChoiceTouched || (useReadyDisk && disks.isEmpty())) {
             setupDiskChoice = if (disks.isNotEmpty()) OrigamiDiskChoice.READY else OrigamiDiskChoice.IMAGE
@@ -1385,8 +1385,7 @@ class MainActivity : ComponentActivity() {
                                         result.message + "\n" + origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER)
                                     else result.message.takeIf { result.field == null }
                                     externalCreationInFlight = false
-                                    // The failed run may have left the disk downloaded.
-                                    if (offerings.isEmpty()) loadSetupOfferings() else loadReadyCatalogue()
+                                    if (offerings.isEmpty()) loadSetupOfferings()
                                 } else {
                                     error = if (status.kind == MachineTransferKind.CREATE && externalCreationInFlight)
                                         result.message + "\n" + origamiAndroidError(OrigamiAndroidError.THE_COPIED_FILE_IS_NO_LONGER) else result.message
