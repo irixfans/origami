@@ -1090,12 +1090,17 @@ public static class Selftest
         // --- the console in the stage: it replaces the screen, keeps its place across stage switches, and a console in use is never left ---
         var offer = OrigamiFfiMethods.OrigamiToast(new uniffi.origami_ffi.OrigamiToastKind.ScreenReady(), uniffi.origami_ffi.OrigamiPlatform.Windows);
         // The guest resets, so the stage starts over on the console; the core then holds it there or lets it go to the screen.
+        // It counts down only on a lit picture: stay dark until the console has the keyboard.
+        bool Typing() => w.ConsoleStageForTest?.Use.Focused == true;
         async Task<bool> ResetHeldBack()
         {
             w.SayForTest("");
+            core.FakeLit(key, false);
             core.FakeReset(key);
             core.Open(key).Stage(uniffi.origami_ffi.OrigamiPlatform.Windows); // the core sees the new start before a key can be counted against it
-            return await Until(() => w.ToastTextForTest == offer.Text && w.ToastActionForTest == offer.Action, 8000) && core.Stage(key) is { Surface: StageSurface.Console };
+            var typing = await Until(Typing, 8000);
+            core.FakeLit(key, true);
+            return typing && await Until(() => w.ToastTextForTest == offer.Text && w.ToastActionForTest == offer.Action, 8000) && core.Stage(key) is { Surface: StageSurface.Console };
         }
         w.SayForTest("");
         Check("tab console: the machine has a screen, so the toggle is on", core.Stage(key) is { HasScreen: true } && w.CommandEnabledForTest("ConsoleButton"), $"{core.Stage(key)}");
@@ -1116,11 +1121,15 @@ public static class Selftest
         w.SetEngagedForTest(key, false);
         core.SetConsoleUse(key, false, false, false, false);
         w.AnnouncedForTest = "";
+        core.FakeLit(key, false);
         core.FakeReset(key);
+        var cameUp = await Until(() => w.AnnouncedForTest == "Showing the console" && Typing(), 8000);
+        core.FakeLit(key, true);
         Check("tab console: a console that came up by itself, keyboard and all, lets the core go to the screen",
-            await Until(() => w.AnnouncedForTest == "Showing the console", 8000) && await Until(() => core.Stage(key) is { Surface: StageSurface.Screen } && w.ConsoleStageForTest == null && w.AnnouncedForTest == "Showing the screen", 8000),
+            cameUp && await Until(() => core.Stage(key) is { Surface: StageSurface.Screen } && w.ConsoleStageForTest == null && w.AnnouncedForTest == "Showing the screen", 8000),
             $"tab {core.Stage(key)?.Surface}, said '{w.AnnouncedForTest}'");
-        Check("tab console: the screen attaches again once the console lets go", await Until(() => disp.Attached, 8000), $"attached {disp.Attached}");
+        // The view that left reports its lost focus late; the next reset must not race it.
+        Check("tab console: the screen attaches again once the console lets go", await Until(() => disp.Attached && w.ConsoleViewForTest(key)?.Use.Focused != true, 8000), $"attached {disp.Attached}");
         w.SetEngagedForTest(key, true);
         w.AnnouncedForTest = "";
         Check("tab console: an engaged console in use keeps the tab and the core offers the screen once", await ResetHeldBack(), $"toast '{w.ToastTextForTest}', tab {core.Stage(key)?.Surface}");
@@ -1147,11 +1156,13 @@ public static class Selftest
             w.FocusLibrary();
             await Until(() => !stageView.Use.Focused, 2000);
             w.SayForTest("");
+            core.FakeLit(key, false);
             core.FakeReset(key);
             // A stage read under 250 ms after a step reuses it: wait that out so the read sees the reset before the key.
             await Task.Delay(300);
             core.Open(key).Stage(uniffi.origami_ffi.OrigamiPlatform.Windows);
             core.ConsoleKeyed(key);
+            core.FakeLit(key, true);
             Check("tab console: a recent key holds the tab too", await Until(() => w.ToastTextForTest == offer.Text, 8000) && core.Stage(key) is { Surface: StageSurface.Console }, $"toast '{w.ToastTextForTest}', tab {core.Stage(key)?.Surface}");
             await Task.Delay(5500);
             core.FakeReset(key);
