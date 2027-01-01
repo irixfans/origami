@@ -2,7 +2,7 @@
 //! owns the process installs it; the library only reads it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::sync::Mutex;
 
 static RAISED: AtomicBool = AtomicBool::new(false);
@@ -10,6 +10,9 @@ static RAISED: AtomicBool = AtomicBool::new(false);
 /// The handlers to put back, and how many guards hold the signals.
 #[cfg(unix)]
 static HELD: Mutex<(usize, Vec<libc::sigaction>)> = Mutex::new((0, Vec::new()));
+
+#[cfg(windows)]
+static HELD: Mutex<usize> = Mutex::new(0);
 
 #[cfg(unix)]
 const SIGNALS: [libc::c_int; 2] = [libc::SIGINT, libc::SIGTERM];
@@ -19,8 +22,18 @@ extern "C" fn raise(_: libc::c_int) {
     RAISED.store(true, Ordering::SeqCst);
 }
 
-/// Holds SIGINT and SIGTERM, raising a flag instead of ending the process,
-/// until dropped. Elsewhere than Unix the signals keep their effect.
+#[cfg(windows)]
+unsafe extern "system" fn raise_console(event: u32) -> i32 {
+    RAISED.store(true, Ordering::SeqCst);
+    // Windows ends the process when a close handler returns, so leave it to the stop.
+    if event > windows_sys::Win32::System::Console::CTRL_BREAK_EVENT {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+    1
+}
+
+/// Holds SIGINT and SIGTERM, or on Windows the console's Ctrl-C and close
+/// events, raising a flag instead of ending the process, until dropped.
 pub struct Interrupt(());
 
 impl Interrupt {
@@ -50,6 +63,21 @@ impl Interrupt {
             }
             held.0 += 1;
         }
+        #[cfg(windows)]
+        {
+            let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+            if *held == 0 {
+                RAISED.store(false, Ordering::SeqCst);
+                // SAFETY: the handler only stores to an atomic and sleeps.
+                unsafe {
+                    windows_sys::Win32::System::Console::SetConsoleCtrlHandler(
+                        Some(raise_console),
+                        1,
+                    )
+                };
+            }
+            *held += 1;
+        }
         Self(())
     }
 }
@@ -64,6 +92,20 @@ impl Drop for Interrupt {
                 // SAFETY: puts back the action `catch` replaced, flags included.
                 unsafe { libc::sigaction(signal, old, std::ptr::null_mut()) };
             }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Interrupt {
+    fn drop(&mut self) {
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        *held -= 1;
+        if *held == 0 {
+            // SAFETY: removes the handler `catch` added.
+            unsafe {
+                windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(raise_console), 0)
+            };
         }
     }
 }
@@ -113,5 +155,90 @@ mod tests {
         assert!(raised());
         let default: libc::sigaction = unsafe { std::mem::zeroed() };
         unsafe { libc::sigaction(libc::SIGTERM, &default, std::ptr::null_mut()) };
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use std::os::windows::process::CommandExt;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, GetConsoleWindow,
+        SetConsoleCtrlHandler, CTRL_C_EVENT,
+    };
+    use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+    const ROLE: &str = "ORIGAMI_TEST_INTERRUPT";
+    const DIR: &str = "ORIGAMI_TEST_INTERRUPT_DIR";
+
+    fn this_test_as(role: &str, dir: &std::path::Path) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["interrupt::windows_tests", "--nocapture"]);
+        command.env(ROLE, role).env(DIR, dir);
+        command
+    }
+
+    fn appears(file: PathBuf) -> bool {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !file.exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        file.exists()
+    }
+
+    /// One test, because a console and its handlers belong to a process.
+    #[test]
+    fn ctrl_c_and_closing_the_console_raise_the_flag() {
+        match std::env::var(ROLE).as_deref() {
+            // Stands in for `origami run`, in a console of its own.
+            Ok("run") => {
+                let dir = PathBuf::from(std::env::var_os(DIR).unwrap());
+                // SAFETY: takes back a Ctrl-C a parent may have switched off.
+                unsafe { SetConsoleCtrlHandler(None, 0) };
+                let _held = Interrupt::catch();
+                std::fs::write(dir.join("ready"), "").unwrap();
+                while !raised() {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::fs::write(dir.join("stopped"), "").unwrap();
+            }
+            // Stands in for the person at that console.
+            Ok(role) => {
+                let (how, pid) = role.split_once(' ').unwrap();
+                // SAFETY: plain console calls in a process of its own.
+                unsafe {
+                    FreeConsole();
+                    assert_ne!(AttachConsole(pid.parse().unwrap()), 0);
+                    if how == "close" {
+                        assert_ne!(PostMessageW(GetConsoleWindow(), WM_CLOSE, 0, 0), 0);
+                    } else {
+                        SetConsoleCtrlHandler(None, 1);
+                        assert_ne!(GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0), 0);
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                }
+            }
+            Err(_) => {
+                for how in ["ctrl-c", "close"] {
+                    let dir = tempfile::tempdir().unwrap();
+                    let mut run = this_test_as("run", dir.path())
+                        .creation_flags(CREATE_NEW_CONSOLE)
+                        .spawn()
+                        .unwrap();
+                    assert!(appears(dir.path().join("ready")), "{how}");
+                    let sent = this_test_as(&format!("{how} {}", run.id()), dir.path())
+                        .status()
+                        .unwrap();
+                    assert!(sent.success(), "{how}");
+                    assert!(appears(dir.path().join("stopped")), "{how}");
+                    let status = run.wait().unwrap();
+                    assert!(how == "close" || status.success(), "{status}");
+                }
+            }
+        }
     }
 }
