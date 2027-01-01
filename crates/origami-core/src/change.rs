@@ -3,7 +3,7 @@
 //! are written only when every step succeeded.
 
 use crate::fold::Held;
-use crate::inspect::check;
+use crate::inspect::{check, lost_cd};
 use crate::modules::{self, Edited, ModuleChange, Relocated};
 use crate::spec::{DriveRequest, GraphicsRequest, NetworkChange, NetworkMode};
 use crate::Report;
@@ -272,7 +272,8 @@ impl Staged<'_> {
     fn check_file(&self, mut file: MachineFile) -> Result<Arc<Description>> {
         // A machine whose images are elsewhere can still be changed, and has
         // to be, to be given them.
-        file.drive.retain(|drive| !drive.image.is_empty());
+        file.drive
+            .retain(|drive| !drive.image.is_empty() && !lost_cd(self.dir, drive));
         if self.moves.is_empty() {
             return check(self.engine, self.dir, &file);
         }
@@ -446,12 +447,19 @@ impl Staged<'_> {
                     serial: request.serial.clone(),
                     vendor_specific: request.vendor_specific.clone(),
                 };
-                // The machine's own drive, which came here without its image.
+                // The machine's own drive, which came here without its image or lost its CD.
+                // check() leaves such a drive out, so its address is held here.
                 let waiting = self.file.drive.iter_mut().find(|old| {
-                    old.image.is_empty()
-                        && (&old.kind, old.bus, old.target)
-                            == (&drive.kind, drive.bus, drive.target)
+                    (old.bus, old.target) == (drive.bus, drive.target)
+                        && (old.image.is_empty() || lost_cd(self.dir, old))
                 });
+                if let Some(old) = waiting.as_ref().filter(|old| old.kind != drive.kind) {
+                    return Err(format!(
+                        "SCSI target {} on bus {} is occupied by {}",
+                        old.target, old.bus, old.name
+                    )
+                    .into());
+                }
                 match waiting {
                     Some(old) => {
                         let old_drive = std::mem::replace(old, drive);

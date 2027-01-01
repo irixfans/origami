@@ -173,6 +173,9 @@ pub(crate) fn drive_rows(
             if d.overlay {
                 parts.push("changes kept apart".into());
             }
+            if crate::inspect::lost_cd(dir, d) && !d.image.is_empty() {
+                parts.push("file not found".into());
+            }
             DriveRow {
                 name: d.name.clone(),
                 title: drive_title(file, d),
