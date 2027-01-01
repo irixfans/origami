@@ -2888,6 +2888,7 @@ impl MachineInner {
             run.reservation = reservation;
             run.frames = frames;
             run.serial = RUNS.fetch_add(1, Ordering::Relaxed);
+            self.asked_resets.store(0, Ordering::Release);
             self.kept.lock().unwrap().clear();
             run.remote_display = remote_display;
         }

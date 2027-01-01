@@ -5322,27 +5322,27 @@ fn console_first() -> (Fixture, Machine, Arc<FakeSession>) {
 }
 
 /// A running fake machine whose only head has no picture yet.
-fn blank_view(tune: impl FnOnce(&mut Config)) -> MachineView {
-    struct BlankHead;
-    impl origami_engine::FrameSource for BlankHead {
-        fn heads(&self) -> Vec<origami_engine::HeadInfo> {
-            vec![origami_engine::HeadInfo {
-                width: 64,
-                height: 48,
-                seq: 0,
-                active: false,
-            }]
-        }
-
-        fn take_frame(&self, _: usize, _: &mut Vec<u8>) -> Option<origami_engine::Frame> {
-            None
-        }
-
-        fn lit(&self, _: usize) -> Option<bool> {
-            Some(false)
-        }
+struct BlankHead;
+impl origami_engine::FrameSource for BlankHead {
+    fn heads(&self) -> Vec<origami_engine::HeadInfo> {
+        vec![origami_engine::HeadInfo {
+            width: 64,
+            height: 48,
+            seq: 0,
+            active: false,
+        }]
     }
 
+    fn take_frame(&self, _: usize, _: &mut Vec<u8>) -> Option<origami_engine::Frame> {
+        None
+    }
+
+    fn lit(&self, _: usize) -> Option<bool> {
+        Some(false)
+    }
+}
+
+fn blank_view(tune: impl FnOnce(&mut Config)) -> MachineView {
     let f = fixture_tuned(None, tune);
     let key = f.create("blank", "fakeblank.1");
     let machine = f.core.open_machine(&key).unwrap();
@@ -5353,6 +5353,25 @@ fn blank_view(tune: impl FnOnce(&mut Config)) -> MachineView {
     machine.inner.run.lock().unwrap().frames = Some(Arc::new(BlankHead));
     machine.show_surface(Surface::Screen);
     machine.view()
+}
+
+#[test]
+fn a_reset_in_one_run_does_not_delay_the_next_runs_card() {
+    let f = fixture_tuned(None, |config| config.stage_timing.no_picture_after = None);
+    let key = f.create("again", "fakeblank.1");
+    let machine = f.core.open_machine(&key).unwrap();
+    let start = || {
+        let op = machine.start().unwrap();
+        assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    };
+    start();
+    machine.control(crate::facade::Control::Reset).unwrap();
+    let stop = machine.stop(StopKind::Force).unwrap();
+    assert_eq!(stop.wait(Some(WAIT)), OperationState::Succeeded);
+    start();
+    machine.inner.run.lock().unwrap().frames = Some(Arc::new(BlankHead));
+    machine.show_surface(Surface::Screen);
+    assert_eq!(machine.view().shown(false), ShownState::NoPicture);
 }
 
 #[test]

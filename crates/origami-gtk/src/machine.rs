@@ -70,6 +70,12 @@ impl State {
         )
     }
 
+    /// Whether only the clock will move it on. `lost_picture` is a wait for one to come back.
+    pub fn needs_clock(self, lost_picture: bool) -> bool {
+        matches!(self, State::Starting | State::NotDrawn)
+            || (self == State::Running && lost_picture)
+    }
+
     /// Power off is like pulling the cord, so it asks while a guest may be up.
     pub fn confirms_power_off(self) -> bool {
         matches!(
@@ -900,6 +906,8 @@ impl MachineUi {
                 // A guest restart blanks the screen: wait again from there.
                 if self.had_picture.replace(active) && !active {
                     self.lost_picture_at.set(Some(Instant::now()));
+                } else if active {
+                    self.lost_picture_at.set(None);
                 }
                 let recent = |at: &Cell<Option<Instant>>| {
                     at.get().is_some_and(|t| t.elapsed() < NO_PICTURE_AFTER)
@@ -1212,6 +1220,13 @@ mod tests {
         assert_eq!(word(State::Starting, true), "Installing");
         assert_eq!(word(State::Paused, true), "Paused");
         assert_eq!(word(State::NoPicture, false), "No picture");
+    }
+
+    #[test]
+    fn a_running_machine_that_lost_its_picture_is_looked_at_again() {
+        assert!(State::Running.needs_clock(true));
+        assert!(!State::Running.needs_clock(false));
+        assert!(!State::NoPicture.needs_clock(true));
     }
 
     #[test]
