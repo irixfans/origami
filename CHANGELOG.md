@@ -10,6 +10,9 @@ Fixes:
 - Settings open again for a machine whose CD image was deleted or moved. The
   drive says "file not found", and you can choose another CD there. Start still
   refuses while the file is missing.
+- Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
+  so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
+  and the next start could be refused.
 
 ## 0.13.1 - 2027-01-01
 
