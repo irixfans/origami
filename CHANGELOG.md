@@ -10,6 +10,8 @@ Fixes:
 - In the desktop apps, a machine on the Iris engine that was left with "Keep
   running" can be reconnected to. Start used to refuse with "stop the machine
   before starting it again".
+- Windows: View > Actual size gives the right size for a machine with a long
+  name in a narrow window. The picture came out too large.
 
 ## 0.13.0 - 2027-01-01
 
