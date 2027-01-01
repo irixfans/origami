@@ -1,0 +1,12 @@
+[package]
+name = "origami-bindgen"
+version = "0.0.0"
+publish = false
+edition = "2021"
+rust-version = "1.95"
+license = "BSD-3-Clause"
+description = "Writes the Kotlin and Swift bindings of a built origami-ffi library"
+
+# Apart from origami-ffi, so that running it does not build the whole core for the host.
+[dependencies]
+uniffi = { version = "0.32.2", features = ["cli"] }

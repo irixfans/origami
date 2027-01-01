@@ -5300,6 +5300,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "origami-bindgen"
+version = "0.0.0"
+dependencies = [
+ "uniffi",
+]
+
+[[package]]
 name = "origami-core"
 version = "0.0.0"
 dependencies = [

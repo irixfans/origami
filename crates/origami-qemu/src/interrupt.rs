@@ -198,8 +198,11 @@ mod windows_tests {
                 // SAFETY: takes back a Ctrl-C a parent may have switched off.
                 unsafe { SetConsoleCtrlHandler(None, 0) };
                 let _held = Interrupt::catch();
-                std::fs::write(dir.join("ready"), std::process::id().to_string()).unwrap();
+                std::fs::write(dir.join("pid"), std::process::id().to_string()).unwrap();
+                std::fs::rename(dir.join("pid"), dir.join("ready")).unwrap();
+                let end = Instant::now() + Duration::from_secs(60);
                 while !raised() {
+                    assert!(Instant::now() < end, "nothing raised the flag");
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 std::fs::write(dir.join("stopped"), "").unwrap();

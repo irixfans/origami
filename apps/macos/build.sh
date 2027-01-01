@@ -39,10 +39,7 @@ if [[ -z $dylib ]]; then
     dylib=$CARGO_TARGET_DIR/${target:+$target/}release/liborigami_ffi.dylib
 fi
 gen=$out/gen; rm -rf $gen; mkdir -p $gen
-bindgen=(--release $cargo_features)
-# It only reads the library. Where the build above left no generator to reuse, make a small unoptimised one.
-[[ -n $target || -n ${ORIGAMI_FFI_LIBRARY:-} ]] && bindgen=(--no-default-features --features fake)
-cargo run -q -p origami-ffi $bindgen --bin uniffi-bindgen -- \
+cargo run -q -p origami-bindgen -- \
     generate --library $dylib --language swift --out-dir $gen
 
 app=${APP_OUT:-$out/Origami.app}

@@ -11,10 +11,7 @@ struct MachineDisplay: NSViewRepresentable {
 
     func makeNSView(context: Context) -> MachineView {
         context.coordinator.model = model
-        let view = model.makeView()
-        // A machine chosen in the sidebar leaves the keyboard there; Return or a click gives it to the guest.
-        if KeyboardFocus.newViewMayTake() { DispatchQueue.main.async { view.window?.makeFirstResponder(view) } }
-        return view
+        return model.makeView()
     }
 
     func updateNSView(_ view: MachineView, context: Context) {

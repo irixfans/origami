@@ -6,7 +6,7 @@ set -eu
 name=$1 width=$2 height=$3 density=$4 port=$5
 : "${ANDROID_HOME:?set ANDROID_HOME}" "${ANDROID_AVD_HOME:?set ANDROID_AVD_HOME}"
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
-(cd "$repo" && cargo xtask setup android emulator)
+(cd "$repo" && ${XTASK:-cargo xtask} setup android emulator)
 test -w /dev/kvm || { echo "no usable /dev/kvm" >&2; exit 1; }
 dir=$ANDROID_AVD_HOME/$name.avd
 rm -rf "$dir"

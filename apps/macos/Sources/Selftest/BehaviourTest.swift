@@ -98,6 +98,12 @@ func runDisplaySelfTest(library: String, out: String) {
         emitStep("choosing-a-machine-leaves-the-keyboard-out-of-its-guest", left, ["responder": "\(String(describing: win.firstResponder))"])
         emitStep("choosing-from-a-guest-keeps-the-keyboard-in-a-guest", win.firstResponder is MachineView, ["responder": "\(String(describing: win.firstResponder))"])
         KeyboardFocus.given()
+        // A picture can reach its window long after it was made.
+        let late = MachineView(session: other.session!)
+        win.makeFirstResponder(win.contentView)
+        win.contentView?.addSubview(late)
+        emitStep("a-picture-takes-the-keyboard-as-it-reaches-its-window", win.firstResponder === late, [:])
+        late.removeFromSuperview(); late.detach()
         app.select(model.id); spin(1)
     }
 

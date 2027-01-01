@@ -12,7 +12,13 @@ Fixes:
   refuses while the file is missing.
 - Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
   so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
-  and the next start could be refused.
+  and the next start could be refused. This is for machines on the QEMU engine;
+  one on the built-in Iris engine still ends at once on Ctrl+C.
+- Windows: a machine started with `origami run -d` keeps running after Ctrl+C in
+  the terminal that started it, or when you close that.
+- macOS: keys go to the machine as soon as you start it. Sometimes what you
+  typed stayed in the library list until you clicked the picture or pressed
+  Return.
 - A newly started machine no longer stays on its console after its screen has
   come up.
 
