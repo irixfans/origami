@@ -182,6 +182,15 @@ def window_ids(title):
         time.sleep(0.05)
 
 
+def close_window(title):
+    """Close the window with exactly this title. The active one may still be the window before it."""
+    deadline = time.monotonic() + 10
+    while sh("wmctrl", "-F", "-c", title).returncode:
+        if time.monotonic() > deadline:
+            raise SystemExit("no window titled %s to close: %s" % (title, sh("wmctrl", "-l").stdout))
+        time.sleep(0.1)
+
+
 def app_window():
     """The newest visible Origami window, waiting for one to appear (X11 only)."""
     if mode != "x11":
@@ -2522,7 +2531,7 @@ def captures_alerts():
             # Closing a machine window with its machine up asks; Keep running sends the machine back to the list.
             a.req("invoke window.open-in-new-window octane2")
             a.wait("the machine window", lambda: a.state()["windows"] == 2, 20, 0.3)
-            sh("wmctrl", "-c", ":ACTIVE:")
+            close_window("octane2 - Origami")
             al = asked()
             time.sleep(0.7)
             shot("capture-alert-close-window")
@@ -2810,7 +2819,7 @@ def popout():
         a.req("invoke window.open-in-new-window octane2")
         time.sleep(0.5)
         check("asking again raises that window and makes no second", a.state()["windows"] == 2, a.state()["windows"])
-        sh("wmctrl", "-c", ":ACTIVE:")
+        close_window("octane2 - Origami")
         gone = a.wait("machine window closed", lambda: a.state()["windows"] == 1, 10, 0.3)
         check("closing a stopped machine's window asks nothing and closes it", gone is not None, [a.state()["windows"], sh("wmctrl", "-l").stdout])
         check("the machine stays in the list, unselected", a.machine("octane2") is not None and a.state()["selection"] is None and a.machine("octane2")["window"] is None, a.state()["machines"])
@@ -2822,7 +2831,7 @@ def popout():
         for _ in range(5):
             a.req("invoke window.open-in-new-window octane2")
             time.sleep(0.6)
-            sh("wmctrl", "-c", ":ACTIVE:")
+            close_window("octane2 - Origami")
             time.sleep(0.6)
             a.req("open octane2")
             time.sleep(0.4)
@@ -2868,7 +2877,7 @@ def hidpi():
             check("the Console in new window command opens the console", r.get("ok"), r)
             time.sleep(1)
             shot("console")
-            sh("wmctrl", "-c", ":ACTIVE:")
+            close_window("octane2 Console")
             time.sleep(0.5)
         win = app_window()
         time.sleep(1.5)
@@ -3528,7 +3537,7 @@ def cube():
         # The machine in a window of its own leaves the library's main area empty again.
         a.req("invoke window.open-in-new-window octane2")
         time.sleep(1)
-        sh("wmctrl", "-c", ":ACTIVE:")
+        close_window("octane2 - Origami")
         time.sleep(3)
         check("and again after its device was dropped and made anew", spread(shot("cube-empty-2"), empty) > 0.03)
         a.req("invoke app.about")
