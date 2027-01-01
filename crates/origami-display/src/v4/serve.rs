@@ -15,7 +15,7 @@ pub trait Host {
     fn stopped(&self) -> bool;
     /// Where to ask a blocked read to end; replaces the last one.
     fn set_interrupt(&self, interrupt: Interrupt);
-    /// A head has something new and the view is shown, or its first picture arrived.
+    /// A head has something new and the view is shown, or the first picture of a mode arrived.
     fn wake(&self);
     /// Whether the machine still exists, asked between attempts; `misses` counts refused
     /// connections in a row. False only once it is gone.

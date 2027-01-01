@@ -1856,8 +1856,8 @@ impl Machine {
         }
     }
 
-    /// Say whether a view shows `head`. With every head hidden the engine
-    /// sends no frame wake-ups; showing one again wakes once if it changed.
+    /// Say whether a view shows `head`. With every head hidden the engine wakes only for the
+    /// first picture of a mode; showing one again wakes once if it changed.
     pub fn set_visible(&self, head: u32, visible: bool) -> CoreResult<()> {
         let any = {
             let mut views = self.inner.visible_heads.lock().unwrap();

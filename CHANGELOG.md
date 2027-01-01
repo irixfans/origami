@@ -3,8 +3,8 @@
 ## Unreleased
 
 Fixes:
-- Linux: error messages that contain `<` or `&`, and names and paths that do,
-  are shown as written instead of disappearing.
+- Linux: error messages, names and paths that contain `<` or `&` are shown as
+  written instead of disappearing.
 - Linux: an Iris machine no longer stays on "Starting" when you select another
   machine while it starts.
 
