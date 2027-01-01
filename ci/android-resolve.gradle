@@ -1,0 +1,11 @@
+// Downloads every library the app's build can ask for. Gradle has no task for that.
+allprojects {
+    tasks.register("resolveAll") {
+        notCompatibleWithConfigurationCache("walks the configurations")
+        doLast {
+            configurations.findAll { it.canBeResolved }.each {
+                it.incoming.artifactView { lenient(true) }.files.files
+            }
+        }
+    }
+}

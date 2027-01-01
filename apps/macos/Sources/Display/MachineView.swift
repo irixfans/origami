@@ -109,6 +109,8 @@ final class MachineView: NSView {
         observers = []
         resizeDrawable()
         guard let window else { return }
+        // Here, where there is always a window. A machine chosen in the sidebar leaves the keyboard there.
+        if KeyboardFocus.newViewMayTake() { window.makeFirstResponder(self) }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
             self?.endCapture(); self?.releaseAllKeys()

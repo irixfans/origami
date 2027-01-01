@@ -16,6 +16,9 @@ Fixes:
   one on the built-in Iris engine still ends at once on Ctrl+C.
 - Windows: a machine started with `origami run -d` keeps running after Ctrl+C in
   the terminal that started it, or when you close that.
+- macOS: keys go to the machine as soon as you start it. Sometimes what you
+  typed stayed in the library list until you clicked the picture or pressed
+  Return.
 
 ## 0.13.1 - 2027-01-01
 

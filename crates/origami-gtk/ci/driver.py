@@ -2187,6 +2187,9 @@ def model_line():
         time.sleep(1)
         check("another model starts on QEMU with one CPU", (line() or "").startswith("1 CPU · ") and line().endswith(" · QEMU"), line())
         check("the Engine menu moves to iris", a.req("activate new.choice.engine Iris").get("ok") and line().endswith(" · Iris"), line())
+        # A ready-made disk would need the list from the download server.
+        a.req("activate new.disk-details open")
+        a.req("activate new.disk.none")
         ready = a.wait("Create after a change", lambda: widget("new.create").get("sensitive"), 60, 0.5)
         time.sleep(1)
         check("the machine can still be created after the change", ready, widget("new.create"))
