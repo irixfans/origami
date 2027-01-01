@@ -200,7 +200,7 @@ mod windows_tests {
                 // SAFETY: takes back a Ctrl-C a parent may have switched off.
                 unsafe { SetConsoleCtrlHandler(None, 0) };
                 let _held = Interrupt::catch();
-                std::fs::write(dir.join("ready"), "").unwrap();
+                std::fs::write(dir.join("ready"), std::process::id().to_string()).unwrap();
                 while !raised() {
                     std::thread::sleep(Duration::from_millis(20));
                 }
@@ -225,18 +225,24 @@ mod windows_tests {
             Err(_) => {
                 for how in ["ctrl-c", "close"] {
                     let dir = tempfile::tempdir().unwrap();
-                    let mut run = this_test_as("run", dir.path())
+                    // Windows Terminal, where it is the default, has no window to close here.
+                    let test = this_test_as("run", dir.path());
+                    let mut run = Command::new("conhost.exe")
+                        .arg(test.get_program())
+                        .args(test.get_args())
+                        .env(ROLE, "run")
+                        .env(DIR, dir.path())
                         .creation_flags(CREATE_NEW_CONSOLE)
                         .spawn()
                         .unwrap();
                     assert!(appears(dir.path().join("ready")), "{how}");
-                    let sent = this_test_as(&format!("{how} {}", run.id()), dir.path())
+                    let pid = std::fs::read_to_string(dir.path().join("ready")).unwrap();
+                    let sent = this_test_as(&format!("{how} {pid}"), dir.path())
                         .status()
                         .unwrap();
                     assert!(sent.success(), "{how}");
                     assert!(appears(dir.path().join("stopped")), "{how}");
-                    let status = run.wait().unwrap();
-                    assert!(how == "close" || status.success(), "{status}");
+                    run.wait().unwrap();
                 }
             }
         }
