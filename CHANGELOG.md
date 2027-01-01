@@ -34,6 +34,8 @@ Fixes:
 - macOS: the Ethernet address box shows its pattern, `08:00:69:__:__:__`, in
   full.
 - macOS: you can type in New Machine's search box as soon as the list opens.
+- Windows: starting a machine no longer opens a black console window over
+  the app. Closing that window stopped the machine.
 
 ## 0.12.0 - 2026-12-31
 

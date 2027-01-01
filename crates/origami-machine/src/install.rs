@@ -784,6 +784,7 @@ pub fn check(
 ) -> Result<()> {
     let (mut command, document) = check_command(instigator, dir, file, full)?;
     crate::spawn_backend::may_fork("Instigator")?;
+    crate::spawn_backend::hide_console(&mut command);
     let mut child = command.spawn()?;
     child
         .stdin

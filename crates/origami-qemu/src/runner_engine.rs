@@ -282,12 +282,13 @@ impl RunnerEngine {
     fn nvram(&self, dir: &Path, args: &[&str]) -> Result<String> {
         let mut last = String::new();
         for _ in 0..20 {
-            let out = runtime::packaged_command(&self.runner)
-                .arg("nvram")
-                .arg(dir)
-                .args(args)
-                .stdin(std::process::Stdio::null())
-                .output()?;
+            let out = origami_machine::supervisor::output(
+                runtime::packaged_command(&self.runner)
+                    .arg("nvram")
+                    .arg(dir)
+                    .args(args)
+                    .stdin(std::process::Stdio::null()),
+            )?;
             if out.status.success() {
                 return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
             }

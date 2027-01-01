@@ -25,6 +25,7 @@ impl OwnedChild {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
+        origami_machine::spawn_backend::hide_console(command);
         #[allow(unused_mut)]
         let mut child = command.spawn()?;
         #[cfg(windows)]

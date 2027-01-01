@@ -406,9 +406,9 @@ impl Iris {
         if !flags.has("--json") {
             return Ok(Self::assumed().into());
         }
-        let asked = std::process::Command::new(bin)
-            .args(["--machine", "help", "--json"])
-            .output()
+        let mut help = std::process::Command::new(bin);
+        help.args(["--machine", "help", "--json"]);
+        let asked = origami_machine::supervisor::output(&mut help)
             .map_err(|e| format!("cannot run {}: {e}", bin.display()))?;
         let iris = Self::read(&String::from_utf8_lossy(&asked.stdout)).map_err(|error| {
             let said = String::from_utf8_lossy(&asked.stderr);

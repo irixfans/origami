@@ -1013,9 +1013,9 @@ pub(crate) fn kill(pid: u32) -> Result<()> {
 #[cfg(windows)]
 pub(crate) fn kill(pid: u32) -> Result<()> {
     // taskkill reports on stdout, which would land in `origami stop`'s own.
-    let output = std::process::Command::new("taskkill")
-        .args(["/F", "/T", "/PID", &pid.to_string()])
-        .output()?;
+    let mut taskkill = std::process::Command::new("taskkill");
+    taskkill.args(["/F", "/T", "/PID", &pid.to_string()]);
+    let output = origami_machine::supervisor::output(&mut taskkill)?;
     // It also fails for a process that has just ended.
     if !output.status.success() && process_alive(pid) {
         let said = String::from_utf8_lossy(&output.stderr);

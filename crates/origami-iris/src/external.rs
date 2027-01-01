@@ -20,7 +20,9 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(all(test, unix))]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -58,11 +60,9 @@ pub struct FlagSet {
 
 impl FlagSet {
     pub fn probe(bin: &Path) -> Result<Self> {
-        let out = Command::new(bin)
-            .arg("--help")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
+        let mut help = Command::new(bin);
+        help.arg("--help");
+        let out = origami_machine::supervisor::output(&mut help)
             .map_err(|e| format!("failed to run {} --help: {e}", bin.display()))?;
         if !out.status.success() {
             let said = String::from_utf8_lossy(&out.stderr);
@@ -383,14 +383,14 @@ fn validate(bin: &Path, flags: &FlagSet, config: &Path, rendered: &Rendered) -> 
     let mut check = Command::new(bin);
     check.arg("--config").arg(config).arg("--validate");
     if !flags.has("--json") {
-        let asked = check.output()?;
+        let asked = origami_machine::supervisor::output(&mut check)?;
         let said = String::from_utf8_lossy(&asked.stderr);
         return match asked.status.success() {
             true => Ok(()),
             false => Err(format!("iris cannot run this machine: {}", said.trim()).into()),
         };
     }
-    let asked = check.arg("--json").output()?;
+    let asked = origami_machine::supervisor::output(check.arg("--json"))?;
     let mut reply: Value = serde_json::from_slice(&asked.stdout).map_err(|error| {
         let said = String::from_utf8_lossy(&asked.stderr);
         format!(
