@@ -21,6 +21,7 @@ use origami_engine::{
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -83,6 +84,9 @@ struct HeadView {
     /// The newest frame serial received on this connection.
     serial: u64,
     pending: Option<FrameLease>,
+    pending_since: Option<Instant>,
+    /// A frame `lit` copied out to give back, for the view that has not come for it.
+    kept: Option<(FrameUpdate, Vec<u8>)>,
     /// Whether the last frame a view took had content.
     taken_lit: Option<bool>,
     /// The size of the last picture handed out, and the mode it was in.
@@ -109,6 +113,9 @@ impl HeadView {
 
 /// Enough for frames of the old mode in flight, without following a head that only sends bad ones.
 const HIDDEN_RETRIES: u32 = 3;
+
+/// A view takes a frame within milliseconds, so one this old has none coming soon.
+const UNTAKEN: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct State {
@@ -295,10 +302,30 @@ impl Viewer {
         lock(&self.state).stats
     }
 
+    /// Whether the newest picture has content. An untaken frame holds the producer's only
+    /// credit, so an old one is copied out and given back for the next to arrive.
     pub fn lit(&self, head: usize) -> Option<bool> {
-        let st = lock(&self.state);
-        let h = st.heads.get(head)?;
-        h.pending.as_ref().and_then(sampled).or(h.taken_lit)
+        let (lit, old) = {
+            let st = lock(&self.state);
+            let h = st.heads.get(head)?;
+            let lit = h.pending.as_ref().and_then(sampled).or(h.taken_lit);
+            // A GPU frame says nothing here and cannot be copied.
+            let old = h.pending.as_ref().and_then(sampled).is_some()
+                && h.pending_since.is_some_and(|at| at.elapsed() >= UNTAKEN);
+            (lit, old)
+        };
+        if old {
+            let mut pixels = Vec::new();
+            if let Taken::Frame(update) = self.take(head, &mut pixels) {
+                if let Some(h) = lock(&self.state).heads.get_mut(head) {
+                    // Unless a newer frame arrived meanwhile.
+                    if h.pending.is_none() {
+                        h.kept = Some((update, pixels));
+                    }
+                }
+            }
+        }
+        lit
     }
 
     pub fn backend(&self) -> Option<String> {
@@ -652,7 +679,7 @@ impl Viewer {
             if cancelled() {
                 break Ok(());
             }
-            match session.recv(Some(std::time::Duration::from_millis(250))) {
+            match session.recv(Some(Duration::from_millis(250))) {
                 Ok(Some(event)) => {
                     lock(&self.state).link.messages += 1;
                     self.event(event, &handle, wake);
@@ -781,6 +808,9 @@ impl Viewer {
         if changed {
             // A frame in the old mode is the wrong size now.
             old = h.pending.take();
+            if h.kept.take().is_some() {
+                h.handed = None;
+            }
             h.taken_lit = None;
             h.need_full = true;
             h.embedded = false;
@@ -949,6 +979,11 @@ impl Viewer {
         h.carried = false;
         let embedded = lease.frame.frame_flags & wire::FRAME_CURSOR_EMBEDDED != 0;
         let first = h.pending.is_none();
+        h.pending_since = Some(Instant::now());
+        if h.kept.take().is_some() {
+            // No view saw it, so the next one taken carries every line.
+            h.handed = None;
+        }
         if let Some(old) = h.pending.replace(lease) {
             h.need_full = true;
             dead.push(old);
@@ -1092,7 +1127,13 @@ impl Viewer {
             return (Taken::Nothing, None);
         };
         let Some(lease) = h.pending.take() else {
-            return (Taken::Nothing, None);
+            return match h.kept.take() {
+                Some((update, kept)) => {
+                    *pixels = kept;
+                    (Taken::Frame(update), None)
+                }
+                None => (Taken::Nothing, None),
+            };
         };
         // A GPU slot has no pixels to copy: it is taken imported or not at all.
         if matches!(lease.backing, Backing::Gpu(_))

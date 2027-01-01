@@ -602,3 +602,50 @@ fn a_later_viewer_that_types_takes_the_input() {
     later.close();
     let _ = thread.join();
 }
+
+/// What the stage does: ask whether the picture is lit until it is. Nothing takes a frame.
+fn lit_unattended(rig: &Rig) {
+    let t = Instant::now();
+    while rig.viewer.lit(0) != Some(true) {
+        assert!(t.elapsed() < Duration::from_secs(5), "never seen lit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_head_nobody_takes_from_is_still_seen_to_light_up() {
+    each_style(|rig| {
+        let mut picture = vec![0u32; (W * H) as usize];
+        rig.first(&mut picture);
+        // A mode set leaves a black frame waiting, as a machine's first one is.
+        let black = Stimulus {
+            head: 0,
+            kind: kind::MODE,
+            seed: u64::from(W | H << 16),
+            step: 0,
+            arg: 0,
+        };
+        rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(rig.viewer.lit(0), Some(false));
+        rig.stimulus(pattern::BAR, 0);
+        lit_unattended(rig);
+
+        // Given back by now, with the guest still: a view that comes gets the whole picture.
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(rig.viewer.lit(0), Some(true));
+        picture.fill(0x0012_3456);
+        assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+        assert_eq!(picture, expect(pattern::BAR, 0));
+
+        // Nor does a change after an unseen picture lose the lines around it.
+        rig.stimulus(pattern::BAR, 1);
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(rig.viewer.lit(0), Some(true));
+        rig.stimulus(pattern::BAR, 2);
+        std::thread::sleep(Duration::from_millis(300));
+        picture.fill(0x0012_3456);
+        assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+        assert_eq!(picture, expect(pattern::BAR, 2));
+    });
+}

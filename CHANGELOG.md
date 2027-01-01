@@ -13,6 +13,8 @@ Fixes:
 - Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
   so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
   and the next start could be refused.
+- A newly started machine no longer stays on its console after its screen has
+  come up.
 
 ## 0.13.1 - 2027-01-01
 
