@@ -2688,6 +2688,27 @@ def stopped():
         a.stop()
 
 
+def start_error():
+    """A start error with "<" and "&" in it is shown as written, not read as markup."""
+    create_machine("octane2")
+    stub = os.path.join(work, "stub-runner")
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\necho 'usage: origami <BIN> & <ARGS>' >&2\nexit 2\n")
+    os.chmod(stub, 0o755)
+    a = App(env={"ORIGAMI_BIN": stub})
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open octane2")
+        a.req("invoke machine.start octane2")
+        a.wait("the failed start", lambda: "Stopped unexpectedly" in [r["word"] for r in a.state()["chrome"]["row_names"]] or None, 30, 0.5)
+        time.sleep(1)
+        shot("start-error")
+    finally:
+        a.stop()
+    log = open(os.path.join(out, "app.log"), errors="replace").read()
+    check("and GTK did not take it for markup", "from markup" not in log, log[-1500:])
+
+
 def library_close():
     """Closing the library window quits, whatever machine windows are open, and asks nothing when no machine runs."""
     if mode != "x11":
@@ -4080,7 +4101,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

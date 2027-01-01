@@ -1728,6 +1728,7 @@ fn toast_secs() -> u32 {
 pub(crate) fn new_toast(title: &str) -> adw::Toast {
     adw::Toast::builder()
         .title(title)
+        .use_markup(false)
         .timeout(toast_secs())
         .build()
 }
@@ -2496,7 +2497,7 @@ fn veil_card(m: &MachineUi, card: &origami_core::facade::Card) {
     }
     let page = adw::StatusPage::builder()
         .title(&card.title)
-        .description(&card.body)
+        .description(glib::markup_escape_text(&card.body))
         .child(&body)
         .build();
     page.add_css_class("on-dark");
@@ -2579,7 +2580,7 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
     match card.as_ref().filter(|_| shown != ShownState::Paused) {
         Some(c) => {
             page.set_title(&c.title);
-            page.set_description(Some(&c.body));
+            page.set_description(Some(&glib::markup_escape_text(&c.body)));
             if !c.actions.is_empty() {
                 body.append(&card_buttons(&c.actions));
             }

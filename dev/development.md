@@ -747,8 +747,10 @@ A `release-X.Y.Z` branch needs the credentials and its version's changelog secti
 no section: it stands for no version, as in `Cargo.toml`, and is only for rehearsals. Push a release
 branch to GitHub as well as to Forgejo, because the mirror copies no branch but `main`.
 
-Cut a release candidate only from a commit whose rehearsal passed, and after starting a
-machine in the rehearsal's own APK. Fix everything one rehearsal finds before running the next.
+A bug-fix release needs no rehearsal if every fix in it was tried in the real app before it merged:
+tag it directly. Rehearse a release that adds a feature or changes packaging, signing, QEMU or how a
+machine starts, and try the rehearsal's own apps, the APK included, before tagging. Fix everything one
+rehearsal finds before running the next. A release candidate needs a rehearsal too.
 The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
 display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
 the Windows app's `--selftest` in `build.yml`.
