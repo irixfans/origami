@@ -4,7 +4,7 @@
 # The nightly app-android.yml also runs each class alone.
 set -eu
 . ci/android-env.sh
-export ANDROID_SERIAL=emulator-5554 ADB_STALL_DIR="$CI_REPORTS"
+export ANDROID_SERIAL=emulator-5554 ADB_STALL_DIR="$CI_REPORTS" XTASK="$CI_IN/android-apk/xtask"
 classes=
 [ -z "${CI_BASE_SHA:-}" ] || classes=$(python3 apps/android/ci/pick.py "$CI_BASE_SHA")
 echo "test classes: ${classes:-all}"
