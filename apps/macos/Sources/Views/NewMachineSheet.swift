@@ -268,7 +268,7 @@ struct NewMachineSheet: View {
                 }
                 .pickerStyle(.radioGroup)
                 VStack(alignment: .leading, spacing: 4) {
-                    TextField(ui(.address), text: $model.addressText, prompt: Text("08:00:69:__:__:__"))
+                    TextField(ui(.address), text: $model.addressText, prompt: Text(verbatim: "08:00:69:__:__:__"))
                         .labelsHidden().disabled(!model.useAddress)
                     if let p = model.identityProblem(for: .address) { under(p, bad: true) }
                 }

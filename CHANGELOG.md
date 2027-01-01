@@ -31,6 +31,8 @@ Fixes:
   with an empty library and the sign-in hint behind the toolbar.
 - macOS: a running Visual Workstation's page no longer stretches past the
   window, leaving the library looking empty.
+- macOS: the Ethernet address box shows its pattern, `08:00:69:__:__:__`, in
+  full.
 
 ## 0.12.0 - 2026-12-31
 
