@@ -130,7 +130,10 @@ public sealed class ImagePanel
     {
         Choice.Verdict = Choice.Check is { } checkd ? _core.Verdict(checkd, Choice.Copy) : null;
         Choice.Question = Choice.Check is not { } found ? null : _target is { } at ? _core.AskWindowsAt(_product, found.Windows, at) : _core.AskWindows(_product, found.Windows);
+        // The question can appear below what the dialog shows, and Create waits for it.
+        var appeared = Choice.Question?.Ask == true && _windows.Visibility == Visibility.Collapsed;
         _windows.Visibility = Choice.Question?.Ask == true ? Visibility.Visible : Visibility.Collapsed;
+        if (appeared) _windows.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { _windows.UpdateLayout(); _windows.StartBringIntoView(); });
         _windowsNote.Text = Choice.Question?.Warning ?? "";
         _windowsNote.Visibility = Choice.Question?.Warning is null ? Visibility.Collapsed : Visibility.Visible;
         var shown = Choice.Path is not null;

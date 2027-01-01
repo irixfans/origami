@@ -38,6 +38,8 @@ Fixes:
   the app. Closing that window stopped the machine.
 - Windows: with no machines yet, the cube is no longer drawn over New Machine
   and other dialogs.
+- Windows: when a disk image needs you to say which Windows is on it, New
+  Machine scrolls to the question.
 
 ## 0.12.0 - 2026-12-31
 
