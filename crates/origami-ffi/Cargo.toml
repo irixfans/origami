@@ -10,10 +10,6 @@ description = "Bindings for origami-core: a UniFFI control plane and a C frame p
 [lib]
 crate-type = ["cdylib", "staticlib", "lib"]
 
-[[bin]]
-name = "uniffi-bindgen"
-path = "src/bin/uniffi-bindgen.rs"
-
 [features]
 default = ["qemu", "render", "ghostty"]
 # FakeEngine as the only engine, for the bindings tests and the app teams.

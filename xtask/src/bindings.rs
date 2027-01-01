@@ -225,15 +225,9 @@ pub fn run_bindings(args: &[String]) -> Result<()> {
                 None => host_library()?,
             };
             let kotlin = request.language == Language::Kotlin;
-            let mut generate = cargo(&["run", "--quiet", "--locked", "-p", "origami-ffi"]);
-            // The generator's own build does not depend on the library's features.
-            generate.args(if kotlin {
-                ["--no-default-features", "--features", "fake"].as_slice()
-            } else {
-                ["--features", "fake"].as_slice()
-            });
-            generate.args(["--bin", "uniffi-bindgen", "--", "generate", "--library"]);
+            let mut generate = cargo(&["run", "--quiet", "--locked", "-p", "origami-bindgen"]);
             generate
+                .args(["--", "generate", "--library"])
                 .arg(&library)
                 .args(["--language", if kotlin { "kotlin" } else { "swift" }])
                 // Else cargo downloads every platform's crates to look for their uniffi.toml.
