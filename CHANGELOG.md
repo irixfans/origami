@@ -3,6 +3,8 @@
 ## Unreleased
 
 Fixes:
+- Linux: an Iris machine no longer stays on "Starting" when you select another
+  machine while it starts.
 - Windows: the cube on a starting machine's page is no longer drawn over New
   Machine and other dialogs.
 - Windows: a machine left with "Keep running" shows as left running when you

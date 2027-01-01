@@ -226,7 +226,16 @@ impl Viewer {
         self.visible.load(Ordering::Acquire)
     }
 
-    /// Show or hide; hidden, nothing new is asked for. True when showing
+    /// Shown, or holding a head's first picture, which the app has to hear of.
+    pub(super) fn wants_wake(&self) -> bool {
+        self.visible()
+            || lock(&self.state)
+                .heads
+                .iter()
+                .any(|h| h.handed.is_none() && h.pending.is_some())
+    }
+
+    /// Show or hide; hidden, nothing new is asked for once a head has had a picture. True when showing
     /// finds a frame waiting, so the caller should wake its UI.
     pub fn set_visible(&self, visible: bool) -> bool {
         if self.visible.swap(visible, Ordering::AcqRel) == visible || !visible {
@@ -773,7 +782,8 @@ impl Viewer {
         let present = info.flags & wire::HEAD_PRESENT != 0;
         let head = info.head;
         h.info = Some(info);
-        if present && self.visible() {
+        // A head hidden before its first picture still asks: the app is waiting for it.
+        if present && (h.handed.is_none() || self.visible()) {
             let _ = handle.request(head, first_of_session);
         }
         old
@@ -916,7 +926,7 @@ impl Viewer {
             // Its damage is lost with it.
             h.need_full = true;
             dead.push(lease);
-            if self.visible() {
+            if h.handed.is_none() || self.visible() {
                 let _ = handle.request(head, false);
             }
             return;
@@ -938,8 +948,9 @@ impl Viewer {
             }
         }
         h.embedded = embedded;
+        let wanted = visible || h.handed.is_none();
         drop(st);
-        if visible && first {
+        if wanted && first {
             wake();
         }
     }
