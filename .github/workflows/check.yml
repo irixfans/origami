@@ -19,7 +19,7 @@ concurrency:
 jobs:
   check:
     if: github.server_url != 'https://github.com'
-    uses: you-had-one-job/betterci/.github/workflows/betterci-check.yml@42f180dac953120e581bfe69de1d7ea34a477f2e # v1.1.0
+    uses: you-had-one-job/betterci/.github/workflows/betterci-check.yml@e075c0d135e07caeec688e971b5c325d45ccfa51 # v1.4.0
     secrets:
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
       REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}

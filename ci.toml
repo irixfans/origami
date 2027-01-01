@@ -30,3 +30,15 @@ timeout = 3600
 check = "ci/windows-cross.sh"
 paths = ["crates/origami-iris/**", ".github/scripts/check-ghostty-pin.sh", "!**/*.md"]
 timeout = 3600
+
+[targets.gtk]
+check = "ci/gtk.sh"
+fetch = "ci/gtk-fetch.sh"
+paths = ["crates/origami-gtk/**", "ci/fetch-proms.py", "!**/*.md"]
+timeout = 3600
+
+[targets.gtk-lint]
+check = "ci/gtk-lint.sh"
+fetch = "ci/gtk-fetch.sh"
+paths = ["crates/origami-gtk/**", "ci/fetch-proms.py", "!**/*.md"]
+timeout = 3600
