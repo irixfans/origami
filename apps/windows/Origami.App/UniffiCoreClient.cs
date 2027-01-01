@@ -90,8 +90,12 @@ public sealed class UniffiCoreClient : ICoreClient
             {
                 var machine = M(m.Key);
                 var view = machine.View();
+                var state = machine.ShownState(IsInstalling(m.Key));
+                // Only the list knows of a runner from an earlier session; the machine's own view says not running.
+                if (m.State == OrigamiMachineState.LeftRunning && view.State == OrigamiMachineState.NotRunning)
+                    (view, state) = (view with { State = m.State }, OrigamiShownState.LeftRunning);
                 views[m.Key] = view;
-                shown[m.Key] = machine.ShownState(IsInstalling(m.Key));
+                shown[m.Key] = state;
                 if (view.State is OrigamiMachineState.Running or OrigamiMachineState.Paused)
                 {
                     var follow = machine.StatusBar(true, false, OrigamiPlatform.Windows);
@@ -101,9 +105,10 @@ public sealed class UniffiCoreClient : ICoreClient
             }
             catch (Exception e) when (e is CoreException) { /* a machine that went away has no view this pass */ }
         }
-        var before = _snap.List.Select(m => m.Key).ToList();
+        // The page refreshes on events, so say when what the list knows of a machine changes.
+        var before = _snap.List.Select(m => (m.Key, m.State, m.SystemDisk)).ToList();
         _snap = new Snapshot(list, views, shown, bars);
-        if (!before.SequenceEqual(list.Select(m => m.Key))) Events?.Invoke(new MachineEvent("", MachineEventKind.LibraryChanged));
+        if (!before.SequenceEqual(list.Select(m => (m.Key, m.State, m.SystemDisk)))) Events?.Invoke(new MachineEvent("", MachineEventKind.LibraryChanged));
     }
 
     /// <summary>The generated core and machine objects, for the install assistant, which drives the core's own flow.</summary>
@@ -650,8 +655,12 @@ public sealed class UniffiCoreClient : ICoreClient
         var details = state == ShownState.Exited && error is not null && _versions is { } v
             ? OrigamiFfiMethods.OrigamiDetailsWithVersions(c?.Details ?? "", v) : c?.Details;
         return c is null ? null : new CardInfo(c.Title, c.Body,
-            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label)).ToList(), details);
+            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label))
+                .Where(a => a.Kind != CardActionKind.Reconnect || !CannotReconnect(key)).ToList(), details);
     }
+
+    /// <summary>Iris can't attach to a runner it didn't start. Delete this once it can.</summary>
+    public bool CannotReconnect(string key) => TryView(key) is { Engine: "iris", State: OrigamiMachineState.LeftRunning };
 
     public Problem ProblemOf(Exception e)
     {
@@ -717,7 +726,11 @@ public sealed class UniffiCoreClient : ICoreClient
     });
 
     public Task StartAsync(string key, CancellationToken ct = default, EngineChoice? on = null) => Run(() => M(key).StartOn(on?.Id, on?.StandIns.Select(p => p.Id).ToArray() ?? Array.Empty<string>()), ct);
-    public Task PowerOffAsync(string key, CancellationToken ct = default) => Run(() => M(key).Stop(OrigamiStopKind.Clean), ct, ignoreEnded: true);
+    public async Task PowerOffAsync(string key, CancellationToken ct = default)
+    {
+        await Run(() => M(key).Stop(OrigamiStopKind.Clean), ct, ignoreEnded: true);
+        Relist(); // as after Force quit
+    }
     public Task<bool> ShutDownAsync(string key, bool keepWaiting = false, CancellationToken ct = default) => Task.Run(() =>
     {
         OrigamiOperation op;
@@ -739,10 +752,11 @@ public sealed class UniffiCoreClient : ICoreClient
         }
         finally { reg.Dispose(); }
     }, ct);
-    public Task ForceQuitAsync(string key, CancellationToken ct = default)
+    public async Task ForceQuitAsync(string key, CancellationToken ct = default)
     {
         lock (_forced) _forced.Add(key);
-        return Run(() => M(key).Stop(OrigamiStopKind.Force), ct, ignoreEnded: true);
+        await Run(() => M(key).Stop(OrigamiStopKind.Force), ct, ignoreEnded: true);
+        Relist(); // only the list says a machine left running has gone
     }
     public Task SendCtrlAltDelAsync(string key) => Task.Run(() => M(key).SendCtrlAltDel());
     public Task HideStartHelpAsync(string key) => Task.Run(() =>
@@ -779,6 +793,8 @@ public sealed class UniffiCoreClient : ICoreClient
     {
         _when ??= _core.Commands().ToDictionary(c => c.Id, c => c.EnabledWhen);
         if (state == MachineState.NeedsUpgrade) return !id.StartsWith("machine."); // nothing of the machine works until it is upgraded
+        // The core counts a machine left running as not live, but stops one without attaching to it.
+        if (state == MachineState.LeftRunning && id is "machine.stop" or "machine.force-quit") return true;
         if (!_when.TryGetValue(id, out var when)) return true; // a command only this app has
         OrigamiMachineState? s = state switch
         {

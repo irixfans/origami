@@ -268,6 +268,38 @@ public static class Selftest
         }
         w.Restore();
 
+        // --- a machine an earlier session left running: its runner holds the lock and has a run record ---
+        var runState = Directory.CreateDirectory(Path.Combine(key, "state")).FullName;
+        using (var runner = new FileStream(Path.Combine(runState, "machine.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            runner.Lock(0, 1);
+            File.WriteAllText(Path.Combine(runState, "run.json"), """{"pid":0,"qmp_port":0,"console_port":0,"name":"left"}""");
+            core.Relist();
+            Check("left running: the page says so", await Until(() => core.Status(key).State == MachineState.LeftRunning && w.PillTextForTest == "Left running", 6000), $"{core.Status(key).State} | {w.PillTextForTest}");
+            Check("left running: Power off is on the bar and the card", await Until(() => w.CommandShownForTest("PowerHost") && w.CardKindsForTest.Contains(CardActionKind.PowerOff), 3000), string.Join(",", w.CardKindsForTest));
+            // A machine file that can't be read makes the reconnect fail.
+            var toml = Path.Combine(key, "machine.toml");
+            var kept = File.ReadAllText(toml);
+            var toastWas = w.ToastTextForTest;
+            File.WriteAllText(toml, "not a machine");
+            w.Invoke("machine.start");
+            Check("left running: a failed reconnect says why", await Until(() => w.ToastTextForTest.Length > 0 && w.ToastTextForTest != toastWas, 5000), w.ToastTextForTest);
+            File.WriteAllText(toml, kept);
+            core.Relist();
+            await Until(() => w.CommandShownForTest("PowerHost"), 3000);
+            w.Invoke("machine.stop", true);
+            Check("left running: power off ends it", await Until(() => core.Status(key).State == MachineState.Stopped, 6000), core.Status(key).Reason);
+            File.WriteAllText(Path.Combine(runState, "run.json"), """{"pid":0,"qmp_port":0,"console_port":0,"name":"left"}""");
+            core.Relist();
+            await Until(() => w.PillTextForTest == "Left running", 6000);
+            // Without its own re-read, Force quit would wait up to 3 s for the next one.
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await core.ForceQuitAsync(key);
+            var ended = await Until(() => core.Status(key).State == MachineState.Stopped && w.PillTextForTest == "Stopped", 1000);
+            Check("left running: Force quit updates the page promptly", ended, $"{clock.ElapsedMilliseconds} ms, {w.PillTextForTest}");
+            runner.Unlock(0, 1);
+        }
+
         // --- two machines of one product: a real click on each row selects that row ---
         await RequireInput(w, "the library clicks", false, core.Machines().Select(x => w.RowCenter(x.Key)).ToArray());
         var keys2 = core.Machines().Select(x => x.Key).ToList();
@@ -1611,6 +1643,12 @@ public static class Selftest
         var turns = s1 != null && await IdentityChecks.Turns(cubeStart, s1);
         Check("starting: the cube draws and turns by itself", s1 != null && turns && IdentityChecks.Colours(s1) > 50, s1 == null ? cubeStart.LastError ?? "no readback" : $"{sw1}x{sh1}, {IdentityChecks.Colours(s1)} colours, moving={cubeStart.Moving}");
         if (s1 != null) await Shot.Readback(s1, sw1, sh1, sw1 * 4, Path.Combine(dir, "starting-cube.png"));
+        w.Invoke("machine.new");
+        await Until(() => w.OpenDialogForTest != null, 5000);
+        w.PreviewStarting(); // what a state change does under an open dialog
+        Check("starting: New Machine is not drawn over by the cube", w.OpenDialogForTest != null && !cubeStart.ShownForTest);
+        await CloseDialog(w);
+        Check("starting: closing it brings the cube back", await Until(() => cubeStart.ShownForTest, 3000));
         w.Restore();
         Check("starting: the cube is detached once the pane is gone", await Until(() => !cubeStart.Attached, 3000));
         // --- stop ---

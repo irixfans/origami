@@ -1095,7 +1095,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The core's gate, Start only when the core finds no problem with it, and Install IRIX only on a machine that runs IRIX.</summary>
     bool CommandOn(string id, MachineState? state, string? key) =>
         _core.CommandEnabled(id, state)
-        && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
+        && (id != "machine.start" || key is null || (_core.StartProblem(key) is null && !_core.CannotReconnect(key)))
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
         && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
         && (id != "machine.capture-mouse" || key is null || !OwnPointer(key))
@@ -1116,15 +1116,21 @@ public sealed partial class MainWindow : Window
         catch (Exception e) { Say(e.Message, severity: InfoBarSeverity.Error); }
     }
 
-    /// <summary>A start that failed leaves the core's reason on the machine's card; it needs no second telling.</summary>
+    /// <summary>A start that failed leaves the core's reason on the machine's card; it needs no second telling.
+    /// A failed reconnect has no such card, so that one is said.</summary>
     internal async Task StartAsync(string key, EngineChoice? on = null)
     {
         if (await _core.StartMemoryAlertAsync(key) is { } mem
             && (await AskAsync(new OrigamiAlertKind.LowMemory(mem.Name, mem.Needed, mem.Available)))?.Role != ButtonRole.Destructive)
             return;
         var cts = _starts[key] = new CancellationTokenSource();
+        var reconnecting = _core.Status(key).State == MachineState.LeftRunning;
         try { await _core.StartAsync(key, cts.Token, on); }
-        catch (Exception e) { App.Log("start ended: " + e.Message); }
+        catch (Exception e)
+        {
+            App.Log("start ended: " + e.Message);
+            if (reconnecting && e is not OperationCanceledException) Say(e.Message, severity: InfoBarSeverity.Error);
+        }
         _starts.Remove(key);
         Refresh();
     }
@@ -1158,7 +1164,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The dialog on show, for the self-test.</summary>
     public ContentDialog? OpenDialogForTest { get; private set; }
 
-    /// <summary>Shows a dialog after any other has closed. The picture and the empty page's cube are native child windows that draw over all XAML, so they are hidden for as long as a dialog is up.</summary>
+    /// <summary>Shows a dialog after any other has closed. The picture and the cubes are native child windows that draw over all XAML, so they are hidden for as long as a dialog is up.</summary>
     public async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dlg)
     {
         await _dialogs.WaitAsync();
@@ -1167,12 +1173,14 @@ public sealed partial class MainWindow : Window
         var hid = Display.Attached;
         if (hid) Display.Hide();
         EmptyCube.Show(false);
+        StartCube.Show(false);
         try { return await dlg.ShowAsync(); }
         finally
         {
             _dialogOpen = false; OpenDialogForTest = null;
             if (hid) Display.Show();
             if (EmptyPanel.Visibility == Visibility.Visible) ShowEmptyCube();
+            if (StartingPanel.Visibility == Visibility.Visible) StartCube.Show(true);
             _dialogs.Release();
         }
     }
@@ -2185,7 +2193,7 @@ public sealed partial class MainWindow : Window
         var reduce = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         StartCube.WindowHandle = () => Hwnd;
         StartCube.SetStyle(Frame.CubeEnvStudio, 0, StillOf(info)?.Rgb, Dark, true, reduce, WindowBackground());
-        StartCube.Show(true);
+        StartCube.Show(!_dialogOpen); // as the empty page's cube below
     }
 
     Color? _tintFor;
