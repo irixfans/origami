@@ -2966,6 +2966,64 @@ fn an_image_is_attached_with_progress_and_refused_while_running() {
 }
 
 #[test]
+fn a_cd_image_that_has_gone_leaves_the_settings_and_another_can_be_chosen() {
+    let f = fixture();
+    let machine = f.core.open_machine(&f.create("cd", "fake.1")).unwrap();
+    let (a, b) = (f.root.path().join("a.iso"), f.root.path().join("b.iso"));
+    std::fs::write(&a, [1u8; 512]).unwrap();
+    std::fs::write(&b, [2u8; 512]).unwrap();
+    let cd = crate::DriveRequest::new(&a, crate::DriveKind::Cdrom, "0-4".parse().unwrap());
+    machine.apply_change(&Change::AttachDrive(cd)).unwrap();
+    std::fs::remove_file(&a).unwrap();
+
+    let settings = machine.settings().unwrap();
+    assert_eq!(settings.drives[0].name, "cdrom4");
+    assert!(settings.drives[0].image.ends_with("a.iso"));
+    let caption = &machine.drive_rows().unwrap()[0].caption;
+    assert_eq!(caption, "a.iso, file not found");
+    // Every other setting can still be changed.
+    let mib = settings.memory_allowed_mib[0];
+    machine.apply_change(&Change::SetMemory(mib)).unwrap();
+    machine.shipped().unwrap();
+    machine.module_pane().unwrap();
+    machine.boot_console().unwrap();
+    assert!(machine.cd_change().unwrap().can_insert);
+    let refused = machine.start().unwrap().wait(Some(WAIT));
+    assert!(matches!(refused, OperationState::Failed(_)));
+    machine.change_media("cdrom4", Some(&b)).unwrap();
+    assert!(machine.settings().unwrap().drives[0]
+        .image
+        .ends_with("b.iso"));
+    let started = machine.start().unwrap().wait(Some(WAIT));
+    assert_eq!(started, OperationState::Succeeded);
+}
+
+#[test]
+fn a_lost_cds_address_takes_only_another_cd() {
+    let f = fixture();
+    let machine = f.core.open_machine(&f.create("cd", "fake.1")).unwrap();
+    let (a, b) = (f.root.path().join("a.iso"), f.root.path().join("b.iso"));
+    std::fs::write(&a, [1u8; 512]).unwrap();
+    std::fs::write(&b, [2u8; 512]).unwrap();
+    let drive = |image: &Path, kind| crate::DriveRequest::new(image, kind, "0-4".parse().unwrap());
+    let attach =
+        |image: &Path, kind| machine.apply_change(&Change::AttachDrive(drive(image, kind)));
+    attach(&a, crate::DriveKind::Cdrom).unwrap();
+    std::fs::remove_file(&a).unwrap();
+
+    let file = Path::new(machine.key()).join("machine.toml");
+    let before = std::fs::read(&file).unwrap();
+    let error = attach(&b, crate::DriveKind::Disk).unwrap_err();
+    assert!(error.message.contains("occupied"), "{error:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+
+    attach(&b, crate::DriveKind::Cdrom).unwrap();
+    let drives = machine.settings().unwrap().drives;
+    assert_eq!(drives.len(), 1);
+    assert!(drives[0].image.ends_with("b.iso"));
+}
+
+#[test]
 fn the_cd_is_swapped_and_ejected_on_a_stopped_machine() {
     let f = fixture();
     let machine = f.core.open_machine(&f.create("cd", "fake.1")).unwrap();

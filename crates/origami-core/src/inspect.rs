@@ -46,6 +46,25 @@ pub fn check(engine: &dyn Engine, dir: &Path, file: &MachineFile) -> Result<Arc<
     Ok(machines)
 }
 
+/// A CD image that has gone.
+pub(crate) fn lost_cd(dir: &Path, drive: &origami_machine::Drive) -> bool {
+    drive.kind == "cdrom" && !origami_machine::resolve(dir, &drive.image).is_file()
+}
+
+/// Read the machine in `dir` to show its settings. A CD that has gone must not
+/// hide them, or nothing leads to choosing another.
+pub(crate) fn open_to_edit(engine: &dyn Engine, dir: &Path) -> Result<Loaded> {
+    let file = read_machine(dir)?;
+    let mut checked = file.clone();
+    checked.drive.retain(|drive| !lost_cd(dir, drive));
+    let machines = check(engine, dir, &checked)?;
+    Ok(Loaded {
+        dir: dir.to_path_buf(),
+        file,
+        machines,
+    })
+}
+
 /// Read the machine in `dir` and check it.
 pub fn open(engine: &dyn Engine, dir: &Path) -> Result<Loaded> {
     let file = read_machine(dir)?;

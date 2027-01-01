@@ -959,7 +959,8 @@ impl Machine {
 
     /// Whether SGI sold the machine this way. May start the engine's program.
     pub fn shipped(&self) -> CoreResult<Shipped> {
-        let loaded = crate::open(self.inner.engine().as_ref(), self.inner.dir.path());
+        let loaded =
+            crate::inspect::open_to_edit(self.inner.engine().as_ref(), self.inner.dir.path());
         let shipped = loaded
             .and_then(|loaded| vocabulary::get().shipped_machine(&loaded.build()?, &loaded.file));
         shipped.map_err(CoreError::machine)
@@ -1490,7 +1491,8 @@ impl Machine {
     /// What the machine's file says. Reads the disk and may start the
     /// engine's program: off the UI thread.
     pub fn settings(&self) -> CoreResult<MachineSettings> {
-        let loaded = crate::open(self.inner.engine().as_ref(), self.inner.dir.path())
+        let engine = self.inner.engine();
+        let loaded = crate::inspect::open_to_edit(engine.as_ref(), self.inner.dir.path())
             .map_err(CoreError::machine)?;
         let live = self.inner.live(&self.inner.run.lock().unwrap());
         let mut settings = settings::read_for(&loaded, !live).map_err(CoreError::machine)?;
@@ -1551,7 +1553,7 @@ impl Machine {
     /// The machine's modules and cables, or None where its engine cannot
     /// change them.
     pub(super) fn modules(&self) -> CoreResult<Option<crate::modules::ModuleSettings>> {
-        crate::open(self.inner.engine().as_ref(), self.inner.dir.path())
+        crate::inspect::open_to_edit(self.inner.engine().as_ref(), self.inner.dir.path())
             .and_then(|loaded| crate::modules::ModuleSettings::read(&loaded))
             .map_err(CoreError::machine)
     }
@@ -2158,7 +2160,8 @@ fn shows_the_prom(pipe: &origami_machine::graphics::Pipe) -> bool {
 impl MachineInner {
     pub(crate) fn boot_console(&self) -> CoreResult<BootConsole> {
         let dir = self.dir.path();
-        let loaded = crate::open(self.engine().as_ref(), dir).map_err(CoreError::machine)?;
+        let loaded = crate::inspect::open_to_edit(self.engine().as_ref(), dir)
+            .map_err(CoreError::machine)?;
         let offering = loaded.build().map_err(CoreError::machine)?;
         Ok(
             match origami_machine::nvram::console_choice(dir, &offering, &loaded.file).as_deref() {
@@ -2225,10 +2228,9 @@ impl MachineInner {
                 format!("the change was saved, but the machine could not be reloaded ({error}); open it again"),
             )
         };
-        let file = origami_machine::read_machine(dir).map_err(stale)?;
-        super::core::check_app_machine(&file)?;
-        let machines = crate::check(&*engine, dir, &file).map_err(stale)?;
-        let mut model = model::Machine::from_file(&machines, &file).map_err(stale)?;
+        let loaded = crate::inspect::open_to_edit(&*engine, dir).map_err(stale)?;
+        super::core::check_app_machine(&loaded.file)?;
+        let mut model = model::Machine::from_file(&loaded.machines, &loaded.file).map_err(stale)?;
         model.engine.id = engine.info().id;
         *self.model.lock().unwrap() = model;
         self.refresh_can_shut_down();
