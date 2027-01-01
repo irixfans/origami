@@ -19,6 +19,8 @@ Fixes:
   one.
 - Windows: the cube on a starting machine's page is no longer drawn over New
   Machine and other dialogs.
+- Windows: View > Actual size gives the right size for a machine with a long
+  name in a narrow window. The picture came out too large.
 
 ## 0.13.0 - 2027-01-01
 

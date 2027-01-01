@@ -83,7 +83,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
-                        <TextBlock x:Name="HeaderName" Style="{ThemeResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="HeaderName" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                    AutomationProperties.AutomationId="page.name"/>
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <ContentControl x:Name="HeaderDot" VerticalAlignment="Center" IsTabStop="False"/>
