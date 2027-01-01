@@ -33,7 +33,8 @@ class AndroidPick(unittest.TestCase):
         for declared in ("internal fun NameDialog(", "@Composable\nfun NameDialog(", "data class NameDialog(",
                          "fun <T : List<Int>> Map<String, T>.NameDialog(", "fun Outer.Inner.NameDialog(",
                          "fun interface NameDialog {", "sealed interface NameDialog", "typealias NameDialog =",
-                         "internal const val NameDialog =", "var NameDialog: Int", "val List<Int>.NameDialog get()",
+                         "internal const val NameDialog =", "val NameDialog by lazy { a.b }", "val Map<String, Int>.NameDialog get()",
+                         "var NameDialog: Int", "val List<Int>.NameDialog get()",
                          "fun `NameDialog`(", "@file:JvmName(\"X\")\n@get:JvmName(\"x\") val NameDialog ="):
             self.assertEqual(self.one(pick.MAIN + "Name.kt", declared), ["ActivityScreenTest", "NameTest"], declared)
 
@@ -82,6 +83,10 @@ class AndroidPick(unittest.TestCase):
             git("commit", "-qam", "rename a function")
             command = [sys.executable, pick.__file__, "HEAD^"]
             self.assertEqual(subprocess.check_output(command, cwd=tmp, text=True), "ActivityScreenTest NameTest\n")
+            Path(tmp, pick.MAIN + "New.kt").write_text("fun openLibrary() {}\n")
+            git("add", "-A")
+            git("commit", "-qm", "add a file")
+            self.assertEqual(subprocess.check_output(command, cwd=tmp, text=True), "ActivityScreenTest SmokeTest\n")
             Path(tmp, pick.MAIN + "a.png").write_bytes(b"\x89PNG\xdc")
             git("commit", "-qam", "change a picture")
             self.assertEqual(subprocess.check_output(command, cwd=tmp, text=True), "\n")

@@ -22,7 +22,7 @@ BUILD = ("crates/", "resources/", "xtask/", "Cargo.toml", "Cargo.lock", "runtime
 DECLARED = re.compile(
     r"^(?:@[\w:.]+(?:\([^)\n]*\))? )*(?:(?!private )[a-z]+ )*?"
     r"(?:fun (?!interface )[^(\n]*?(\w+)`?\(|(?:class|interface|object|typealias) (\w+)"
-    r"|(?:val|var) (?:<[^=\n]*> )?(?:[^:=\n]*\.)?(\w+))", re.M)
+    r"|(?:val|var) (?:<[^=\n]*> )?(?:[\w.]+(?:<[^=\n]*>)?\??\.)?(\w+))", re.M)
 CLASS = re.compile(r"^(?:(?:open|abstract|internal) )?class (\w+)", re.M)
 
 
