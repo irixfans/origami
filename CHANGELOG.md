@@ -29,6 +29,8 @@ Fixes:
   you have already chosen another.
 - macOS: making a machine with a ready-made disk no longer leaves its page
   with an empty library and the sign-in hint behind the toolbar.
+- macOS: a running Visual Workstation's page no longer stretches past the
+  window, leaving the library looking empty.
 
 ## 0.12.0 - 2026-12-31
 

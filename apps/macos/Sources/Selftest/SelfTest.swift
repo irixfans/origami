@@ -505,6 +505,8 @@ func runSelfTest(library: String, out: String) {
     let hint = String(repeating: "Sign in as root. ", count: 4)
     let signIn = leastHeight(ReadyDiskSignInHint(text: hint))
     check("sign-in-hint-does-not-stretch-the-page", signIn < 200, ["least_height": signIn])
+    let help = leastHeight(StartHelpBar(text: hint) {})
+    check("start-help-does-not-stretch-the-page", help < 200, ["least_height": help])
     let hero = snapshot(Hero(model: model).environmentObject(app), size: CGSize(width: 760, height: 560), to: "\(out)/ui-hero.png")
     check("ui-hero-renders", hero.ok && hero.colours > 20, ["distinct_colours_sampled": hero.colours])
     // An O2's summary pane in dark and light, at 2x, for looking at the tint fade by eye.

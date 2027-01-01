@@ -118,7 +118,7 @@ struct StartHelpBar: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "info.circle").foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.callout)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: close) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help(ui(.close)).accessibilityLabel(ui(.close))
