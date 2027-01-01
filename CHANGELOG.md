@@ -6,6 +6,9 @@ Fixes:
 - Settings open again for a machine whose CD image was deleted or moved. The
   drive says "file not found", and you can choose another CD there. Start still
   refuses while the file is missing.
+- macOS: keys go to the machine as soon as you start it. Sometimes what you
+  typed stayed in the library list until you clicked the picture or pressed
+  Return.
 
 ## 0.13.1 - 2027-01-01
 
