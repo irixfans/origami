@@ -2,7 +2,7 @@
 """usage: pick.py BASE: the scenario sessions a change since BASE can affect, or nothing for all of them.
 
 A file of the app that is not listed here runs everything. Files outside the app do not count, as they do not
-start this check either: the nightly run and each release run every session."""
+start this check either: the nightly run runs every session."""
 import ast
 import re
 import subprocess

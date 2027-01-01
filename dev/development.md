@@ -417,7 +417,8 @@ fails the run as `STALLED`, and a run past `DEADLINE_SECONDS` fails as `DEADLINE
 The `android` target in `ci.toml` and the nightly `instrumented` job of `app-android.yml` do this on
 a phone emulator on Forgejo's `podman-kvm` runner, the only one with
 `/dev/kvm`. The `android-apk` target builds the APKs on another runner first. The pull request check sets
-`TOGETHER_ONLY=1`, which runs all classes in one process and then alone only the tests that skipped;
+`TOGETHER_ONLY=1`, which runs the classes in one process and then alone only the tests that skipped.
+`apps/android/ci/pick.py` picks the classes that name something a changed file declares, or all of them;
 the nightly run and a manual one run both parts. Both boot the emulator with `NO_FILE_PICKER=1`, since
 Android's file picker can start the app while a test is starting. The tests that boot a guest (`privateQemu`, `privateIris`,
 `realRuntime`, `privateGuestDisplay`, `overlayProbe`, `realDns`,
@@ -763,7 +764,7 @@ in `ci.toml` whose `paths` it changes: the Linux and Android apps, the build scr
 shared desktop UI, the bindings, and the tests that need Linux, iris or QEMU.
 All of these also run every night on `main`. A change to a
 shared crate can therefore break an app's build and show only the next morning: to check first, start
-that app's workflow by hand on the branch. For the Linux app run `crates/origami-gtk/ci/linux.sh`, as
+that app's workflow by hand on the branch. For the Linux app run `crates/origami-gtk/ci/linux.sh SCRATCH`, as
 `check.yml` started by hand still runs only what the branch changes. `app-android.yml` lints the
 Android Rust with the NDK and runs the JVM tests, and `ci/bindings.sh`
 checks the generated design tokens and the icon (`cargo xtask tokens --check`,
