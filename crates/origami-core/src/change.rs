@@ -447,12 +447,19 @@ impl Staged<'_> {
                     serial: request.serial.clone(),
                     vendor_specific: request.vendor_specific.clone(),
                 };
-                // The machine's own drive, which came here without its image.
+                // The machine's own drive, which came here without its image or lost its CD.
+                // check() leaves such a drive out, so its address is held here.
                 let waiting = self.file.drive.iter_mut().find(|old| {
-                    old.image.is_empty()
-                        && (&old.kind, old.bus, old.target)
-                            == (&drive.kind, drive.bus, drive.target)
+                    (old.bus, old.target) == (drive.bus, drive.target)
+                        && (old.image.is_empty() || lost_cd(self.dir, old))
                 });
+                if let Some(old) = waiting.as_ref().filter(|old| old.kind != drive.kind) {
+                    return Err(format!(
+                        "SCSI target {} on bus {} is occupied by {}",
+                        old.target, old.bus, old.name
+                    )
+                    .into());
+                }
                 match waiting {
                     Some(old) => {
                         let old_drive = std::mem::replace(old, drive);

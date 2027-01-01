@@ -11,6 +11,7 @@
 "GPU-accelerated graphics: {}; it takes effect at the machine's next start"
 "MAC: {}"
 "MComprHD"
+"SCSI target {} on bus {} is occupied by {}"
 "The guest's host id comes from this address, so licences tied to the old one stop working."
 "This machine has no graphics board that supports GPU-accelerated graphics."
 "a change of its modules needs a newer {engine}"
