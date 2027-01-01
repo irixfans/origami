@@ -24,6 +24,8 @@ pub const CONSOLE: &str = "console";
 
 const POLL: Duration = Duration::from_millis(25);
 const CONNECT: Duration = Duration::from_secs(2);
+/// How long a runner that left its exit note may take to let the machine go.
+const LINGER: Duration = Duration::from_secs(10);
 
 struct Exit {
     code: Option<i32>,
@@ -381,16 +383,17 @@ fn poll_state(
 /// Watch a runner another process started until it lets the machine go.
 fn watch(inner: &Inner, dir: &Path, record: &Record, wake: &Wake, id: MachineId) {
     let replaced = || read(dir).is_ok_and(|now| now.name != record.name);
-    let note = loop {
-        if let Some(note) = read_exit(dir) {
-            break note;
-        }
-        if !is_locked(dir).unwrap_or(true) || replaced() {
-            // The runner writes its note before it lets go of the lock.
-            break read_exit(dir).unwrap_or_default();
+    let mut noted = None;
+    // A start now would meet the lock, which the runner holds past its note.
+    while is_locked(dir).unwrap_or(true) && !replaced() {
+        noted = noted.or_else(|| read_exit(dir).map(|note| (note, Instant::now())));
+        if noted.as_ref().is_some_and(|(_, at)| at.elapsed() > LINGER) {
+            break;
         }
         std::thread::sleep(Duration::from_millis(100));
-    };
+    }
+    let note = noted.map(|(note, _)| note).or_else(|| read_exit(dir));
+    let note = note.unwrap_or_default();
     // A killed runner leaves no note.
     let killed = inner.killed.lock().unwrap().take().is_some();
     let signal = note.signal.or((killed && note.code.is_none()).then_some(9));
@@ -762,6 +765,7 @@ fn only_explicit_running_status_clears_a_known_disk_write_problem() {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use origami_machine::control::EditLock;
     use std::process::Command;
 
     /// A runner that runs `body`, and the plan to launch it.
@@ -898,57 +902,131 @@ mod tests {
         session.open_console(CONSOLE).unwrap();
     }
 
-    struct IdleRunner;
+    /// A runner's status answer. It lets `dies`, its hold on the machine, go as it gives one.
+    struct LeftRunner {
+        pid: u32,
+        dies: Mutex<Option<EditLock>>,
+    }
 
-    impl origami_protocol::Handler for IdleRunner {
+    impl origami_protocol::Handler for LeftRunner {
         fn engine(&self) -> String {
             "iris".into()
         }
 
         fn handle(&self, _: &origami_protocol::Conn, _: Request) -> origami_protocol::Outcome {
-            let data = serde_json::json!({"pid": std::process::id(), "state": "running"});
+            drop(self.dies.lock().unwrap().take());
+            let data = serde_json::json!({"pid": self.pid, "state": "running"});
             origami_protocol::Outcome::Reply(origami_protocol::Reply::data(data))
         }
     }
 
-    /// Nothing is spawned for a machine whose runner still answers.
-    #[test]
-    fn a_machine_left_running_is_taken_up_until_its_runner_lets_go() {
+    /// A locked machine whose record names process `pid`, and a plan that has no runner.
+    fn left(pid: u32) -> (tempfile::TempDir, PathBuf, IrisPlan, Record, EditLock) {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let (machine, mut plan) = runner(dir.path(), "exit 1");
         plan.runner = dir.path().join("none");
-        let socket = dir.path().join("control");
-        let _server = origami_protocol::Server::bind_unix(&socket, Arc::new(IdleRunner)).unwrap();
         let lock = try_lock_for_edit(&machine).unwrap().unwrap();
         let record = Record {
             name: "left".into(),
-            pid: std::process::id(),
-            control_socket: Some(socket),
+            pid,
+            control_socket: Some(dir.path().join("control")),
             ..Default::default()
         };
         origami_machine::control::write(&machine, &record).unwrap();
-        let start = || {
-            let wake: Wake = Arc::new(|_| ());
-            launch(MachineId(1), &machine, &plan, wake, None, &|| false)
-        };
-        let session = start().unwrap();
+        (dir, machine, plan, record, lock)
+    }
+
+    fn serve(record: &Record, runner: LeftRunner) -> origami_protocol::Server {
+        let socket = record.control_socket.as_deref().unwrap();
+        origami_protocol::Server::bind_unix(socket, Arc::new(runner)).unwrap()
+    }
+
+    fn answering(pid: u32) -> LeftRunner {
+        LeftRunner {
+            pid,
+            dies: Mutex::new(None),
+        }
+    }
+
+    fn take_up(machine: &Path, plan: &IrisPlan) -> Result<Arc<IrisSession>> {
+        let wake: Wake = Arc::new(|_| ());
+        launch(MachineId(1), machine, plan, wake, None, &|| false)
+    }
+
+    fn refusal(machine: &Path, plan: &IrisPlan) -> String {
+        take_up(machine, plan).err().expect("refused").to_string()
+    }
+
+    const CLEAN: Stop = Stop::Clean {
+        timeout: Some(Duration::from_secs(10)),
+    };
+
+    /// Nothing is spawned for a machine whose runner still answers, and its stop
+    /// is done only once a new start would get the lock.
+    #[test]
+    fn a_machine_left_running_is_taken_up_until_its_runner_lets_go() {
+        let (_dir, machine, plan, record, lock) = left(std::process::id());
+        let _server = serve(&record, answering(record.pid));
+        let session = take_up(&machine, &plan).unwrap();
         assert_eq!(session.status().state, RunState::Running);
         let exit = origami_machine::control::Exit {
             code: Some(0),
             ..Default::default()
         };
         write_exit(&machine, &exit).unwrap();
-        drop(lock);
-        session
-            .stop(Stop::Clean {
-                timeout: Some(Duration::from_secs(5)),
-            })
-            .unwrap();
+        clear_if_current(&machine, &record);
+        // The runner closes its server between the note and letting go.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(1));
+            drop(lock);
+        });
+        session.stop(CLEAN).unwrap();
+        assert!(!is_locked(&machine).unwrap());
         // With the lock free it is a new start, which wants its runner.
-        let error = start().err().unwrap().to_string();
-        assert!(error.contains("runner is missing"), "{error}");
+        assert!(refusal(&machine, &plan).contains("runner is missing"));
+    }
+
+    #[test]
+    fn a_runner_that_dies_while_taken_up_ends_the_session() {
+        let (_dir, machine, plan, record, lock) = left(std::process::id());
+        let runner = LeftRunner {
+            pid: record.pid,
+            dies: Mutex::new(Some(lock)),
+        };
+        let _server = serve(&record, runner);
+        let session = take_up(&machine, &plan).unwrap();
+        session.stop(CLEAN).unwrap_err();
+        assert!(matches!(session.status().state, RunState::Exited { .. }));
+    }
+
+    #[test]
+    fn a_force_quit_kills_a_runner_that_was_taken_up() {
+        let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+        let (_dir, machine, plan, record, lock) = left(child.id());
+        // The stand-in's lock and name, which go when it does.
+        fs::write(machine.join("state/runner.pid"), record.pid.to_string()).unwrap();
+        let _server = serve(&record, answering(record.pid));
+        let gone = std::thread::spawn(move || {
+            child.wait().unwrap();
+            drop(lock);
+        });
+        let session = take_up(&machine, &plan).unwrap();
+        session.stop(Stop::Force).unwrap();
+        gone.join().unwrap();
+        let state = session.status().state;
+        assert!(
+            matches!(
+                state,
+                RunState::Exited {
+                    signal: Some(9),
+                    ..
+                }
+            ),
+            "{state:?}"
+        );
+        assert!(read(&machine).is_err());
     }
 
     #[test]
