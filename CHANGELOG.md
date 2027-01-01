@@ -33,6 +33,7 @@ Fixes:
   window, leaving the library looking empty.
 - macOS: the Ethernet address box shows its pattern, `08:00:69:__:__:__`, in
   full.
+- macOS: you can type in New Machine's search box as soon as the list opens.
 
 ## 0.12.0 - 2026-12-31
 

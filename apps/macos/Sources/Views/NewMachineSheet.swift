@@ -186,7 +186,8 @@ struct NewMachineSheet: View {
                 }
             }
         }
-        .onAppear { searchFocused = true }
+        // Set at once, before the field is in the window, the focus is dropped.
+        .onAppear { DispatchQueue.main.async { searchFocused = true } }
     }
 
     private func choose(_ index: Int) {
