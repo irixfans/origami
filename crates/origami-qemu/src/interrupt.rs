@@ -241,7 +241,8 @@ mod windows_tests {
                     let sent = this_test_as(&format!("{how} {pid}"), dir.path())
                         .status()
                         .unwrap();
-                    assert!(sent.success(), "{how}");
+                    // The close reaches the sender too, which is attached to that console.
+                    assert!(how == "close" || sent.success(), "{how}");
                     assert!(appears(dir.path().join("stopped")), "{how}");
                 }
             }
