@@ -2056,6 +2056,7 @@ fn start_background_inner(
             )
         };
     }
+    origami_machine::spawn_backend::own_console(&mut child);
     let tied = start.options.lifetime == Lifetime::TiedToHost;
     let prev_name = run_record::read(state_dir).ok().map(|r| r.name);
     let io = ChildIo::new(Io::Null, Io::File(log.try_clone()?), Io::File(log));
