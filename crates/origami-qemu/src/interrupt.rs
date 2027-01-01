@@ -161,7 +161,6 @@ mod tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
-    use std::os::windows::process::CommandExt;
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -169,7 +168,6 @@ mod windows_tests {
         AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, GetConsoleWindow,
         SetConsoleCtrlHandler, CTRL_C_EVENT,
     };
-    use windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE;
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
     const ROLE: &str = "ORIGAMI_TEST_INTERRUPT";
@@ -226,15 +224,18 @@ mod windows_tests {
                 for how in ["ctrl-c", "close"] {
                     let dir = tempfile::tempdir().unwrap();
                     // Windows Terminal, where it is the default, has no window to close here.
-                    let test = this_test_as("run", dir.path());
-                    let mut run = Command::new("conhost.exe")
-                        .arg(test.get_program())
-                        .args(test.get_args())
+                    // Start-Process hands conhost no pipes, which would leave it without one too.
+                    let start = format!(
+                        "Start-Process conhost.exe -ArgumentList '\"{}\" interrupt::windows_tests'",
+                        std::env::current_exe().unwrap().display()
+                    );
+                    let started = Command::new("powershell")
+                        .args(["-NoProfile", "-Command", &start])
                         .env(ROLE, "run")
                         .env(DIR, dir.path())
-                        .creation_flags(CREATE_NEW_CONSOLE)
-                        .spawn()
+                        .status()
                         .unwrap();
+                    assert!(started.success(), "{how}");
                     assert!(appears(dir.path().join("ready")), "{how}");
                     let pid = std::fs::read_to_string(dir.path().join("ready")).unwrap();
                     let sent = this_test_as(&format!("{how} {pid}"), dir.path())
@@ -242,7 +243,6 @@ mod windows_tests {
                         .unwrap();
                     assert!(sent.success(), "{how}");
                     assert!(appears(dir.path().join("stopped")), "{how}");
-                    run.wait().unwrap();
                 }
             }
         }
