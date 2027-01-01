@@ -17,7 +17,7 @@ timeout = 3600
 
 [targets.bindings]
 check = "ci/bindings.sh"
-paths = ["crates/origami-ffi/**", "!**/*.md"]
+paths = ["crates/origami-ffi/**", "crates/origami-bindgen/**", "!**/*.md"]
 timeout = 3600
 
 [targets.cli]
