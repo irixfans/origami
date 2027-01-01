@@ -613,6 +613,33 @@ fn lit_unattended(rig: &Rig) {
 }
 
 #[test]
+fn a_view_that_imports_gets_the_whole_of_a_picture_nobody_took() {
+    let importer = Some(Arc::new(BlueFirst) as Arc<dyn Importer>);
+    let rig = Rig::start_with(false, wire::FOURCC_XR24, importer);
+    assert!(rig.wait_wake(0), "no first frame");
+    let black = Stimulus {
+        head: 0,
+        kind: kind::MODE,
+        seed: u64::from(W | H << 16),
+        step: 0,
+        arg: 0,
+    };
+    rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
+    let t = Instant::now();
+    while rig.viewer.lit(0) != Some(false) {
+        assert!(t.elapsed() < Duration::from_secs(5), "never seen black");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    rig.stimulus(pattern::BAR, 0);
+    lit_unattended(&rig);
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(rig.viewer.lit(0), Some(true));
+    let mut picture = vec![0x0012_3456u32; (W * H) as usize];
+    assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+    assert_eq!(picture, expect(pattern::BAR, 0));
+}
+
+#[test]
 fn a_head_nobody_takes_from_is_still_seen_to_light_up() {
     each_style(|rig| {
         let mut picture = vec![0u32; (W * H) as usize];

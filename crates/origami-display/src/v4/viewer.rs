@@ -305,26 +305,25 @@ impl Viewer {
     /// Whether the newest picture has content. An untaken frame holds the producer's only
     /// credit, so an old one is copied out and given back for the next to arrive.
     pub fn lit(&self, head: usize) -> Option<bool> {
-        let (lit, old) = {
-            let st = lock(&self.state);
-            let h = st.heads.get(head)?;
-            let lit = h.pending.as_ref().and_then(sampled).or(h.taken_lit);
-            // A GPU frame says nothing here and cannot be copied.
-            let old = h.pending.as_ref().and_then(sampled).is_some()
-                && h.pending_since.is_some_and(|at| at.elapsed() >= UNTAKEN);
-            (lit, old)
-        };
+        let mut st = lock(&self.state);
+        let h = st.heads.get_mut(head)?;
+        let lit = h.pending.as_ref().and_then(sampled).or(h.taken_lit);
+        // A GPU frame says nothing here and cannot be copied.
+        let old = h.pending.as_ref().and_then(sampled).is_some()
+            && h.pending_since.is_some_and(|at| at.elapsed() >= UNTAKEN);
+        let mut spent = None;
         if old {
+            h.need_full = true;
             let mut pixels = Vec::new();
-            if let Taken::Frame(update) = self.take(head, &mut pixels) {
-                if let Some(h) = lock(&self.state).heads.get_mut(head) {
-                    // Unless a newer frame arrived meanwhile.
-                    if h.pending.is_none() {
-                        h.kept = Some((update, pixels));
-                    }
-                }
+            let (taken, lease) = Self::take_from(&mut st, head, &mut pixels, false);
+            if let Taken::Frame(update) = taken {
+                st.heads[head].kept = Some((update, pixels));
             }
+            spent = lease;
         }
+        drop(st);
+        // The credit goes back only now, so no newer frame can overtake the copy.
+        drop(spent);
         lit
     }
 
@@ -1111,18 +1110,18 @@ impl Viewer {
     /// `pixels`, or named in GPU memory when the slot is imported.
     pub fn take(&self, head: usize, pixels: &mut Vec<u8>) -> Taken {
         // A lease ends with a write to the socket, so it ends after the lock does.
-        let (taken, spent) = self.take_locked(head, pixels);
+        let (taken, spent) = Self::take_from(&mut lock(&self.state), head, pixels, true);
         drop(spent);
         taken
     }
 
-    fn take_locked(
-        &self,
+    /// `import` names imported memory in place of copying it.
+    fn take_from(
+        st: &mut State,
         head: usize,
         pixels: &mut Vec<u8>,
+        import: bool,
     ) -> (Taken, Option<Box<dyn std::any::Any>>) {
-        let mut st = lock(&self.state);
-        let st = &mut *st;
         let Some(h) = st.heads.get_mut(head) else {
             return (Taken::Nothing, None);
         };
@@ -1173,6 +1172,7 @@ impl Viewer {
             .slots
             .get(&lease.frame.region)
             .and_then(|s| s.gpu.clone())
+            .filter(|_| import)
         {
             st.stats.imported_lines += u64::from(lines);
             pixels.clear();
