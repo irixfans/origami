@@ -6,7 +6,9 @@ use origami_engine::{
     ConsoleInfo, ConsoleIo, Control, CpuReading, DisplayEndpoint, Facts, Lifetime, MachineId,
     Polled, Result, RunProblem, RunState, Session, Stop, Wake,
 };
-use origami_machine::control::{clear_if_current, read, try_lock_for_edit, write_exit, Record};
+use origami_machine::control::{
+    clear_if_current, is_locked, read, read_exit, try_lock_for_edit, write_exit, Record,
+};
 use origami_machine::supervisor::{ChildIo, Io, ManagedChild};
 use origami_protocol::{Client, Request};
 use serde_json::Value;
@@ -25,14 +27,16 @@ const CONNECT: Duration = Duration::from_secs(2);
 
 struct Exit {
     code: Option<i32>,
+    signal: Option<i32>,
     last_error: Option<String>,
 }
 
 struct Inner {
-    child: Mutex<ManagedChild>,
+    /// None for a runner an earlier Origami started.
+    child: Option<Mutex<ManagedChild>>,
     exit: Mutex<Option<Exit>>,
     exited: Condvar,
-    /// A private runner that a force quit killed, so it reports no end itself.
+    /// A runner that a force quit killed, so it may report no end itself.
     killed: Mutex<Option<(PathBuf, Record)>>,
 }
 
@@ -57,7 +61,8 @@ pub struct IrisSession {
 /// What an engine drawing displays in its own process hands a launch: the GPU import, if any.
 pub(crate) type Attach = Option<Option<Arc<dyn origami_display::Importer>>>;
 
-/// Start `_serve` for the machine in `dir` and return once it answers, or `cancelled`.
+/// Start `_serve` for the machine in `dir`, or take up the one left running, and
+/// return once it answers, or `cancelled`.
 pub(crate) fn launch(
     id: MachineId,
     dir: &Path,
@@ -66,6 +71,20 @@ pub(crate) fn launch(
     attach: Attach,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Arc<IrisSession>> {
+    if let Some((record, client)) = left_running(dir) {
+        #[cfg(unix)]
+        if let Some(root) = plan.options.sockets.private_dir() {
+            let ours = origami_machine::control::PrivatePaths::new(root, dir)?.control;
+            if record.control_socket != Some(ours) {
+                return Err("running machine does not use the configured private sockets".into());
+            }
+        }
+        let inner = Arc::new(Inner::new(None));
+        let session = open(id, dir, plan, record, client, inner.clone(), &wake, attach)?;
+        let (dir, record) = (dir.to_path_buf(), session.record.clone());
+        std::thread::spawn(move || watch(&inner, &dir, &record, &wake, id));
+        return Ok(session);
+    }
     if !plan.runner.is_file() {
         return Err(format!("the runner is missing: {}", plan.runner.display()).into());
     }
@@ -90,24 +109,13 @@ pub(crate) fn launch(
         command.arg("--hold");
     }
     command.args(plan.options.arguments());
-    #[cfg(unix)]
-    let display_path = match plan.options.sockets.private_dir() {
-        Some(root) => origami_machine::control::PrivatePaths::new(root, dir)?.display,
-        None => crate::display_socket(dir),
-    };
-    #[cfg(not(unix))]
-    let display_path = crate::display_socket(dir);
     let io = ChildIo::new(Io::Null, Io::File(log.try_clone()?), Io::File(log));
     let child = ManagedChild::spawn(command, io, plan.options.lifetime == Lifetime::TiedToHost)?;
     let pid = child.id();
-    let inner = Arc::new(Inner {
-        child: Mutex::new(child),
-        exit: Mutex::new(None),
-        exited: Condvar::new(),
-        killed: Mutex::new(None),
-    });
-    let ended = |inner: &Inner| -> Option<origami_machine::Error> {
-        let status = inner.child.lock().unwrap().try_wait().ok().flatten()?;
+    let inner = Arc::new(Inner::new(Some(child)));
+    let spawned = inner.child.as_ref().expect("spawned above");
+    let ended = || -> Option<origami_machine::Error> {
+        let status = spawned.lock().unwrap().try_wait().ok().flatten()?;
         let said = last_line(&log_path, log_start).unwrap_or_default();
         if let Some(refused) = origami_machine::error::Kinded::refusal(&status, &said) {
             return Some(refused.into());
@@ -130,16 +138,71 @@ pub(crate) fn launch(
                 }
             }
         }
-        if let Some(error) = ended(&inner) {
+        if let Some(error) = ended() {
             return Err(error);
         }
         if cancelled() {
-            let _ = inner.child.lock().unwrap().kill();
-            let _ = inner.child.lock().unwrap().wait();
+            let _ = spawned.lock().unwrap().kill();
+            let _ = spawned.lock().unwrap().wait();
             return Err("the start was cancelled".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     };
+    let session = open(id, dir, plan, record, client, inner.clone(), &wake, attach)?;
+    std::thread::spawn(move || monitor(&inner, &log_path, log_start, &wake, id));
+    Ok(session)
+}
+
+impl Inner {
+    fn new(child: Option<ManagedChild>) -> Self {
+        Self {
+            child: child.map(Mutex::new),
+            exit: Mutex::new(None),
+            exited: Condvar::new(),
+            killed: Mutex::new(None),
+        }
+    }
+}
+
+/// The runner of a machine left running, if it answers.
+fn left_running(dir: &Path) -> Option<(Record, Client)> {
+    if !is_locked(dir).unwrap_or(false) {
+        return None;
+    }
+    let record = read(dir).ok()?;
+    // iris has no QMP; a record that names it is a QEMU runner's.
+    if record.qmp_port != 0 || record.qmp_socket.is_some() {
+        return None;
+    }
+    let mut client = Client::connect_endpoint(
+        record.control_port,
+        record.control_socket.as_deref(),
+        CONNECT,
+    )
+    .ok()?;
+    client.ping().ok()?;
+    Some((record, client))
+}
+
+/// A session on a runner that has answered; the caller watches for its end.
+#[allow(clippy::too_many_arguments)]
+fn open(
+    id: MachineId,
+    dir: &Path,
+    plan: &IrisPlan,
+    record: Record,
+    client: Client,
+    inner: Arc<Inner>,
+    wake: &Wake,
+    attach: Attach,
+) -> Result<Arc<IrisSession>> {
+    #[cfg(unix)]
+    let display_path = match plan.options.sockets.private_dir() {
+        Some(root) => origami_machine::control::PrivatePaths::new(root, dir)?.display,
+        None => crate::display_socket(dir),
+    };
+    #[cfg(not(unix))]
+    let display_path = crate::display_socket(dir);
     let attached = match (plan.display, attach) {
         (true, Some(importer)) => {
             let alive = inner.clone();
@@ -177,9 +240,8 @@ pub(crate) fn launch(
         let status = fetch_state(&mut client, session.record.pid);
         polled.set_now((status.state, status.problem));
     }
-    let polling = (inner.clone(), session.record.clone(), wake.clone());
+    let polling = (inner, session.record.clone(), wake.clone());
     std::thread::spawn(move || poll_state(&polling.0, &polled, polling.1, &polling.2, id));
-    std::thread::spawn(move || monitor(&inner, &log_path, log_start, &wake, id));
     Ok(session)
 }
 
@@ -316,10 +378,47 @@ fn poll_state(
     }
 }
 
+/// Watch a runner another process started until it lets the machine go.
+fn watch(inner: &Inner, dir: &Path, record: &Record, wake: &Wake, id: MachineId) {
+    let replaced = || read(dir).is_ok_and(|now| now.name != record.name);
+    let note = loop {
+        if let Some(note) = read_exit(dir) {
+            break note;
+        }
+        if !is_locked(dir).unwrap_or(true) || replaced() {
+            // The runner writes its note before it lets go of the lock.
+            break read_exit(dir).unwrap_or_default();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    // A killed runner leaves no note.
+    let killed = inner.killed.lock().unwrap().take().is_some();
+    let signal = note.signal.or((killed && note.code.is_none()).then_some(9));
+    let exit = Exit {
+        code: note.code,
+        signal,
+        last_error: note.last_error,
+    };
+    finish(inner, exit, wake, id);
+}
+
+fn finish(inner: &Inner, exit: Exit, wake: &Wake, id: MachineId) {
+    *inner.exit.lock().unwrap() = Some(exit);
+    inner.exited.notify_all();
+    wake(id);
+}
+
 /// Watch the runner until it exits, record how, and say so.
 fn monitor(inner: &Inner, log: &Path, start: u64, wake: &Wake, id: MachineId) {
     let status = loop {
-        match inner.child.lock().unwrap().try_wait() {
+        match inner
+            .child
+            .as_ref()
+            .expect("spawned")
+            .lock()
+            .unwrap()
+            .try_wait()
+        {
             Ok(None) => {}
             Ok(Some(status)) => break Some(status),
             Err(_) => break None,
@@ -329,6 +428,7 @@ fn monitor(inner: &Inner, log: &Path, start: u64, wake: &Wake, id: MachineId) {
     let success = status.is_some_and(|status| status.success());
     let exit = Exit {
         code: status.and_then(|status| status.code()),
+        signal: None,
         last_error: status
             .filter(|_| !success)
             .map(|status| exit_text(&status, log, start)),
@@ -337,9 +437,7 @@ fn monitor(inner: &Inner, log: &Path, start: u64, wake: &Wake, id: MachineId) {
     if let Some((dir, record)) = inner.killed.lock().unwrap().take() {
         report_forced_end(&dir, &record);
     }
-    *inner.exit.lock().unwrap() = Some(exit);
-    inner.exited.notify_all();
-    wake(id);
+    finish(inner, exit, wake, id);
 }
 
 fn report_forced_end(dir: &Path, record: &Record) {
@@ -563,8 +661,8 @@ impl Session for IrisSession {
                 }
             }
             Stop::Force => {
-                {
-                    let mut child = self.inner.child.lock().unwrap();
+                if let Some(child) = &self.inner.child {
+                    let mut child = child.lock().unwrap();
                     if self.record.control_socket.is_some() {
                         if child.try_wait()?.is_none() {
                             if self.record.private {
@@ -576,6 +674,10 @@ impl Session for IrisSession {
                     } else {
                         let _ = child.kill();
                     }
+                } else if !self.exited() {
+                    *self.inner.killed.lock().unwrap() =
+                        Some((self.dir.clone(), self.record.clone()));
+                    origami_qemu::control::stop_running(&self.dir, Stop::Force)?;
                 }
                 if self.wait_exit(Some(Duration::from_secs(30))) {
                     Ok(())
@@ -591,7 +693,7 @@ impl Session for IrisSession {
             return Facts {
                 state: RunState::Exited {
                     code: exit.code,
-                    signal: None,
+                    signal: exit.signal,
                     last_error: exit.last_error.clone(),
                 },
                 pid: None,
@@ -779,12 +881,7 @@ mod tests {
                 .unwrap();
         let session = IrisSession {
             id: MachineId(1),
-            inner: Arc::new(Inner {
-                child: Mutex::new(child),
-                exit: Mutex::new(None),
-                exited: Condvar::new(),
-                killed: Mutex::new(None),
-            }),
+            inner: Arc::new(Inner::new(Some(child))),
             record: Record {
                 control_socket: Some(socket),
                 ..Default::default()
@@ -799,6 +896,59 @@ mod tests {
             attached: None,
         };
         session.open_console(CONSOLE).unwrap();
+    }
+
+    struct IdleRunner;
+
+    impl origami_protocol::Handler for IdleRunner {
+        fn engine(&self) -> String {
+            "iris".into()
+        }
+
+        fn handle(&self, _: &origami_protocol::Conn, _: Request) -> origami_protocol::Outcome {
+            let data = serde_json::json!({"pid": std::process::id(), "state": "running"});
+            origami_protocol::Outcome::Reply(origami_protocol::Reply::data(data))
+        }
+    }
+
+    /// Nothing is spawned for a machine whose runner still answers.
+    #[test]
+    fn a_machine_left_running_is_taken_up_until_its_runner_lets_go() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let (machine, mut plan) = runner(dir.path(), "exit 1");
+        plan.runner = dir.path().join("none");
+        let socket = dir.path().join("control");
+        let _server = origami_protocol::Server::bind_unix(&socket, Arc::new(IdleRunner)).unwrap();
+        let lock = try_lock_for_edit(&machine).unwrap().unwrap();
+        let record = Record {
+            name: "left".into(),
+            pid: std::process::id(),
+            control_socket: Some(socket),
+            ..Default::default()
+        };
+        origami_machine::control::write(&machine, &record).unwrap();
+        let start = || {
+            let wake: Wake = Arc::new(|_| ());
+            launch(MachineId(1), &machine, &plan, wake, None, &|| false)
+        };
+        let session = start().unwrap();
+        assert_eq!(session.status().state, RunState::Running);
+        let exit = origami_machine::control::Exit {
+            code: Some(0),
+            ..Default::default()
+        };
+        write_exit(&machine, &exit).unwrap();
+        drop(lock);
+        session
+            .stop(Stop::Clean {
+                timeout: Some(Duration::from_secs(5)),
+            })
+            .unwrap();
+        // With the lock free it is a new start, which wants its runner.
+        let error = start().err().unwrap().to_string();
+        assert!(error.contains("runner is missing"), "{error}");
     }
 
     #[test]
@@ -816,12 +966,8 @@ mod tests {
         let mut command = Command::new("sleep");
         command.arg("60");
         let io = ChildIo::new(Io::Null, Io::Null, Io::Null);
-        let inner = Arc::new(Inner {
-            child: Mutex::new(ManagedChild::spawn(command, io, false).unwrap()),
-            exit: Mutex::new(None),
-            exited: Condvar::new(),
-            killed: Mutex::new(None),
-        });
+        let child = ManagedChild::spawn(command, io, false).unwrap();
+        let inner = Arc::new(Inner::new(Some(child)));
         let session = IrisSession {
             id: MachineId(1),
             inner: inner.clone(),

@@ -134,7 +134,7 @@ impl Engine for IrisEngine {
                 disk_formats: vec![formats(DriveKind::Disk), formats(DriveKind::Cdrom)],
                 console: ConsoleTransport::RawTcp,
                 identity: IdentityKind::Iris,
-                attach: false,
+                attach: true,
                 audio: vec![],
             },
         }

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixes:
+- A machine on the Iris engine that was left with "Keep running" can be
+  reconnected to. Start used to refuse with "stop the machine before starting
+  it again".
+
 ## 0.13.0 - 2027-01-01
 
 **Before you update on Windows or Android, shut down your machines and power
