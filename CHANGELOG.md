@@ -7,16 +7,20 @@
 **Before you update on Windows or Android, shut down your machines and power
 them off.**
 
-You can get back to a machine that you left running when you closed Origami.
+On Windows, 0.13.0 shows a machine that you left running as stopped. Press Start
+to get back to it, then shut it down. For a machine on the Iris engine, such as
+an Indy, run `origami stop -m` with its name in a terminal instead.
+
+On Linux, macOS and Windows, you can get back to any machine that you left
+running when you closed Origami. On Android you still can't.
 
 Fixes:
 - Windows: a machine left with "Keep running" shows as left running when you
-  open Origami again, and you can reconnect to it or power it off. It used to
-  show as stopped, and the app had no way to reach it.
-- Linux, macOS and Windows: you can reconnect to a machine on the Iris engine,
-  such as an Indy, that was left running. Start used to refuse with "stop the
-  machine before starting it again". On Android you still can't reconnect to
-  one.
+  open Origami again, with Reconnect and Power off. It used to show as stopped,
+  with no Power off.
+- Linux, macOS and Windows: you can reconnect to a machine on the Iris engine
+  that was left running. Start used to refuse with "stop the machine before
+  starting it again".
 - Windows: the cube on a starting machine's page is no longer drawn over New
   Machine and other dialogs.
 - Windows: View > Actual size gives the right size for a machine with a long
