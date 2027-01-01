@@ -268,6 +268,20 @@ public static class Selftest
         }
         w.Restore();
 
+        // --- a machine an earlier session left running: its runner holds the lock and has a run record ---
+        var runState = Directory.CreateDirectory(Path.Combine(key, "state")).FullName;
+        using (var runner = new FileStream(Path.Combine(runState, "machine.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            runner.Lock(0, 1);
+            File.WriteAllText(Path.Combine(runState, "run.json"), """{"pid":0,"qmp_port":0,"console_port":0,"name":"left"}""");
+            core.Relist();
+            Check("left running: the page says so", await Until(() => core.Status(key).State == MachineState.LeftRunning && w.PillTextForTest == "Left running", 6000), $"{core.Status(key).State} | {w.PillTextForTest}");
+            Check("left running: Power off is on the bar and the card", await Until(() => w.CommandShownForTest("PowerHost") && w.CardKindsForTest.Contains(CardActionKind.PowerOff), 3000), string.Join(",", w.CardKindsForTest));
+            w.Invoke("machine.stop", true);
+            Check("left running: power off ends it", await Until(() => core.Status(key).State == MachineState.Stopped, 6000), core.Status(key).Reason);
+            runner.Unlock(0, 1);
+        }
+
         // --- two machines of one product: a real click on each row selects that row ---
         await RequireInput(w, "the library clicks", false, core.Machines().Select(x => w.RowCenter(x.Key)).ToArray());
         var keys2 = core.Machines().Select(x => x.Key).ToList();

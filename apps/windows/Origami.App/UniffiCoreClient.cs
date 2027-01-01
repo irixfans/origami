@@ -80,6 +80,8 @@ public sealed class UniffiCoreClient : ICoreClient
     /// <summary>One pass over the core, on the loop's thread. The library list (a disk read) is refreshed every fourth pass or on request.</summary>
     void ReadCore(bool relist)
     {
+        // A machine left running raises no events, so its end shows only in the list.
+        relist |= _snap.List.Any(m => m.State == OrigamiMachineState.LeftRunning);
         var list = relist ? _core.ListMachines() : _snap.List.ToArray();
         var views = new Dictionary<string, OrigamiMachineView>();
         var shown = new Dictionary<string, OrigamiShownState>();
@@ -90,8 +92,12 @@ public sealed class UniffiCoreClient : ICoreClient
             {
                 var machine = M(m.Key);
                 var view = machine.View();
+                var state = machine.ShownState(IsInstalling(m.Key));
+                // Only the list knows of a runner from an earlier session; the machine's own view says not running.
+                if (m.State == OrigamiMachineState.LeftRunning && view.State == OrigamiMachineState.NotRunning)
+                    (view, state) = (view with { State = m.State }, OrigamiShownState.LeftRunning);
                 views[m.Key] = view;
-                shown[m.Key] = machine.ShownState(IsInstalling(m.Key));
+                shown[m.Key] = state;
                 if (view.State is OrigamiMachineState.Running or OrigamiMachineState.Paused)
                 {
                     var follow = machine.StatusBar(true, false, OrigamiPlatform.Windows);
@@ -649,8 +655,11 @@ public sealed class UniffiCoreClient : ICoreClient
         // A start failure ends its details with the versions, once they have been read.
         var details = state == ShownState.Exited && error is not null && _versions is { } v
             ? OrigamiFfiMethods.OrigamiDetailsWithVersions(c?.Details ?? "", v) : c?.Details;
+        // Iris can't attach to a runner it didn't start, so don't offer to reconnect.
+        var iris = TryView(key)?.Engine == "iris";
         return c is null ? null : new CardInfo(c.Title, c.Body,
-            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label)).ToList(), details);
+            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label))
+                .Where(a => !(iris && a.Kind == CardActionKind.Reconnect)).ToList(), details);
     }
 
     public Problem ProblemOf(Exception e)
@@ -779,6 +788,8 @@ public sealed class UniffiCoreClient : ICoreClient
     {
         _when ??= _core.Commands().ToDictionary(c => c.Id, c => c.EnabledWhen);
         if (state == MachineState.NeedsUpgrade) return !id.StartsWith("machine."); // nothing of the machine works until it is upgraded
+        // The core counts a machine left running as not live, but stops one without attaching to it.
+        if (state == MachineState.LeftRunning && id is "machine.stop" or "machine.force-quit") return true;
         if (!_when.TryGetValue(id, out var when)) return true; // a command only this app has
         OrigamiMachineState? s = state switch
         {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixes:
+- Windows: a machine left with "Keep running" shows as left running when you
+  open Origami again, and you can power it off. Reconnecting to its screen
+  doesn't work yet for a machine on the Iris engine, such as an Indy.
+
 ## 0.13.0 - 2027-01-01
 
 **Before you update on Windows or Android, shut down your machines and power
