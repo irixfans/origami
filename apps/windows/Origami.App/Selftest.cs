@@ -277,6 +277,16 @@ public static class Selftest
             core.Relist();
             Check("left running: the page says so", await Until(() => core.Status(key).State == MachineState.LeftRunning && w.PillTextForTest == "Left running", 6000), $"{core.Status(key).State} | {w.PillTextForTest}");
             Check("left running: Power off is on the bar and the card", await Until(() => w.CommandShownForTest("PowerHost") && w.CardKindsForTest.Contains(CardActionKind.PowerOff), 3000), string.Join(",", w.CardKindsForTest));
+            // A machine file that can't be read makes the reconnect fail.
+            var toml = Path.Combine(key, "machine.toml");
+            var kept = File.ReadAllText(toml);
+            var toastWas = w.ToastTextForTest;
+            File.WriteAllText(toml, "not a machine");
+            w.Invoke("machine.start");
+            Check("left running: a failed reconnect says why", await Until(() => w.ToastTextForTest.Length > 0 && w.ToastTextForTest != toastWas, 5000), w.ToastTextForTest);
+            File.WriteAllText(toml, kept);
+            core.Relist();
+            await Until(() => w.CommandShownForTest("PowerHost"), 3000);
             w.Invoke("machine.stop", true);
             Check("left running: power off ends it", await Until(() => core.Status(key).State == MachineState.Stopped, 6000), core.Status(key).Reason);
             runner.Unlock(0, 1);

@@ -1095,7 +1095,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The core's gate, Start only when the core finds no problem with it, and Install IRIX only on a machine that runs IRIX.</summary>
     bool CommandOn(string id, MachineState? state, string? key) =>
         _core.CommandEnabled(id, state)
-        && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
+        && (id != "machine.start" || key is null || (_core.StartProblem(key) is null && !_core.CannotReconnect(key)))
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
         && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
         && (id != "machine.capture-mouse" || key is null || !OwnPointer(key))
@@ -1116,15 +1116,21 @@ public sealed partial class MainWindow : Window
         catch (Exception e) { Say(e.Message, severity: InfoBarSeverity.Error); }
     }
 
-    /// <summary>A start that failed leaves the core's reason on the machine's card; it needs no second telling.</summary>
+    /// <summary>A start that failed leaves the core's reason on the machine's card; it needs no second telling.
+    /// A failed reconnect has no such card, so that one is said.</summary>
     internal async Task StartAsync(string key, EngineChoice? on = null)
     {
         if (await _core.StartMemoryAlertAsync(key) is { } mem
             && (await AskAsync(new OrigamiAlertKind.LowMemory(mem.Name, mem.Needed, mem.Available)))?.Role != ButtonRole.Destructive)
             return;
         var cts = _starts[key] = new CancellationTokenSource();
+        var reconnecting = _core.Status(key).State == MachineState.LeftRunning;
         try { await _core.StartAsync(key, cts.Token, on); }
-        catch (Exception e) { App.Log("start ended: " + e.Message); }
+        catch (Exception e)
+        {
+            App.Log("start ended: " + e.Message);
+            if (reconnecting && e is not OperationCanceledException) Say(e.Message, severity: InfoBarSeverity.Error);
+        }
         _starts.Remove(key);
         Refresh();
     }
