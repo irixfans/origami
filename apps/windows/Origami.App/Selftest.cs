@@ -1640,8 +1640,10 @@ public static class Selftest
         Check("starting: the cube attached", await Until(() => cubeStart.Attached, 10_000), cubeStart.LastError ?? $"status {cubeStart.Status}");
         await Task.Delay(800);
         var s1 = cubeStart.Readback(out var sw1, out var sh1);
+        // With Windows animations off the cube stays still, as on GitHub's runners.
+        var animated = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         var turns = s1 != null && await IdentityChecks.Turns(cubeStart, s1);
-        Check("starting: the cube draws and turns by itself", s1 != null && turns && IdentityChecks.Colours(s1) > 50, s1 == null ? cubeStart.LastError ?? "no readback" : $"{sw1}x{sh1}, {IdentityChecks.Colours(s1)} colours, moving={cubeStart.Moving}");
+        Check("starting: the cube draws, and turns unless animations are off", s1 != null && turns == animated && IdentityChecks.Colours(s1) > 50, s1 == null ? cubeStart.LastError ?? "no readback" : $"{sw1}x{sh1}, {IdentityChecks.Colours(s1)} colours, moving={cubeStart.Moving}");
         if (s1 != null) await Shot.Readback(s1, sw1, sh1, sw1 * 4, Path.Combine(dir, "starting-cube.png"));
         w.Invoke("machine.new");
         await Until(() => w.OpenDialogForTest != null, 5000);
@@ -1705,7 +1707,7 @@ public static class Selftest
         await Task.Delay(800);
         var e1 = cubeEmpty.Readback(out var ew, out var eh);
         var eTurns = e1 != null && await IdentityChecks.Turns(cubeEmpty, e1);
-        Check("empty: the cube draws and turns by itself", e1 != null && eTurns && IdentityChecks.Colours(e1) > 50, e1 == null ? cubeEmpty.LastError ?? "no readback" : $"{ew}x{eh}, {IdentityChecks.Colours(e1)} colours");
+        Check("empty: the cube draws, and turns unless animations are off", e1 != null && eTurns == animated && IdentityChecks.Colours(e1) > 50, e1 == null ? cubeEmpty.LastError ?? "no readback" : $"{ew}x{eh}, {IdentityChecks.Colours(e1)} colours");
         if (e1 != null) await Shot.Readback(e1, ew, eh, ew * 4, Path.Combine(dir, "empty-cube.png"));
         w.Invoke("machine.new");
         await Until(() => w.OpenDialogForTest != null, 5000);

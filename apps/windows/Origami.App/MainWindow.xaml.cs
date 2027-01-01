@@ -1095,7 +1095,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The core's gate, Start only when the core finds no problem with it, and Install IRIX only on a machine that runs IRIX.</summary>
     bool CommandOn(string id, MachineState? state, string? key) =>
         _core.CommandEnabled(id, state)
-        && (id != "machine.start" || key is null || (_core.StartProblem(key) is null && !_core.CannotReconnect(key)))
+        && (id != "machine.start" || key is null || _core.StartProblem(key) is null)
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
         && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
         && (id != "machine.capture-mouse" || key is null || !OwnPointer(key))

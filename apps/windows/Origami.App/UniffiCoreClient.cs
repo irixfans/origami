@@ -655,12 +655,8 @@ public sealed class UniffiCoreClient : ICoreClient
         var details = state == ShownState.Exited && error is not null && _versions is { } v
             ? OrigamiFfiMethods.OrigamiDetailsWithVersions(c?.Details ?? "", v) : c?.Details;
         return c is null ? null : new CardInfo(c.Title, c.Body,
-            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label))
-                .Where(a => a.Kind != CardActionKind.Reconnect || !CannotReconnect(key)).ToList(), details);
+            c.Actions.Select(a => new CardAction(Enum.Parse<CardActionKind>(a.Kind.ToString()), a.Label)).ToList(), details);
     }
-
-    /// <summary>Iris can't attach to a runner it didn't start. Delete this once it can.</summary>
-    public bool CannotReconnect(string key) => TryView(key) is { Engine: "iris", State: OrigamiMachineState.LeftRunning };
 
     public Problem ProblemOf(Exception e)
     {
