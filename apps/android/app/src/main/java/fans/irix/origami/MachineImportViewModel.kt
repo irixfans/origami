@@ -218,7 +218,7 @@ internal fun MachineImportSource.kind(): MachineTransferKind = when (this) {
 }
 
 /** The data transfer job waits for a network, so only a run that downloads may use it. */
-internal fun MachineImportSource.needsDownloadJob(sdk: Int) = sdk >= 34 && this is MachineImportSource.Ready && download
+internal fun MachineImportSource.Ready.needsDownloadJob(sdk: Int) = sdk >= 34 && download
 
 internal fun readyMachineRequest(name: String, offering: String, engine: String, disk: String, prom: String?, identity: OrigamiIdentityRequest? = null, memoryPerNodeMib: UInt? = null) =
     OrigamiCreateRequest(name, offering, memoryPerNodeMib, null, prom, null, engine, OrigamiSystemDisk.Ready(disk), identity)
@@ -396,7 +396,7 @@ internal class MachineImportViewModel private constructor(private val app: Appli
             if (source is MachineImportSource.Export) intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
         try {
-            if (source.needsDownloadJob(Build.VERSION.SDK_INT)) {
+            if (source is MachineImportSource.Ready && source.needsDownloadJob(Build.VERSION.SDK_INT)) {
                 ReadyDownloadJob.schedule(app, id, source.prom)
             } else {
                 app.startForegroundService(intent)
