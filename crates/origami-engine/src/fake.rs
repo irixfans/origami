@@ -208,6 +208,10 @@ fn machines() -> Description {
     let mut rack = machine("fakerack", "fake-cpu");
     rack["modules"] = json!(["fake-node", "fake-io"]);
     machines.push(rack);
+    // A Visual Workstation, which runs Windows from disks at targets 0 and 1.
+    machines.push(machine("visws320", "fake-cpu"));
+    let mut pc = one("visws320", 1);
+    pc["scsi-buses"][0]["targets"] = json!([0, 1]);
     let rack = |listed: bool, places: &[&str], cables: serde_json::Value| {
         let nodes = places.iter();
         let nodes = nodes.map(|at| json!({"type": "fake-node", "at": at, "nodes": [1]}));
@@ -244,6 +248,7 @@ fn machines() -> Description {
             rack(false, &["001c04"], json!([xio])),
             rack(true, &["001c04"], json!([xio])),
             rack(true, &["001c04", "001c07"], json!([xio, link])),
+            pc,
         ],
     });
     Description::read(ID, reply).expect("the fake description is well formed")

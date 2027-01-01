@@ -98,6 +98,8 @@ pub fn follow(
     });
 }
 
+const NO_IMAGE: &str = "No image chosen";
+
 #[derive(Default)]
 struct Picked {
     path: Option<PathBuf>,
@@ -136,7 +138,7 @@ impl ImageForm {
         let group = adw::PreferencesGroup::builder()
             .description(&labels.same_kind)
             .build();
-        let file = adw::ActionRow::builder().title("No image chosen").build();
+        let file = adw::ActionRow::builder().title(NO_IMAGE).build();
         let badge = badge("disk.badge");
         badge.set_visible(false);
         file.add_suffix(&badge);
@@ -239,10 +241,17 @@ impl ImageForm {
         form
     }
 
-    /// Ask about the image as the system disk of a new `product`.
-    pub fn set_product(&self, product: &str) {
-        self.product.replace(product.into());
+    /// Ask about the image as the system disk of a new `product`. True if that left the image behind.
+    pub fn set_product(&self, product: &str) -> bool {
+        let before = self.product.replace(product.into());
+        let windows = |p: &str| origami_machine::vocabulary::get().runs_windows(p);
+        // A Windows disk is no good to another machine, nor the other way round.
+        let switched = !before.is_empty() && windows(&before) != windows(product);
+        if switched {
+            self.reset(None);
+        }
         self.explain();
+        switched
     }
 
     /// Ask about the image as a disk that an existing `product` gets at `place`.
@@ -278,27 +287,34 @@ impl ImageForm {
         pick_path(parent, "Choose a disk image", move |path| f.set_path(path));
     }
 
-    fn set_path(self: &Rc<Self>, path: PathBuf) {
+    /// Show `path` as not yet read, or no image.
+    fn reset(&self, path: Option<PathBuf>) {
         // Until this file is read there is nothing to add.
         (self.changed)(false);
-        self.file.set_title(
-            &path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-        );
+        let name = path.as_deref().and_then(|p| p.file_name());
+        self.file.set_title(&name.map_or_else(
+            || NO_IMAGE.to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        ));
         self.file.set_subtitle("");
         self.badge.set_label(UiString::Reading.text());
-        self.badge.set_visible(true);
+        self.badge.set_visible(path.is_some());
         {
             let mut picked = self.picked.borrow_mut();
-            (picked.path, picked.check) = (Some(path.clone()), None);
+            (picked.path, picked.check) = (path, None);
         }
+        self.keep.set_visible(false);
+        self.note.set_visible(false);
         self.windows_row.set_visible(false);
         self.windows_note.set_visible(false);
         // The answer was about the last file.
         self.windows
             .iter()
             .for_each(|radio| radio.set_active(false));
+    }
+
+    fn set_path(self: &Rc<Self>, path: PathBuf) {
+        self.reset(Some(path.clone()));
         let (core, machine, p) = (self.app.core.clone(), self.machine.clone(), path);
         let chosen = p.clone();
         let f = self.clone();

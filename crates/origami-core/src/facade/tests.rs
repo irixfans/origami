@@ -320,7 +320,8 @@ fn the_library_lists_created_machines_and_the_catalogue_lists_offerings() {
             "indy.1",
             "fakerack.1",
             "fakerack.1+001c04=fake-node+001i14=fake-io",
-            "fakerack.1-1+001c04=fake-node+001c07=fake-node+001i14=fake-io"
+            "fakerack.1-1+001c04=fake-node+001c07=fake-node+001i14=fake-io",
+            "visws320.1"
         ]
     );
     assert_eq!(offerings[0].engine, "fake");

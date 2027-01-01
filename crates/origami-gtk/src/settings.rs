@@ -2834,6 +2834,7 @@ fn new_machine_dialog(
     };
     let apply_disk_options = {
         let (radios, disk_words, form) = (radios.clone(), disk_words.clone(), form.clone());
+        let touched = touched.clone();
         Rc::new(
             move |offering: &origami_core::facade::OfferingSummary, ready_available: bool| {
                 let options = origami_core::facade::disk_options_for_machine(
@@ -2852,7 +2853,10 @@ fn new_machine_dialog(
                     }
                 }
                 *disk_words.borrow_mut() = options;
-                form.set_product(&offering.product);
+                // Between Windows and IRIX the disk choice starts afresh.
+                if form.set_product(&offering.product) {
+                    touched.set(false);
+                }
             },
         )
     };
