@@ -381,7 +381,7 @@ Android code. The fast check runs it on every pull request.
 
 JVM and device tests run from `apps/android` against native files staged
 outside the project: the JNI library built with `cargo xtask ndk-cargo build`,
-and the Kotlin bindings generated from it. `.github/workflows/app-android.yml`
+and the Kotlin bindings generated from it. The nightly `.github/workflows/app-android.yml`
 runs the first three steps below, then the JVM tests and the build of the
 instrumented tests, on Forgejo:
 
@@ -414,10 +414,11 @@ plain `adb install` also installs for every other user and work profile on the d
 and the scripts here all pass `--user current`. They bound every adb call: one that stays silent
 fails the run as `STALLED`, and a run past `DEADLINE_SECONDS` fails as `DEADLINE`. Either leaves
 `evidence*.txt` (processes, load, emulator log, logcat) beside the results.
-The `instrumented` job of `app-android.yml` does this on
+The `android` target in `ci.toml` and the nightly `instrumented` job of `app-android.yml` do this on
 a phone emulator on Forgejo's `podman-kvm` runner, the only one with
-`/dev/kvm`. On a pull request it sets `TOGETHER_ONLY=1`, which runs all classes
-in one process and then alone only the tests that skipped; the nightly run and a manual one run both parts. It boots the emulator with `NO_FILE_PICKER=1`, since
+`/dev/kvm`. The `android-apk` target builds the APKs on another runner first. The pull request check sets
+`TOGETHER_ONLY=1`, which runs all classes in one process and then alone only the tests that skipped;
+the nightly run and a manual one run both parts. Both boot the emulator with `NO_FILE_PICKER=1`, since
 Android's file picker can start the app while a test is starting. The tests that boot a guest (`privateQemu`, `privateIris`,
 `realRuntime`, `privateGuestDisplay`, `overlayProbe`, `realDns`,
 `nativeDns`) need QEMU, Iris and a disk, and stay skipped there. The debug
@@ -756,9 +757,9 @@ display socket as the `origami` command does not: `build/sign/macos-start.sh` on
 the Windows app's `--selftest` in `build.yml`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
-default tests. `app-android.yml`, `app-windows.yml` and `mac.yml`
+default tests. `app-windows.yml` and `mac.yml`
 run for a pull request only when it changes their own app or crate. `check.yml` runs the targets
-in `ci.toml` whose `paths` it changes: the Linux app, the build scripts, the
+in `ci.toml` whose `paths` it changes: the Linux and Android apps, the build scripts, the
 shared desktop UI, the bindings, and the tests that need Linux, iris or QEMU.
 All of these also run every night on `main`. A change to a
 shared crate can therefore break an app's build and show only the next morning: to check first, start
@@ -769,10 +770,10 @@ checks the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).
 
 `check.yml` runs in the image that `ci/Containerfile` describes, with Rust, Zig and the Linux app's
-packages. It runs its scripts without a network, after
+packages, and the Android targets in the one that `ci/android.Containerfile` describes. It runs its scripts without a network, after
 each target's `fetch` script.
-[betterci](https://github.com/you-had-one-job/betterci) builds and stores it when that file or an input
-listed in `ci.toml` changes. A pull request from a fork can use the image but can't change it.
+[betterci](https://github.com/you-had-one-job/betterci) builds and stores each image when its file or an input
+listed in `ci.toml` changes. A pull request from a fork can use the images but can't change them.
 
 Each job also extracts its archive to a path with spaces and checks that
 `origami version` reaches QEMU and Instigator. Boot checks are the functional
