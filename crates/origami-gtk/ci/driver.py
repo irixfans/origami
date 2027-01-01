@@ -132,14 +132,9 @@ class App:
         return None
 
     def quiet(self):
-        """An edit rebuilds the settings dialog; wait until its build count settles before the next one."""
-        last, since = None, time.time()
-        while time.time() - since < 2:
-            now = self.state()["settings_builds"]
-            if now != last:
-                last, since = now, time.time()
-            time.sleep(0.4)
-        return last
+        """An edit rebuilds the settings dialog; wait until it has, so the next one is made on the new dialog."""
+        if not self.wait("the settings dialog", lambda: self.req("settings-busy").get("busy") is False, 60, 0.1):
+            raise SystemExit("the settings dialog was still busy after 60 s")
 
     def stop(self):
         try:
@@ -1231,44 +1226,8 @@ def settings():
         check("a port forward is added", r.get("ok") and "2222" in read(), r)
         # The console line goes through the Settings dialog's own combo.
         a.req("invoke machine.settings octane2")
-        activate = lambda v: a.wait("the dialog", lambda: a.req("activate settings.console " + v).get("ok"), 30, 0.5)
-        # An earlier edit rebuilds the dialog, and a pick made on the old one is lost: pick again until the file shows it.
-        def pick(v, done):
-            def f():
-                if done():
-                    return True
-                a.req("activate settings.console " + v)
-                time.sleep(1)
-                return done()
-            return a.wait("the file", f, 60, 0.5)
-        activate("Serial port B (IOC3)")
-        chosen = pick("Serial port B (IOC3)", lambda: 'console = "ioc3_b"' in read())
-        check("the console line is chosen in Settings", chosen, read()[:400])
-        activate("Serial port A (IOC3) (default)")
-        cleared = pick("Serial port A (IOC3) (default)", lambda: "console =" not in read())
-        check("the default line clears the console choice", cleared, read()[:400])
-        # GPU-accelerated graphics is the Graphics page's switch; the file keeps host-gpu while it is on.
-        def gpu(v, done):
-            def f():
-                if done():
-                    return True
-                a.req("activate settings.gpu " + v)
-                time.sleep(1)
-                return done()
-            return a.wait("the file", f, 60, 0.5)
-        check("GPU-accelerated graphics is switched on in Settings", gpu("on", lambda: "host-gpu = true" in read()), read()[:400])
-        check("switching it off clears the file's choice", gpu("off", lambda: "host-gpu" not in read()), read()[:400])
-        # The dialog from before the last edit still takes "on" for the file's value, and would send no edit.
-        a.quiet()
-        # A refused edit puts the switch back: the core turns it down while the file names another engine.
-        host_path = os.path.join(lib, "octane2", "host.toml")
-        saved = open(host_path).read()
-        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
-        a.wait("the dialog", lambda: a.req("activate settings.gpu on").get("ok"), 30, 0.5)
-        back = a.wait("the switch", lambda: a.req("widget settings.gpu").get("active") is False, 30, 0.5)
-        check("a refused GPU-accelerated graphics edit leaves the switch off", back and "host-gpu" not in read(), [a.req("widget settings.gpu"), a.state()["settings_builds"], read()[:400]])
-        open(host_path, "w").write(saved)
         def act(cmd):
+            # Two edits at once can leave two dialogs open, so each waits for the last.
             a.quiet()
             got = {}
             def once():
@@ -1278,6 +1237,23 @@ def settings():
             r = dict(got)
             a.quiet()
             return r
+        act("settings.console Serial port B (IOC3)")
+        check("the console line is chosen in Settings", 'console = "ioc3_b"' in read(), read()[:400])
+        act("settings.console Serial port A (IOC3) (default)")
+        check("the default line clears the console choice", "console =" not in read(), read()[:400])
+        # GPU-accelerated graphics is the Graphics page's switch; the file keeps host-gpu while it is on.
+        act("settings.gpu on")
+        check("GPU-accelerated graphics is switched on in Settings", "host-gpu = true" in read(), read()[:400])
+        act("settings.gpu off")
+        check("switching it off clears the file's choice", "host-gpu" not in read(), read()[:400])
+        # A refused edit puts the switch back: the core turns it down while the file names another engine.
+        host_path = os.path.join(lib, "octane2", "host.toml")
+        saved = open(host_path).read()
+        open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
+        act("settings.gpu on")
+        row = a.req("widget settings.gpu")
+        check("a refused GPU-accelerated graphics edit leaves the switch off", row.get("active") is False and "host-gpu" not in read(), [row, read()[:400]])
+        open(host_path, "w").write(saved)
         act("settings.network.tap")
         check("choosing Bridged only opens its fields", 'mode = "tap"' not in read(), read()[-300:])
         r = act("network.device tap0")
