@@ -15,7 +15,7 @@ pub trait Host {
     fn stopped(&self) -> bool;
     /// Where to ask a blocked read to end; replaces the last one.
     fn set_interrupt(&self, interrupt: Interrupt);
-    /// A head has something new and the view is shown.
+    /// A head has something new and the view is shown, or the first picture of a mode arrived.
     fn wake(&self);
     /// Whether the machine still exists, asked between attempts; `misses` counts refused
     /// connections in a row. False only once it is gone.
@@ -58,7 +58,7 @@ pub fn serve(socket: &Path, viewer: &Viewer, host: &impl Host) {
     let (mut ever, mut misses, mut quick) = (false, 0u32, 0u32);
     let (mut quiet, mut watch_until) = (None, None);
     let wake = || {
-        if viewer.visible() {
+        if viewer.wants_wake() {
             host.wake();
         }
     };

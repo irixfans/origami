@@ -28,7 +28,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Attached {
     /// Serve the socket at `socket` until dropped, reconnecting while
     /// `alive` says the producer exists. `wake` is called when a head has
-    /// something new and the view is shown.
+    /// something new and the view is shown, and hidden for the first picture of a mode.
     pub fn connect(
         socket: PathBuf,
         importer: Option<Arc<dyn Importer>>,

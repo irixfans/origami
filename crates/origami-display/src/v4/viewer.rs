@@ -89,6 +89,8 @@ struct HeadView {
     handed: Option<(u32, u32, u32)>,
     /// The next frame must carry every line: one was dropped unseen.
     need_full: bool,
+    /// Unusable frames of this mode asked for again while hidden.
+    retried: u32,
     embedded: bool,
     cursor: CursorView,
     path: Option<HeadPath>,
@@ -97,6 +99,16 @@ struct HeadView {
     /// The next `HEAD` is the first of a new connection.
     fresh: bool,
 }
+
+impl HeadView {
+    /// No frame of this mode yet, nor a picture kept from the last connection.
+    fn no_picture(&self) -> bool {
+        self.serial == 0 && !self.carried
+    }
+}
+
+/// Enough for frames of the old mode in flight, without following a head that only sends bad ones.
+const HIDDEN_RETRIES: u32 = 3;
 
 #[derive(Default)]
 struct State {
@@ -226,8 +238,13 @@ impl Viewer {
         self.visible.load(Ordering::Acquire)
     }
 
-    /// Show or hide; hidden, nothing new is asked for. True when showing
-    /// finds a frame waiting, so the caller should wake its UI.
+    /// Shown, or holding a picture the app has to hear of.
+    pub(super) fn wants_wake(&self) -> bool {
+        self.visible() || lock(&self.state).heads.iter().any(|h| h.pending.is_some())
+    }
+
+    /// Show or hide; hidden, a head is asked only for the first picture of a mode. True when
+    /// showing finds a frame waiting, so the caller should wake its UI.
     pub fn set_visible(&self, visible: bool) -> bool {
         if self.visible.swap(visible, Ordering::AcqRel) == visible || !visible {
             return false;
@@ -769,11 +786,14 @@ impl Viewer {
             h.embedded = false;
             h.carried = false;
             h.serial = 0;
+            h.retried = 0;
         }
         let present = info.flags & wire::HEAD_PRESENT != 0;
         let head = info.head;
         h.info = Some(info);
-        if present && self.visible() {
+        // A hidden head still asks for a mode's first picture: the app is waiting for it.
+        let wanted = self.visible() || h.no_picture();
+        if present && wanted {
             let _ = handle.request(head, first_of_session);
         }
         old
@@ -918,9 +938,13 @@ impl Viewer {
             dead.push(lease);
             if self.visible() {
                 let _ = handle.request(head, false);
+            } else if h.no_picture() && h.retried < HIDDEN_RETRIES {
+                h.retried += 1;
+                let _ = handle.request(head, false);
             }
             return;
         }
+        let first_of_mode = h.no_picture();
         h.serial = h.serial.max(lease.frame.serial);
         h.carried = false;
         let embedded = lease.frame.frame_flags & wire::FRAME_CURSOR_EMBEDDED != 0;
@@ -938,8 +962,9 @@ impl Viewer {
             }
         }
         h.embedded = embedded;
+        let wanted = visible || first_of_mode;
         drop(st);
-        if visible && first {
+        if wanted && first {
             wake();
         }
     }

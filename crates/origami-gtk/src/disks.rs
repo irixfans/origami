@@ -138,7 +138,10 @@ impl ImageForm {
         let group = adw::PreferencesGroup::builder()
             .description(&labels.same_kind)
             .build();
-        let file = adw::ActionRow::builder().title(NO_IMAGE).build();
+        let file = adw::ActionRow::builder()
+            .title(NO_IMAGE)
+            .use_markup(false)
+            .build();
         let badge = badge("disk.badge");
         badge.set_visible(false);
         file.add_suffix(&badge);

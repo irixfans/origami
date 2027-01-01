@@ -51,8 +51,8 @@ pub trait FrameSource: Send + Sync {
         None
     }
 
-    /// Whether anyone is looking. A source that is told asks its engine for
-    /// no wake-ups while hidden and one when shown again if it changed.
+    /// Whether anyone is looking. Hidden, a source that is told wakes only for the first
+    /// picture of a mode, and once when shown again if it changed.
     fn set_visible(&self, _visible: bool) {}
 
     /// Why the source has no picture, for a status line; None when it has one

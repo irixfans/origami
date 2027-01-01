@@ -37,6 +37,7 @@ fn value_row(title: &str, value: &str) -> adw::ActionRow {
     adw::ActionRow::builder()
         .title(title)
         .subtitle(value)
+        .use_markup(false)
         .subtitle_selectable(true)
         .build()
 }
@@ -1006,6 +1007,7 @@ fn list_downloaded(
     for disk in found {
         let row = adw::ActionRow::builder()
             .title(&disk.label)
+            .use_markup(false)
             .subtitle(origami_core::facade::size_label(disk.bytes))
             .build();
         let remove = gtk::Button::builder()
@@ -1047,6 +1049,7 @@ fn notes_group(notes: &[Line], root: &gtk::Widget) -> adw::PreferencesGroup {
     for n in notes {
         let row = adw::ActionRow::builder()
             .title(n.shown().unwrap_or_default())
+            .use_markup(false)
             .title_lines(0)
             .build();
         if let Some(command) = n.copy_text() {
@@ -1166,7 +1169,10 @@ fn shares_group(
         });
         r.add_suffix(&b);
         g.add(&r);
-        let mount = adw::ActionRow::builder().title_lines(0).build();
+        let mount = adw::ActionRow::builder()
+            .use_markup(false)
+            .title_lines(0)
+            .build();
         mount.set_widget_name(&format!("share.mount.{}", sh.name));
         match &sh.mount_problem {
             Some(problem) => {
@@ -2353,6 +2359,7 @@ fn new_machine_dialog(
     // Only for a model whose PROM nobody can download.
     let prom_row = adw::ActionRow::builder()
         .title(UiString::BootProm.text())
+        .use_markup(false)
         .activatable(true)
         .visible(false)
         .build();
@@ -2370,6 +2377,7 @@ fn new_machine_dialog(
     disk_group.set_visible(false);
     let disk_details = adw::ExpanderRow::builder()
         .title(UiString::ChangeSystemDisk.text())
+        .use_markup(false)
         .build();
     disk_details.set_widget_name("new.disk-details");
     disk_group.add(&disk_details);
