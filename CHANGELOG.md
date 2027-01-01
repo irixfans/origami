@@ -6,7 +6,9 @@
 them off.**
 
 New Machine has a shorter list, with one row for each model. On Android, making a
-machine copes better with no network, or with losing it part way.
+machine copes better with no network, or with losing it part way. On Windows
+and the Mac, faults that spoiled the window when you made or started a machine are
+fixed.
 
 Features:
 - New Machine lists each model once. Its processor, number of CPUs and engine
