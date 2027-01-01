@@ -36,6 +36,8 @@ Fixes:
 - macOS: you can type in New Machine's search box as soon as the list opens.
 - Windows: starting a machine no longer opens a black console window over
   the app. Closing that window stopped the machine.
+- Windows: with no machines yet, the cube is no longer drawn over New Machine
+  and other dialogs.
 
 ## 0.12.0 - 2026-12-31
 

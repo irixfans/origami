@@ -1158,7 +1158,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The dialog on show, for the self-test.</summary>
     public ContentDialog? OpenDialogForTest { get; private set; }
 
-    /// <summary>Shows a dialog after any other has closed. The picture is a native child window that draws over all XAML, so it is hidden for as long as a dialog is up.</summary>
+    /// <summary>Shows a dialog after any other has closed. The picture and the empty page's cube are native child windows that draw over all XAML, so they are hidden for as long as a dialog is up.</summary>
     public async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dlg)
     {
         await _dialogs.WaitAsync();
@@ -1166,11 +1166,13 @@ public sealed partial class MainWindow : Window
         OpenDialogForTest = dlg;
         var hid = Display.Attached;
         if (hid) Display.Hide();
+        EmptyCube.Show(false);
         try { return await dlg.ShowAsync(); }
         finally
         {
             _dialogOpen = false; OpenDialogForTest = null;
             if (hid) Display.Show();
+            if (EmptyPanel.Visibility == Visibility.Visible) ShowEmptyCube();
             _dialogs.Release();
         }
     }
@@ -2212,7 +2214,7 @@ public sealed partial class MainWindow : Window
         var reduce = !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         EmptyCube.WindowHandle = () => Hwnd;
         EmptyCube.SetStyle(Frame.CubeEnvStudio, 0, null, Dark, true, reduce, WindowBackground());
-        EmptyCube.Show(true);
+        EmptyCube.Show(!_dialogOpen); // a refresh under a dialog must not draw over it
     }
 
     public CubeHost EmptyCubeForTest => EmptyCube;

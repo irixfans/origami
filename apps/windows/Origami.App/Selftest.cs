@@ -1669,6 +1669,12 @@ public static class Selftest
         var eTurns = e1 != null && await IdentityChecks.Turns(cubeEmpty, e1);
         Check("empty: the cube draws and turns by itself", e1 != null && eTurns && IdentityChecks.Colours(e1) > 50, e1 == null ? cubeEmpty.LastError ?? "no readback" : $"{ew}x{eh}, {IdentityChecks.Colours(e1)} colours");
         if (e1 != null) await Shot.Readback(e1, ew, eh, ew * 4, Path.Combine(dir, "empty-cube.png"));
+        w.Invoke("machine.new");
+        await Until(() => w.OpenDialogForTest != null, 5000);
+        w.Reload(); // what a change to the library does under an open dialog
+        Check("empty: New Machine is not drawn over by the cube", w.OpenDialogForTest != null && !cubeEmpty.ShownForTest);
+        await CloseDialog(w);
+        Check("empty: closing it brings the cube back", await Until(() => cubeEmpty.ShownForTest, 3000));
         w.SelectForTest(key);
         Check("empty: the cube is detached once a machine is chosen", await Until(() => !cubeEmpty.Attached, 3000));
 

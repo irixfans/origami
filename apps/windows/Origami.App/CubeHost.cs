@@ -72,6 +72,8 @@ public sealed class CubeHost : Grid
     /// <summary>The photograph on show, an index into the core's scenes; -1 for none.</summary>
     public int CurrentScene => _cube == IntPtr.Zero ? -1 : Frame.origami_cube_current_scene(_cube);
 
+    public bool ShownForTest => _hwnd != IntPtr.Zero && Win32.IsWindowVisible(_hwnd);
+
     /// <summary>Self-test hook: a left click on the cube's window, with or without Shift.</summary>
     public void ClickForTest(bool shift)
     {
