@@ -700,6 +700,11 @@ fn host_impl(
                 .spawn(move || {
                     if let Err(error) = session.stop(Stop::Clean { timeout: None }) {
                         eprintln!("origami: clean stop failed: {error}");
+                        // A hung QEMU on Windows would keep the terminal and have to be found by hand.
+                        #[cfg(windows)]
+                        if let Err(error) = session.stop(Stop::Force) {
+                            eprintln!("origami: could not end QEMU: {error}");
+                        }
                     }
                 });
         }
