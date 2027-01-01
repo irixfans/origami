@@ -1,0 +1,93 @@
+name: App tests
+
+# Every Linux app scenario and Android device test, on GitHub's machines. A release publishes only when they pass.
+# Forgejo runs the ones a pull request's files pick, and all of them every night.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    container:
+      image: docker.io/library/node:22-trixie
+      # Each scenario mounts a /dev/shm of its own.
+      options: --cap-add SYS_ADMIN --security-opt apparmor=unconfined
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      NO_CHECKS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The console's terminal library is built from source with Zig.
+      - uses: ./.github/actions/ghostty-build
+      - name: Build the app and run every scenario
+        run: bash crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/gtk"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: app-tests-linux
+          path: ${{ runner.temp }}/gtk/out
+          if-no-files-found: ignore
+          retention-days: 7
+
+  android:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The console's terminal library is built from source with Zig.
+      - uses: ./.github/actions/ghostty-build
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK, emulator and Rust
+        run: |
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
+          cargo xtask setup android --default sdk emulator rust
+          rustup target add x86_64-linux-android
+      - name: The app with the fake engine, and its tests
+        run: |
+          apps/android/ci/instrumented-stage.sh "$RUNNER_TEMP/native"
+          cd apps/android
+          ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -PorigamiArtifacts="$RUNNER_TEMP/native" \
+            :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Boot the emulator
+        env:
+          NO_FILE_PICKER: '1'
+          ADB_STALL_DIR: ${{ runner.temp }}/instrumented
+          DEADLINE_SECONDS: 1080
+        run: |
+          mkdir -p "$ANDROID_AVD_HOME"
+          apps/android/ci/instrumented-emulator.sh origami-itest-phone 1080 2400 420 5554
+      - name: Run every device test
+        env:
+          TOGETHER_ONLY: '1'
+          DEADLINE_SECONDS: 2700
+        run: apps/android/ci/instrumented-run.sh "$RUNNER_TEMP/instrumented"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: app-tests-android
+          path: |
+            ${{ runner.temp }}/instrumented
+            ${{ runner.temp }}/avd/origami-itest-phone.log
+          if-no-files-found: ignore
+          retention-days: 7
