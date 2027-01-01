@@ -12,6 +12,9 @@ Fixes:
 - Android: with a ready-made disk already downloaded, Create now works with no
   network and no longer asks about mobile data. When something has to be
   downloaded and there is no network, New Machine says so.
+- New Machine starts the disk choice afresh when you switch between a
+  Windows machine and an IRIX or Linux one, so one side's disk image is no
+  longer offered to the other.
 - Android: losing the network while a machine is being made no longer stops it
   without a word. A disk copy carries on. A disk download that breaks off says
   so, and trying again carries on from where it stopped.

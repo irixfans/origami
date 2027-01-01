@@ -885,6 +885,14 @@ func runSelfTest(library: String, out: String) {
             engined = engined && lines.engine == e && lines.offerings[lines.selected].product == several
         }
         check("new-machine-engine-menu-keeps-the-model", engined, ["engines": lines.choice?.engines ?? [], "engine": lines.engine ?? "none"])
+        lines.chooseModel("indy")
+        lines.disk = .image
+        lines.image.set(URL(fileURLWithPath: library + "/irix.img"))
+        lines.chooseModel("visws320")
+        lines.chooseModel("indy")
+        let start = lines.options.first.map { DiskChoice($0.choice) }
+        check("new-machine-windows-and-irix-share-no-disk-choice", lines.image.path == nil && lines.disk == start,
+              ["image": lines.image.path?.path ?? "none"])
         if fake {
             // The Model menu reaches every configuration of the chosen model, and no other.
             var reached = Set<Int>()

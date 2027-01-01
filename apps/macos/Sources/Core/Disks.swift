@@ -76,6 +76,12 @@ final class ImageChoice: ObservableObject {
         }
     }
 
+    /// No image, and a read still going is not to bring one back.
+    func forget() {
+        path = nil; check = nil; problem = nil; windows = nil; badge = ui(.reading)
+        generation += 1
+    }
+
     private var verdict: OrigamiImageVerdict? { check.map { origamiImageVerdict(check: $0, copy: copy) } }
 
     /// The line under the choices, and whether it is a warning; the core words it.

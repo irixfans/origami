@@ -1048,6 +1048,13 @@ class MainActivity : ComponentActivity() {
 
     private fun selectSetupOffering(offering: OrigamiOffering) {
         if (selectedOffering?.let { it.id == offering.id && it.engine == offering.engine } == true) return
+        // Between Windows and IRIX the disk choice starts afresh.
+        fun windows(of: OrigamiOffering) = origamiWindowsQuestion(of.product, OrigamiWindowsOnDisk.NOT_FOUND).ask
+        if (selectedOffering?.let { windows(it) != windows(offering) } == true) {
+            if (externalForSetup) discardExternalSelection()
+            diskUri = null
+            setupWindows = null
+        }
         selectedOffering = offering
         restoreOfferingKey = null
         restoreReadyDisk = null
