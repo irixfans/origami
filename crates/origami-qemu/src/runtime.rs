@@ -2815,6 +2815,13 @@ pub fn launch(
             });
         }
     }
+    // Only Origami may act on Ctrl+C. QEMU would quit by itself, and could no longer
+    // be watched while it writes a disk back.
+    #[cfg(windows)]
+    if options.foreground {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP);
+    }
     // Release ephemeral forward probes right before QEMU binds them.
     forward_probes.clear();
     let mut child = ManagedChild::spawn_guest(
