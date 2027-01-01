@@ -13,6 +13,9 @@ Fixes:
 - macOS: keys go to the machine as soon as you start it. Sometimes what you
   typed stayed in the library list until you clicked the picture or pressed
   Return.
+- When IRIX or Windows restarts, Origami no longer covers the blank screen with
+  "No picture yet" and a Power off button. It waits for the picture to come back
+  first: 25 seconds on Linux and Windows, 90 on macOS and Android.
 
 ## 0.13.1 - 2027-01-01
 
