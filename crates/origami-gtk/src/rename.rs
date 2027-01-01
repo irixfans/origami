@@ -38,7 +38,8 @@ pub fn present(app: &Rc<App>, w: &Rc<Win>, entry: Entry, ask: Ask) {
         .build();
     name.set_widget_name("name.entry");
     group.add(&name);
-    group.set_description(words.note.as_deref());
+    let note = words.note.as_deref().map(gtk::glib::markup_escape_text);
+    group.set_description(note.as_deref());
     let (dialog, go, bar, line, stop, err) =
         crate::settings::edit_dialog(&words.title, &words.confirm, &[&group]);
     dialog.set_widget_name("name.dialog");
