@@ -460,7 +460,7 @@ struct StateCard: View {
     }
 }
 
-private struct ReadyDiskSignInHint: View {
+struct ReadyDiskSignInHint: View {
     let text: String
 
     var body: some View {
@@ -468,7 +468,6 @@ private struct ReadyDiskSignInHint: View {
             .font(.callout)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 380)
     }
 }

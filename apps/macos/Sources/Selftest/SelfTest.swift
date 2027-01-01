@@ -500,6 +500,11 @@ func runSelfTest(library: String, out: String) {
     #endif
 
     // 3. The SwiftUI views, rendered with no window.
+    // A page's smallest height is asked at no width; a hint wrapped to that pushes the page out of the window.
+    func leastHeight(_ view: some View) -> CGFloat { NSHostingController(rootView: view).sizeThatFits(in: .zero).height }
+    let hint = String(repeating: "Sign in as root. ", count: 4)
+    let signIn = leastHeight(ReadyDiskSignInHint(text: hint))
+    check("sign-in-hint-does-not-stretch-the-page", signIn < 200, ["least_height": signIn])
     let hero = snapshot(Hero(model: model).environmentObject(app), size: CGSize(width: 760, height: 560), to: "\(out)/ui-hero.png")
     check("ui-hero-renders", hero.ok && hero.colours > 20, ["distinct_colours_sampled": hero.colours])
     // An O2's summary pane in dark and light, at 2x, for looking at the tint fade by eye.
