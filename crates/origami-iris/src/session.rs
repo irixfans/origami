@@ -10,7 +10,7 @@ use origami_machine::control::{
     clear_if_current, is_locked, read, read_exit, try_lock_for_edit, write_exit, Record,
 };
 use origami_machine::supervisor::{ChildIo, Io, ManagedChild};
-use origami_protocol::{Client, Request};
+use origami_protocol::{Client, ClientError, Request};
 use serde_json::Value;
 use std::fs::{self, OpenOptions};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
@@ -73,7 +73,7 @@ pub(crate) fn launch(
     attach: Attach,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Arc<IrisSession>> {
-    if let Some((record, client)) = left_running(dir) {
+    if let Some((record, client)) = left_running(dir)? {
         #[cfg(unix)]
         if let Some(root) = plan.options.sockets.private_dir() {
             let ours = origami_machine::control::PrivatePaths::new(root, dir)?.control;
@@ -166,24 +166,37 @@ impl Inner {
     }
 }
 
-/// The runner of a machine left running, if it answers.
-fn left_running(dir: &Path) -> Option<(Record, Client)> {
+/// The runner of a machine left running; an error where it is too slow to say.
+fn left_running(dir: &Path) -> Result<Option<(Record, Client)>> {
     if !is_locked(dir).unwrap_or(false) {
-        return None;
+        return Ok(None);
     }
-    let record = read(dir).ok()?;
+    let Ok(record) = read(dir) else {
+        return Ok(None);
+    };
     // iris has no QMP; a record that names it is a QEMU runner's.
     if record.qmp_port != 0 || record.qmp_socket.is_some() {
-        return None;
+        return Ok(None);
     }
-    let mut client = Client::connect_endpoint(
+    let answer = Client::connect_endpoint(
         record.control_port,
         record.control_socket.as_deref(),
         CONNECT,
     )
-    .ok()?;
-    client.ping().ok()?;
-    Some((record, client))
+    .and_then(|mut client| {
+        let status = client.call_data_timeout(&Request::Status {}, CONNECT)?;
+        Ok((client, status))
+    });
+    match answer {
+        // Not whatever now answers where the record's runner did.
+        Ok((client, status)) if status["pid"].as_u64() == Some(record.pid.into()) => {
+            Ok(Some((record, client)))
+        }
+        Err(ClientError::Timeout) => {
+            Err("the machine's runner isn't answering; try again in a moment".into())
+        }
+        _ => Ok(None),
+    }
 }
 
 /// A session on a runner that has answered; the caller watches for its end.
@@ -986,6 +999,23 @@ mod tests {
         assert!(!is_locked(&machine).unwrap());
         // With the lock free it is a new start, which wants its runner.
         assert!(refusal(&machine, &plan).contains("runner is missing"));
+    }
+
+    #[test]
+    fn a_runner_the_record_does_not_name_is_not_taken_up() {
+        let (_dir, machine, plan, record, _lock) = left(std::process::id());
+        let _server = serve(&record, answering(record.pid + 1));
+        assert!(refusal(&machine, &plan).contains("runner is missing"));
+    }
+
+    #[test]
+    fn a_runner_that_does_not_answer_is_not_started_over() {
+        let (_dir, machine, plan, record, _lock) = left(std::process::id());
+        // Connections wait in the backlog for an accept that never comes.
+        let socket = record.control_socket.as_deref().unwrap();
+        let _hung = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        let error = refusal(&machine, &plan);
+        assert!(error.contains("isn't answering"), "{error}");
     }
 
     #[test]
