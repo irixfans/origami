@@ -47,7 +47,7 @@ pub fn show(app: &Rc<App>, w: &Rc<Win>, entry: &Entry, error: Option<CoreError>)
     let Some(card) = base else { return };
     let page = adw::StatusPage::builder()
         .title(&card.title)
-        .description(&card.body)
+        .description(glib::markup_escape_text(&card.body))
         .build();
     page.set_widget_name("card.page");
     page.add_css_class("machine-art");
@@ -65,7 +65,7 @@ pub fn show(app: &Rc<App>, w: &Rc<Win>, entry: &Entry, error: Option<CoreError>)
     let mut details = card.details.clone();
     // A failed upgrade: the core's sentence, its fix, then Try again.
     if let (ShownState::NeedsUpgrade, Some(e)) = (state, &error) {
-        page.set_description(Some(&e.message));
+        page.set_description(Some(&glib::markup_escape_text(&e.message)));
         details = e.detail.clone();
         let failed = machine_card(ShownState::Stopped, Some(e), &entry.name, Platform::Linux);
         let again: Vec<CardAction> = failed.map(|c| c.actions).unwrap_or_default();
