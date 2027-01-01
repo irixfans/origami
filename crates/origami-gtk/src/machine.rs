@@ -177,6 +177,9 @@ pub struct MachineUi {
     pub entry: RefCell<Entry>,
     pub state: Cell<State>,
     pub started_at: Cell<Option<Instant>>,
+    /// A picture is up, and when the last one went away.
+    pub had_picture: Cell<bool>,
+    pub lost_picture_at: Cell<Option<Instant>>,
     /// The start or stop in flight, to read its failure when it ends.
     pub op: RefCell<Option<Operation>>,
     pub stop_requested: Cell<bool>,
@@ -791,6 +794,8 @@ impl MachineUi {
             entry: RefCell::new(entry),
             state: Cell::new(State::Stopped),
             started_at: Cell::new(None),
+            had_picture: Cell::new(false),
+            lost_picture_at: Cell::new(None),
             op: RefCell::new(None),
             stop_requested: Cell::new(false),
             start_failed: Cell::new(false),
@@ -892,17 +897,25 @@ impl MachineUi {
             }
             MachineState::Running => {
                 let active = v.heads.iter().any(|h| h.shown && h.active);
+                // A guest restart blanks the screen: wait again from there.
+                if self.had_picture.replace(active) && !active {
+                    self.lost_picture_at.set(Some(Instant::now()));
+                }
+                let recent = |at: &Cell<Option<Instant>>| {
+                    at.get().is_some_and(|t| t.elapsed() < NO_PICTURE_AFTER)
+                };
                 if active && self.not_drawn() {
                     State::NotDrawn
                 } else if active && self.size.get() != (0, 0) {
                     State::Running
                 } else if active {
                     State::Starting
+                } else if recent(&self.lost_picture_at) {
+                    State::Running
+                } else if recent(&self.started_at) {
+                    State::Starting
                 } else {
-                    match self.started_at.get() {
-                        Some(t) if t.elapsed() < NO_PICTURE_AFTER => State::Starting,
-                        _ => State::NoPicture,
-                    }
+                    State::NoPicture
                 }
             }
         }

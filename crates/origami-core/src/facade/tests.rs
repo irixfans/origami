@@ -519,6 +519,41 @@ fn the_head_the_source_picks_is_the_one_marked_shown() {
 }
 
 #[test]
+fn a_picture_that_goes_away_gets_a_new_wait_on_a_desktop() {
+    struct Head(AtomicU32);
+    impl origami_engine::FrameSource for Head {
+        fn heads(&self) -> Vec<origami_engine::HeadInfo> {
+            vec![origami_engine::HeadInfo {
+                width: 64,
+                height: 48,
+                seq: 0,
+                active: self.0.load(Ordering::Acquire) != 0,
+            }]
+        }
+
+        fn take_frame(&self, _: usize, _: &mut Vec<u8>) -> Option<origami_engine::Frame> {
+            None
+        }
+    }
+
+    let f = fixture();
+    let key = f.create("restart", "fakeblank.1");
+    let machine = f.core.open_machine(&key).unwrap();
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let head = Arc::new(Head(AtomicU32::new(1)));
+    machine.inner.run.lock().unwrap().frames = Some(head.clone());
+    machine.show_surface(Surface::Screen);
+    machine.inner.stage_step();
+    // The guest restarts: the screen is blank until its firmware draws again.
+    head.0.store(0, Ordering::Release);
+    machine.inner.stage_step();
+    assert_eq!(machine.view().shown(false), ShownState::Running);
+}
+
+#[test]
 fn a_live_picture_clears_the_cached_no_picture_state_before_the_tab_poll() {
     struct DelayedPicture(AtomicU32);
     impl origami_engine::FrameSource for DelayedPicture {

@@ -529,6 +529,8 @@ fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: 
     m.start_failed.set(false);
     *m.error.borrow_mut() = None;
     m.started_at.set(Some(std::time::Instant::now()));
+    m.lost_picture_at.set(None);
+    m.had_picture.set(false);
     let started = match m.machine.start_problem() {
         Some(p) => Err(CoreError::new(ErrorKind::Busy, p.message)),
         None => m.machine.start_on(engine, stand_ins),
