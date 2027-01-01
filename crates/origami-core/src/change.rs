@@ -3,7 +3,7 @@
 //! are written only when every step succeeded.
 
 use crate::fold::Held;
-use crate::inspect::check;
+use crate::inspect::{check, lost_cd};
 use crate::modules::{self, Edited, ModuleChange, Relocated};
 use crate::spec::{DriveRequest, GraphicsRequest, NetworkChange, NetworkMode};
 use crate::Report;
@@ -272,7 +272,8 @@ impl Staged<'_> {
     fn check_file(&self, mut file: MachineFile) -> Result<Arc<Description>> {
         // A machine whose images are elsewhere can still be changed, and has
         // to be, to be given them.
-        file.drive.retain(|drive| !drive.image.is_empty());
+        file.drive
+            .retain(|drive| !drive.image.is_empty() && !lost_cd(self.dir, drive));
         if self.moves.is_empty() {
             return check(self.engine, self.dir, &file);
         }
