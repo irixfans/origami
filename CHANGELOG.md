@@ -6,8 +6,7 @@ Fixes:
 - Windows: the cube on a starting machine's page is no longer drawn over New
   Machine and other dialogs.
 - Windows: a machine left with "Keep running" shows as left running when you
-  open Origami again, and you can power it off. Reconnecting to its screen
-  doesn't work yet for a machine on the Iris engine, such as an Indy.
+  open Origami again, and you can power it off.
 - In the desktop apps, a machine on the Iris engine that was left with "Keep
   running" can be reconnected to. Start used to refuse with "stop the machine
   before starting it again".
