@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test the build and release scripts. cli.yml runs these nightly with Rust, which one of them needs.
+# Test the build and release scripts. cli.sh runs these nightly with Rust, which one of them needs.
 set -eu
 export PATH=/usr/bin:/bin
 # All at once: most of their time is spent waiting for a deadline to pass.
