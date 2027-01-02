@@ -749,13 +749,16 @@ A `release-X.Y.Z` branch needs the credentials and its version's changelog secti
 no section: it stands for no version, as in `Cargo.toml`, and is only for rehearsals. Push a release
 branch to GitHub as well as to Forgejo, because the mirror copies no branch but `main`.
 
-A bug-fix release needs no rehearsal if every fix in it was tried in the real app before it merged:
-tag it directly. Rehearse a release that adds a feature or changes packaging, signing, QEMU or how a
-machine starts, and try the rehearsal's own apps, the APK included, before tagging. Fix everything one
-rehearsal finds before running the next. A release candidate needs a rehearsal too.
-The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
+A release needs no rehearsal: tag it. Its run builds the packages once, tests them and
+publishes those same files, or publishes nothing if a test fails. Then fix it and tag again: a tag can be moved
+until its release is public. A fault that only a person found gets a test here. Rehearse only a change
+to the release workflows or the signing scripts themselves.
+The run starts a machine in the packaged Mac and Windows apps, which hand QEMU their
 display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
-the Windows app's `--selftest` in `build.yml`. Beside the build, `app-tests.yml` runs every Linux app
+the Windows app's `--selftest` in `build.yml`. It also updates from the last published release with
+an Octane2, an O2 and an Indy already made, and starts them again: `build/update-test.sh` on Linux and
+Intel macOS, and `build/installer/accounts-test.ps1` on Windows, which installs as accounts with accented and
+Japanese names. The APK is only checked to be signed for an update, not started. Beside the build, `app-tests.yml` runs every Linux app
 scenario and Android device test, on builds of the same commit, and nothing is published unless they
 pass. Run it alone with `gh workflow run app-tests.yml --ref BRANCH`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others

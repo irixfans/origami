@@ -161,3 +161,35 @@ jobs:
           $setup = (Get-ChildItem setup\origami-*-setup.exe).FullName
           $old = (Get-ChildItem "old\origami-*-windows-${{ matrix.arch }}-setup.exe").FullName
           build/installer/running-test.ps1 -Setup $setup -Old $old -Work "$env:RUNNER_TEMP\running-test"
+
+  # Beside the test above, which takes as long.
+  accounts:
+    if: github.server_url == 'https://github.com'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x86_64 }
+          - { runner: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: origami-installer-windows-${{ matrix.arch }}
+          path: setup
+      - name: Download the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/previous-release.sh 'origami-*-windows-${{ matrix.arch }}-setup.exe' previous
+      - name: Install and update as accounts with accented and Japanese names
+        shell: pwsh
+        run: >
+          build/installer/accounts-test.ps1
+          -Setup (Get-ChildItem setup\origami-*-setup.exe).FullName
+          -Previous (Get-ChildItem previous\origami-*-setup.exe).FullName

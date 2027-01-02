@@ -180,6 +180,35 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  update-linux:
+    if: github.server_url == 'https://github.com'
+    needs: app-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux-x86_64 }
+          - { runner: ubuntu-24.04-arm, platform: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: origami-app-${{ matrix.platform }}
+          path: dist
+      - name: QEMU links the host's audio clients
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse0 libasound2t64
+      - name: Download the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/previous-release.sh 'origami-[0-9]*-${{ matrix.platform }}.tar.gz' previous
+      - name: Update from the last release
+        run: build/update-test.sh previous/*.tar.gz dist/origami-[0-9]*-${{ matrix.platform }}.tar.gz
+
   # One job builds both Mac architectures and another signs them.
   macos:
     if: github.server_url == 'https://github.com'

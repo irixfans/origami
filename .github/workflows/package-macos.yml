@@ -178,6 +178,29 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # Beside the signing, so it adds no time and a failure does not sign again.
+  update:
+    if: github.server_url == 'https://github.com'
+    needs: join
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        timeout-minutes: 5
+        with:
+          name: macos-unsigned
+          path: dist
+      - name: Download the last release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/previous-release.sh 'origami-[0-9]*-macos-universal.zip' previous
+      - name: Update from the last release
+        run: build/update-test.sh previous/*.zip dist/origami-[0-9]*-macos-universal.zip
+
   # On macOS 15, the oldest that Origami supports. mac-release.yml starts a published release on Apple silicon.
   sign:
     if: github.server_url == 'https://github.com'
