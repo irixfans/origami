@@ -634,12 +634,14 @@ fn a_view_that_imports_gets_the_whole_of_a_picture_nobody_took() {
         step: 0,
         arg: 0,
     };
+    let frames = rig.viewer.stats().frames;
     rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
     let t = Instant::now();
     while rig.viewer.lit(0) != Some(false) {
         assert!(t.elapsed() < Duration::from_secs(5), "never seen black");
         std::thread::sleep(Duration::from_millis(50));
     }
+    copied(&rig, frames);
     let frames = rig.viewer.stats().frames;
     rig.stimulus(pattern::BAR, 0);
     copied(&rig, frames);
@@ -672,10 +674,11 @@ fn a_head_nobody_takes_from_is_still_seen_to_light_up() {
             arg: 0,
         };
         let since = rig.still();
+        let frames = rig.viewer.stats().frames;
         rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
         assert!(rig.wait_wake(since), "no black frame");
         assert_eq!(rig.viewer.lit(0), Some(false));
-        copied(rig, rig.viewer.stats().frames);
+        copied(rig, frames);
         let frames = rig.viewer.stats().frames;
         rig.stimulus(pattern::BAR, 0);
         lit_unattended(rig);
