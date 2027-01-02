@@ -3,6 +3,8 @@
 ## Unreleased
 
 Fixes:
+- Linux: an Iris machine that was left running reads "Left running" as soon as
+  you open it. It read "Stopped" until the window lost and regained focus.
 - Linux: error messages, names and paths that contain `<` or `&` are shown as
   written instead of disappearing.
 - Linux: an Iris machine no longer stays on "Starting" when you select another

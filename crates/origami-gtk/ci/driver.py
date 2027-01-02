@@ -2631,6 +2631,36 @@ def captures_leftrunning():
         b.stop()
 
 
+def iris_left_running():
+    """An Iris machine has no QEMU to ask, and its page still reads Left running as it opens."""
+    d = os.path.join(lib, "indy")
+    r = sh(origami, "create", d, "--preset", "indy", "--engine", "iris")
+    if r.returncode != 0:
+        raise SystemExit("create failed: " + r.stderr)
+    create_machine("octane2")
+    a = App()
+    a.wait("library", lambda: len(a.state()["library"]) == 2, 30)
+    a.req("open indy")
+    a.req("invoke machine.start indy")
+    a.wait("up", lambda: (a.machine("indy") or {}).get("state") == "Running", 120, 0.5)
+    # The next app opens on the other machine, so Indy's page opens with no focus change.
+    a.req("open octane2")
+    time.sleep(2)
+    a.proc.kill()
+    a.proc.wait()
+    b = App()
+    try:
+        b.wait("library", lambda: len(b.state()["library"]) == 2, 30)
+        time.sleep(2)
+        b.req("open indy")
+        saw = b.wait("Left running", lambda: (b.machine("indy") or {}).get("state") == "Left running" or None, 10, 0.5)
+        check("an Iris machine left running reads so when its page opens", bool(saw), b.machine("indy") and b.machine("indy")["state"])
+        b.req("invoke machine.force-quit indy")
+        b.wait("down", lambda: (b.machine("indy") or {}).get("state") == "Stopped", 60, 0.5)
+    finally:
+        b.stop()
+
+
 def restore():
     """The selection and the windows of running machines come back at launch, and nothing starts."""
     if mode != "x11":
@@ -4104,7 +4134,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "iris-left-running": iris_left_running, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:
