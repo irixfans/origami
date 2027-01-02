@@ -1191,6 +1191,10 @@ impl MachineUi {
                 *op = None;
             }
             OperationState::Running => {}
+            OperationState::Cancelled => {
+                self.recheck_left_running();
+                *op = None;
+            }
             _ => *op = None,
         }
     }
