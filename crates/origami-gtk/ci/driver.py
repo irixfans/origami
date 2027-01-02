@@ -1286,9 +1286,9 @@ def settings_twice():
             on = "host-gpu = true" not in read()
             port = other()
             changes(flip, lambda: console(port), gap=gap)
-            shown = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
+            seen = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
             kept = ("host-gpu = true" in read(), "ioc3_b" in read())
-            check("gap %s: it shows both" % gap, shown[0] == on and port in str(shown[1]) and kept == (on, port == "B"), [shown, kept])
+            check("gap %s: it shows both" % gap, seen[0] == on and port in str(seen[1]) and kept == (on, port == "B"), [seen, kept])
             close()
         def back(name, first, later, kept):
             """A change and a change back, made together, end with the later one."""
@@ -1364,6 +1364,37 @@ def settings_twice():
         check("advice about the network is shown though another change followed", found("settings.notes") and "10.43.0.0/24" in read(), read())
         close()
         check("no replaced dialog is left", not found("settings.replaced"))
+    finally:
+        a.stop()
+    a = App()
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open octane2")
+        # Tried three times, as the answer must arrive during the close.
+        for _ in range(3):
+            a.req("change network user")
+            bridged()
+            # Keys are still arriving after xdotool returns; close once the field has them all.
+            ok = typed("network.device", "tap0") and a.wait("the typing", lambda: shown("network.device") == "tap0" or None, 20)
+            builds = a.state()["settings_builds"]
+            a.req("activate settings.dialog")
+            gone = a.wait("the window to go", lambda: not found("settings.dialog") or None, 40)
+            a.quiet()
+            got = [ok, gone, builds, a.state()["settings_builds"], 'interface = "tap0"' in read()]
+            if not check("closing on a typed device saves it and opens no window", got == [True, True, builds, builds, True], [got, read()[-120:]]):
+                break
+        # A machine brought back from its own window takes that window, and its settings, with it.
+        a.req("change network user")
+        a.req("invoke window.open-in-new-window octane2")
+        time.sleep(3)
+        bridged()
+        a.req("open octane2")
+        builds = a.state()["settings_builds"]
+        sent = a.req("activate network.device tap0").get("ok")
+        returned = a.req("activate own-window.back").get("ok")
+        a.quiet()
+        got = [sent, returned, builds, a.state()["settings_builds"], a.state()["windows"], 'interface = "tap0"' in read()]
+        check("an answer for a destroyed window builds no settings for it", got == [True, True, builds, builds, 1, True], got)
     finally:
         a.stop()
 
