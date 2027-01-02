@@ -627,21 +627,9 @@ fn a_view_that_imports_gets_the_whole_of_a_picture_nobody_took() {
     let importer = Some(Arc::new(BlueFirst) as Arc<dyn Importer>);
     let rig = Rig::start_with(false, wire::FOURCC_XR24, importer);
     assert!(rig.wait_wake(0), "no first frame");
-    let black = Stimulus {
-        head: 0,
-        kind: kind::MODE,
-        seed: u64::from(W | H << 16),
-        step: 0,
-        arg: 0,
-    };
-    let frames = rig.viewer.stats().frames;
-    rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
-    let t = Instant::now();
-    while rig.viewer.lit(0) != Some(false) {
-        assert!(t.elapsed() < Duration::from_secs(5), "never seen black");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    copied(&rig, frames);
+    // The first frame is black. Its copy must not pass for the picture's.
+    assert_eq!(rig.viewer.lit(0), Some(false));
+    copied(&rig, 0);
     let frames = rig.viewer.stats().frames;
     rig.stimulus(pattern::BAR, 0);
     copied(&rig, frames);
