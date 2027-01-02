@@ -870,6 +870,10 @@ fn run(app: &Rc<App>, line: &str) -> Value {
             crate::alerts::show_in_automation(a1 == Some("on"));
             json!({"ok": true})
         }
+        // A closing settings dialog still answers until its animation ends.
+        "settings-busy" => {
+            json!({"busy": crate::settings::unfinished() || find("settings.dialog").len() > 1})
+        }
         "widget" => {
             let found = find(a1.unwrap_or(""));
             match found.first() {

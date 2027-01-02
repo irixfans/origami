@@ -755,17 +755,17 @@ machine starts, and try the rehearsal's own apps, the APK included, before taggi
 rehearsal finds before running the next. A release candidate needs a rehearsal too.
 The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
 display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
-the Windows app's `--selftest` in `build.yml`.
+the Windows app's `--selftest` in `build.yml`. Beside the build, `app-tests.yml` runs every Linux app
+scenario and Android device test, on builds of the same commit, and nothing is published unless they
+pass. Run it alone with `gh workflow run app-tests.yml --ref BRANCH`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
-default tests. `app-windows.yml` and `mac.yml`
-run for a pull request only when it changes their own app or crate. `check.yml` runs the targets
-in `ci.toml` whose `paths` it changes: the Linux and Android apps, the build scripts, the
+default tests. `check.yml` runs the targets
+in `ci.toml` whose `paths` it changes: the four apps, the build scripts, the
 shared desktop UI, the bindings, and the tests that need Linux, iris or QEMU.
 All of these also run every night on `main`. A change to a
 shared crate can therefore break an app's build and show only the next morning: to check first, start
-that app's workflow by hand on the branch. For the Linux app run `crates/origami-gtk/ci/linux.sh SCRATCH`, as
-`check.yml` started by hand still runs only what the branch changes. `app-android.yml` lints the
+`check.yml` by hand on the branch, which runs every target. `app-android.yml` lints the
 Android Rust with the NDK and runs the JVM tests, and `ci/bindings.sh`
 checks the generated design tokens and the icon (`cargo xtask tokens --check`,
 `cargo xtask icons --check`).

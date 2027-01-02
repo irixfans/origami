@@ -333,7 +333,10 @@ fn qemu_that_exits_while_starting_is_reported_at_once() {
     );
     std::thread::sleep(Duration::from_secs(1));
     assert!(run.try_wait().unwrap().is_none());
-    fs::write(&go, "exit").unwrap();
+    // Renamed into place: QEMU could find the file before it holds the word.
+    let word = root.join("go.new");
+    fs::write(&word, "exit").unwrap();
+    fs::rename(&word, &go).unwrap();
     let output = run.wait_with_output().unwrap();
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
