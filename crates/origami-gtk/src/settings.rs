@@ -324,6 +324,8 @@ fn apply_with(
             }
             Err(e) => {
                 refused();
+                // Controls keep the refused value until the window is read again.
+                m.edits.borrow_mut().unshown.changed = true;
                 reopen(&app, &parent, &m, &dialog, Err(Some(e)))
             }
         }
@@ -331,7 +333,7 @@ fn apply_with(
 }
 
 /// An edit ended: `Ok` changed the machine, `Err` may say why not. Once none is left running,
-/// show the settings again from the file, on the page it was made on, if any of them changed it.
+/// show the settings again from the file, on the page it was made on, if any of them calls for it.
 fn reopen(
     app: &Rc<App>,
     parent: &adw::ApplicationWindow,

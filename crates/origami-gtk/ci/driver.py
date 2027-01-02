@@ -1334,13 +1334,13 @@ def settings():
         check("GPU-accelerated graphics is switched on in Settings", "host-gpu = true" in read(), read()[:400])
         act("settings.gpu off")
         check("switching it off clears the file's choice", "host-gpu" not in read(), read()[:400])
-        # A refused edit puts the switch back: the core turns it down while the file names another engine.
+        # A refused edit is not shown as made: the core turns it down while the file names another engine.
         host_path = os.path.join(lib, "octane2", "host.toml")
         saved = open(host_path).read()
         open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
         act("settings.gpu on")
         row = a.req("widget settings.gpu")
-        check("a refused GPU-accelerated graphics edit leaves the switch off", row.get("active") is False and "host-gpu" not in read(), [row, read()[:400]])
+        check("a refused GPU-accelerated graphics edit does not show it on", row.get("active") is not True and "host-gpu" not in read(), [row, read()[:400]])
         open(host_path, "w").write(saved)
         act("settings.network.tap")
         check("choosing Bridged only opens its fields", 'mode = "tap"' not in read(), read()[-300:])
@@ -1353,11 +1353,10 @@ def settings():
         act("network.subnet 10.42.0.0/24")
         moved = a.wait("the file", lambda: "10.42.0.0/24" in read(), 30, 0.5)
         check("the private subnet is moved in Settings", moved, read()[-300:])
-        a.quiet()
-        builds = a.state()["settings_builds"]
         r = act("network.subnet 8.8.8.0/24")
         check("a public subnet is refused and the file keeps the old one",
-              r.get("ok") and "8.8.8.0" not in read() and "10.42.0.0/24" in read() and a.state()["settings_builds"] == builds, [r, read()[-300:]])
+              r.get("ok") and "8.8.8.0" not in read() and "10.42.0.0/24" in read(), [r, read()[-300:]])
+        check("the field shows the file's subnet again", a.req("widget network.subnet").get("text") == "10.42.0.0/24", a.req("widget network.subnet"))
         # A folder is shared through the Shared folders page and its name sheet; a bad name is refused.
         a.req("pick " + lib)
         act("share.add-folder")
