@@ -168,6 +168,7 @@ impl Core {
             }
         }
     }
+
     /// Answer to `Ask`: leave these running.
     pub fn quit_keep_running(&self, keys: &[String]) {
         let mut quit = self.inner.quit.lock().unwrap();
@@ -262,6 +263,10 @@ impl Core {
                 (machine, facts)
             })
             .collect();
+        #[cfg(test)]
+        if let Some(hook) = self.inner.quit_read_test_hook.lock().unwrap().take() {
+            hook();
+        }
         let up = |(machine, facts): &(Machine, StopFacts)| Up {
             machine: QuitMachine {
                 key: machine.key().to_owned(),

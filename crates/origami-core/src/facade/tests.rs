@@ -1095,6 +1095,21 @@ fn force_quit_leaves_a_run_started_since_the_question() {
 }
 
 #[test]
+fn a_force_quit_that_ends_while_the_machines_are_read_is_not_asked_about() {
+    let (f, saving, _) = saving_fixture(SAVE_PATIENCE);
+    let session = f.session(saving.key());
+    session.ignore_force_stop();
+    let force = saving.stop(StopKind::Force).unwrap();
+    assert!(f.core.quit_begin());
+    let end = move || {
+        session.shut_down();
+        force.wait(Some(WAIT));
+    };
+    *f.core.inner.quit_read_test_hook.lock().unwrap() = Some(Box::new(end));
+    assert_eq!(f.core.quit_step(), QuitStep::Quit);
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
