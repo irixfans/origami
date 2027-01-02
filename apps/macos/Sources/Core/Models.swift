@@ -397,9 +397,9 @@ final class MachineModel: ObservableObject, Identifiable {
     /// For tests: a Shut down in flight on a running machine, then its answer.
     func beginShutDownForTest() { backgroundToken += 1; busy = "Shutting down…"; set(.stopping) }
 
-    func endShutDownForTest(alreadyEnded: Bool) {
+    func endShutDownForTest(alreadyEnded: Bool, done: (@MainActor (Error?) -> Void)? = nil) {
         let error: Error = alreadyEnded ? CoreError.NotRunning(message: "", detail: nil, fix: OrigamiErrorFix.none) : SlowShutDownError()
-        finished(token: backgroundToken, error, failureState: nil, done: nil)
+        finished(token: backgroundToken, error, failureState: nil, done: done)
     }
 
     /// For tests: pretend the UI is stale.
@@ -446,8 +446,11 @@ final class MachineModel: ObservableObject, Identifiable {
             return
         }
         busy = nil
-        // A slow Shut down: the queued stop goes first, as `done` may wait on a dialog.
-        if error is SlowShutDownError { expectedStop = false; refresh(); runPendingStop(); done?(error); return }
+        // A slow Shut down with a stop queued is not reported: its dialog would offer what has already started.
+        if error is SlowShutDownError {
+            let queued = pendingStop != nil
+            expectedStop = false; refresh(); runPendingStop(); done?(queued ? nil : error); return
+        }
         // Stopping a machine that has already ended is not a failure.
         if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); runPendingStop(); return }
         if let error {
@@ -514,7 +517,7 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         expectedStop = true
         set(.stopping)
-        background(force || cancels ? "Stopping…" : "Saving…", { s in
+        background(force ? "Stopping…" : "Saving…", { s in
             try Self.finish(try s.machine.stop(how: force ? .force : .clean))
         }, done: done)
     }
