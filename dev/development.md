@@ -758,7 +758,10 @@ display socket as the `origami` command does not: `build/sign/macos-start.sh` on
 the Windows app's `--selftest` in `build.yml`. It also updates from the last published release with
 an Octane2, an O2 and an Indy already made, and starts them again: `build/update-test.sh` on Linux and
 Intel macOS, and `build/installer/accounts-test.ps1` on Windows, which installs as accounts with accented and
-Japanese names. The APK is only checked to be signed for an update, not started. Beside the build, `app-tests.yml` runs every Linux app
+Japanese names. The signed
+APK is installed and opened, and a copy signed for testing boots an Octane2 to its IRIX login
+(`release-boot-android.yml`). It is also checked to be signed for an
+update. Beside the build, `app-tests.yml` runs every Linux app
 scenario and Android device test, on builds of the same commit, and nothing is published unless they
 pass. Run it alone with `gh workflow run app-tests.yml --ref BRANCH`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others

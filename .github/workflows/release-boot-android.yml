@@ -1,8 +1,19 @@
 name: Release boot (Android)
 
 # Boots an Octane2 from a published APK on an arm64-translating Android emulator (apps/android/ci/release-boot.sh).
-# Dispatch it on the release's tag; `release` is checked against SHA256SUMS, `run` takes a Build run's unsigned APK.
+# A release calls it with its own APK before publishing. By hand, dispatch it on the release's tag;
+# `release` is checked against SHA256SUMS, `run` takes a Build run's unsigned APK.
 on:
+  workflow_call:
+    inputs:
+      run:
+        description: The run whose APK artifact to boot
+        required: true
+        type: string
+      signed:
+        description: The APK must carry the release certificate
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       release:
@@ -29,7 +40,7 @@ jobs:
   boot:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 90
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
@@ -64,21 +75,25 @@ jobs:
           distribution: temurin
           java-version: '21'
       - name: Android SDK, emulator and Rust
-        run: cargo xtask setup android --default sdk emulator rust
+        run: |
+          .github/scripts/cargo-fetch.sh
+          cargo xtask setup android --default sdk emulator rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: app-android
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Boot the APK
         env:
-          ANDROID_RELEASE: ${{ inputs.release != '' && '1' || '' }}
-          ANDROID_CERT_SHA256: ${{ inputs.release != '' && vars.ANDROID_CERT_SHA256 || '' }}
-          SERIAL_SECONDS: ${{ inputs.serial_seconds }}
+          ANDROID_RELEASE: ${{ (inputs.release || inputs.signed) && '1' || '' }}
+          ANDROID_CERT_SHA256: ${{ (inputs.release || inputs.signed) && vars.ANDROID_CERT_SHA256 || '' }}
+          POWER_OFF_TIMEOUT: '900'
+          SERIAL_SECONDS: ${{ inputs.serial_seconds || '1800' }}
         run: apps/android/ci/release-boot.sh "$APK" "$RUNNER_TEMP/boot"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: release-boot-android
+          overwrite: true
           path: |
             ${{ runner.temp }}/boot/*.png
             ${{ runner.temp }}/boot/*.txt

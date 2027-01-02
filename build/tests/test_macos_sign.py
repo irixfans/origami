@@ -38,15 +38,16 @@ class MacosSign(unittest.TestCase):
         env = {"PATH": f"{self.dir / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(self.dir), **extra}
         return subprocess.run([SIGN / name, *args], env=env, capture_output=True, text=True)
 
-    def start(self, app, cli, selftest=UP + QEMU, create="exit 0"):
+    def start(self, app, cli, selftest=UP + QEMU, create="exit 0", indy="running"):
         tree = self.dir / "tree"
         for exe, out in (("Origami.app/Contents/MacOS/origami", app), ("origami-cli-1/bin/origami", cli)):
-            script(tree / exe, f"[ \"$1\" != create ] || {{ {create}; exit; }}\ncat <<'E'\n{out}E\n")
+            script(tree / exe, f"[ \"$1\" != create ] || {{ {create}; exit; }}\n"
+                   f"[ \"$1\" != ps ] || {{ echo '[{{\"state\":\"{indy}\",\"dir\":\"/m/indy\"}}]'; exit; }}\ncat <<'E'\n{out}E\n")
         script(tree / "Origami.app/Contents/MacOS/OrigamiApp", selftest)
         for name, top in (("origami-1-macos-universal.zip", "Origami.app"),
                           ("origami-cli-1-macos-universal.tar.gz", "origami-cli-1")):
             subprocess.run(["tar", "-czf", self.dir / name, "-C", tree, top], check=True)
-        return self.run_script("macos-start.sh", self.dir, ORIGAMI_START_SECONDS="3")
+        return self.run_script("macos-start.sh", self.dir, ORIGAMI_START_SECONDS="3", ORIGAMI_UP_SECONDS="0")
 
     def test_both_programs_must_find_every_part(self):
         self.assertEqual(self.start(VERSION, VERSION).returncode, 0)
@@ -64,6 +65,11 @@ class MacosSign(unittest.TestCase):
             result = self.start(VERSION, VERSION, selftest)
             self.assertNotEqual(result.returncode, 0, selftest)
             self.assertIn("did not start a machine", result.stderr)
+
+    def test_an_indy_must_keep_running(self):
+        result = self.start(VERSION, VERSION, indy="stopped")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("did not keep an Indy running", result.stderr)
 
     def test_a_failed_download_is_retried_and_named(self):
         script(self.dir / "bin/sleep", "exec /bin/sleep 0\n")

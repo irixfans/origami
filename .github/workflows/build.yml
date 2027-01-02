@@ -605,6 +605,18 @@ jobs:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
         run: build/sign/android-verify.sh dist/origami-*-android-arm64.apk
 
+  # The APK that is published, with its real engine; app-tests.yml uses a stand-in.
+  boot-android:
+    needs: [app-android, sign-android]
+    if: ${{ !cancelled() && github.server_url == 'https://github.com' && inputs.release && needs.app-android.result == 'success' && (needs.sign-android.result == 'success' || needs.sign-android.result == 'skipped') }}
+    uses: ./.github/workflows/release-boot-android.yml
+    with:
+      run: ${{ github.run_id }}
+      signed: ${{ inputs.sign }}
+    permissions:
+      contents: read
+      actions: read
+
   # Built from the signed zips; a manual run has unsigned zips and gets unsigned installers.
   installer-windows:
     needs: [build, app-windows, app-windows-arm64, sign-windows]

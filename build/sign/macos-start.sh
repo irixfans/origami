@@ -23,13 +23,17 @@ done
 app=$root/Origami.app/Contents/MacOS
 log=$root/steps.jsonl
 mkdir "$root/machines"
-for try in 1 2 3; do
-    # macOS has no timeout(1).
-    (cd "$root/machines" && perl -e 'alarm shift; exec @ARGV' 60 "$app/origami" create octane2 --preset octane2-vpro) && break
-    [ "$try" -lt 3 ] || { echo "::error::could not create the machine; check its PROM download above" >&2; exit 1; }
-    rm -rf "$root/machines/octane2"
-    sleep 10
-done
+create() {
+    for try in 1 2 3; do
+        # macOS has no timeout(1).
+        (cd "$root/machines" && perl -e 'alarm shift; exec @ARGV' 60 "$app/origami" create "$1" --preset "$2") && return
+        rm -rf "${root:?}/machines/$1"
+        [ "$try" = 3 ] || sleep 10
+    done
+    echo "::error::could not create the machine; check its PROM download above" >&2
+    exit 1
+}
+create octane2 octane2-vpro
 "$app/OrigamiApp" --selftest "$root/machines" "$root/selftest" > "$log" &
 pid=$!
 end=$((SECONDS + ${ORIGAMI_START_SECONDS:-240}))
@@ -47,3 +51,18 @@ if ! { passed start-returns && passed emulator-up-by-event && pgrep -f "$tag.*qe
     exit 1
 fi
 grep -E '"step":"(start-returns|emulator-up-by-event)"' "$log"
+kill "$pid" 2>/dev/null || true
+
+# Iris runs in the command itself, which is not signed to generate code as QEMU is.
+create indy indy
+indy_runs() {
+    "$app/origami" run -d -m "$root/machines/indy" || return 1
+    sleep "${ORIGAMI_UP_SECONDS:-10}"
+    "$app/origami" ps --json | jq -e 'any(.[]; .state == "running" and (.dir | endswith("/indy")))' > /dev/null
+}
+indy_runs || {
+    tail -n 40 "$root"/machines/indy/logs/* || true
+    echo "::error::the packaged app did not keep an Indy running" >&2
+    exit 1
+}
+"$app/origami" stop -m "$root/machines/indy"
