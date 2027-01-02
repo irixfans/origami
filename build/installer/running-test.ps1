@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$Work
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $AE = [System.Windows.Automation.AutomationElement]
 Add-Type -Namespace Win -Name User -MemberDefinition @'
@@ -18,7 +19,8 @@ $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1EC4605
 $oldVer = [IO.Path]::GetFileName($Old) -replace '^origami-(.+)-windows-.*$', '$1'
 $newVer = [IO.Path]::GetFileName($Setup) -replace '^origami-(.+)-windows-.*$', '$1'
 # Indy runs on Iris, inside an origami.exe rather than a QEMU.
-$names = 'Octane two', 'o2', 'Indy'
+# The box has to spell a non-English name as the user does.
+$names = 'Octane two', 'o2 é 山', 'Indy'
 $presets = 'octane2-vpro', 'o2', 'indy'
 New-Item -ItemType Directory -Force $Work | Out-Null
 
@@ -88,8 +90,23 @@ function Cancel-Setup($p) {
     Check ($p.ExitCode -ne 0) "setup returned $($p.ExitCode)"
 }
 
+# A silent first install has no folder to look in, and must not run what sits at a drive's root.
+$planted = @(@($env:SystemDrive, (Split-Path $Work -Qualifier)) | Sort-Object -Unique | ForEach-Object { "$_\bin\origami.exe" })
+Set-Content "$Work\planted.cs" 'class P { static void Main() { System.IO.File.WriteAllText(System.Reflection.Assembly.GetExecutingAssembly().Location + ".ran", ""); } }'
+foreach ($x in $planted) {
+    New-Item -ItemType Directory -Force (Split-Path $x) | Out-Null
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$x" "$Work\planted.cs"
+    Check ($LASTEXITCODE -eq 0) "planted $x"
+}
+
 $app = $null
 try {
+    $p = Start-Setup first '/VERYSILENT', '/SUPPRESSMSGBOXES'
+    Check ($p.WaitForExit(300000) -and $p.ExitCode -eq 0) 'the silent first install finished'
+    foreach ($x in $planted) { Check (-not (Test-Path "$x.ran")) "$x was not run" }
+    Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+    for ($i = 0; $i -lt 60 -and (Test-Path $dir); $i++) { Start-Sleep 1 }
+
     $p = Start-Process $Old -ArgumentList '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$Work\old.log" -Wait -PassThru
     Check ($p.ExitCode -eq 0) 'the older build installed'
     for ($i = 0; $i -lt $names.Count; $i++) {
@@ -117,6 +134,18 @@ try {
 
     '== silent'
     Try-Silent
+
+    '== silent, with no record of where Origami is'
+    # Setup then finds the machines only after it has started installing.
+    reg.exe export ($uninstKey -replace '^HKCU:', 'HKCU') "$Work\uninstall.reg" /y | Out-Null
+    Remove-Item $uninstKey
+    $p = Start-Setup unrecorded '/VERYSILENT'
+    $done = $p.WaitForExit(90000)
+    if (-not $done) { "on screen: $((Texts) -join ' | ')"; $p.Kill($true) }
+    reg.exe import "$Work\uninstall.reg" 2>&1 | Out-Null
+    Check $done 'it ended with nobody to press anything'
+    Check ($p.ExitCode -ne 0) "it failed (exit $($p.ExitCode))"
+    Check-Untouched 'after it'
 
     '== Retry with the machines still running, then Cancel'
     $app = Start-Process "$dir\app\Origami.exe" -WorkingDirectory "$dir\app" -PassThru
@@ -174,6 +203,7 @@ try {
     Check ($p.HasExited -and $p.ExitCode -eq 0) 'setup finished'
     Check (-not (Test-Path "$dir\app\stale-from-older.txt") -and (Get-ItemProperty $uninstKey).DisplayVersion -eq $newVer) "the update to $newVer is in place"
 } finally {
+    Remove-Item ($planted + ($planted | ForEach-Object { "$_.ran" })) -ErrorAction SilentlyContinue
     Get-Process qemu-system-*, Origami, origami -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force
     Start-Sleep 3
     if (Test-Path "$dir\unins000.exe") {

@@ -120,36 +120,46 @@ begin
     Delete(Result, Length(Result), 1);
 end;
 
-{ What `origami ps` says is running; empty if the installed one cannot say. }
-function RunningList(Dir: String): String;
+{ What `origami ps` says is running; False when there is none in Dir or it cannot say. }
+function RunningList(Dir: String; var Listed: String): Boolean;
 var
   Output: TExecOutput;
   Code, I: Integer;
 begin
-  Result := '';
+  Result := False;
+  Listed := '';
+  if not FileExists(Dir + '\bin\origami.exe') then
+    Exit;
   try
     if ExecAndCaptureOutput(Dir + '\bin\origami.exe', 'ps --json', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) then
+    begin
       for I := 0 to GetArrayLength(Output.StdOut) - 1 do
-        Result := Result + Output.StdOut[I];
+        Listed := Listed + Output.StdOut[I];
+      Result := True;
+    end;
   except
     Log('Could not list running machines: ' + GetExceptionMessage);
   end;
 end;
 
-{ Whether a machine runs from Dir, which an update would take with it: a QEMU process,
-  or an origami.exe that `ps` lists, since Iris runs inside one. }
+{ Whether a machine runs from Dir: a QEMU process, or a bin\origami.exe that `ps` lists, since Iris
+  runs inside one. Before 0.9.0 there is no `ps`, so any bin\origami.exe counts. }
 function MachineRunning(Dir: String): Boolean;
 var
   Locator, Service, Found, Process, Path: Variant;
   I, Id: Integer;
   Exe, Listed: String;
+  Known: Boolean;
 begin
   Result := False;
+  if Dir = '' then
+    Exit;
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\cimv2');
+    { Ask `ps` first: the query must not see that probe, which an old version would count. }
+    Known := RunningList(Dir, Listed);
     Found := Service.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name LIKE ''qemu-system-%'' OR Name = ''origami.exe''');
-    Listed := RunningList(Dir);
     for I := 0 to Found.Count - 1 do
     begin
       Process := Found.ItemIndex(I);
@@ -160,13 +170,14 @@ begin
         Exe := Lowercase(Exe);
         Id := Process.ProcessId;
         if (Pos(Norm(Dir) + '\', Exe) = 1) and
-          ((Pos('\qemu-system-', Exe) > 0) or (Pos('"pid":' + IntToStr(Id) + ',', Listed) > 0)) then
+          ((Pos('\qemu-system-', Exe) > 0) or ((Pos('\bin\origami.exe', Exe) > 0) and
+          (not Known or (Pos('"pid":' + IntToStr(Id) + ',', Listed) > 0)))) then
           Result := True;
       end;
     end;
   except
     Log('Could not look for running machines: ' + GetExceptionMessage);
-    Result := Pos('"pid":', RunningList(Dir)) > 0;
+    Result := RunningList(Dir, Listed) and (Pos('"pid":', Listed) > 0);
   end;
 end;
 
@@ -175,7 +186,7 @@ var
   P: Integer;
   Json, Name, Names: String;
 begin
-  Json := RunningList(Dir);
+  RunningList(Dir, Json);
   Names := '';
   repeat
     P := Pos('"name":"', Json);
@@ -225,8 +236,16 @@ begin
   Result := '';
   Dir := ExpandConstant('{app}');
   while (Result = '') and MachineRunning(Dir) do
+  begin
+    { Reached silently only if InitializeSetup looked elsewhere; Inno would box a returned message. }
+    if WizardSilent then
+    begin
+      Log(PowerOffMessage(Dir));
+      Abort;
+    end;
     if MsgBox(PowerOffMessage(Dir), mbError, MB_RETRYCANCEL) <> IDRETRY then
       Result := PowerOffMessage(Dir);
+  end;
 end;
 
 { Path without any entry equal to Dir; empty segments stay. }
