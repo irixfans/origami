@@ -904,7 +904,7 @@
 "The CD import folder is invalid."
 "The CD import folder is not recognised."
 "The CD slot lock is invalid."
-"The machine did not power off within {} seconds. The guest may be ignoring the request, or QEMU may still be saving a disk. Wait, or use Force quit."
+"The machine did not power off and is making no progress. The guest may be ignoring the request, or QEMU may be stuck saving a disk. Wait, or use Force quit."
 "The machine ended: {how}."
 "The machine exited: {error}"
 "The machine has shut down."

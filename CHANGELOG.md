@@ -3,10 +3,9 @@
 ## Unreleased
 
 Fixes:
-
-- Powering off a machine whose CHD disk takes more than half a minute to save
-  no longer reports that it did not power off and offers Force quit. Origami
-  waits for as long as the save is progressing.
+- Powering off a machine no longer fails after 30 seconds while its CHD disk is
+  still being saved. Origami waits as long as the save makes progress. Shut down
+  waits in the same way.
 
 ## 0.13.3 - 2027-01-02
 

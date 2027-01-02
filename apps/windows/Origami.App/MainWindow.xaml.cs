@@ -2474,29 +2474,22 @@ public sealed partial class MainWindow : Window
 
     bool _quitting;
 
-    /// <summary>Clean stop, waited for a minute and for as long after as the machine is still stopping.</summary>
+    /// <summary>Clean stop. The core ends one that makes no progress, so its answer is waited for.</summary>
     async Task<bool> StopClean(MachineSummary m)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         bool Ended() => _core.Machines().All(x => x.Key != m.Key || x.State is MachineState.Stopped or MachineState.Exited);
         bool Stopping() => _core.Machines().FirstOrDefault(x => x.Key == m.Key)?.State == MachineState.Stopping;
         if (!Stopping())
         {
-            var clean = _core.PowerOffAsync(m.Key);
             try
             {
-                if (!await CleanStop.Finishes(clean, Stopping, deadline - DateTime.UtcNow)) return false;
-                await clean;
+                await _core.PowerOffAsync(m.Key);
                 return true;
             }
             catch (CoreBusyException) { /* a stop is already running: wait for it below */ }
             catch (Exception) { return Ended(); }
         }
-        while (DateTime.UtcNow < deadline || Stopping())
-        {
-            if (Ended()) return true;
-            await Task.Delay(500);
-        }
+        while (Stopping()) await Task.Delay(500);
         return Ended();
     }
 
