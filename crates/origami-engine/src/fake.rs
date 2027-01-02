@@ -510,6 +510,7 @@ impl Engine for FakeEngine {
             ignores_stop: AtomicBool::new(false),
             ignores_power_button: AtomicBool::new(false),
             stop_ask_error: Mutex::new(None),
+            fails_force_stop: AtomicBool::new(false),
             id: MachineId(self.next_id.fetch_add(1, Ordering::Relaxed)),
             dir: plan.dir().to_path_buf(),
             wake,
@@ -554,6 +555,7 @@ pub struct FakeSession {
     ignores_stop: AtomicBool,
     ignores_power_button: AtomicBool,
     stop_ask_error: Mutex<Option<String>>,
+    fails_force_stop: AtomicBool,
     id: MachineId,
     dir: PathBuf,
     wake: Wake,
@@ -645,6 +647,11 @@ impl FakeSession {
     /// Make telling the machine to quit fail with `message`.
     pub fn fail_stop_ask(&self, message: &str) {
         *self.stop_ask_error.lock().unwrap() = Some(message.into());
+    }
+
+    /// Make a Force stop fail and leave the guest running.
+    pub fn fail_force_stop(&self) {
+        self.fails_force_stop.store(true, Ordering::Release);
     }
 
     /// The guest dies with `code`, having said `message` last.
@@ -831,6 +838,9 @@ impl Session for FakeSession {
                 }
             }
             Stop::Clean { .. } => self.exit(Some(0), None, None),
+            Stop::Force if self.fails_force_stop.load(Ordering::Acquire) => {
+                return Err("the process would not end".into())
+            }
             Stop::Force => self.exit(None, Some(9), None),
         }
         Ok(())

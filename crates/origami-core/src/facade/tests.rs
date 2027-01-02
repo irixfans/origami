@@ -1006,6 +1006,62 @@ fn a_machine_that_cannot_be_asked_says_why_and_ends_the_quit() {
 }
 
 #[test]
+fn a_quit_that_cancels_a_start_goes_through() {
+    let f = fixture();
+    let machine = f.core.open_machine(&f.create("m", "fake.1")).unwrap();
+    let waiting = f.engine.wait_for_cancel_in_launch();
+    let start = machine.start().unwrap();
+    waiting.recv_timeout(WAIT).unwrap();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["m"]);
+    f.core.quit_power_off(&keys(&[&machine])).unwrap();
+    quit_moves(&f.core, |step| *step == QuitStep::Quit);
+    assert_eq!(start.state(), OperationState::Cancelled);
+}
+
+#[test]
+fn a_force_quit_that_fails_is_asked_about_again() {
+    let (f, saving, _) = saving_fixture(SAVE_PATIENCE);
+    let session = f.session(saving.key());
+    session.fail_force_stop();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["saving"]);
+    f.core.quit_power_off(&keys(&[&saving])).unwrap();
+    quit_moves(&f.core, stuck);
+    f.core.quit_force(&keys(&[&saving])).unwrap();
+    quit_moves(&f.core, stuck);
+    session.shut_down();
+}
+
+#[test]
+fn machines_that_stall_one_after_another_are_each_asked_about() {
+    let (f, saving, rebuilt, zulu) = quit_fixture();
+    f.session(zulu.key()).ignore_clean_stop();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["saving", "zulu"]);
+    f.core.quit_power_off(&keys(&[&saving, &zulu])).unwrap();
+    std::thread::sleep(PATIENCE / 3);
+    std::fs::write(&rebuilt[0], b"x").unwrap();
+    let first = quit_moves(&f.core, |step| matches!(step, QuitStep::Stuck { .. }));
+    assert!(
+        matches!(&first, QuitStep::Stuck { machines } if machines.len() == 1 && machines[0].name == "zulu"),
+        "{first:?}"
+    );
+    f.core.quit_force(&keys(&[&zulu])).unwrap();
+    quit_moves(&f.core, stuck);
+    f.core.quit_force(&keys(&[&saving])).unwrap();
+    quit_moves(&f.core, |step| *step == QuitStep::Quit);
+}
+
+#[test]
+fn quitting_with_nothing_running_quits() {
+    let f = fixture();
+    f.create("m", "fake.1");
+    assert!(f.core.quit_begin());
+    assert_eq!(f.core.quit_step(), QuitStep::Quit);
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
