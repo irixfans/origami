@@ -446,9 +446,10 @@ final class MachineModel: ObservableObject, Identifiable {
             return
         }
         busy = nil
-        if error is SlowShutDownError { expectedStop = false; refresh(); done?(error); return }
+        // A slow Shut down: the queued stop goes first, as `done` may wait on a dialog.
+        if error is SlowShutDownError { expectedStop = false; refresh(); runPendingStop(); done?(error); return }
         // Stopping a machine that has already ended is not a failure.
-        if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); return }
+        if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); runPendingStop(); return }
         if let error {
             let info = Self.info(of: error)
             failure = info.message
@@ -458,10 +459,13 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         refresh()
         done?(error)
-        if let queued = pendingStop {
-            pendingStop = nil
-            stop(force: queued.force, done: { e in for d in queued.done { d?(e) } })
-        }
+        runPendingStop()
+    }
+
+    private func runPendingStop() {
+        guard let queued = pendingStop else { return }
+        pendingStop = nil
+        stop(force: queued.force, done: { e in for d in queued.done { d?(e) } })
     }
 
     /// Wait for an operation; a failure becomes the thrown error.
