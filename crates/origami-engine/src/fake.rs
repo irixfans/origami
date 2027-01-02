@@ -606,7 +606,8 @@ impl FakeSession {
         (self.wake)(self.id);
     }
 
-    /// The guest changes resolution: every head has a new picture of `width` by `height`.
+    /// The guest changes resolution: every head has a new picture of `width` by `height`,
+    /// or no mode at 0 by 0.
     pub fn resize(&self, width: u32, height: u32) {
         self.frames.resize((width, height));
         (self.wake)(self.id);
@@ -978,7 +979,7 @@ impl FrameSource for Frames {
                 width,
                 height,
                 seq: head.seq,
-                active: head.seq != 0,
+                active: head.seq != 0 && width != 0 && height != 0,
             })
             .collect()
     }
@@ -1021,7 +1022,8 @@ impl FrameSource for Frames {
     fn take_frame(&self, head: usize, pixels: &mut Vec<u8>) -> Option<Frame> {
         let mut heads = self.heads.lock().unwrap();
         let state = heads.get_mut(head)?;
-        if state.taken == state.seq {
+        // No mode has no picture to take.
+        if state.taken == state.seq || self.size().0 == 0 {
             return None;
         }
         let resized = !state.sent;

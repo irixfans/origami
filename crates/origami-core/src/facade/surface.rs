@@ -28,7 +28,7 @@ pub struct ConsoleUse {
 pub struct StageTiming {
     pub settle: Duration,
     /// How long a blank screen waits before it counts as no picture. `None`
-    /// means at once, as on a desktop; Android waits for a slow first frame.
+    /// means at once until a picture has been seen, as on a desktop; Android waits.
     pub no_picture_after: Option<Duration>,
     pub key_quiet: Duration,
     /// A stage read this soon after a step reuses it, so a UI's calls read no files.
@@ -50,6 +50,9 @@ impl Default for StageTiming {
 /// appears or a reset that happens makes no event of its own.
 const POLL: Duration = Duration::from_millis(500);
 
+/// The wait for the picture to come back where a first one is not waited for.
+const RESTART_WAIT: Duration = Duration::from_secs(25);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageView {
     pub surface: Surface,
@@ -64,6 +67,8 @@ pub(crate) struct Stage {
     start: Option<(u64, u32)>,
     no_picture_since: Option<Instant>,
     no_picture: bool,
+    /// The run whose picture has been seen.
+    seen: Option<u64>,
     surface: Option<Surface>,
     undecided: bool,
     lit_since: Option<Instant>,
@@ -91,6 +96,11 @@ impl Stage {
 
     pub(crate) fn no_picture_for(&self, start: (u64, u32)) -> bool {
         self.start == Some(start) && self.no_picture
+    }
+
+    /// Whether a blank screen is still the one this run started with.
+    pub(crate) fn never_drew(&self, (serial, resets): (u64, u32)) -> bool {
+        resets == 0 && self.seen != Some(serial)
     }
 
     pub(crate) fn console_use(&self) -> ConsoleUse {
@@ -167,6 +177,7 @@ impl Stage {
                 undecided: facts.has_screen && !facts.boot_screen,
                 in_use: self.in_use,
                 boot_screen: self.boot_screen,
+                seen: self.seen,
                 altix_reset_end: if reset { self.altix_console_end } else { 0 },
                 ..Stage::default()
             };
@@ -198,13 +209,21 @@ impl Stage {
                 self.lit_since = None;
             }
         }
+        if facts.picture_active {
+            // The wait counts from when the picture was last there.
+            self.seen = Some(facts.start.0);
+            self.no_picture_since = Some(now);
+        }
+        let after = timing
+            .no_picture_after
+            .or((!self.never_drew(facts.start)).then_some(RESTART_WAIT));
         self.no_picture = facts.running
             && facts.has_screen
             && self.surface() == Surface::Screen
             && !facts.picture_active
             && self.no_picture_since.is_some_and(|since| {
                 now.checked_duration_since(since)
-                    .zip(timing.no_picture_after)
+                    .zip(after)
                     .is_some_and(|(elapsed, after)| elapsed >= after)
             });
         // A held-back switch is offered only while there is still a picture.
@@ -811,6 +830,29 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_picture_and_a_reset_wait_again_without_a_first_wait() {
+        let desktop = StageTiming {
+            no_picture_after: None,
+            ..T
+        };
+        let start = Instant::now();
+        let mut stage = Stage::default();
+        let mut facts = screen_facts((1, 0), Some(start), true, true, true);
+        stage.step(&facts, desktop, secs(start, 100));
+        facts.picture_active = false;
+        stage.step(&facts, desktop, secs(start, 101));
+        assert!(!no_picture(&stage));
+        stage.step(&facts, desktop, secs(start, 125));
+        assert!(no_picture(&stage));
+
+        facts.start = (1, 1);
+        stage.step(&facts, desktop, secs(start, 200));
+        assert!(!no_picture(&stage));
+        stage.step(&facts, desktop, secs(start, 225));
+        assert!(no_picture(&stage));
+    }
+
+    #[test]
     fn an_unknown_start_time_uses_a_fresh_deadline_and_same_generation_keeps_it() {
         let attached = Instant::now();
         let facts = screen_facts((7, 0), None, true, true, false);
@@ -846,6 +888,9 @@ mod tests {
         assert!(!no_picture(&stage));
         stage.show(Surface::Screen);
         stage.step(&facts, T, secs(start, 13));
+        assert!(!no_picture(&stage));
+        // The wait counts from when the picture was last there.
+        stage.step(&facts, T, secs(start, 21));
         assert!(no_picture(&stage));
     }
 

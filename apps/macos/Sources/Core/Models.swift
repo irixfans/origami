@@ -108,6 +108,7 @@ final class MachineModel: ObservableObject, Identifiable {
     }
     func openSession() throws -> MachineSession { try open() }
     private(set) var startedAt: Date?
+    private var lostPictureAt: Date?
     private var expectedStop = false
     private var noPictureTimer: DispatchWorkItem?
     private var readyLoginHintRequest = 0
@@ -243,6 +244,8 @@ final class MachineModel: ObservableObject, Identifiable {
         if monitors != view.monitors { monitors = view.monitors }
         let head = view.heads.first { $0.shown }
         let active = head?.active ?? false
+        // A guest restart blanks the screen: wait again from there.
+        if hasPicture && !active { lostPictureAt = Date() }
         if hasPicture != active { hasPicture = active }
         if active, let head, picture?.width != Int(head.width) || picture?.height != Int(head.height) {
             picture = (Int(head.width), Int(head.height))
@@ -271,6 +274,10 @@ final class MachineModel: ObservableObject, Identifiable {
             let waited = startedAt.map { Date().timeIntervalSince($0) } ?? .infinity
             // The core says when the stage shows the console; it is shown whatever the picture does.
             if active || stage?.surface == .console { next = .running }
+            else if let lost = lostPictureAt, Date().timeIntervalSince(lost) <= noPictureTimeout {
+                next = .running
+                scheduleNoPictureCheck()
+            }
             else if waited > noPictureTimeout { next = .noPicture }
             else { next = .starting; scheduleNoPictureCheck() }
         } else if state == .stoppedUnexpectedly && !expectedStop && !Self.endedCleanly(view) {
@@ -463,6 +470,7 @@ final class MachineModel: ObservableObject, Identifiable {
         startError = nil
         expectedStop = false
         startedAt = Date()
+        lostPictureAt = nil
         noPictureTimer?.cancel(); noPictureTimer = nil
         set(.starting)
         background("Starting…", failureState: .stoppedUnexpectedly, { s in

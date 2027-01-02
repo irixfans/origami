@@ -380,6 +380,14 @@ impl Importer for BlueFirst {
     ) -> Option<Arc<dyn GpuMemory>> {
         None
     }
+    /// What Windows calls in place of `wrap_shm`.
+    fn open_section(
+        &self,
+        _: &origami_display::proto::Region,
+        _: &origami_display::Handle,
+    ) -> Result<Arc<dyn GpuMemory>, String> {
+        Ok(Arc::new(Mem))
+    }
     fn wrap_shm(&self, _: u64, _: &Arc<dyn Memory>) -> Result<Arc<dyn GpuMemory>, String> {
         Ok(Arc::new(Mem))
     }
