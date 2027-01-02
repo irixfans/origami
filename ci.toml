@@ -31,6 +31,28 @@ check = "ci/windows-cross.sh"
 paths = ["crates/origami-iris/**", ".github/scripts/check-ghostty-pin.sh", "!**/*.md"]
 timeout = 3600
 
+# The Windows app's Rust parts, cross-built as for a release.
+[targets.windows-libs]
+check = "ci/windows-libs.sh"
+fetch = "ci/windows-libs-fetch.sh"
+paths = ["apps/windows/native/**", "!**/*.md"]
+timeout = 3600
+
+[targets.windows]
+check = "powershell -ExecutionPolicy Bypass -File ci/windows.ps1"
+fetch = "powershell -ExecutionPolicy Bypass -File ci/windows-fetch.ps1"
+runner = "windows-latest"
+needs = ["windows-libs"]
+paths = ["apps/windows/**", "!**/*.md"]
+timeout = 2700
+
+[targets.mac-app]
+check = "ci/mac-app.sh"
+fetch = "ci/mac-app-fetch.sh"
+runner = "macos-15"
+paths = ["apps/macos/**", ".github/scripts/fetch-ghostty.sh", "!**/*.md"]
+timeout = 2400
+
 [targets.gtk]
 check = "ci/gtk.sh"
 fetch = "ci/gtk-fetch.sh"

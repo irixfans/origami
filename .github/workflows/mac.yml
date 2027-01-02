@@ -1,11 +1,8 @@
 name: Mac
 
-# On our one Apple silicon Mac: the app build for a pull request that changes the app, and
-# the tests that start a real QEMU nightly. GitHub's Intel Macs build and start the packages.
+# On our one Apple silicon Mac: the tests that start a real QEMU. GitHub's Intel Macs build and
+# start the packages.
 on:
-  pull_request:
-    branches: [main, 'release-*']
-    paths: ['apps/macos/**', '.github/workflows/mac.yml', '.github/actions/ghostty-build/**', '!**.md']
   schedule:
     - cron: '41 8 * * *'
   workflow_dispatch:
@@ -18,27 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
-    if: github.server_url != 'https://github.com' && github.event_name != 'schedule'
-    runs-on: macos-15
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: Build the app on the fake engine
-        run: APP_OUT="$RUNNER_TEMP/Origami.app" ORIGAMI_FFI_FEATURES=fake apps/macos/build.sh
-
   # On the Mac itself: some of these tests need all 8 GB a guest has.
   runtime:
-    if: github.server_url != 'https://github.com' && github.event_name != 'pull_request'
+    if: github.server_url != 'https://github.com'
     runs-on: gpu
     timeout-minutes: 40
     steps:
