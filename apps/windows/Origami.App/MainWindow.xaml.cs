@@ -2479,29 +2479,23 @@ public sealed partial class MainWindow : Window
 
     bool _quitting;
 
-    /// <summary>Clean stop, waited for up to a minute; a Stopping or Busy machine is waited on, not failed.</summary>
+    /// <summary>Clean stop. The core ends one that makes no progress, so its answer is waited for.</summary>
     async Task<bool> StopClean(MachineSummary m)
     {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
         bool Ended() => _core.Machines().All(x => x.Key != m.Key || x.State is MachineState.Stopped or MachineState.Exited);
-        if (_core.Machines().FirstOrDefault(x => x.Key == m.Key)?.State != MachineState.Stopping)
+        bool Stopping() => _core.Machines().FirstOrDefault(x => x.Key == m.Key)?.State == MachineState.Stopping;
+        if (!Stopping())
         {
-            var clean = _core.PowerOffAsync(m.Key);
             try
             {
-                if (await Task.WhenAny(clean, Task.Delay(deadline - DateTime.UtcNow)) != clean) return false;
-                await clean;
+                await _core.PowerOffAsync(m.Key);
                 return true;
             }
             catch (CoreBusyException) { /* a stop is already running: wait for it below */ }
             catch (Exception) { return Ended(); }
         }
-        while (DateTime.UtcNow < deadline)
-        {
-            if (Ended()) return true;
-            await Task.Delay(500);
-        }
-        return false;
+        while (Stopping()) await Task.Delay(500);
+        return Ended();
     }
 
     async void OnClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs args)

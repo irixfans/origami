@@ -719,6 +719,122 @@ fn a_power_off_the_guest_ignores_fails_in_bounded_time_and_force_quit_ends_it() 
     assert_eq!(machine.view().state, MachineState::Exited);
 }
 
+const PATIENCE: Duration = Duration::from_millis(300);
+const SAVE_PATIENCE: Duration = Duration::from_millis(1500);
+
+/// A running machine whose clean stop never ends by itself, and its two disks'
+/// images as a save rebuilds them.
+fn saving_fixture(save_patience: Duration) -> (Fixture, Machine, [PathBuf; 2]) {
+    let f = fixture_tuned(None, |config| {
+        config.stop_patience = PATIENCE;
+        config.save_patience = save_patience;
+    });
+    let images = ["one.img", "two.img"].map(|name| f.root.path().join(name));
+    for image in &images {
+        std::fs::write(image, irix_disk()).unwrap();
+    }
+    let (key, _) = f.create_with(
+        "saving",
+        SystemDisk::Image {
+            file: images[0].clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    let machine = f.core.open_machine(&key).unwrap();
+    let target = machine.settings().unwrap().disk_target.unwrap();
+    let second = crate::DriveRequest::new(&images[1], crate::DriveKind::Disk, target);
+    machine.apply_change(&Change::AttachDrive(second)).unwrap();
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    // Windows: the session knows the folder by the key the core uses.
+    f.session(machine.key()).ignore_clean_stop();
+    let rebuilt = ["one.img.synctmp.chd", "two.img.synctmp.chd"];
+    let rebuilt = rebuilt.map(|name| f.root.path().join(name));
+    (f, machine, rebuilt)
+}
+
+/// Do `step` every 50 ms for longer than `PATIENCE`, then check nothing gave up.
+fn still_saving(machine: &Machine, mut step: impl FnMut(usize)) {
+    for i in 1..16 {
+        step(i);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        machine.view().state,
+        MachineState::Stopping,
+        "gave up on a save that was progressing"
+    );
+}
+
+fn fails_for_no_progress(op: &Operation) {
+    match op.wait(Some(WAIT)) {
+        OperationState::Failed(error) => assert_eq!(error.kind, ErrorKind::Busy),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_power_off_waits_while_the_image_grows() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
+    });
+    // A pause longer than a guest is given to start saving.
+    std::thread::sleep(PATIENCE * 2);
+    assert_eq!(machine.view().state, MachineState::Stopping);
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn a_power_off_waits_while_only_the_log_grows() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    // Made after the stop has looked for images an earlier save left.
+    std::thread::sleep(PATIENCE / 3);
+    std::fs::write(&rebuilt[0], b"x").unwrap();
+    let logs = Path::new(machine.key()).join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    // Longer than `SAVE_PATIENCE`, so only the log can be what keeps it waiting.
+    for _ in 0..3 {
+        still_saving(&machine, |i| {
+            std::fs::write(logs.join("runner.log"), vec![b'.'; i]).unwrap()
+        });
+    }
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn a_power_off_waits_while_two_disks_are_saved_in_turn() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
+    });
+    std::fs::remove_file(&rebuilt[0]).unwrap();
+    std::thread::sleep(PATIENCE * 2);
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[1], vec![0; i]).unwrap()
+    });
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn an_image_an_interrupted_save_left_is_not_progress() {
+    let (_f, machine, rebuilt) = saving_fixture(WAIT * 2);
+    std::fs::write(&rebuilt[0], b"left behind").unwrap();
+    let op = machine.stop(StopKind::Clean).unwrap();
+    // A line in the log does not make the old image a save under way.
+    std::thread::sleep(PATIENCE / 3);
+    let logs = Path::new(machine.key()).join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("runner.log"), b"quit\n").unwrap();
+    fails_for_no_progress(&op);
+}
+
 #[test]
 fn force_quit_while_saving_stops_immediately() {
     let f = fixture_tuned(None, |config| config.stop_patience = Duration::from_secs(5));
@@ -1900,6 +2016,51 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
     );
     assert!(session.stops().is_empty());
     assert_eq!(machine.view().shown(false), ShownState::Stopped);
+}
+
+#[test]
+fn a_shut_down_waits_while_the_disk_is_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "altix350".into();
+            b.id.product = "altix350".into();
+        }
+    }));
+    let mut cfg = Config::new(root.path());
+    cfg.stop_patience = Duration::from_millis(300);
+    cfg.save_patience = WAIT;
+    let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    machine.set_acpi_power_button_for_test(true);
+    let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let session = engine.sessions().pop().unwrap();
+    session.ignore_power_button();
+
+    let down = machine.shut_down().unwrap();
+    let mut rebuilt = disk_path.into_os_string();
+    rebuilt.push(".synctmp.chd");
+    still_saving(&machine, |i| std::fs::write(&rebuilt, vec![0; i]).unwrap());
+    session.shut_down();
+    assert_eq!(down.wait(Some(WAIT)), OperationState::Succeeded);
+    assert!(!machine.view().shut_down_slow);
 }
 
 #[test]

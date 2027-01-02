@@ -14,6 +14,9 @@ Fixes:
 - On QEMU, Eject takes the disc out and keeps the CD drive, and a machine with
   an empty CD drive starts. Settings doesn't offer Eject when the drive is
   empty. To remove the drive, use Detach.
+- Powering off a machine no longer fails after 30 seconds while its CHD disk is
+  still being saved. Origami waits as long as the save makes progress. Shut down
+  waits in the same way.
 
 ## 0.13.4 - 2027-01-02
 

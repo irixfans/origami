@@ -32,9 +32,11 @@ pub struct Config {
     pub profile: super::HostProfile,
     /// How much console output a machine keeps for late readers.
     pub console_ring_bytes: usize,
-    /// How long a clean stop waits for the machine to end before its
-    /// operation fails. The machine is not killed; Force Quit ends it.
+    /// How long a clean stop may make no progress before its operation fails.
+    /// The machine is not killed; Force Quit ends it.
     pub stop_patience: Duration,
+    /// The same once a CHD disk is being saved, which can pause for longer.
+    pub save_patience: Duration,
     pub stage_timing: super::surface::StageTiming,
     /// The install media server's program. Without it the install calls
     /// that run it fail.
@@ -128,6 +130,7 @@ impl Config {
             profile,
             console_ring_bytes: 1 << 20,
             stop_patience: Duration::from_secs(30),
+            save_patience: Duration::from_secs(180),
             stage_timing,
             instigator: None,
             trash: if profile.guarded_removal {
@@ -1542,6 +1545,7 @@ impl Core {
                 next_operation: self.inner.next_operation.clone(),
                 ring_bytes: self.inner.config.console_ring_bytes,
                 stop_patience: self.inner.config.stop_patience,
+                save_patience: self.inner.config.save_patience,
                 timing: self.inner.config.stage_timing,
                 android_memory: self.inner.android_memory.clone(),
                 startable_modes: self.inner.config.profile.startable_modes,

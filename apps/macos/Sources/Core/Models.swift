@@ -394,6 +394,14 @@ final class MachineModel: ObservableObject, Identifiable {
         finished(token: backgroundToken, InfoError(info: info), failureState: .stoppedUnexpectedly, done: nil)
     }
 
+    /// For tests: a Shut down in flight on a running machine, then its answer.
+    func beginShutDownForTest() { backgroundToken += 1; busy = "Shutting down…"; set(.stopping) }
+
+    func endShutDownForTest(alreadyEnded: Bool) {
+        let error: Error = alreadyEnded ? CoreError.NotRunning(message: "", detail: nil, fix: OrigamiErrorFix.none) : SlowShutDownError()
+        finished(token: backgroundToken, error, failureState: nil, done: nil)
+    }
+
     /// For tests: pretend the UI is stale.
     func injectStaleState(_ s: MachineState) { set(s) }
 
@@ -438,9 +446,10 @@ final class MachineModel: ObservableObject, Identifiable {
             return
         }
         busy = nil
-        if error is SlowShutDownError { expectedStop = false; refresh(); done?(error); return }
+        // A slow Shut down: the queued stop goes first, as `done` may wait on a dialog.
+        if error is SlowShutDownError { expectedStop = false; refresh(); runPendingStop(); done?(error); return }
         // Stopping a machine that has already ended is not a failure.
-        if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); return }
+        if let e = error as? CoreError, case .NotRunning = e { expectedStop = false; refresh(); done?(nil); runPendingStop(); return }
         if let error {
             let info = Self.info(of: error)
             failure = info.message
@@ -450,10 +459,13 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         refresh()
         done?(error)
-        if let queued = pendingStop {
-            pendingStop = nil
-            stop(force: queued.force, done: { e in for d in queued.done { d?(e) } })
-        }
+        runPendingStop()
+    }
+
+    private func runPendingStop() {
+        guard let queued = pendingStop else { return }
+        pendingStop = nil
+        stop(force: queued.force, done: { e in for d in queued.done { d?(e) } })
     }
 
     /// Wait for an operation; a failure becomes the thrown error.
@@ -488,10 +500,12 @@ final class MachineModel: ObservableObject, Identifiable {
     private var pendingStop: (force: Bool, done: [(@MainActor (Error?) -> Void)?])?
 
     /// Always calls `done`. A stop asked for while another action runs waits for
-    /// it, then runs; a force stop does not wait.
+    /// it, then runs; a force stop, or any stop that cancels a start, does not wait.
     func stop(force: Bool = false, done: (@MainActor (Error?) -> Void)? = nil) {
         guard isRunning else { done?(nil); return }
-        if let busy, !(force && busy != "Stopping…") {
+        // The core cancels a start it knows of, which may otherwise never end.
+        let cancels = busy == "Starting…" && session?.machine.view().state == .starting
+        if let busy, !((force || cancels) && busy != "Stopping…") {
             var queued = pendingStop ?? (force: force, done: [])
             queued.force = queued.force || force
             queued.done.append(done)
@@ -500,7 +514,7 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         expectedStop = true
         set(.stopping)
-        background(force ? "Stopping…" : "Saving…", { s in
+        background(force || cancels ? "Stopping…" : "Saving…", { s in
             try Self.finish(try s.machine.stop(how: force ? .force : .clean))
         }, done: done)
     }
@@ -1382,8 +1396,8 @@ final class AppModel: ObservableObject {
         liveRunning { up in done(up.isEmpty ? .quitNow : .ask(up.map(\.name))) }
     }
 
-    /// Stop every running machine in turn. A machine that errors or takes longer
-    /// than `bound` seconds is reported in `done` as failed, and the next one goes on.
+    /// Stop every running machine in turn. A machine that errors, or a forced stop that takes longer
+    /// than `bound` seconds, is reported in `done` as failed, and the next one goes on.
     func stopAll(force: Bool = false, bound: TimeInterval = 60,
                  progress: ((String) -> Void)? = nil,
                  done: @escaping @MainActor (_ failed: [MachineModel]) -> Void) {
@@ -1404,7 +1418,8 @@ final class AppModel: ObservableObject {
                 if !ok { failed.append(m) }
                 next(i + 1)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + bound) { MainActor.assumeIsolated { advance(false) } }
+            // The core ends a clean stop that makes no progress, so only a forced one is bounded here.
+            if force { DispatchQueue.main.asyncAfter(deadline: .now() + bound) { MainActor.assumeIsolated { advance(false) } } }
             m.stop(force: force) { e in advance(e == nil) }
         }
         next(0)

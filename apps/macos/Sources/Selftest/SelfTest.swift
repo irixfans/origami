@@ -1858,6 +1858,16 @@ func runSelfTest(library: String, out: String) {
     var doneQueued = false
     model.stop { _ in doneQueued = true }
     check("stop-queued-behind-start-calls-done", waitFor(120) { doneQueued && model.state == .stopped }, ["state": model.state.word])
+    // A Shut down that answers early must still run the stop queued behind it.
+    for (name, ended) in [("slow-shut-down", false), ("shut-down-of-an-ended-machine", true)] {
+        app.invoke(.start)
+        _ = waitFor(60) { model.busy == nil && model.isUp }
+        model.beginShutDownForTest()
+        var done = false
+        model.stop { _ in done = true }
+        model.endShutDownForTest(alreadyEnded: ended)
+        check("stop-queued-behind-\(name)-calls-done", waitFor(60) { done && model.state == .stopped }, ["done": done, "state": model.state.word])
+    }
     app.invoke(.start)
     check("start-again", waitFor(60) { model.state == .running || model.state == .starting }, ["state": model.state.word])
     _ = waitFor(30) { model.emulatorUp }
@@ -1901,7 +1911,8 @@ func runSelfTest(library: String, out: String) {
 
     var stopped = false
     var failedNames: [String] = []
-    app.stopAll { failed in failedNames = failed.map(\.name); stopped = true }
+    // The bound is for forced stops: a clean one is waited for however short it is.
+    app.stopAll(bound: 0.001) { failed in failedNames = failed.map(\.name); stopped = true }
     check("stop-all", waitFor(120) { stopped } && failedNames.isEmpty && model.state == .stopped,
           ["state": model.state.word, "failed": failedNames])
     var final: AppModel.QuitPlan?
