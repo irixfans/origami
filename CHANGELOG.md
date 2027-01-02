@@ -3,6 +3,11 @@
 ## Unreleased
 
 Fixes:
+- Linux: a machine that was left running still reads "Left running" when
+  Reconnect or Power off fails. It read "Stopped" or "Stopped unexpectedly"
+  until the window lost and regained focus.
+- Linux: an Iris machine that was left running reads "Left running" as soon as
+  you open it. It read "Stopped" until the window lost and regained focus.
 - Linux: two changes made quickly in a machine's Settings are both applied,
   one Settings window stays, and a refusal or advice from either is shown. The
   second change could be refused, or a second window opened showing an old

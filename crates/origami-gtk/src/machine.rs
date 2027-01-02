@@ -173,6 +173,7 @@ pub struct HeadView {
 }
 
 pub struct MachineUi {
+    core: origami_core::facade::Core,
     /// The head the core says to show, on the machine's page.
     pub view: Rc<HeadView>,
     /// The windows of the machine's other monitors.
@@ -796,6 +797,7 @@ impl MachineUi {
         let stage_view = machine.stage(Platform::Linux);
         Rc::new(MachineUi {
             view,
+            core: app.core.clone(),
             monitors: RefCell::new(vec![]),
             lit_heads: Cell::new(0),
             dir: entry.dir.clone(),
@@ -1106,6 +1108,8 @@ impl MachineUi {
     pub fn apply_state(&self) {
         let view = self.machine.stage(Platform::Linux);
         *self.stage_view.borrow_mut() = view.clone();
+        // Before the state: a failure can put the left-running mark back.
+        self.read_operation();
         let state = self.compute_state();
         let before = self.state.replace(state);
         let up = matches!(
@@ -1122,7 +1126,6 @@ impl MachineUi {
         if state == State::Running && before != State::Running && self.root.is_mapped() {
             self.take_keyboard();
         }
-        self.read_operation();
         let page = match state {
             State::Stopped | State::Crashed | State::LeftRunning | State::Stopping => "hero",
             _ if up && panel => "screen",
@@ -1191,6 +1194,12 @@ impl MachineUi {
         }
     }
 
+    /// Asking to stop or reconnect drops the left-running mark; a failure can leave the runner up.
+    pub fn recheck_left_running(&self) {
+        let listed = crate::library::fresh(&self.core, &self.dir);
+        self.left_running.set(crate::library::left_running(&listed));
+    }
+
     /// The failure of the start or stop that just ended, as the hero shows it.
     fn read_operation(&self) {
         let mut op = self.op.borrow_mut();
@@ -1202,9 +1211,14 @@ impl MachineUi {
                     self.start_failed.set(!self.stop_requested.get());
                     *self.error.borrow_mut() = Some(e);
                 }
+                self.recheck_left_running();
                 *op = None;
             }
             OperationState::Running => {}
+            OperationState::Cancelled => {
+                self.recheck_left_running();
+                *op = None;
+            }
             _ => *op = None,
         }
     }
