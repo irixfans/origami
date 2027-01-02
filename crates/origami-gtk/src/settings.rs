@@ -282,6 +282,7 @@ fn apply_network(
     m: &Rc<MachineUi>,
     dialog: &Prefs,
     (mode, device, share, subnet): (NetworkMode, String, Option<String>, Option<String>),
+    refused: impl FnOnce() + 'static,
 ) {
     apply_with(
         app,
@@ -289,7 +290,7 @@ fn apply_network(
         m,
         dialog,
         move |machine| machine.set_network(mode, &device, share.as_deref(), subnet.as_deref()),
-        || {},
+        refused,
     );
 }
 
@@ -1477,31 +1478,36 @@ fn network_groups(
     }
     page.add(&host);
 
+    let sent = Rc::new(Cell::new(current));
     if let Some(host_mode) = host_mode {
+        let bridged = choices.iter().position(|c| c.mode == host_mode);
         let send = {
-            let (app, parent, m, d, device, share) = (
+            let (app, parent, m, d, device, share, sent) = (
                 app.clone(),
                 parent.clone(),
                 m.clone(),
                 dialog.clone(),
                 device.clone(),
                 share.clone(),
+                sent.clone(),
             );
             move |_: &adw::EntryRow| {
                 let (device, share) = (device.text().to_string(), share.text().to_string());
+                let was = sent.replace(bridged);
+                let sent = sent.clone();
                 apply_network(
                     &app,
                     &parent,
                     &m,
                     &d,
                     (host_mode, device, Some(share), None),
+                    move || sent.set(was),
                 );
             }
         };
         on_commit(&device, send.clone());
         on_commit(&share, send);
     }
-    let sent = Rc::new(Cell::new(current));
     for (i, radio) in &radios {
         let (i, sent) = (*i, sent.clone());
         let (app, parent, m, d, host) = (
@@ -1525,6 +1531,7 @@ fn network_groups(
                     &m,
                     &d,
                     (choice.mode, String::new(), None, None),
+                    || {},
                 );
             }
         });
@@ -1558,7 +1565,8 @@ fn network_groups(
         let (app, parent, m, d) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
         on_commit(&subnet, move |row| {
             let subnet = Some(row.text().to_string());
-            apply_network(&app, &parent, &m, &d, (mode, String::new(), None, subnet));
+            let change = (mode, String::new(), None, subnet);
+            apply_network(&app, &parent, &m, &d, change, || {});
         });
         adv.add_row(&subnet);
         let ag = adw::PreferencesGroup::new();

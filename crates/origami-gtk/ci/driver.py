@@ -1268,6 +1268,9 @@ def settings_twice():
         back("the console line", lambda: console(other()), lambda: console(port), lambda: "ioc3_b" in read())
         radio = lambda kind, value: lambda: "settings.%s.%s" % (kind, value)
         back("the network mode", radio("network", "private"), radio("network", "user"), lambda: 'mode = "user"' in read())
+        changes(radio("network", "tap"), lambda: "network.device tap0", radio("network", "user"))
+        check("Shared chosen right after Bridged is what stays saved", 'mode = "user"' in read(), read())
+        close()
         # Iris takes only its own console line.
         if "ioc3_b" in read():
             changes(lambda: console("A"))
