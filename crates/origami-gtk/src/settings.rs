@@ -140,24 +140,6 @@ struct Unshown {
     notes: Vec<Line>,
     errors: Vec<String>,
     module_notes: Vec<String>,
-    module_problem: Option<String>,
-}
-
-impl Unshown {
-    /// What the Modules page said of a change, for the page that replaces it.
-    fn modules(&mut self, pane: &ModulePane) {
-        for note in &pane.notes {
-            if !self.module_notes.contains(note) {
-                self.module_notes.push(note.clone());
-            }
-        }
-        let rows = pane.modules.iter().map(|row| (row.refused, &row.detail));
-        let cables = pane.cables.iter().map(|row| (row.refused, &row.detail));
-        let row = rows.chain(cables).find(|(refused, _)| *refused);
-        if let Some(problem) = pane.problem.as_ref().or(row.map(|(_, detail)| detail)) {
-            self.module_problem = Some(problem.clone());
-        }
-    }
 }
 
 /// The dialog to replace, which read is to replace it, and whether it was closed since.
@@ -203,7 +185,6 @@ fn present_with(
         if replaces.is_none() {
             // Opened afresh: keep the advice, not a refusal from last time.
             unshown.errors.clear();
-            unshown.module_problem = None;
         }
         if let Ok(Loaded {
             modules: Ok(Some(pane)),
@@ -211,7 +192,6 @@ fn present_with(
         }) = &mut loaded
         {
             pane.notes = unshown.module_notes;
-            pane.problem = unshown.module_problem;
         }
         let mut page = None;
         if let Some((old, ..)) = replaces {
@@ -768,13 +748,20 @@ fn build_machine_dialog(
                         let changed = in_turn(&m, move || machine.change_modules(action)).await;
                         match changed {
                             Ok(Ok(Some(pane))) if pane.refused() => {
-                                m.edits.borrow_mut().unshown.modules(&pane);
+                                let rows = pane.modules.iter().map(|r| (r.refused, &r.detail));
+                                let cables = pane.cables.iter().map(|r| (r.refused, &r.detail));
+                                let row = rows.chain(cables).find(|(refused, _)| *refused);
+                                let why = pane.problem.as_ref().or(row.map(|(_, d)| d)).cloned();
                                 refused(Some(pane));
-                                reopen(&app, &parent, &m, &d, Err(None))
+                                reopen(&app, &parent, &m, &d, Err(why))
                             }
                             Ok(Ok(pane)) => {
-                                if let Some(pane) = pane {
-                                    m.edits.borrow_mut().unshown.modules(&pane);
+                                // The page's advice, for the window that replaces this one.
+                                for note in pane.into_iter().flat_map(|pane| pane.notes) {
+                                    let notes = &mut m.edits.borrow_mut().unshown.module_notes;
+                                    if !notes.contains(&note) {
+                                        notes.push(note);
+                                    }
                                 }
                                 reopen(&app, &parent, &m, &d, Ok(()))
                             }
