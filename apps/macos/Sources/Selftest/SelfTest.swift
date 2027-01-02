@@ -2153,6 +2153,18 @@ func runSelfTest(library: String, out: String) {
             } else { check("install-opens-an-assistant", false, ["error": "the machine is not listed"]) }
         } else { check("install-opens-an-assistant", false, ["error": "the machine was not made"]) }
     }
+    // Stop a start that never answers. Last, as every later launch hangs too.
+    host.core.fakeHangLaunches()
+    app.rescanNow()
+    if waitFor(30, { app.models.contains { $0.canStart } }), let hung = app.models.first(where: { $0.canStart }) {
+        hung.start()
+        let known = waitFor(30) { hung.session?.machine.view().state == .starting }
+        var done = false
+        hung.stop { _ in done = true }
+        let sent = hung.busy == "Saving…"
+        check("stop-cancels-a-start-that-never-answers", known && sent && waitFor(30) { done && hung.state == .stopped },
+              ["known": known, "sent": sent, "done": done, "state": hung.state.word])
+    } else { check("stop-cancels-a-start-that-never-answers", false, ["error": "no machine can start"]) }
     #else
     check("fake-build", false, ["error": "the core reports the fake engine but this app was built without -D FAKE"])
     #endif

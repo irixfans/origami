@@ -692,6 +692,11 @@ impl OrigamiCore {
         f::selftest_trashed()
     }
 
+    /// Make every later launch wait for a cancel, as for a machine that never answers.
+    pub fn fake_hang_launches(&self) {
+        drop(self.fake.wait_for_cancel_in_launch());
+    }
+
     /// Give the started machine `key` a new picture.
     pub fn fake_advance_frame(&self, key: String) -> Res<()> {
         let session = self.fake_session(&key)?;
