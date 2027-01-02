@@ -735,7 +735,8 @@ fn a_power_off_waits_while_a_disk_save_is_progressing() {
         },
     );
     let machine = f.core.start_machine(&key).unwrap();
-    f.session(&key).ignore_clean_stop();
+    // Windows: the session knows the folder by the key the core uses.
+    f.session(machine.key()).ignore_clean_stop();
 
     let rebuilt = f.root.path().join("irix.img.synctmp.chd");
     std::fs::write(&rebuilt, b"x").unwrap();
