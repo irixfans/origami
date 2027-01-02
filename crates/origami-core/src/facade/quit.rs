@@ -247,16 +247,24 @@ impl Core {
             let machines = self.inner.machines.lock().unwrap();
             machines.values().cloned().collect()
         };
-        let up = |machine: &Machine| Up {
+        // Stops are read before states: one ending in between must not look like a machine to ask about.
+        let opened: Vec<(Machine, StopFacts)> = opened
+            .into_iter()
+            .map(|machine| {
+                let facts = machine.stop_facts();
+                (machine, facts)
+            })
+            .collect();
+        let up = |(machine, facts): &(Machine, StopFacts)| Up {
             machine: QuitMachine {
                 key: machine.key().to_owned(),
                 name: machine.name().to_owned(),
             },
-            facts: machine.stop_facts(),
+            facts: *facts,
         };
         let mut out: Vec<Up> = opened
             .iter()
-            .filter(|machine| {
+            .filter(|(machine, _)| {
                 matches!(
                     machine.view().state,
                     MachineState::Starting
@@ -273,8 +281,8 @@ impl Core {
             {
                 continue;
             }
-            out.push(match opened.iter().find(|m| m.key() == summary.key) {
-                Some(machine) => up(machine),
+            out.push(match opened.iter().find(|(m, _)| m.key() == summary.key) {
+                Some(found) => up(found),
                 None => Up {
                     machine: QuitMachine {
                         key: summary.key,
