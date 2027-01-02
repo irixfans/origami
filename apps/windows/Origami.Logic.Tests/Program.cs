@@ -518,5 +518,15 @@ Test("an image waits for the Windows on it only when the core asks", () =>
     Eq(null, image.Answer, "an old answer for Settings");
 });
 
+Test("a clean stop is not given up on while the machine is stopping", () =>
+{
+    var stop = new TaskCompletionSource();
+    var asked = 0;
+    var finishes = CleanStop.Finishes(stop.Task, () => { stop.SetResult(); return true; }, TimeSpan.FromMilliseconds(1));
+    Eq(true, finishes.GetAwaiter().GetResult(), "still stopping");
+    finishes = CleanStop.Finishes(new TaskCompletionSource().Task, () => ++asked < 2, TimeSpan.FromMilliseconds(1));
+    Eq(false, finishes.GetAwaiter().GetResult(), "no longer stopping");
+});
+
 Console.WriteLine(failures == 0 ? "all passed" : $"{failures} failed");
 return failures;

@@ -197,3 +197,17 @@ public interface ICoreClient : IDisposable
     /// <summary>Raised on a core thread. Handlers must hop to the UI thread.</summary>
     event Action<MachineEvent>? Events;
 }
+
+public static class CleanStop
+{
+    /// <summary>False when <paramref name="stop"/> is still out after <paramref name="bound"/> and the machine is not stopping; the core ends a stop that stops progressing.</summary>
+    public static async Task<bool> Finishes(Task stop, Func<bool> stopping, TimeSpan bound)
+    {
+        while (await Task.WhenAny(stop, Task.Delay(bound > TimeSpan.Zero ? bound : TimeSpan.Zero)) != stop)
+        {
+            if (!stopping()) return false;
+            bound = TimeSpan.FromSeconds(1);
+        }
+        return true;
+    }
+}

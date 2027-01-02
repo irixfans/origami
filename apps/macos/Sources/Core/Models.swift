@@ -1383,7 +1383,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Stop every running machine in turn. A machine that errors or takes longer
-    /// than `bound` seconds is reported in `done` as failed, and the next one goes on.
+    /// than `bound` seconds, and is not saving, is reported in `done` as failed, and the next one goes on.
     func stopAll(force: Bool = false, bound: TimeInterval = 60,
                  progress: ((String) -> Void)? = nil,
                  done: @escaping @MainActor (_ failed: [MachineModel]) -> Void) {
@@ -1404,10 +1404,19 @@ final class AppModel: ObservableObject {
                 if !ok { failed.append(m) }
                 next(i + 1)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + bound) { MainActor.assumeIsolated { advance(false) } }
+            giveUp(on: m, after: bound, advance)
             m.stop(force: force) { e in advance(e == nil) }
         }
         next(0)
+    }
+
+    /// The core ends a clean stop that stops progressing, so one still saving is not given up on.
+    private func giveUp(on m: MachineModel, after bound: TimeInterval, _ advance: @escaping @MainActor (Bool) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + bound) {
+            MainActor.assumeIsolated {
+                if m.busy == "Saving…" { self.giveUp(on: m, after: bound, advance) } else { advance(false) }
+            }
+        }
     }
 
     /// Power Off did not finish: offer a force quit.

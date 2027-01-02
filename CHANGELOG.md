@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Fixes:
+
+- Powering off a machine whose CHD disk takes more than half a minute to save
+  no longer reports that it did not power off and offers Force quit. Origami
+  waits for as long as the save is progressing.
+
 ## 0.13.3 - 2027-01-02
 
 **Before you update on Windows or Android, shut down your machines and power

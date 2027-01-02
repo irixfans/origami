@@ -720,6 +720,43 @@ fn a_power_off_the_guest_ignores_fails_in_bounded_time_and_force_quit_ends_it() 
 }
 
 #[test]
+fn a_power_off_waits_while_a_disk_save_is_progressing() {
+    let f = fixture_tuned(None, |config| {
+        config.stop_patience = Duration::from_millis(500)
+    });
+    let image = f.root.path().join("irix.img");
+    std::fs::write(&image, irix_disk()).unwrap();
+    let (key, _) = f.create_with(
+        "folding",
+        SystemDisk::Image {
+            file: image.clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    let machine = f.core.start_machine(&key).unwrap();
+    f.session(&key).ignore_clean_stop();
+
+    let rebuilt = f.root.path().join("irix.img.synctmp.chd");
+    std::fs::write(&rebuilt, b"x").unwrap();
+    let op = machine.stop(StopKind::Clean).unwrap();
+    for size in 2..30 {
+        std::thread::sleep(Duration::from_millis(50));
+        std::fs::write(&rebuilt, vec![0; size]).unwrap();
+    }
+    assert_eq!(
+        machine.view().state,
+        MachineState::Stopping,
+        "gave up on a save that was progressing"
+    );
+    // The save stops moving: now the power off has failed.
+    match op.wait(Some(WAIT)) {
+        OperationState::Failed(error) => assert_eq!(error.kind, ErrorKind::Busy),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
 fn force_quit_while_saving_stops_immediately() {
     let f = fixture_tuned(None, |config| config.stop_patience = Duration::from_secs(5));
     let (machine, session) = f.started("saving");

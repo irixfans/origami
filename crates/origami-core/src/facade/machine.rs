@@ -1102,6 +1102,7 @@ impl Machine {
         };
         inner.shared.slot.raise(&[EventKind::State]);
         let machine = self.inner.clone();
+        let drives = inner.model.lock().unwrap().drives.clone();
         Ok(self.spawn(
             if how == StopKind::Clean {
                 "Stop"
@@ -1119,6 +1120,7 @@ impl Machine {
                     StopKind::Clean => stop_within(
                         move || stop(Stop::Clean { timeout: None }),
                         machine.shared.stop_patience,
+                        || save_progress(&machine.dir, &drives),
                     ),
                     StopKind::Force => stop(Stop::Force).map_err(CoreError::engine),
                 };
@@ -1972,11 +1974,29 @@ impl Machine {
     }
 }
 
-/// Wait for a clean stop for at most `patience`. The engine's own wait goes on
-/// in the background: QEMU may be folding a disk image and must not be killed.
+/// How much a save of the CHD disks has written, or None when no image is being rebuilt.
+fn save_progress(dir: &MachineDir, drives: &[origami_machine::Drive]) -> Option<u64> {
+    let len = |path: &Path| std::fs::metadata(path).ok().map(|m| m.len());
+    let rebuilt = drives.iter().filter_map(|drive| {
+        let image = dir.resolve(&drive.image);
+        let mut path = dunce::canonicalize(&image)
+            .unwrap_or(image)
+            .into_os_string();
+        path.push(".synctmp.chd");
+        len(Path::new(&path))
+    });
+    // The log's fold percentages move over stretches that add nothing to the image.
+    let rebuilt = rebuilt.reduce(|a, b| a + b)?;
+    Some(rebuilt + len(&dir.logs().join("runner.log")).unwrap_or(0))
+}
+
+/// Wait for a clean stop for as long as `progress` moves within each `patience`.
+/// The engine's own wait goes on in the background: QEMU may be folding a disk
+/// image and must not be killed.
 fn stop_within(
     stop: impl FnOnce() -> origami_engine::Result<()> + Send + 'static,
     patience: Duration,
+    progress: impl Fn() -> Option<u64>,
 ) -> CoreResult<()> {
     let (done, result) = mpsc::channel();
     std::thread::Builder::new()
@@ -1985,7 +2005,20 @@ fn stop_within(
             let _ = done.send(stop());
         })
         .map_err(|e| CoreError::new(ErrorKind::Internal, e.to_string()))?;
-    match result.recv_timeout(patience) {
+    let mut seen = None;
+    let waited = loop {
+        match result.recv_timeout(patience) {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let now = progress();
+                if now == seen {
+                    break Err(mpsc::RecvTimeoutError::Timeout);
+                }
+                seen = now;
+            }
+            other => break other,
+        }
+    };
+    match waited {
         Ok(result) => result.map_err(CoreError::engine),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(CoreError::new(
             ErrorKind::Internal,
