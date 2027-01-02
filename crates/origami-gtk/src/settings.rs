@@ -23,7 +23,7 @@ use origami_core::facade::{
     ModelChoice, ModelWanted, ModulePane, Named, OfferingSummary, OperationState, SystemDisk,
 };
 use origami_core::{Change, Line, NetworkMode};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// How many times a machine's settings dialog has been built, for the scenarios to wait on a rebuild.
@@ -98,8 +98,11 @@ fn load(machine: &origami_core::facade::Machine, dir: &std::path::Path) -> Resul
 }
 
 pub fn present_machine(app: &Rc<App>, parent: &adw::ApplicationWindow, m: &Rc<MachineUi>) {
-    present_with(app, parent, m, vec![], None, None);
+    present_with(app, parent, m, vec![], None, None, None);
 }
+
+/// The dialog to replace, the edits begun when it was asked for, and whether it was closed since.
+type Replaces = (Prefs, u32, Rc<Cell<bool>>);
 
 /// Open the settings with `notes`, advice an edit just returned, shown at the top.
 fn present_with(
@@ -109,6 +112,7 @@ fn present_with(
     notes: Vec<Line>,
     page: Option<String>,
     modules: Option<ModulePane>,
+    replaces: Option<Replaces>,
 ) {
     let (app, parent, m) = (app.clone(), parent.clone(), m.clone());
     glib::spawn_future_local(async move {
@@ -129,11 +133,39 @@ fn present_with(
         if let (Ok(loaded), Some(modules)) = (&mut loaded, modules) {
             loaded.modules = Ok(Some(modules));
         }
+        if let Some((old, begun, closed)) = replaces {
+            // A later edit's own reload replaces it, with both edits in the file.
+            if m.edits.get().0 != begun || closed.get() || old.dialog.root().is_none() {
+                return;
+            }
+            old.set_widget_name("settings.replaced");
+            old.close();
+        }
         let dialog = build_machine_dialog(&app, &parent, &m, loaded, engines, notes);
         if let Some(page) = page {
             dialog.show_titled(&page);
         }
     });
+}
+
+/// Run an edit on a worker after those still running: the core refuses two at once.
+async fn in_turn<T: Send + 'static>(
+    m: &MachineUi,
+    edit: impl FnOnce() -> T + Send + 'static,
+) -> std::thread::Result<T> {
+    let (begun, running) = m.edits.get();
+    m.edits.set((begun + 1, running + 1));
+    let lock = m.edit_lock.clone();
+    let r = gtk::gio::spawn_blocking(move || {
+        let _turn = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        edit()
+    })
+    .await;
+    let (begun, running) = m.edits.get();
+    m.edits.set((begun, running - 1));
+    r
 }
 
 /// Apply one edit to the stopped machine on a worker thread, then show the
@@ -188,7 +220,7 @@ fn apply_with(
     let machine = m.machine.clone();
     let (app, parent, m, dialog) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
     glib::spawn_future_local(async move {
-        let r = gtk::gio::spawn_blocking(move || edit(&machine).map_err(|e| e.to_string())).await;
+        let r = in_turn(&m, move || edit(&machine).map_err(|e| e.to_string())).await;
         match r {
             Ok(Ok(report)) => {
                 let notes = report
@@ -239,13 +271,18 @@ fn reopen_with(
     }
     crate::window::rebuild_hero(m);
     crate::window::refresh(app);
-    if dialog.dialog.root().is_none() {
+    // The last edit still running reloads the dialog.
+    let (begun, running) = m.edits.get();
+    if running > 0 || dialog.dialog.root().is_none() {
         return;
     }
     // Notes are about the Network page, which the dialog then opens on.
     let page = notes.is_empty().then(|| dialog.visible_page()).flatten();
-    dialog.close();
-    present_with(app, parent, m, notes, page, modules);
+    let closed = Rc::new(Cell::new(false));
+    let flag = closed.clone();
+    dialog.dialog.connect_closed(move |_| flag.set(true));
+    let replaces = Some((dialog.clone(), begun, closed));
+    present_with(app, parent, m, notes, page, modules, replaces);
 }
 
 /// While the machine runs, the line at the top of a page that says why its hardware is locked,
@@ -640,8 +677,7 @@ fn build_machine_dialog(
                     let (machine, app, parent) = (m.machine.clone(), app.clone(), parent.clone());
                     let (m, d) = (m.clone(), d.clone());
                     glib::spawn_future_local(async move {
-                        let changed =
-                            gtk::gio::spawn_blocking(move || machine.change_modules(action)).await;
+                        let changed = in_turn(&m, move || machine.change_modules(action)).await;
                         match changed {
                             Ok(Ok(Some(pane))) if pane.refused() => refused(Some(pane)),
                             Ok(Ok(pane)) => reopen_with(&app, &parent, &m, &d, vec![], pane),
@@ -1507,7 +1543,7 @@ fn media(
             .map(|n| n.to_string_lossy().into_owned()),
     );
     glib::spawn_future_local(async move {
-        let r = gtk::gio::spawn_blocking(move || {
+        let r = in_turn(&m, move || {
             machine
                 .change_media(&name, image.as_deref())
                 .map(|_| ())

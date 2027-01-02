@@ -1205,6 +1205,40 @@ def disks(a):
     a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
 
 
+def settings_twice():
+    """Two changes made close together leave one settings window, and it shows both."""
+    create_machine("octane2")
+    a = App()
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open octane2")
+        read = lambda: machine_files(os.path.join(lib, "octane2"))
+        found = lambda n: a.req("widget " + n).get("found")
+        for gap in (0, 0, 0.02, 0.05, 0.1, 0.1, 0.3):
+            a.req("invoke machine.settings octane2")
+            a.wait("the dialog", lambda: a.req("widget settings.gpu").get("found"), 30, 0.2)
+            time.sleep(1)
+            on = not a.req("widget settings.gpu").get("active")
+            port = "B" if "ioc3_b" not in read() else "A"
+            r1 = a.req("activate settings.gpu " + ("on" if on else "off"))
+            time.sleep(gap)
+            r2 = a.req("activate settings.console Serial port %s (IOC3)%s" % (port, "" if port == "B" else " (default)"))
+            time.sleep(4)
+            shown = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
+            kept = ("host-gpu = true" in read(), "ioc3_b" in read())
+            a.req("activate settings.dialog")
+            time.sleep(2)
+            second = found("settings.dialog")
+            print("gap", gap, r1, r2, "file", kept, "shown", shown, "second window", second, flush=True)
+            check("gap %s: one window" % gap, not second, second)
+            check("gap %s: it shows both" % gap, shown[0] == on and port in str(shown[1]) and kept == (on, port == "B"), [shown, kept])
+            while found("settings.dialog"):
+                a.req("activate settings.dialog")
+                time.sleep(2)
+    finally:
+        a.stop()
+
+
 def settings():
     """Edits go through the core: a stopped machine takes them and its file
     changes; a running one refuses."""
@@ -4104,7 +4138,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "settings-twice": settings_twice, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:
