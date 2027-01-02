@@ -500,10 +500,12 @@ final class MachineModel: ObservableObject, Identifiable {
     private var pendingStop: (force: Bool, done: [(@MainActor (Error?) -> Void)?])?
 
     /// Always calls `done`. A stop asked for while another action runs waits for
-    /// it, then runs; a force stop does not wait.
+    /// it, then runs; a force stop, or any stop that cancels a start, does not wait.
     func stop(force: Bool = false, done: (@MainActor (Error?) -> Void)? = nil) {
         guard isRunning else { done?(nil); return }
-        if let busy, !(force && busy != "Stopping…") {
+        // The core cancels a start it knows of, which may otherwise never end.
+        let cancels = busy == "Starting…" && session?.machine.view().state == .starting
+        if let busy, !((force || cancels) && busy != "Stopping…") {
             var queued = pendingStop ?? (force: force, done: [])
             queued.force = queued.force || force
             queued.done.append(done)
@@ -512,7 +514,7 @@ final class MachineModel: ObservableObject, Identifiable {
         }
         expectedStop = true
         set(.stopping)
-        background(force ? "Stopping…" : "Saving…", { s in
+        background(force || cancels ? "Stopping…" : "Saving…", { s in
             try Self.finish(try s.machine.stop(how: force ? .force : .clean))
         }, done: done)
     }
