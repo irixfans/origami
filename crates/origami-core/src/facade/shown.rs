@@ -668,8 +668,14 @@ mod tests {
         let error = CoreError::new(ErrorKind::Invalid, "Fuel has no disk.")
             .with_detail("drive 1 missing")
             .with_fix(ErrorFix::ChooseDisk);
-        let card =
-            machine_card(ShownState::Stopped, Some(&error), "fuel", Platform::Linux, false).unwrap();
+        let card = machine_card(
+            ShownState::Stopped,
+            Some(&error),
+            "fuel",
+            Platform::Linux,
+            false,
+        )
+        .unwrap();
         assert_eq!(card.title, "fuel couldn't start");
         assert_eq!(card.body, "Fuel has no disk.");
         assert_eq!(card.details.as_deref(), Some("drive 1 missing"));
@@ -784,7 +790,13 @@ mod tests {
         assert_eq!(card.details.as_deref(), Some("format 1 is too old"));
         assert_eq!(card.actions[0].label, "Show in Finder");
         let problem = CoreError::new(ErrorKind::Unsupported, "It does not run here");
-        let card = machine_card(ShownState::CantOpen, Some(&problem), "m", Platform::Linux, false);
+        let card = machine_card(
+            ShownState::CantOpen,
+            Some(&problem),
+            "m",
+            Platform::Linux,
+            false,
+        );
         let card = card.unwrap();
         assert_eq!((&*card.body, card.details), ("It does not run here.", None));
     }

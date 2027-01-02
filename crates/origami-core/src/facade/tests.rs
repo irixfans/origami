@@ -976,9 +976,6 @@ fn a_slow_shut_down_during_a_quit_is_left_to_the_apps_own_question() {
     assert!(matches!(again.wait(Some(WAIT)), OperationState::Failed(_)));
     assert!(!core.quit_owns(machine.key()));
     assert_eq!(core.quit_step(), QuitStep::Stay);
-    // Nobody is stopping it, so a later quit asks about it.
-    assert!(core.quit_begin());
-    assert_eq!(asks(&core.quit_step()), [machine.name()]);
     session.shut_down();
 }
 
@@ -1110,6 +1107,19 @@ fn a_force_quit_that_ends_while_the_machines_are_read_is_not_asked_about() {
 }
 
 #[test]
+fn a_later_quit_asks_about_a_slow_shut_down_nobody_waits_for() {
+    let (_root, core, machine, session, _) = deaf_altix(WAIT);
+    assert!(core.quit_begin());
+    let down = machine.shut_down().unwrap();
+    core.quit_step();
+    assert!(matches!(down.wait(Some(WAIT)), OperationState::Failed(_)));
+    core.quit_cancel();
+    assert!(core.quit_begin());
+    assert_eq!(asks(&core.quit_step()), [machine.name()]);
+    session.shut_down();
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
@@ -1162,8 +1172,14 @@ fn force_quit_while_saving_stops_immediately() {
     session.ignore_clean_stop();
     let _clean = machine.stop(StopKind::Clean).unwrap();
     assert_eq!(machine.view().state, MachineState::Stopping);
-    let card =
-        super::machine_card(machine.view().shown(false), None, "saving", Platform::Linux, false).unwrap();
+    let card = super::machine_card(
+        machine.view().shown(false),
+        None,
+        "saving",
+        Platform::Linux,
+        false,
+    )
+    .unwrap();
     assert_eq!(card.actions[0].kind, super::ActionKind::ForceQuit);
 
     let started = std::time::Instant::now();

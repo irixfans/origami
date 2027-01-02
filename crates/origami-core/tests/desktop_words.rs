@@ -661,7 +661,10 @@ fn platform(p: Platform) -> String {
     };
     covers(&FIXES, |f| fix_slot(*f), 4);
     for s in SHOWN {
-        w.item(&format!("{s:?} card"), machine_card(s, None, "fuel", p, false));
+        w.item(
+            &format!("{s:?} card"),
+            machine_card(s, None, "fuel", p, false),
+        );
         if matches!(s, ShownState::Stopped | ShownState::Exited) {
             for fix in FIXES {
                 w.item(

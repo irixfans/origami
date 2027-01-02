@@ -199,18 +199,20 @@ pub fn origami_machine_card(
         error
     });
     let platform = platform.into();
-    f::machine_card(state.into(), error.as_ref(), &name, platform, saving_disk).map(|c| OrigamiCard {
-        title: c.title,
-        body: c.body,
-        actions: c
-            .actions
-            .into_iter()
-            .map(|a| OrigamiCardAction {
-                kind: a.kind.into(),
-                label: a.label,
-            })
-            .collect(),
-        details: c.details,
+    f::machine_card(state.into(), error.as_ref(), &name, platform, saving_disk).map(|c| {
+        OrigamiCard {
+            title: c.title,
+            body: c.body,
+            actions: c
+                .actions
+                .into_iter()
+                .map(|a| OrigamiCardAction {
+                    kind: a.kind.into(),
+                    label: a.label,
+                })
+                .collect(),
+            details: c.details,
+        }
     })
 }
 
