@@ -6,6 +6,26 @@ Fixes:
 - `origami input click`, `move` and `drag` put the pointer where you say on a
   machine whose pointer Origami steers, such as a Tezro at the IRIX login screen.
 
+## 0.13.4 - 2027-01-02
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
+This release fixes creating and starting machines on Windows when your user name
+has accented or Japanese letters.
+
+Fixes:
+- Windows 10 version 1903 and later, and Windows 11: you can create and start
+  an Octane, O2 or other machine that uses the QEMU engine when your user name
+  or a folder has accented or Japanese letters. On Windows 10 version 1809, see
+  Troubleshooting in the app guide.
+
 ## 0.13.3 - 2027-01-02
 
 **Before you update on Windows or Android, shut down your machines and power

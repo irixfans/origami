@@ -13,7 +13,7 @@ pub fn run_display(out: Option<PathBuf>) -> Result<()> {
         return Err(
             "selftest --display runs the macOS app on this screen; on Linux use \
              `crates/origami-gtk/ci/linux.sh DIR behaviour`, on Windows the fake-engine \
-             self-test in .github/workflows/app-windows.yml"
+             self-test in ci/windows.ps1"
                 .into(),
         );
     }

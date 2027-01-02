@@ -24,19 +24,19 @@ export CXX_x86_64_linux_android=$llvm/${triple}30-clang++
 export AR_x86_64_linux_android=$llvm/llvm-ar
 # libchdman-rs has no prebuilt for Android, so it builds from source.
 export LIBCHDMAN_FORCE_SOURCE=1
-cargo build --locked --target $triple -p origami-ffi --lib --no-default-features \
-    --features fake,render
+# Both commands name the same packages and features, so that the second reuses the libraries of the first.
+set -- --locked --target $triple -p origami-ffi -p origami-display-producer -p origami-render --lib \
+    --no-default-features --features origami-ffi/fake,origami-ffi/render
+cargo build "$@"
 lib=$target/$triple/debug/liborigami_ffi.so
 mkdir -p "$stage/jniLibs/x86_64"
 cp "$lib" "$stage/jniLibs/x86_64/"
+built=$(cargo test --no-run "$@" 2>&1 | tee /dev/stderr)
+tests_of() { printf '%s\n' "$built" | sed -n "s/^ *Executable unittests .*(\(.*\/$1-[^/]*\))\$/\1/p"; }
 # AndroidHardwareBufferProtocolTest runs this producer test binary from the app's library directory.
-exe=$(cargo test --locked --target $triple -p origami-display-producer --lib --no-run 2>&1 | tee /dev/stderr \
-    | sed -n 's/^ *Executable unittests .*(\(.*\))$/\1/p')
-cp "$exe" "$stage/jniLibs/x86_64/libahbproducer-test.so"
+cp "$(tests_of origami_display_producer)" "$stage/jniLibs/x86_64/libahbproducer-test.so"
 # AndroidHardwareImportTest runs the render crate's tests, which import real hardware buffers.
-exe=$(cargo test --locked --target $triple -p origami-render --lib --no-run 2>&1 | tee /dev/stderr \
-    | sed -n 's/^ *Executable unittests .*(\(.*\))$/\1/p')
-"$llvm/llvm-strip" --strip-debug -o "$stage/jniLibs/x86_64/libahbrender-test.so" "$exe"
+"$llvm/llvm-strip" --strip-debug -o "$stage/jniLibs/x86_64/libahbrender-test.so" "$(tests_of origami_render)"
 cargo xtask bindings kotlin --out "$stage/kotlin" --library "$lib"
 
 # What xtask's APK staging copies for the app's pictures.
