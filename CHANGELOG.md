@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.13.5 - 2027-01-02
+
+**Before you update on Android, shut down your machines and power them off.** On
+Windows, the installer names the machines that are running and asks you to power
+them off.
+
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
+This release fixes updating on Windows, ejecting CDs and powering off during a
+long save, and lets more machines use a network on Android.
+
 Features:
 - Android: every SGI MIPS, Altix and Prism machine on QEMU can use Shared (NAT)
   networking, not only the Octane and Octane2. New machines still start with
@@ -17,6 +32,15 @@ Fixes:
 - Powering off a machine no longer fails after 30 seconds while its CHD disk is
   still being saved. Origami waits as long as the save makes progress. Shut down
   waits in the same way.
+- Linux: a machine that was left running still reads "Left running" when
+  Reconnect or Power off fails. It read "Stopped" or "Stopped unexpectedly"
+  until the window lost and regained focus.
+- Linux: an Iris machine that was left running reads "Left running" as soon as
+  you open it. It read "Stopped" until the window lost and regained focus.
+- Linux: two changes made quickly in a machine's Settings are both applied,
+  one Settings window stays, and a refusal or advice from either is shown. The
+  second change could be refused, or a second window opened showing an old
+  value.
 
 ## 0.13.4 - 2027-01-02
 

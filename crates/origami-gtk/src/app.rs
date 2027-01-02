@@ -18,7 +18,6 @@ use origami_core::facade::{
 use origami_engine::Control;
 use origami_qemu::RunnerEngine;
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -416,7 +415,6 @@ pub fn ensure(app: &Rc<App>, entry: &Entry) -> Option<Rc<MachineUi>> {
             return None;
         }
     };
-    let dir = PathBuf::from(machine.key());
     let m = MachineUi::new(app, entry.clone(), machine.clone());
     input::wire(app, &m);
     {
@@ -444,27 +442,10 @@ pub fn ensure(app: &Rc<App>, entry: &Entry) -> Option<Rc<MachineUi>> {
     };
     m.hook.set(Some(hook));
     // A runner from an earlier session may still be up; Start attaches to it.
-    // The check talks QMP, so it runs off the UI thread: a hung QEMU must not freeze it.
-    {
-        let (app, m) = (app.clone(), m.clone());
-        glib::spawn_future_local(async move {
-            let up = gio::spawn_blocking(move || {
-                origami_qemu::control::running(&dir)
-                    .ok()
-                    .flatten()
-                    .is_some()
-            })
-            .await
-            .unwrap_or(false);
-            let open = app.machines.borrow().iter().any(|x| Rc::ptr_eq(x, &m));
-            if up && open && !m.state.get().is_up() {
-                // Attaching to a run that is already up is not a first picture: the window keeps its size.
-                m.mark_sized();
-                m.left_running.set(true);
-                m.apply_state();
-                window::refresh(&app);
-            }
-        });
+    if library::left_running(&library::fresh(&app.core, &m.dir)) {
+        // Attaching to a run that is already up is not a first picture: the window keeps its size.
+        m.mark_sized();
+        m.left_running.set(true);
     }
     m.term.pull(&m.machine);
     {
@@ -541,6 +522,7 @@ fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: 
         Err(e) => {
             m.start_failed.set(true);
             *m.error.borrow_mut() = Some(e);
+            m.recheck_left_running();
         }
     }
     m.apply_state();
