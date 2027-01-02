@@ -519,6 +519,7 @@ fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: 
         Err(e) => {
             m.start_failed.set(true);
             *m.error.borrow_mut() = Some(e);
+            m.recheck_left_running();
         }
     }
     m.apply_state();

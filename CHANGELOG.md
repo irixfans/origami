@@ -3,6 +3,9 @@
 ## Unreleased
 
 Fixes:
+- Linux: a machine that was left running still reads "Left running" when
+  Reconnect or Power off fails. It read "Stopped" or "Stopped unexpectedly"
+  until the window lost and regained focus.
 - Linux: an Iris machine that was left running reads "Left running" as soon as
   you open it. It read "Stopped" until the window lost and regained focus.
 - Linux: error messages, names and paths that contain `<` or `&` are shown as

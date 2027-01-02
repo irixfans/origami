@@ -2652,9 +2652,19 @@ def iris_left_running():
     try:
         b.wait("library", lambda: len(b.state()["library"]) == 2, 30)
         time.sleep(2)
+        check("Octane2 is selected before Indy is opened", b.state()["selection"] == "octane2", b.state()["selection"])
         b.req("open indy")
         saw = b.wait("Left running", lambda: (b.machine("indy") or {}).get("state") == "Left running" or None, 10, 0.5)
         check("an Iris machine left running reads so when its page opens", bool(saw), b.machine("indy") and b.machine("indy")["state"])
+        # With its control socket out of the way, Reconnect fails and the runner stays up.
+        socket = json.load(open(os.path.join(d, "state", "run.json")))["control_socket"]
+        os.rename(socket, socket + ".away")
+        b.req("invoke machine.start indy")
+        time.sleep(5)
+        state = (b.machine("indy") or {}).get("state")
+        shot("iris-left-running-reconnect-failed")
+        check("it still reads so after a Reconnect that fails", state == "Left running", state)
+        os.rename(socket + ".away", socket)
         b.req("invoke machine.force-quit indy")
         b.wait("down", lambda: (b.machine("indy") or {}).get("state") == "Stopped", 60, 0.5)
     finally:
