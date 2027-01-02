@@ -287,7 +287,7 @@ internal fun AndroidMachineSettings(
                                     Text(settingText(OrigamiUiString.CHANGE_CD))
                                 }
                             }
-                            if (onEjectCd != null && drive.image.isNotBlank()) {
+                            if (onEjectCd != null && row?.canEject == true) {
                                 TextButton(onClick = { onEjectCd(drive.name) }, enabled = access.live) {
                                     Text(settingText(OrigamiUiString.EJECT))
                                 }

@@ -113,6 +113,11 @@ pub(crate) fn plain_start(
     graphics: bool,
 ) -> CoreError {
     let (text, fix) = match missing {
+        // Only iris refuses an empty CD drive.
+        Some("empty cdrom") => (
+            format!("{name}'s CD drive is empty. Iris needs a disc in it, or the drive removed."),
+            ErrorFix::OpenSettings,
+        ),
         Some("disk") => (
             format!("{name}'s disk can't be found."),
             ErrorFix::ChooseDisk,

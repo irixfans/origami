@@ -96,9 +96,10 @@ fn machine_options(build: &Build) -> String {
 }
 
 /// Whether a runner whose sockets are private gives the machine user
-/// networking, IPv6 off. Only the Octanes have been run so.
+/// networking, IPv6 off. SGI's MIPS and Itanium machines with a network card,
+/// not yet Visual Workstations.
 pub fn private_user_network(build: &Build) -> bool {
-    matches!(build.product.as_str(), "octane" | "octane2")
+    matches!(build.target.as_str(), "mips64" | "ia64") && !build.networks.is_empty()
 }
 
 type Qmp = qapi::Qmp<qapi::Stream<BufReader<ChildStdout>, ChildStdin>>;
@@ -731,6 +732,23 @@ fn keep_prom(configuration: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_sgi_mips_and_itanium_machine_with_a_card_has_a_private_user_network() {
+        let mut builds = super::read(&crate::test_list_v3()).unwrap().builds;
+        builds.extend(crate::test_machines().builds);
+        for target in ["mips64", "mips64el", "ia64", "i386"] {
+            assert!(builds.iter().any(|b| b.target == target), "{target}");
+        }
+        // The released list's Altix 330 has no card.
+        assert!(builds.iter().any(|b| b.networks.is_empty()));
+        for build in &builds {
+            let sgi = matches!(build.target.as_str(), "mips64" | "ia64");
+            let expected = sgi && !build.networks.is_empty();
+            let has = super::private_user_network(build);
+            assert_eq!(has, expected, "{}", build.product);
+        }
+    }
 
     /// QEMU takes a list of cables for all there are, even an empty one.
     #[test]

@@ -415,3 +415,45 @@ fn iris_machines_nobody_has_started_on_android_are_refused_there() {
             .all(|p| p.contains("Iris can't run this machine on Android yet")));
     }
 }
+
+#[test]
+fn iris_says_an_empty_cd_drive_needs_a_disc_or_removing() {
+    use origami_core::facade::{Config, Core, ErrorFix, OperationState};
+
+    let dir = iris_machine(&iris(), "indy.1");
+    let mut file = read_machine(&dir).unwrap();
+    file.drive.push(origami_machine::Drive {
+        name: "cdrom4".into(),
+        kind: "cdrom".into(),
+        bus: 0,
+        target: 4,
+        image: String::new(),
+        read_only: true,
+        overlay: false,
+        vendor: None,
+        product: None,
+        serial: None,
+        vendor_specific: None,
+    });
+    write_machine(&dir, &file).unwrap();
+    let library = dir.parent().unwrap();
+    let core = Core::new(
+        Config::new(library),
+        vec![std::sync::Arc::new(iris())],
+        None,
+    )
+    .unwrap();
+    let machine = core.open_machine(dir.to_str().unwrap()).unwrap();
+
+    let ended = machine.start().unwrap().wait(None);
+    let OperationState::Failed(error) = ended else {
+        panic!("{ended:?}");
+    };
+    assert!(
+        error
+            .message
+            .ends_with("CD drive is empty. Iris needs a disc in it, or the drive removed."),
+        "{error}"
+    );
+    assert_eq!(error.fix, ErrorFix::OpenSettings);
+}

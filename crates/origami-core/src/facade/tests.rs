@@ -719,6 +719,122 @@ fn a_power_off_the_guest_ignores_fails_in_bounded_time_and_force_quit_ends_it() 
     assert_eq!(machine.view().state, MachineState::Exited);
 }
 
+const PATIENCE: Duration = Duration::from_millis(300);
+const SAVE_PATIENCE: Duration = Duration::from_millis(1500);
+
+/// A running machine whose clean stop never ends by itself, and its two disks'
+/// images as a save rebuilds them.
+fn saving_fixture(save_patience: Duration) -> (Fixture, Machine, [PathBuf; 2]) {
+    let f = fixture_tuned(None, |config| {
+        config.stop_patience = PATIENCE;
+        config.save_patience = save_patience;
+    });
+    let images = ["one.img", "two.img"].map(|name| f.root.path().join(name));
+    for image in &images {
+        std::fs::write(image, irix_disk()).unwrap();
+    }
+    let (key, _) = f.create_with(
+        "saving",
+        SystemDisk::Image {
+            file: images[0].clone(),
+            copy: false,
+            overlay: false,
+        },
+    );
+    let machine = f.core.open_machine(&key).unwrap();
+    let target = machine.settings().unwrap().disk_target.unwrap();
+    let second = crate::DriveRequest::new(&images[1], crate::DriveKind::Disk, target);
+    machine.apply_change(&Change::AttachDrive(second)).unwrap();
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    // Windows: the session knows the folder by the key the core uses.
+    f.session(machine.key()).ignore_clean_stop();
+    let rebuilt = ["one.img.synctmp.chd", "two.img.synctmp.chd"];
+    let rebuilt = rebuilt.map(|name| f.root.path().join(name));
+    (f, machine, rebuilt)
+}
+
+/// Do `step` every 50 ms for longer than `PATIENCE`, then check nothing gave up.
+fn still_saving(machine: &Machine, mut step: impl FnMut(usize)) {
+    for i in 1..16 {
+        step(i);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        machine.view().state,
+        MachineState::Stopping,
+        "gave up on a save that was progressing"
+    );
+}
+
+fn fails_for_no_progress(op: &Operation) {
+    match op.wait(Some(WAIT)) {
+        OperationState::Failed(error) => assert_eq!(error.kind, ErrorKind::Busy),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_power_off_waits_while_the_image_grows() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
+    });
+    // A pause longer than a guest is given to start saving.
+    std::thread::sleep(PATIENCE * 2);
+    assert_eq!(machine.view().state, MachineState::Stopping);
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn a_power_off_waits_while_only_the_log_grows() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    // Made after the stop has looked for images an earlier save left.
+    std::thread::sleep(PATIENCE / 3);
+    std::fs::write(&rebuilt[0], b"x").unwrap();
+    let logs = Path::new(machine.key()).join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    // Longer than `SAVE_PATIENCE`, so only the log can be what keeps it waiting.
+    for _ in 0..3 {
+        still_saving(&machine, |i| {
+            std::fs::write(logs.join("runner.log"), vec![b'.'; i]).unwrap()
+        });
+    }
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn a_power_off_waits_while_two_disks_are_saved_in_turn() {
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
+    });
+    std::fs::remove_file(&rebuilt[0]).unwrap();
+    std::thread::sleep(PATIENCE * 2);
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[1], vec![0; i]).unwrap()
+    });
+    fails_for_no_progress(&op);
+}
+
+#[test]
+fn an_image_an_interrupted_save_left_is_not_progress() {
+    let (_f, machine, rebuilt) = saving_fixture(WAIT * 2);
+    std::fs::write(&rebuilt[0], b"left behind").unwrap();
+    let op = machine.stop(StopKind::Clean).unwrap();
+    // A line in the log does not make the old image a save under way.
+    std::thread::sleep(PATIENCE / 3);
+    let logs = Path::new(machine.key()).join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("runner.log"), b"quit\n").unwrap();
+    fails_for_no_progress(&op);
+}
+
 #[test]
 fn force_quit_while_saving_stops_immediately() {
     let f = fixture_tuned(None, |config| config.stop_patience = Duration::from_secs(5));
@@ -1903,6 +2019,51 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
 }
 
 #[test]
+fn a_shut_down_waits_while_the_disk_is_saved() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("altix", |machines| {
+        for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
+            m.name = "altix350".into();
+        }
+        for b in machines.builds.iter_mut().filter(|b| b.product == "fake") {
+            b.product = "altix350".into();
+            b.id.product = "altix350".into();
+        }
+    }));
+    let mut cfg = Config::new(root.path());
+    cfg.stop_patience = Duration::from_millis(300);
+    cfg.save_patience = WAIT;
+    let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
+    let op = core
+        .create_machine(CreateRequest {
+            name: "altix".into(),
+            offering: "altix350.1".into(),
+            system_disk: Some(SystemDisk::Empty { gb: 1 }),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(op.wait(Some(WAIT)), OperationState::Succeeded);
+    let machine = core.open_machine(&op.result_machine().unwrap()).unwrap();
+    machine.set_acpi_power_button_for_test(true);
+    let disk_path = Path::new(machine.key()).join(&machine.settings().unwrap().drives[0].image);
+    super::disks::seed_label_for_test(&disk_path, "Linux (Debian GNU/Linux 12)");
+    assert_eq!(
+        machine.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    let session = engine.sessions().pop().unwrap();
+    session.ignore_power_button();
+
+    let down = machine.shut_down().unwrap();
+    let mut rebuilt = disk_path.into_os_string();
+    rebuilt.push(".synctmp.chd");
+    still_saving(&machine, |i| std::fs::write(&rebuilt, vec![0; i]).unwrap());
+    session.shut_down();
+    assert_eq!(down.wait(Some(WAIT)), OperationState::Succeeded);
+    assert!(!machine.view().shut_down_slow);
+}
+
+#[test]
 fn reset_after_slow_shutdown_clears_power_button_intent() {
     let root = tempfile::tempdir().unwrap();
     let engine = Arc::new(FakeEngine::second("altix", |machines| {
@@ -3083,9 +3244,9 @@ fn the_cd_is_swapped_and_ejected_on_a_stopped_machine() {
     assert_eq!(drives.len(), 1);
     assert!(drives[0].image.ends_with("b.iso"));
     machine.change_media("cdrom4", None).unwrap();
-    assert!(machine.settings().unwrap().drives.is_empty());
+    assert_eq!(machine.settings().unwrap().drives[0].image, "");
     assert_eq!(
-        machine.change_media("cdrom4", None).err().unwrap().kind,
+        machine.change_media("cdrom9", None).err().unwrap().kind,
         ErrorKind::NotFound
     );
 }
@@ -3183,8 +3344,7 @@ fn the_cd_drive_says_what_may_change_and_why_not() {
 
     let running = f.core.start_machine(&key).unwrap();
     let live = state(&running);
-    assert!(!live.can_insert && !live.can_eject);
-    assert_eq!(live.problem.unwrap().kind, CdProblemKind::PowerOff);
+    assert!(live.can_insert && !live.can_eject && live.problem.is_none());
 }
 
 #[test]
@@ -6325,12 +6485,18 @@ fn a_copied_cd_attach_and_eject_can_repeat_without_leaving_copies() {
     let machine = f.core.open_machine(&key).unwrap();
     let image = f.root.path().join("source.iso");
     std::fs::write(&image, [1u8; 2048]).unwrap();
-    for _ in 0..2 {
-        let operation = machine.import_drive(cd_request(&image, 4), true).unwrap();
+    for again in [false, true] {
+        let operation = match again {
+            false => machine.import_drive(cd_request(&image, 4), true).unwrap(),
+            true => machine
+                .change_media("cdrom4", Some(&image))
+                .unwrap()
+                .unwrap(),
+        };
         assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
         assert_eq!(machine.settings().unwrap().drives.len(), 1);
         machine.change_media("cdrom4", None).unwrap();
-        assert!(machine.settings().unwrap().drives.is_empty());
+        assert_eq!(machine.settings().unwrap().drives[0].image, "");
     }
     assert_eq!(std::fs::read(&image).unwrap(), [1u8; 2048]);
     machine.start().unwrap().wait(Some(WAIT));
@@ -6428,6 +6594,9 @@ fn an_interrupted_cd_import_is_cleared_by_the_next_one() {
     assert_eq!(import(), OperationState::Succeeded);
     assert!(!folder.join("drives/cd.iso").exists());
     machine.change_media("cdrom4", None).unwrap();
+    machine
+        .apply_change(&Change::DetachDrive("cdrom4".into()))
+        .unwrap();
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("owner"), b"origami-").unwrap();
     assert_eq!(import(), OperationState::Succeeded);
@@ -7021,4 +7190,166 @@ fn machines_sharing_one_disk_image_both_start_or_refuse_plainly() {
         d2.start().unwrap().wait(Some(WAIT)),
         OperationState::Succeeded
     );
+}
+
+/// A QEMU machine with a CD drive whose image didn't come with it.
+fn empty_cd_drive() -> (Fixture, Machine) {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("qemu", |_| {}));
+    let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
+    let f = Fixture { root, engine, core };
+    let key = f.create("cd", "fake.1");
+    let dir = Path::new(&key);
+    let mut file = origami_machine::read_machine(dir).unwrap();
+    file.drive.retain(|drive| drive.kind != "cdrom");
+    file.drive.push(origami_machine::Drive {
+        name: "cdrom".into(),
+        kind: "cdrom".into(),
+        bus: 0,
+        target: 4,
+        image: String::new(),
+        read_only: true,
+        overlay: false,
+        vendor: None,
+        product: None,
+        serial: None,
+        vendor_specific: None,
+    });
+    origami_machine::write_machine(dir, &file).unwrap();
+    let machine = f.core.open_machine(&key).unwrap();
+    (f, machine)
+}
+
+#[test]
+fn a_machine_with_an_empty_cd_drive_starts_on_qemu() {
+    let (_f, machine) = empty_cd_drive();
+    let notes = machine.engine_rows().unwrap()[0].notes.join(" ");
+    assert!(!notes.contains("drive cdrom"), "{notes}");
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+}
+
+#[test]
+fn a_cd_drive_without_an_image_reads_empty() {
+    let (_f, machine) = empty_cd_drive();
+    let dir = Path::new(machine.key());
+    let mut file = origami_machine::read_machine(dir).unwrap();
+    let mut disk = file.drive[0].clone();
+    (disk.name, disk.kind, disk.target) = ("disk".into(), "disk".into(), 1);
+    file.drive.push(disk);
+    let rows = crate::facade::settings::drive_rows(dir, &file, false);
+    for (drive, row) in file.drive.iter().zip(rows) {
+        let empty = row.caption.starts_with("Empty");
+        assert_eq!(empty, drive.kind == "cdrom", "{}", row.caption);
+    }
+}
+
+#[test]
+fn eject_is_offered_once_a_disc_is_in_an_empty_drive() {
+    let (f, machine) = empty_cd_drive();
+    assert!(!machine.cd_change().unwrap().can_eject);
+    let iso = f.root.path().join("disc.iso");
+    std::fs::write(&iso, [0u8; 4096]).unwrap();
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+    machine.change_media("cdrom", Some(&iso)).unwrap();
+    assert!(machine.cd_change().unwrap().can_eject);
+}
+
+#[test]
+fn eject_keeps_an_empty_cd_drive_and_is_then_not_offered() {
+    let (f, machine) = empty_cd_drive();
+    let disc = f.root.path().join("disc.iso");
+    std::fs::write(&disc, [0; 2048]).unwrap();
+    // A disc put in while stopped renames the drive.
+    let cd = || machine.cd_change().unwrap().drive.unwrap();
+    let offered = |m: &Machine| {
+        let rows = m.drive_rows().unwrap();
+        let row = rows.iter().find(|r| r.name == cd()).unwrap().can_eject;
+        assert_eq!(m.cd_change().unwrap().can_eject, row);
+        let live = m.inner.live(&m.inner.run.lock().unwrap());
+        assert_eq!(m.has_empty_cd(), !row && !live);
+        row
+    };
+    let file = || origami_machine::read_machine(Path::new(machine.key())).unwrap();
+    assert!(!offered(&machine));
+
+    machine.change_media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
+    machine.change_media(&cd(), None).unwrap();
+    assert!(!offered(&machine));
+    let found = file().drive.into_iter().find(|d| d.kind == "cdrom");
+    assert_eq!(found.map(|d| d.image), Some(String::new()));
+
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+    assert!(!offered(&machine));
+    machine.change_media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
+    machine.change_media(&cd(), None).unwrap();
+    assert!(!offered(&machine));
+
+    // A disc put in by something else, as `origami drive load` does.
+    let session = machine.inner.run.lock().unwrap().session.clone().unwrap();
+    session.media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
+}
+
+#[test]
+fn eject_on_iris_removes_the_drive() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("iris", |_| {}));
+    let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
+    let f = Fixture { root, engine, core };
+    let machine = f.core.open_machine(&f.create("cd", "fake.1")).unwrap();
+    let disc = f.root.path().join("disc.iso");
+    std::fs::write(&disc, [0; 2048]).unwrap();
+    machine
+        .import_drive(
+            crate::DriveRequest::new(
+                &disc,
+                crate::DriveKind::Cdrom,
+                crate::ScsiAddress { bus: 0, target: 4 },
+            ),
+            false,
+        )
+        .unwrap()
+        .wait(Some(WAIT));
+    let drive = machine.cd_change().unwrap().drive.unwrap();
+    assert!(!machine.has_empty_cd());
+    machine.change_media(&drive, None).unwrap();
+    assert_eq!(machine.cd_change().unwrap().drive, None);
+}
+
+#[test]
+fn a_machine_with_an_empty_cd_drive_can_be_cloned() {
+    // It is Windows that refuses to open the folder an empty image resolves to.
+    let (f, machine) = empty_cd_drive();
+    let clone = f.core.clone_machine(machine.key(), "copy").unwrap();
+    assert_eq!(clone.wait(Some(WAIT)), OperationState::Succeeded);
+}
+
+// Private creation publishes with renameat2, which only Linux and Android have.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn a_copying_host_detaches_a_cd_drive_with_a_disc_and_without() {
+    let f = fixture_private();
+    let key = f.create("cd-private", "fake.1");
+    let machine = f.core.open_machine(&key).unwrap();
+    let image = f.root.path().join("source.iso");
+    std::fs::write(&image, [1u8; 2048]).unwrap();
+    for eject_first in [false, true] {
+        let operation = machine.import_drive(cd_request(&image, 4), true).unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        let copy = origami_machine::read_machine(Path::new(&key)).unwrap();
+        let copy = origami_machine::resolve(Path::new(&key), &copy.drive.last().unwrap().image);
+        if eject_first {
+            machine.change_media("cdrom4", None).unwrap();
+        }
+        machine
+            .apply_change(&Change::DetachDrive("cdrom4".into()))
+            .unwrap();
+        assert!(machine.settings().unwrap().drives.is_empty());
+        assert!(!copy.exists());
+    }
 }

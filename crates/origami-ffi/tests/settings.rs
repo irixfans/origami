@@ -258,9 +258,9 @@ fn disks_are_imported_swapped_and_named() {
         .change_media("cdrom4".into(), None)
         .unwrap()
         .is_none());
-    assert_eq!(machine.settings().unwrap().drives.len(), 1);
-    let none = machine.cd_change().unwrap();
-    assert_eq!((none.drive, none.target), (None, Some(at(4))));
+    assert_eq!(machine.settings().unwrap().drives.len(), 2);
+    let empty = machine.cd_change().unwrap();
+    assert!(empty.can_insert && !empty.can_eject && machine.has_empty_cd());
 }
 
 #[test]

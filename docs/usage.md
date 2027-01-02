@@ -306,9 +306,9 @@ folder and serves one machine at a time.
 The fold recompresses the whole image and needs room for a second copy of it,
 so it takes minutes for a multi-gigabyte disk. `origami stop` waits for it and
 prints a note while it does. Let it finish: killing QEMU, or pulling the
-power, during the fold leaves the diff for the next start to attach, and a
-fold that was cut short is finished at the next start. Do not stop the machine
-a different way when you want the changes in the image.
+power, during the fold leaves the diff for the next start to attach, and the
+next clean stop folds it into the image. Do not stop the machine a different way
+when you want the changes in the image.
 
 > **Never use one CHD with iris and origami at the same time.** Each folds the
 > diff into the image when it exits and then deletes it, and neither sees the

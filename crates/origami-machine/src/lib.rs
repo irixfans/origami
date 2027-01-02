@@ -896,6 +896,10 @@ pub fn validate(machines: &Description, dir: &Path, file: &MachineFile) -> Resul
             return Err("CD-ROM must be read-only".into());
         }
         if drive.image.is_empty() {
+            // A CD drive with no disc in it.
+            if drive.kind == "cdrom" {
+                continue;
+            }
             return Err(missing_image(drive).into());
         }
         let image = resolve(dir, &drive.image);
@@ -1667,5 +1671,52 @@ mod tests {
         file.network.forward[0].host_port = 2222;
         file.network.forward[1].host_port = 2222;
         assert!(validate(&machines, &machine, &file).is_err());
+    }
+
+    #[test]
+    fn a_cd_drive_may_be_empty_and_a_hard_disk_may_not() {
+        let machines = test_machines();
+        let dir = tempfile::tempdir().unwrap();
+        let prom = dir.path().join("prom.bin");
+        std::fs::write(&prom, [0u8; 4096]).unwrap();
+        let build = &preset(&machines, "origin200-1").unwrap();
+        let stores = test_support::ZeroStores { fail: false };
+        let init = MachineInit {
+            stores: &stores,
+            boot_prom: &prom,
+            io_prom: None,
+        };
+        let machine = dir.path().join("machine");
+        create_configured(
+            &machine,
+            build,
+            &init,
+            None,
+            None,
+            vec![],
+            Default::default(),
+        )
+        .unwrap();
+        let mut file = read_machine(&machine).unwrap();
+        let drive = |kind: &str| Drive {
+            name: kind.into(),
+            kind: kind.into(),
+            bus: 0,
+            target: 1,
+            image: String::new(),
+            read_only: kind == "cdrom",
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        };
+        file.drive = vec![drive("cdrom")];
+        validate(&machines, &machine, &file).unwrap();
+        file.drive = vec![drive("disk")];
+        let refused = validate(&machines, &machine, &file)
+            .unwrap_err()
+            .to_string();
+        assert!(refused.starts_with("no image on this host"), "{refused}");
     }
 }

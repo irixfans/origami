@@ -1858,6 +1858,18 @@ func runSelfTest(library: String, out: String) {
     var doneQueued = false
     model.stop { _ in doneQueued = true }
     check("stop-queued-behind-start-calls-done", waitFor(120) { doneQueued && model.state == .stopped }, ["state": model.state.word])
+    // A Shut down that answers early must still run the stop queued behind it.
+    for (name, ended) in [("slow-shut-down", false), ("shut-down-of-an-ended-machine", true)] {
+        app.invoke(.start)
+        _ = waitFor(60) { model.busy == nil && model.isUp }
+        model.beginShutDownForTest()
+        var done = false
+        model.stop { _ in done = true }
+        var told: [Error?] = []
+        model.endShutDownForTest(alreadyEnded: ended) { told.append($0) }
+        check("stop-queued-behind-\(name)-calls-done", waitFor(60) { done && model.state == .stopped }, ["done": done, "state": model.state.word])
+        check("\(name)-with-a-stop-queued-reports-no-error", told.count == 1 && told[0] == nil, ["told": "\(told)"])
+    }
     app.invoke(.start)
     check("start-again", waitFor(60) { model.state == .running || model.state == .starting }, ["state": model.state.word])
     _ = waitFor(30) { model.emulatorUp }
@@ -1901,7 +1913,8 @@ func runSelfTest(library: String, out: String) {
 
     var stopped = false
     var failedNames: [String] = []
-    app.stopAll { failed in failedNames = failed.map(\.name); stopped = true }
+    // The bound is for forced stops: a clean one is waited for however short it is.
+    app.stopAll(bound: 0.001) { failed in failedNames = failed.map(\.name); stopped = true }
     check("stop-all", waitFor(120) { stopped } && failedNames.isEmpty && model.state == .stopped,
           ["state": model.state.word, "failed": failedNames])
     var final: AppModel.QuitPlan?
@@ -2002,6 +2015,7 @@ func runSelfTest(library: String, out: String) {
                 sm.changeMedia(drive, to: nil)
                 _ = waitFor(30) { !sm.working }
                 check("disk-cd-ejected-while-running", ((try? host.core.fakeMedia(key: vic.record.key)) ?? []).last == "\(drive) eject", ["error": sm.error ?? "none"])
+                check("disk-cd-empty-drive-has-no-eject", waitFor(30) { sm.driveRows.first { $0.name == drive }?.canEject == false }, ["rows": "\(sm.driveRows)"])
                 check("disk-cd-swap-leaves-the-file-alone", cd()?.image.hasSuffix("one.iso") == true, ["image": cd()?.image ?? "none"])
                 _ = try? host.core.openMachine(key: vic.record.key).stop(how: .force).wait(timeoutMs: 30_000)
             } else { check("disk-cd-attached-while-stopped", false, ["error": "the machine is not listed"]) }
@@ -2140,6 +2154,18 @@ func runSelfTest(library: String, out: String) {
             } else { check("install-opens-an-assistant", false, ["error": "the machine is not listed"]) }
         } else { check("install-opens-an-assistant", false, ["error": "the machine was not made"]) }
     }
+    // Stop a start that never answers. Last, as every later launch hangs too.
+    host.core.fakeHangLaunches()
+    app.rescanNow()
+    if waitFor(30, { app.models.contains { $0.canStart } }), let hung = app.models.first(where: { $0.canStart }) {
+        hung.start()
+        let known = waitFor(30) { hung.session?.machine.view().state == .starting }
+        var done = false
+        hung.stop { _ in done = true }
+        let sent = hung.busy == "Saving…"
+        check("stop-cancels-a-start-that-never-answers", known && sent && waitFor(30) { done && hung.state == .stopped },
+              ["known": known, "sent": sent, "done": done, "state": hung.state.word])
+    } else { check("stop-cancels-a-start-that-never-answers", false, ["error": "no machine can start"]) }
     #else
     check("fake-build", false, ["error": "the core reports the fake engine but this app was built without -D FAKE"])
     #endif

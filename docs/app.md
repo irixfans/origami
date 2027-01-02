@@ -250,8 +250,7 @@ Prism, with two such nodes; the Prism has no screen in Origami yet, and what
 this section says about the Altix machines goes for it too. Choose **Ready-made Linux
 disk** for Debian 7.11, then press Start. They have no screen, so you use them
 through the [console](#the-console): sign in as `root`; there is no password.
-On Android none of them has a network. All have
-Power off only. Shut Linux down first: type `poweroff` at the console, wait for
+All have Power off only. Shut Linux down first: type `poweroff` at the console, wait for
 "Power down", then press Power off. An Altix can stay on after that message,
 and may print "BUG: soft lockup". Your disk is safe by then.
 Choose **No disk** to start without a system disk. On Linux,
@@ -347,10 +346,10 @@ Power off, Reset and Force quit ask first, and the safe answer, Cancel, is the
 default. Power off is like pulling the power cord, so shut the system down
 first. To shut IRIX down, choose **Show console** (**Console** on Windows), press Enter, sign in as `root`,
 type `halt -p`, wait until the text stops, then choose **Power off**. The
-emulator then saves its disks. If it has not finished after 30 seconds, the
-app offers Force quit, which ends it at once, and changes not yet saved may be
-lost. When you quit the app with machines running, Keep running leaves them
-going without it.
+emulator then saves its disks, which can take several minutes. The app waits
+while the save makes progress. Force quit ends the emulator at once, and changes
+not yet saved may be lost. When you quit the app with machines running, Keep
+running leaves them going without it.
 
 A machine with more than one screen, such as an Onyx2 with two graphics pipes,
 has a Monitors menu: in View on macOS, in More on Windows and under View in the
@@ -699,8 +698,9 @@ The app copies a chosen image into private storage, leaving the original
 intact. Leave room for both copies. Settings can add a disk or change the CD
 later. **Import** and **Export** in the library move a machine through Files.
 
-New machines start offline. Iris and the QEMU Octane and Octane2 support
-**Shared (NAT)** networking. The other QEMU models run offline on Android.
+New machines start offline. SGI's MIPS machines, on either engine, and the
+Altix and Prism support **Shared (NAT)** networking. Visual Workstation
+machines have no network on Android.
 In **Settings → Network**, a stopped machine using Shared (NAT) can add or
 remove TCP and UDP port forwards. Connect to a forwarded port at
 `127.0.0.1` on the Android device. Saved forwards are inactive in other
@@ -789,8 +789,7 @@ To get a captured mouse back, press Ctrl+Alt (Control+Option on a Mac).
 - Open **Settings**, **Network** with the machine stopped, and check it isn't
   **Off**.
 - On Android, a new machine starts with networking off. Choose **Shared (NAT)**.
-  Only Iris machines, the Octane and the Octane2 can use it.
-- On Android, no Altix and no Visual Workstation has a network.
+- On Android, no Visual Workstation has a network.
 - On an Altix 350, wait half a minute after `login:`.
 
 ### "timer tick before it's due" on an Altix console

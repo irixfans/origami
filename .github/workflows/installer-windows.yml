@@ -155,3 +155,9 @@ jobs:
           if ($env:SIGNED -eq 'true') { $a.ExpectSigned = $true }
           if ('${{ matrix.arch }}' -eq 'arm64') { $a.NoFocus = $true }
           build/installer/test.ps1 @a
+      - name: Update with machines running
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem setup\origami-*-setup.exe).FullName
+          $old = (Get-ChildItem "old\origami-*-windows-${{ matrix.arch }}-setup.exe").FullName
+          build/installer/running-test.ps1 -Setup $setup -Old $old -Work "$env:RUNNER_TEMP\running-test"

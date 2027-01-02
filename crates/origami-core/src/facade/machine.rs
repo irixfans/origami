@@ -72,7 +72,7 @@ pub enum MachineState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopKind {
-    /// Ask the guest to quit and wait, up to the core's `stop_patience`; then
+    /// Ask the guest to quit and wait while it makes progress; if it stalls,
     /// the operation fails and the machine is left running.
     Clean,
     /// End the machine at once.
@@ -244,7 +244,7 @@ pub struct MachineView {
     pub can_send_ctrl_alt_del: bool,
     /// The help above the picture, lines joined by newlines; None for no bar.
     pub start_help: Option<String>,
-    /// Whether an ACPI shut down outlasted `stop_patience` without exiting.
+    /// Whether an ACPI shut down stalled without exiting.
     pub shut_down_slow: bool,
     /// The long call in flight on this machine.
     pub operation: Option<u64>,
@@ -412,6 +412,7 @@ pub(crate) struct Shared {
     pub(crate) next_operation: Arc<AtomicU64>,
     pub(crate) ring_bytes: usize,
     pub(crate) stop_patience: Duration,
+    pub(crate) save_patience: Duration,
     pub(crate) timing: super::surface::StageTiming,
     pub(crate) android_memory: super::android_reservations::Reservations,
     pub(crate) startable_modes: Option<&'static [crate::NetworkMode]>,
@@ -1058,7 +1059,7 @@ impl Machine {
 
     /// Stop the guest. A clean stop cannot be cancelled and cannot be
     /// repeated while it runs; a forced one may follow it. A clean stop that
-    /// outlasts `stop_patience` fails with `Busy` and leaves the machine up.
+    /// makes no progress fails with `Busy` and leaves the machine up.
     /// While a start has no session yet, either kind cancels it and returns
     /// the start operation, which ends cancelled with the machine stopped.
     /// A machine another program started is stopped without attaching to it.
@@ -1102,6 +1103,7 @@ impl Machine {
         };
         inner.shared.slot.raise(&[EventKind::State]);
         let machine = self.inner.clone();
+        let drives = inner.model.lock().unwrap().drives.clone();
         Ok(self.spawn(
             if how == StopKind::Clean {
                 "Stop"
@@ -1118,7 +1120,7 @@ impl Machine {
                 let result = match how {
                     StopKind::Clean => stop_within(
                         move || stop(Stop::Clean { timeout: None }),
-                        machine.shared.stop_patience,
+                        Stall::new(&machine, drives),
                     ),
                     StopKind::Force => stop(Stop::Force).map_err(CoreError::engine),
                 };
@@ -1141,7 +1143,7 @@ impl Machine {
     }
 
     /// Ask a guest whose OS and hardware support ACPI power buttons to shut down
-    /// cleanly, waiting up to `stop_patience` without ever pulling the cord.
+    /// cleanly, waiting while there is progress and never pulling the cord.
     pub fn shut_down(&self) -> CoreResult<Operation> {
         self.run_shut_down(true)
     }
@@ -1182,12 +1184,14 @@ impl Machine {
         };
         inner.shared.slot.raise(&[EventKind::State]);
         let machine = self.inner.clone();
+        let drives = inner.model.lock().unwrap().drives.clone();
         let title = if send_power_button {
             "Shut down"
         } else {
             "Keep waiting"
         };
         Ok(self.spawn(title, false, move |_| {
+            let stall = Stall::new(&machine, drives);
             if send_power_button {
                 if let Err(err) = session.control(Control::PowerButton).map_err(CoreError::engine) {
                     let mut run = machine.run.lock().unwrap();
@@ -1199,7 +1203,7 @@ impl Machine {
                     return Err(err);
                 }
             }
-            let exited = machine.wait_for_exit(&session, machine.shared.stop_patience);
+            let exited = machine.wait_for_exit(&session, stall);
             let mut run = machine.run.lock().unwrap();
             run.phase = Phase::Idle;
             if exited {
@@ -1321,12 +1325,13 @@ impl Machine {
         }))
     }
 
-    /// Detach a stopped machine's CD and remove only an owned private copy.
-    fn detach_copied_cd(&self, drive: &str) -> CoreResult<()> {
+    /// Eject or detach a stopped machine's CD and remove only an owned private copy.
+    fn detach_copied_cd(&self, drive: &str, change: Change) -> CoreResult<()> {
         self.inner.claim_edit()?;
         let _editing = Editing(&self.inner.run);
         let dir = self.inner.dir.path();
-        if !std::fs::symlink_metadata(dir.join("drives"))?.is_dir() {
+        // A drive that came here empty may have no such directory yet.
+        if std::fs::symlink_metadata(dir.join("drives")).is_ok_and(|m| !m.is_dir()) {
             return Err(CoreError::new(
                 ErrorKind::Invalid,
                 "The machine's drives directory is invalid.",
@@ -1369,7 +1374,7 @@ impl Machine {
         crate::change::apply_changes_with(
             self.inner.engine().as_ref(),
             dir,
-            &[Change::DetachDrive(drive.into())],
+            &[change],
             |file| {
                 if file
                     .drive
@@ -1378,7 +1383,7 @@ impl Machine {
                 {
                     Ok(())
                 } else {
-                    Err("There is no CD drive to remove.".into())
+                    Err("There is no CD drive.".into())
                 }
             },
             || Ok(()),
@@ -1471,7 +1476,22 @@ impl Machine {
         let dir = self.inner.dir.path();
         let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
         let live = self.inner.live(&self.inner.run.lock().unwrap());
-        Ok(super::settings::drive_rows(dir, &file, !live))
+        let mut rows = super::settings::drive_rows(dir, &file, !live);
+        for (row, drive) in rows.iter_mut().zip(&file.drive) {
+            row.can_eject = drive.kind == "cdrom" && self.inner.can_eject(drive);
+        }
+        Ok(rows)
+    }
+
+    /// Every CD drive of this stopped machine is empty, so a menu's Eject is off.
+    /// For the UI thread: a running machine's engine is not asked.
+    pub fn has_empty_cd(&self) -> bool {
+        if !self.inner.keeps_empty_cd() || self.inner.live(&self.inner.run.lock().unwrap()) {
+            return false;
+        }
+        let drives = self.inner.model.lock().unwrap().drives.clone();
+        let mut cds = drives.iter().filter(|d| d.kind == "cdrom").peekable();
+        cds.peek().is_some() && cds.all(|cd| cd.image.is_empty())
     }
 
     #[cfg(test)]
@@ -1547,6 +1567,15 @@ impl Machine {
     /// runs, and a start waits out an edit. Off the UI thread. The report
     /// carries advice the person may need, such as a lease to clear.
     pub fn apply_change(&self, change: &Change) -> CoreResult<crate::Report> {
+        if let Change::DetachDrive(name) = change {
+            let drives = self.inner.model.lock().unwrap().drives.clone();
+            let cd = drives.iter().any(|d| d.name == *name && d.kind == "cdrom");
+            // A host that copied the CD in has its copy to delete.
+            if cd && self.inner.shared.profile.media_copied_in {
+                let removed = self.detach_copied_cd(name, change.clone());
+                return removed.map(|()| Default::default());
+            }
+        }
         self.edit(std::slice::from_ref(change))
     }
 
@@ -1972,11 +2001,82 @@ impl Machine {
     }
 }
 
-/// Wait for a clean stop for at most `patience`. The engine's own wait goes on
-/// in the background: QEMU may be folding a disk image and must not be killed.
+/// The bytes of the CHD images being rebuilt, if any, and of the runner's log.
+fn save_progress(dir: &MachineDir, drives: &[origami_machine::Drive]) -> (Option<u64>, u64) {
+    let len = |path: &Path| std::fs::metadata(path).ok().map(|m| m.len());
+    let rebuilt = drives.iter().filter_map(|drive| {
+        let image = dir.resolve(&drive.image);
+        let mut path = dunce::canonicalize(&image)
+            .unwrap_or(image)
+            .into_os_string();
+        path.push(".synctmp.chd");
+        len(Path::new(&path))
+    });
+    let log = len(&dir.logs().join("runner.log")).unwrap_or(0);
+    (rebuilt.reduce(|a, b| a + b), log)
+}
+
+/// Notices a stop that makes no progress: for `stop_patience` before a disk is
+/// being saved, and for `save_patience` once one is.
+struct Stall {
+    dir: MachineDir,
+    drives: Vec<origami_machine::Drive>,
+    patience: Duration,
+    save_patience: Duration,
+    /// Taken before the stop: an interrupted save leaves its image behind.
+    start: (Option<u64>, u64),
+    seen: (Option<u64>, u64),
+    since: Instant,
+    saving: bool,
+}
+
+impl Stall {
+    fn new(machine: &MachineInner, drives: Vec<origami_machine::Drive>) -> Self {
+        let start = save_progress(&machine.dir, &drives);
+        Self {
+            dir: machine.dir.clone(),
+            patience: machine.shared.stop_patience,
+            save_patience: machine
+                .shared
+                .save_patience
+                .max(machine.shared.stop_patience),
+            drives,
+            start,
+            seen: start,
+            since: Instant::now(),
+            saving: false,
+        }
+    }
+
+    /// How often to look.
+    fn step(&self) -> Duration {
+        self.patience / 10
+    }
+
+    fn stalled(&mut self) -> bool {
+        let now = save_progress(&self.dir, &self.drives);
+        if now != self.seen {
+            self.seen = now;
+            self.saving |= now.0 != self.start.0;
+            // The log moves over stretches that add nothing to the image.
+            if self.saving {
+                self.since = Instant::now();
+            }
+        }
+        let allowed = if self.saving {
+            self.save_patience
+        } else {
+            self.patience
+        };
+        self.since.elapsed() >= allowed
+    }
+}
+
+/// Wait for a clean stop until it stalls. The engine's own wait goes on in the
+/// background: QEMU may be folding a disk image and must not be killed.
 fn stop_within(
     stop: impl FnOnce() -> origami_engine::Result<()> + Send + 'static,
-    patience: Duration,
+    mut stall: Stall,
 ) -> CoreResult<()> {
     let (done, result) = mpsc::channel();
     std::thread::Builder::new()
@@ -1985,7 +2085,13 @@ fn stop_within(
             let _ = done.send(stop());
         })
         .map_err(|e| CoreError::new(ErrorKind::Internal, e.to_string()))?;
-    match result.recv_timeout(patience) {
+    let waited = loop {
+        match result.recv_timeout(stall.step()) {
+            Err(mpsc::RecvTimeoutError::Timeout) if !stall.stalled() => {}
+            other => break other,
+        }
+    };
+    match waited {
         Ok(result) => result.map_err(CoreError::engine),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(CoreError::new(
             ErrorKind::Internal,
@@ -1993,10 +2099,7 @@ fn stop_within(
         )),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(CoreError::new(
             ErrorKind::Busy,
-            format!(
-                "The machine did not power off within {} seconds. The guest may be ignoring the request, or QEMU may still be saving a disk. Wait, or use Force quit.",
-                patience.as_secs()
-            ),
+            "The machine did not power off and is making no progress. The guest may be ignoring the request, or QEMU may be stuck saving a disk. Wait, or use Force quit.",
         )),
     }
 }
@@ -2353,22 +2456,24 @@ impl MachineInner {
             .is_some_and(|label| label.starts_with("Linux"))
     }
 
-    fn wait_for_exit(&self, session: &Arc<dyn Session>, patience: Duration) -> bool {
-        let deadline = Instant::now() + patience;
-        let mut run = self.run.lock().unwrap();
+    fn wait_for_exit(&self, session: &Arc<dyn Session>, mut stall: Stall) -> bool {
+        let mut checked = Instant::now();
         loop {
+            // Looks at the disks, so not under the lock `view` takes.
+            if checked.elapsed() >= stall.step() {
+                if stall.stalled() {
+                    return matches!(session.status().state, RunState::Exited { .. });
+                }
+                checked = Instant::now();
+            }
+            let run = self.run.lock().unwrap();
             if matches!(session.status().state, RunState::Exited { .. }) {
                 return true;
             }
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return false;
-            }
-            let (guard, _) = self
+            let _unused = self
                 .exit_wake
-                .wait_timeout(run, left.min(Duration::from_millis(25)))
+                .wait_timeout(run, stall.step().min(Duration::from_millis(25)))
                 .unwrap();
-            run = guard;
         }
     }
 
@@ -2580,9 +2685,18 @@ impl MachineInner {
                     file.drive
                         .into_iter()
                         .find(|drive| {
-                            !origami_machine::resolve(self.dir.path(), &drive.image).is_file()
+                            // An empty CD drive is the fault only where the engine refuses it.
+                            let empty = drive.kind == "cdrom" && drive.image.is_empty();
+                            (!empty || problem.message == origami_machine::missing_image(drive))
+                                && !origami_machine::resolve(self.dir.path(), &drive.image)
+                                    .is_file()
                         })
-                        .map(|drive| drive.kind)
+                        .map(
+                            |drive| match drive.image.is_empty() && drive.kind == "cdrom" {
+                                true => "empty cdrom".into(),
+                                false => drive.kind,
+                            },
+                        )
                 });
             return Err(super::error::plain_start(
                 &self.name,
@@ -2605,6 +2719,37 @@ impl MachineInner {
 
     fn engine(&self) -> Arc<dyn Engine> {
         self.engine.lock().unwrap().clone()
+    }
+
+    /// Iris cannot start with an empty CD drive; QEMU can, so there Eject keeps the drive.
+    pub(super) fn keeps_empty_cd(&self) -> bool {
+        self.engine().info().id != "iris"
+    }
+
+    /// Whether Eject is offered for this CD drive. A running engine is asked, so
+    /// not on the UI thread; with no quick answer Eject is offered.
+    pub(super) fn can_eject(&self, drive: &origami_machine::Drive) -> bool {
+        if !self.keeps_empty_cd() {
+            return true;
+        }
+        let (live, session) = {
+            let run = self.run.lock().unwrap();
+            (self.live(&run), run.session.clone())
+        };
+        if !live {
+            return !drive.image.is_empty();
+        }
+        session
+            .and_then(|session| session.holds_disc(&drive.name))
+            .unwrap_or(true)
+    }
+
+    /// What Eject does to a stopped machine.
+    pub(super) fn eject_change(&self, drive: &str) -> Change {
+        match self.keeps_empty_cd() {
+            true => Change::EjectCd(drive.into()),
+            false => Change::DetachDrive(drive.into()),
+        }
     }
 
     fn start_chosen(

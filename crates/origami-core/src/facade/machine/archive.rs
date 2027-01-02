@@ -947,6 +947,42 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_cd_drive_does_not_skip_the_import_checks() {
+        let (root, _core, machine) = fixture();
+        let source = std::path::Path::new(machine.key());
+        let mut file = origami_machine::read_machine(source).unwrap();
+        file.drive.push(origami_machine::Drive {
+            name: "cdrom".into(),
+            kind: "cdrom".into(),
+            bus: 0,
+            target: 4,
+            image: String::new(),
+            read_only: true,
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        });
+        origami_machine::write_machine(source, &file).unwrap();
+        let exported = root.path().join("staged/Indy");
+        assert_eq!(
+            machine.export_snapshot(&exported).unwrap().wait(None),
+            OperationState::Succeeded
+        );
+        let engine = Arc::new(FakeEngine::new());
+        engine.set_validate_hook(Arc::new(|_| Some("refused".into())));
+        let second = Core::new(
+            Config::new(root.path().join("imported")),
+            vec![engine],
+            None,
+        )
+        .unwrap();
+        let import = second.import_snapshot(&exported, "Restored").unwrap();
+        assert!(matches!(import.wait(None), OperationState::Failed(_)));
+    }
+
+    #[test]
     fn imported_raw_disk_keeps_the_writes_iris_saved_for_it() {
         let (root, _core, machine) = fixture();
         let source = std::path::Path::new(machine.key());

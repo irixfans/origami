@@ -127,7 +127,9 @@ impl Core {
                 let machines = inner.describe(index)?;
                 let missing_external = file.drive.iter().any(|drive| {
                     let path = Path::new(&drive.image);
-                    drive.image.is_empty() || path.is_absolute() && !path.is_file()
+                    // Only iris cannot check a machine with an empty CD drive.
+                    let empty_cd = drive.kind == "cdrom" && engine.info().id != "iris";
+                    drive.image.is_empty() && !empty_cd || path.is_absolute() && !path.is_file()
                 });
                 let offering = if missing_external {
                     machines.build(&file.machine).map_err(CoreError::machine)?
