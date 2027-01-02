@@ -3,9 +3,12 @@
 ## Unreleased
 
 Fixes:
-- When IRIX or Windows restarts, Origami no longer covers the blank screen with
-  "No picture yet" and a Power off button. It waits for the picture to come back
-  first: 25 seconds on Linux and Windows, 90 on macOS and Android.
+- When a machine restarts or changes its screen, Origami no longer covers the
+  blank screen with "No picture yet" and a Power off button. It waits for the
+  picture to come back first: 25 seconds on Linux and Windows, 90 on macOS and
+  Android.
+- Android: on a phone held upright, an O2's IRIX sign-in screen no longer comes
+  up stretched.
 
 ## 0.13.2 - 2027-01-02
 
