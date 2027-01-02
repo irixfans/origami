@@ -66,9 +66,6 @@ jobs:
             --features qemu,iris,render,android-hardware-buffer,ghostty
           cargo xtask bindings kotlin --out "$RUNNER_TEMP/native/kotlin" \
             --library target/aarch64-linux-android/debug/liborigami_ffi.so
-      # The Kotlin, Swift and C# bindings declare the same items, except those the allowlist names.
-      - name: One surface
-        run: cargo xtask bindings check --library target/aarch64-linux-android/debug/liborigami_ffi.so
       - name: JVM tests and the instrumented tests' build
         working-directory: apps/android
         run: |
@@ -193,3 +190,7 @@ jobs:
             ${{ env.ANDROID_AVD_HOME }}/origami-itest-phone.log
           if-no-files-found: ignore
           retention-days: 14
+      # The Kotlin, Swift and C# bindings declare the same items, except those the allowlist names.
+      - name: One surface
+        if: ${{ !cancelled() }}
+        run: cargo xtask bindings check --library "$RUNNER_TEMP/native/jniLibs/x86_64/liborigami_ffi.so"

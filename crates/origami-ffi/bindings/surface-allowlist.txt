@@ -1,12 +1,9 @@
 # Items the Kotlin, Swift and C# bindings do not all declare (cargo xtask bindings check).
-# Kotlin comes from the Android library. Remove Android-only exceptions as surfaces converge.
-# Desktop fake-only fixtures can differ from the production Android surface.
+# All three come from a library on the fake engine, Kotlin from Android's. Remove Android-only exceptions as surfaces converge.
 func_origami_alert_text
 func_origami_android_closed_origami
 func_origami_android_error
 func_origami_battery_low
-func_origami_behaviour_evaluate
-func_origami_behaviour_json
 func_origami_close_other_apps
 func_origami_device_is_hot
 func_origami_diagnostics_label
@@ -39,17 +36,8 @@ func_origami_title_with_colon
 func_origami_transfer_label
 func_origami_typed_text_problem
 method_origamicore_check_android_media
-method_origamicore_fake_advance_frame
-method_origamicore_fake_input
-method_origamicore_fake_lit
-method_origamicore_fake_media
-method_origamicore_fake_reset
-method_origamicore_fake_resize
-method_origamicore_fake_say
-method_origamicore_fake_trashed
 method_origamicore_set_android_memory_info
 method_origamimachine_android_display_counters
 method_origamimachine_android_has_frame_source
 method_origamimachine_interruption
-method_origamimachine_seed_ready_login_for_selftest
 method_origamimachine_set_host_audio_silenced
