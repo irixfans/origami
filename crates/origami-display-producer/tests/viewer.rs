@@ -603,6 +603,16 @@ fn a_later_viewer_that_types_takes_the_input() {
     let _ = thread.join();
 }
 
+/// Ask until `lit` has copied the waiting frame, `frames` taken before it.
+fn copied(rig: &Rig, frames: u64) {
+    let t = Instant::now();
+    while rig.viewer.stats().frames == frames {
+        assert!(t.elapsed() < Duration::from_secs(5), "never copied");
+        rig.viewer.lit(0);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// What the stage does: ask whether the picture is lit until it is. Nothing takes a frame.
 fn lit_unattended(rig: &Rig) {
     let t = Instant::now();
@@ -630,13 +640,22 @@ fn a_view_that_imports_gets_the_whole_of_a_picture_nobody_took() {
         assert!(t.elapsed() < Duration::from_secs(5), "never seen black");
         std::thread::sleep(Duration::from_millis(50));
     }
+    let frames = rig.viewer.stats().frames;
     rig.stimulus(pattern::BAR, 0);
-    lit_unattended(&rig);
-    std::thread::sleep(Duration::from_millis(600));
+    copied(&rig, frames);
     assert_eq!(rig.viewer.lit(0), Some(true));
     let mut picture = vec![0x0012_3456u32; (W * H) as usize];
     assert_eq!(rig.take_into(&mut picture), [(0, H)]);
     assert_eq!(picture, expect(pattern::BAR, 0));
+
+    // The app's image of imported frames missed the copy, so the next is whole.
+    let since = rig.still();
+    rig.stimulus(pattern::BAR, 1);
+    assert!(rig.wait_wake(since), "no next frame");
+    let Taken::Imported(next) = rig.viewer.take(0, &mut Vec::new()) else {
+        panic!("not imported");
+    };
+    assert_eq!(next.update.runs, [(0, H)]);
 }
 
 #[test]
@@ -652,25 +671,30 @@ fn a_head_nobody_takes_from_is_still_seen_to_light_up() {
             step: 0,
             arg: 0,
         };
+        let since = rig.still();
         rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
-        std::thread::sleep(Duration::from_millis(300));
+        assert!(rig.wait_wake(since), "no black frame");
         assert_eq!(rig.viewer.lit(0), Some(false));
+        copied(rig, rig.viewer.stats().frames);
+        let frames = rig.viewer.stats().frames;
         rig.stimulus(pattern::BAR, 0);
         lit_unattended(rig);
 
         // Given back by now, with the guest still: a view that comes gets the whole picture.
-        std::thread::sleep(Duration::from_millis(600));
+        copied(rig, frames);
         assert_eq!(rig.viewer.lit(0), Some(true));
         picture.fill(0x0012_3456);
         assert_eq!(rig.take_into(&mut picture), [(0, H)]);
         assert_eq!(picture, expect(pattern::BAR, 0));
 
         // Nor does a change after an unseen picture lose the lines around it.
+        let frames = rig.viewer.stats().frames;
         rig.stimulus(pattern::BAR, 1);
-        std::thread::sleep(Duration::from_millis(600));
+        copied(rig, frames);
         assert_eq!(rig.viewer.lit(0), Some(true));
+        let since = rig.still();
         rig.stimulus(pattern::BAR, 2);
-        std::thread::sleep(Duration::from_millis(300));
+        assert!(rig.wait_wake(since), "no next frame");
         picture.fill(0x0012_3456);
         assert_eq!(rig.take_into(&mut picture), [(0, H)]);
         assert_eq!(picture, expect(pattern::BAR, 2));

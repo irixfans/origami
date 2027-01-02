@@ -247,7 +247,11 @@ impl Viewer {
 
     /// Shown, or holding a picture the app has to hear of.
     pub(super) fn wants_wake(&self) -> bool {
-        self.visible() || lock(&self.state).heads.iter().any(|h| h.pending.is_some())
+        self.visible()
+            || lock(&self.state)
+                .heads
+                .iter()
+                .any(|h| h.pending.is_some() || h.kept.is_some())
     }
 
     /// Show or hide; hidden, a head is asked only for the first picture of a mode. True when
@@ -262,7 +266,7 @@ impl Viewer {
         let mut st = lock(&self.state);
         let mut waiting = false;
         for (i, h) in st.heads.iter_mut().enumerate() {
-            waiting |= h.pending.is_some();
+            waiting |= h.pending.is_some() || h.kept.is_some();
             if h.info.is_some() {
                 let _ = handle.request(i as u32, false);
                 if !h.embedded {
@@ -307,7 +311,11 @@ impl Viewer {
     pub fn lit(&self, head: usize) -> Option<bool> {
         let mut st = lock(&self.state);
         let h = st.heads.get_mut(head)?;
-        let lit = h.pending.as_ref().and_then(sampled).or(h.taken_lit);
+        // The last answer is about a frame that a waiting one replaces.
+        let lit = match &h.pending {
+            Some(l) => sampled(l),
+            None => h.taken_lit,
+        };
         // A GPU frame says nothing here and cannot be copied.
         let old = h.pending.as_ref().and_then(sampled).is_some()
             && h.pending_since.is_some_and(|at| at.elapsed() >= UNTAKEN);
@@ -1129,6 +1137,8 @@ impl Viewer {
             return match h.kept.take() {
                 Some((update, kept)) => {
                     *pixels = kept;
+                    // An app's own image of imported frames missed this copy.
+                    h.need_full = true;
                     (Taken::Frame(update), None)
                 }
                 None => (Taken::Nothing, None),
@@ -1193,6 +1203,7 @@ impl Viewer {
         pixels.clear();
         let stride = lease.stride as usize;
         let row = w as usize * 4;
+        pixels.reserve(lines as usize * row);
         let src = lease.pixels();
         for &(y0, y1) in &update.runs {
             for y in y0 as usize..y1 as usize {
@@ -1208,7 +1219,10 @@ impl Viewer {
                 }
             }
         }
-        st.stats.copied_bytes += pixels.len() as u64;
+        // `lit`'s copy is not a view's: a zero-copy view still reports none.
+        if import {
+            st.stats.copied_bytes += pixels.len() as u64;
+        }
         (Taken::Frame(update), Some(Box::new(lease)))
     }
 
