@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Fixes:
+- Windows 10 version 1903 and later, and Windows 11: you can create and start
+  an Octane or other QEMU machine when your user name or a folder has accented
+  or Japanese letters. On Windows 10 version 1809, see Troubleshooting in the
+  app guide.
+
 ## 0.13.3 - 2027-01-02
 
 **Before you update on Windows or Android, shut down your machines and power

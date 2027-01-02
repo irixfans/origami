@@ -829,6 +829,23 @@ copies.
 - macOS: Origami needs macOS 15 or newer.
 - Android: you need Android 11 or newer, a 64-bit ARM processor and Vulkan 1.1.
 
+### Windows: creating a machine fails and your user name has accented letters
+
+Before 0.13.4, an Octane or other QEMU machine could not be created or started
+when its folder, or the folder Origami downloads firmware to, had a letter such
+as é or Japanese characters in its path. Both are in your user folder, so a user
+name such as Renée was enough. Update Origami.
+
+The update fixes this on Windows 10 version 1903 and later and on Windows 11.
+On Windows 10 version 1809, keep both folders somewhere with plain names:
+
+1. In a terminal, run `setx ORIGAMI_CACHE_DIR C:\Origami\downloads`, then sign
+   out of Windows and back in.
+2. Make a shortcut to `%LocalAppData%\Programs\Origami\app\Origami.exe`, add
+   ` --library C:\Origami\Machines` to the end of its target, and open Origami
+   with that shortcut.
+3. With the `origami` command, create machines under `C:\Origami\Machines`.
+
 ### The computer is busy while the machine is idle
 
 Choose **Pause**, and **Resume** when you want it back.
