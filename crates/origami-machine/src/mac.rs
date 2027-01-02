@@ -115,16 +115,7 @@ pub(crate) fn siblings(dir: &Path) -> Vec<PathBuf> {
         })
         .unwrap_or_else(|| dir.to_path_buf());
     let mut scanned = Vec::new();
-    let mut roots = Vec::new();
-    if let Some(parent) = own.parent() {
-        roots.push(parent.to_path_buf());
-    }
-    if let Some(cwd) = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| dunce::canonicalize(cwd).ok())
-    {
-        roots.push(cwd);
-    }
+    let mut roots = roots(&own, std::env::current_dir().ok());
     roots.dedup();
     for root in roots {
         let Ok(entries) = fs::read_dir(&root) else {
@@ -142,6 +133,16 @@ pub(crate) fn siblings(dir: &Path) -> Vec<PathBuf> {
         }
     }
     scanned
+}
+
+/// Where to look for the neighbours of the machine at `own`.
+fn roots(own: &Path, cwd: Option<PathBuf>) -> Vec<PathBuf> {
+    let parent = own.parent().map(Path::to_path_buf);
+    // An app starts its runners in the filesystem root, which holds no machines.
+    let cwd = cwd
+        .and_then(|cwd| dunce::canonicalize(cwd).ok())
+        .filter(|cwd| cwd.parent().is_some());
+    parent.into_iter().chain(cwd).collect()
 }
 
 /// The claims of every machine in the directories beside `dir`: its parent
@@ -349,6 +350,19 @@ pub fn duplicate_warnings(machines: &Description, dir: &Path, file: &MachineFile
 mod tests {
     use super::*;
     use crate::{preset, test_machines};
+
+    #[test]
+    fn a_runner_started_in_the_filesystem_root_does_not_search_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dunce::canonicalize(dir.path()).unwrap();
+        let own = Path::new("/library/machine");
+        let top = here.ancestors().last().unwrap().to_path_buf();
+        assert_eq!(roots(own, Some(top)), [Path::new("/library")]);
+        assert_eq!(
+            roots(own, Some(here.clone())),
+            [Path::new("/library"), &here]
+        );
+    }
 
     /// A sibling machine directory that holds only an identity.
     fn sibling(root: &Path, name: &str, mac: &str) -> PathBuf {
