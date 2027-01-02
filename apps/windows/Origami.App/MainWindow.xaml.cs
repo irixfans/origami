@@ -1365,7 +1365,7 @@ public sealed partial class MainWindow : Window
 
     async Task EjectAsync(string key)
     {
-        var cd = (await _core.SettingsAsync(key)).Drives.FirstOrDefault(d => d.Kind == "cdrom");
+        var cd = (await _core.DriveRowsAsync(key)).FirstOrDefault(r => r.CanEject);
         if (cd is null) return;
         await _core.ChangeMediaAsync(key, cd.Name, null);
         Say(OrigamiFfiMethods.OrigamiToast(new OrigamiToastKind.DiscEjected(), OrigamiPlatform.Windows).Text);

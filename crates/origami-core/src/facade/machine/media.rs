@@ -429,9 +429,7 @@ pub(super) fn legacy_live(
     machine
         .session()?
         .media(drive, image)
-        .map_err(CoreError::engine)?;
-    machine.note_media(drive, image.is_some());
-    Ok(())
+        .map_err(CoreError::engine)
 }
 
 impl Machine {
@@ -657,7 +655,6 @@ impl Machine {
                     session
                         .media(&drive, Some(&copied))
                         .map_err(CoreError::engine)?;
-                    machine.note_media(&drive, true);
                     confirm_pending(&folder, next)?;
                     if let Some(old) = current.filter(|n| n == "a" || n == "b") {
                         remove_candidate(&folder.join(old), dir)?;
@@ -824,7 +821,7 @@ impl Machine {
             live
         };
         if !live {
-            return self.detach_copied_cd(drive);
+            return self.detach_copied_cd(drive, self.inner.eject_change(drive));
         }
         let _editing = Editing(&self.inner.run);
         let dir = self.inner.dir.path();
@@ -842,7 +839,6 @@ impl Machine {
         let session = self.inner.session()?;
         write_pending(&folder, "eject")?;
         session.media(drive, None).map_err(CoreError::engine)?;
-        self.inner.note_media(drive, false);
         confirm_pending(&folder, "eject")?;
         if let Some(old) = current.filter(|n| n == "a" || n == "b") {
             remove_candidate(&folder.join(old), dir)?;

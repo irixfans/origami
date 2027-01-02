@@ -1199,12 +1199,41 @@ def disks(a):
     check("the CD is ejected while the machine runs", ejected, qmp_inserted(os.path.join(lib, "octane2")))
     empty = a.wait("the Drives list", lambda: only_row(lambda s: ".iso" not in s), 30, 0.5)
     check("the Drives list shows the CD drive empty", empty, drive())
-    gone = not a.req("activate drive.cd.eject").get("ok") and not a.state()["enabled"]["machine.eject-cd"]
-    check("an empty CD drive has no Eject", gone, a.state()["enabled"]["machine.eject-cd"])
+    check("an empty CD drive has no Eject", not a.req("activate drive.cd.eject").get("ok"), drive())
+    def reopen():
+        closed.clear()
+        a.wait("the dialog to close", none_left, 30, 0.5)
+        a.req("invoke machine.settings octane2")
+        a.wait("the Drives list", lambda: a.req("rows drive.row.cdrom").get("rows"), 30, 0.5)
+    def down():
+        a.req("invoke machine.force-quit octane2")
+        a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+    def offered():
+        return a.req("widget drive.cd.eject").get("found") is True
+    # Start with the drive empty: eject while stopped, the file still names the first disc.
+    down()
+    reopen()
+    a.wait("Eject", lambda: a.req("activate drive.cd.eject").get("ok"), 30, 0.5)
+    emptied = a.wait("the file", lambda: ".iso" not in toml("octane2"), 30, 0.5)
+    check("a stopped machine keeps its CD drive when ejected", emptied and 'type = "cdrom"' in toml("octane2"), toml("octane2")[-300:])
     closed.clear()
     a.wait("the dialog to close", none_left, 30, 0.5)
-    a.req("invoke machine.force-quit octane2")
-    a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+    a.req("invoke machine.start octane2")
+    a.wait("up", lambda: (a.machine("octane2") or {}).get("state") == "Running", 120, 0.5)
+    time.sleep(5)
+    reopen()
+    check("a machine starts with an empty CD drive and offers no Eject", not offered(), drive())
+    a.req("pick " + cds[1])
+    a.wait("Change CD", lambda: a.req("activate drive.cd.change").get("ok"), 30, 0.5)
+    check("Eject is offered for an inserted disc", a.wait("Eject", offered, 30, 0.5), drive())
+    a.wait("Eject", lambda: a.req("activate drive.cd.eject").get("ok"), 30, 0.5)
+    check("Eject is gone once the disc is out", a.wait("no Eject", lambda: only_row(lambda s: ".iso" not in s) and not offered(), 30, 0.5), drive())
+    r = sh(origami, "drive", "load", "-m", os.path.join(lib, "octane2"), cds[0])
+    reopen()
+    check("Eject is offered for a disc loaded from the command line", r.returncode == 0 and offered(), (r.stdout, r.stderr, drive()))
+    closed.clear()
+    a.wait("the dialog to close", none_left, 30, 0.5)
+    down()
 
 
 def settings():

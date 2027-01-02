@@ -348,7 +348,13 @@ pub(crate) fn clone_machine_with(
     )?;
     // Only the private overlays of Unix keep guest writes apart from a base.
     let mut outside = outside_disks(&src, &file, &links, cfg!(unix))?;
-    let originals = drive_files(&src, &file);
+    let originals: Vec<PathBuf> = file
+        .drive
+        .iter()
+        // An empty drive would resolve to the machine folder, which Windows cannot open.
+        .filter(|d| !d.image.is_empty())
+        .filter_map(|d| dunce::canonicalize(origami_machine::resolve(&src, &d.image)).ok())
+        .collect();
     for disk in &originals {
         if inside(&src, &links, disk).is_some() || outside.iter().any(|d| d.real == *disk) {
             check_backing(&src, &links, disk)?;
@@ -539,16 +545,6 @@ fn outside_disks(
         });
     }
     Ok(found)
-}
-
-/// The files the drives of the machine at `src` name.
-fn drive_files(src: &Path, file: &MachineFile) -> Vec<PathBuf> {
-    file.drive
-        .iter()
-        // An empty drive would resolve to the machine folder, which Windows cannot open.
-        .filter(|d| !d.image.is_empty())
-        .filter_map(|d| dunce::canonicalize(origami_machine::resolve(src, &d.image)).ok())
-        .collect()
 }
 
 /// Whether a clone may keep this port: a socket that is its own.
@@ -1053,35 +1049,6 @@ mod tests {
     use super::*;
     use origami_engine::fake::FakeEngine;
     use origami_machine::protected_media::ImportDigest;
-
-    #[test]
-    fn an_empty_drive_names_no_file_to_clone() {
-        let root = tempfile::tempdir().unwrap();
-        let src = root.path().join("src");
-        let prom = root.path().join("prom.bin");
-        fs::write(&prom, [0u8; 16]).unwrap();
-        let engine = FakeEngine::new();
-        let machines = engine.describe().unwrap();
-        let (preset, _) = origami_machine::profiles::presets(&machines).remove(0);
-        let mut spec = crate::MachineSpec::new(&src, &preset);
-        spec.firmware.boot_prom = Some(prom);
-        crate::create(&engine, &spec).unwrap();
-        let mut file = read_machine(&src).unwrap();
-        file.drive = vec![origami_machine::Drive {
-            name: "cdrom".into(),
-            kind: "cdrom".into(),
-            bus: 0,
-            target: 4,
-            image: String::new(),
-            read_only: true,
-            overlay: false,
-            vendor: None,
-            product: None,
-            serial: None,
-            vendor_specific: None,
-        }];
-        assert_eq!(drive_files(&src, &file), Vec::<PathBuf>::new());
-    }
 
     struct RebindEngine {
         inner: FakeEngine,

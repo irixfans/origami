@@ -452,7 +452,7 @@ fn iris_says_an_empty_cd_drives_file_cannot_be_found() {
     assert!(
         error
             .message
-            .ends_with("CD drive points at a file that can't be found."),
+            .ends_with("CD drive is empty. Iris needs a disc in it, or the drive removed."),
         "{error}"
     );
     assert_eq!(error.fix, ErrorFix::OpenSettings);

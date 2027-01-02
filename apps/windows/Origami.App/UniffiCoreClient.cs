@@ -806,7 +806,10 @@ public sealed class UniffiCoreClient : ICoreClient
         return OrigamiFfiMethods.OrigamiCommandEnabled(when, s);
     }
 
-    public bool HasEmptyCd(string key) => M(key).HasEmptyCd();
+    public bool HasEmptyCd(string key)
+    {
+        try { return M(key).HasEmptyCd(); } catch (CoreException) { return false; } // a menu that cannot tell offers Eject
+    }
 
     public int ShownHead(string key) => (int)(TryView(key)?.Heads.FirstOrDefault(h => h.Shown)?.Index ?? 0);
 

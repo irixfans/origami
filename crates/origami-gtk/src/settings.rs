@@ -707,8 +707,7 @@ fn build_machine_dialog(
                 let r = value_row(&d.title, &caption);
                 r.set_widget_name(&format!("drive.row.{}", d.name));
                 if cd {
-                    let has_disc = d.can_eject && live != Some(None);
-                    cd_buttons(app, parent, m, &dialog, &r, &d.name, has_disc);
+                    cd_buttons(app, parent, m, &dialog, &r, &d.name, d.can_eject);
                 }
                 let b = gtk::Button::builder()
                     .icon_name("list-remove-symbolic")

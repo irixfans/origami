@@ -454,6 +454,7 @@ impl Engine for FakeEngine {
                 "paused": w.paused,
                 "display": !matches!(w.display, DisplayRequest::None),
                 "removable": removable,
+                "loaded": m.drives.iter().filter(|d| !d.image.is_empty()).map(|d| d.name.as_str()).collect::<Vec<_>>(),
                 "machine": read_machine(dir.path()).ok().map(|file| Texts::of(&file)).transpose()?,
             }),
         ))
@@ -500,6 +501,12 @@ impl Engine for FakeEngine {
             .flatten()
             .filter_map(|name| name.as_str().map(str::to_owned))
             .collect();
+        let loaded = payload["loaded"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|name| name.as_str().map(str::to_owned))
+            .collect();
         let state = if payload["paused"].as_bool() == Some(true) {
             RunState::Prelaunch
         } else {
@@ -519,6 +526,7 @@ impl Engine for FakeEngine {
             console,
             console_taken: AtomicBool::new(false),
             removable,
+            loaded,
             born: std::time::Instant::now(),
             started: std::time::SystemTime::now(),
             resets: AtomicU32::new(0),
@@ -563,6 +571,8 @@ pub struct FakeSession {
     console: Arc<ConsoleCore>,
     console_taken: AtomicBool,
     removable: Vec<String>,
+    /// The drives that had a disc at launch.
+    loaded: Vec<String>,
     record: Mutex<Record>,
     born: std::time::Instant,
     started: std::time::SystemTime,
@@ -802,6 +812,18 @@ impl Session for FakeSession {
         let mut record = self.record.lock().unwrap();
         record.media.push((drive.into(), image.map(Into::into)));
         Ok(())
+    }
+
+    fn holds_disc(&self, drive: &str) -> Option<bool> {
+        if !self.removable.iter().any(|name| name == drive) {
+            return None;
+        }
+        let record = self.record.lock().unwrap();
+        let changed = record.media.iter().rev().find(|(name, _)| name == drive);
+        Some(match changed {
+            Some((_, image)) => image.is_some(),
+            None => self.loaded.iter().any(|name| name == drive),
+        })
     }
 
     fn screendump(&self, head: usize, path: &Path) -> Result<()> {

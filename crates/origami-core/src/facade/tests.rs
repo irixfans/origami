@@ -7106,7 +7106,8 @@ fn eject_keeps_an_empty_cd_drive_and_is_then_not_offered() {
         let rows = m.drive_rows().unwrap();
         let row = rows.iter().find(|r| r.name == cd()).unwrap().can_eject;
         assert_eq!(m.cd_change().unwrap().can_eject, row);
-        assert_eq!(m.has_empty_cd(), !row);
+        let live = m.inner.live(&m.inner.run.lock().unwrap());
+        assert_eq!(m.has_empty_cd(), !row && !live);
         row
     };
     let file = || origami_machine::read_machine(Path::new(machine.key())).unwrap();
@@ -7126,6 +7127,11 @@ fn eject_keeps_an_empty_cd_drive_and_is_then_not_offered() {
     assert!(offered(&machine));
     machine.change_media(&cd(), None).unwrap();
     assert!(!offered(&machine));
+
+    // A disc put in by something else, as `origami drive load` does.
+    let session = machine.inner.run.lock().unwrap().session.clone().unwrap();
+    session.media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
 }
 
 #[test]
@@ -7152,4 +7158,37 @@ fn eject_on_iris_removes_the_drive() {
     assert!(!machine.has_empty_cd());
     machine.change_media(&drive, None).unwrap();
     assert_eq!(machine.cd_change().unwrap().drive, None);
+}
+
+#[test]
+fn a_machine_with_an_empty_cd_drive_can_be_cloned() {
+    // It is Windows that refuses to open the folder an empty image resolves to.
+    let (f, machine) = empty_cd_drive();
+    let clone = f.core.clone_machine(machine.key(), "copy").unwrap();
+    assert_eq!(clone.wait(Some(WAIT)), OperationState::Succeeded);
+}
+
+// Private creation publishes with renameat2, which only Linux and Android have.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn a_copying_host_detaches_a_cd_drive_with_a_disc_and_without() {
+    let f = fixture_private();
+    let key = f.create("cd-private", "fake.1");
+    let machine = f.core.open_machine(&key).unwrap();
+    let image = f.root.path().join("source.iso");
+    std::fs::write(&image, [1u8; 2048]).unwrap();
+    for eject_first in [false, true] {
+        let operation = machine.import_drive(cd_request(&image, 4), true).unwrap();
+        assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
+        let copy = origami_machine::read_machine(Path::new(&key)).unwrap();
+        let copy = origami_machine::resolve(Path::new(&key), &copy.drive.last().unwrap().image);
+        if eject_first {
+            machine.change_media("cdrom4", None).unwrap();
+        }
+        machine
+            .apply_change(&Change::DetachDrive("cdrom4".into()))
+            .unwrap();
+        assert!(machine.settings().unwrap().drives.is_empty());
+        assert!(!copy.exists());
+    }
 }
