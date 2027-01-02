@@ -346,10 +346,10 @@ Power off, Reset and Force quit ask first, and the safe answer, Cancel, is the
 default. Power off is like pulling the power cord, so shut the system down
 first. To shut IRIX down, choose **Show console** (**Console** on Windows), press Enter, sign in as `root`,
 type `halt -p`, wait until the text stops, then choose **Power off**. The
-emulator then saves its disks. If it has not finished after 30 seconds, the
-app offers Force quit, which ends it at once, and changes not yet saved may be
-lost. When you quit the app with machines running, Keep running leaves them
-going without it.
+emulator then saves its disks, which can take several minutes. The app waits
+while the save makes progress. Force quit ends the emulator at once, and changes
+not yet saved may be lost. When you quit the app with machines running, Keep
+running leaves them going without it.
 
 A machine with more than one screen, such as an Onyx2 with two graphics pipes,
 has a Monitors menu: in View on macOS, in More on Windows and under View in the

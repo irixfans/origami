@@ -4,9 +4,10 @@
 
 ## 0.13.5 - 2027-01-02
 
-**Before you update on Android, shut down your machines and power them off.** On
-Windows, the installer names the machines that are running and asks you to power
-them off.
+**Before you update on Windows or Android, shut down your machines and power
+them off.** On Windows, the installer checks for machines that are still running
+and waits for you to power them off. Saving a large disk can take several
+minutes. Wait for it, and don't use Force quit.
 
 If you are updating from 0.13.0 on Windows: it shows a machine that you left
 running as stopped. Press Start to get back to it, then shut it down. For a
