@@ -113,6 +113,25 @@ Check-Signed "$default\app\Origami.exe"
 Fresh-Origami $default
 Selftest $default
 
+"== QEMU machines under folders with an accent and in Japanese"
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new()
+$cli = "$default\bin\origami.exe"
+foreach ($name in 'Renée', '山田太郎') {
+    # As for a user with such a name, both the machine and the downloads are under it.
+    $env:ORIGAMI_CACHE_DIR = "$Work\$name\downloads"
+    $m = "$Work\$name\machine"
+    & $cli create $m --preset octane2-vpro
+    Check ($LASTEXITCODE -eq 0) "created a machine under $name"
+    & $cli run -d -m $m
+    Check ($LASTEXITCODE -eq 0) "started the machine under $name"
+    Start-Sleep 5
+    $state = (& $cli ps --json | ConvertFrom-Json | Where-Object dir -eq $m).state
+    Check ($state -eq 'running') "the machine under $name is still running"
+    & $cli stop -m $m
+    Check ($LASTEXITCODE -eq 0) "stopped the machine under $name"
+}
+Remove-Item Env:ORIGAMI_CACHE_DIR
+
 "== upgrade with the box unticked, then ticked"
 Run-Setup $Setup @('/TASKS=!addtopath') -tag untick
 Check ((Path-Count $default) -eq 0) 'an upgrade with the box unticked takes the PATH entry out'
