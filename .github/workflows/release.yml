@@ -113,11 +113,17 @@ jobs:
     # The signing jobs read the release environment's secrets, which a called workflow only sees when inherited.
     secrets: inherit
 
+  # Beside the build, so that the release waits for them only if they are slower.
+  app-tests:
+    needs: preflight
+    if: github.server_url == 'https://github.com'
+    uses: ./.github/workflows/app-tests.yml
+
   # The last job of a rehearsal: everything about a release except making it public.
   assemble:
-    needs: [preflight, build]
+    needs: [preflight, build, app-tests]
     # It runs even when a job inside the build was skipped, to fail if that was a signing job.
-    if: ${{ !cancelled() && github.server_url == 'https://github.com' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && github.server_url == 'https://github.com' && needs.build.result == 'success' && needs.app-tests.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
