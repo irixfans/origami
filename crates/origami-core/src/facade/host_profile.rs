@@ -29,7 +29,7 @@ pub struct HostProfile {
     /// Words name the device the machine runs on, not a computer.
     pub device_words: bool,
     /// How long a blank screen waits before it counts as no picture; none means
-    /// at once. A host that is slow to show a first frame waits.
+    /// at once for a first frame. A host that is slow to show one waits.
     pub no_picture_after: Option<Duration>,
     /// The version list names the install server even when none is set up.
     pub lists_install_server: bool,

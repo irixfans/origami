@@ -5,7 +5,7 @@
 use crate::alerts;
 use crate::config::Config;
 use crate::library::{self, Entry};
-use crate::machine::{MachineUi, State};
+use crate::machine::MachineUi;
 use crate::prefs::Prefs;
 use crate::window::Win;
 use crate::{automation, commands, display, input, style, vk, window};
@@ -232,7 +232,8 @@ pub fn run(mut cfg: Config) -> glib::ExitCode {
                 .iter()
                 .filter(|m| {
                     // A late GPU copy clears the card's cause without a wake.
-                    matches!(m.state.get(), State::Starting | State::NotDrawn) || m.not_drawn()
+                    let lost = m.lost_picture_at.get().is_some();
+                    m.state.get().needs_clock(lost) || m.not_drawn()
                 })
                 .cloned()
                 .collect();
@@ -529,6 +530,8 @@ fn launch_on(app: &Rc<App>, m: &Rc<MachineUi>, engine: Option<&str>, stand_ins: 
     m.start_failed.set(false);
     *m.error.borrow_mut() = None;
     m.started_at.set(Some(std::time::Instant::now()));
+    m.lost_picture_at.set(None);
+    m.had_picture.set(false);
     let started = match m.machine.start_problem() {
         Some(p) => Err(CoreError::new(ErrorKind::Busy, p.message)),
         None => m.machine.start_on(engine, stand_ins),
@@ -585,6 +588,10 @@ pub fn control(app: &Rc<App>, m: &Rc<MachineUi>, c: Control) {
     glib::spawn_future_local(async move {
         let machine = m.machine.clone();
         match gio::spawn_blocking(move || machine.control(c)).await {
+            // The wait for a picture counts from a reset too.
+            Ok(Ok(())) if matches!(c, Control::Reset) => {
+                m.lost_picture_at.set(Some(std::time::Instant::now()))
+            }
             Ok(Ok(())) => {}
             Ok(Err(e)) => *m.error.borrow_mut() = Some(e),
             Err(_) => {

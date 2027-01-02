@@ -2495,9 +2495,12 @@ impl MachineInner {
             .map_or_else(Vec::new, |frames| head_views(&**frames));
         let blank =
             state == MachineState::Running && has_display && !heads.iter().any(|h| h.active);
-        let no_picture = blank
-            && (self.shared.timing.no_picture_after.is_none()
-                || self.stage.lock().unwrap().no_picture_for((serial, resets)));
+        let no_picture = blank && {
+            let stage = self.stage.lock().unwrap();
+            let at_once = self.shared.timing.no_picture_after.is_none();
+            (at_once && stage.never_drew((serial, resets)))
+                || stage.no_picture_for((serial, resets))
+        };
         let can_shut_down = self.can_shut_down.load(Ordering::Acquire);
         let shut_down_slow =
             run_shut_down_slow && matches!(facts, Some(RunState::Running)) && phase == Phase::Idle;
@@ -2885,6 +2888,7 @@ impl MachineInner {
             run.reservation = reservation;
             run.frames = frames;
             run.serial = RUNS.fetch_add(1, Ordering::Relaxed);
+            self.asked_resets.store(0, Ordering::Release);
             self.kept.lock().unwrap().clear();
             run.remote_display = remote_display;
         }

@@ -5,24 +5,63 @@
 Fixes:
 - Windows: the installer asks you to power off running machines before it
   updates Origami. A silent install fails instead.
-- Linux: error messages, names and paths that contain `<` or `&` are shown as
-  written instead of disappearing.
-- Linux: an Iris machine no longer stays on "Starting" when you select another
-  machine while it starts.
-- Settings open again for a machine whose CD image was deleted or moved. The
-  drive says "file not found", and you can choose another CD there. Start still
-  refuses while the file is missing.
+
+## 0.13.3 - 2027-01-02
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
+This release fixes two faults in how a machine's picture is shown.
+
+Fixes:
+- When a machine restarts or changes its screen resolution, Origami no longer
+  covers the blank screen with "No picture yet" and a Power off button. It waits
+  for the picture to come back first: 25 seconds on Linux and Windows, 90 on
+  macOS and Android.
+- Android: on a phone held upright, an O2's IRIX sign-in screen no longer comes
+  up stretched.
+
+## 0.13.2 - 2027-01-02
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
+This release fixes faults in starting, stopping and setting up machines.
+
+Fixes:
+- A newly started machine no longer stays on its text console after its screen
+  has come up. This was seen on Windows with new Octane2 machines.
+- Settings open again for a machine whose CD image was deleted or moved, and you
+  can change them. The drive says "file not found", and you can choose another CD
+  there. Start still refuses while the file is missing.
 - Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
   so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
-  and the next start could be refused. This is for machines on the QEMU engine;
-  one on the built-in Iris engine still ends at once on Ctrl+C.
+  and the next start could be refused. Neither shuts IRIX down, so do that first.
+  With a CHD disk, use Ctrl+C and wait for the prompt to come back, which can
+  take minutes. Closing the window can interrupt saving the disk, which the next
+  clean stop then completes. This is for machines on the QEMU engine; one on the
+  built-in Iris engine still ends at once on Ctrl+C.
 - Windows: a machine started with `origami run -d` keeps running after Ctrl+C in
   the terminal that started it, or when you close that.
-- macOS: keys go to the machine as soon as you start it. Sometimes what you
-  typed stayed in the library list until you clicked the picture or pressed
-  Return.
-- A newly started machine no longer stays on its console after its screen has
-  come up.
+- macOS: keys go to a machine you start as soon as its picture appears.
+  Sometimes what you typed stayed in the library list until you clicked the
+  picture or pressed Return.
+- Linux: an Iris machine no longer stays on "Starting" when you select another
+  machine while it starts.
+- Linux: error messages, names and paths that contain `<` or `&` are shown as
+  written instead of disappearing.
 
 ## 0.13.1 - 2027-01-01
 

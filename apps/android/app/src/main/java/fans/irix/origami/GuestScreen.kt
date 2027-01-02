@@ -161,8 +161,7 @@ internal fun GuestScreen(
     }
     // A mode switch drops the head for a moment; resizing the view there and back can leave it stretched.
     var heldSize by remember(guestKey) { mutableStateOf(0 to 0) }
-    // The No picture card needs the full height.
-    val pictureSize = heldGuestSize(if (waitingForPicture) 0 to 0 else heldSize, guestWidth, guestHeight)
+    val pictureSize = heldGuestSize(heldSize, guestWidth, guestHeight)
     SideEffect { heldSize = pictureSize }
     val accessibility = LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
     var systemAccessibilityEnabled by remember { mutableStateOf(accessibility.isEnabled) }
@@ -275,12 +274,16 @@ internal fun GuestScreen(
           }
           onDispose { controller?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
       }
-      val pictureHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, pictureSize.first, pictureSize.second) else null
+      // Android can keep a taller view's scale on the picture, so the view only ever has a picture's shape.
+      val shape = pictureSize.takeIf { it.first > 0 } ?: (1280 to 1024)
+      val surfaceHeight = if (portrait) guestPortraitHeight(maxWidth.value, (maxHeight - 96.dp).value, shape.first, shape.second) else null
+      // The No picture card needs the full height.
+      val pictureHeight = surfaceHeight.takeUnless { waitingForPicture }
       val safeBottomHeight = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
       val cutoutTopHeight = with(density) { WindowInsets.displayCutout.getTop(this).toDp() }
       val cutoutBottomHeight = with(density) { WindowInsets.displayCutout.getBottom(this).toDp() }
       val pictureCutoutHeight = cutoutTopHeight + cutoutBottomHeight
-      val pictureContentHeight = (pictureHeight?.dp ?: 48.dp).coerceAtLeast(48.dp)
+      val pictureContentHeight = (surfaceHeight?.dp ?: 48.dp).coerceAtLeast(48.dp)
       val minimumPictureHeight = pictureContentHeight + pictureCutoutHeight
       val toolbarTextHeight = with(density) { MaterialTheme.typography.labelLarge.lineHeight.toDp() + 16.dp }
       val topBarHeight = 64.dp + with(density) { WindowInsets.systemBars.getTop(this).toDp() }
@@ -453,7 +456,10 @@ internal fun GuestScreen(
             }
         }
         Box(pictureModifier.then(if (waitingForPicture) Modifier else pictureActions)) {
-            surface(Modifier.fillMaxSize().testTag("guest-surface"))
+            surface(
+                (if (portrait) Modifier.align(Alignment.Center).aspectRatio(shape.first.toFloat() / shape.second)
+                else Modifier.fillMaxSize()).testTag("guest-surface"),
+            )
             if (waitingForPicture) {
                 Box(Modifier.matchParentSize().background(granite), contentAlignment = Alignment.Center) {
                     NoPictureCard(onConsole, onPower, consoleToggleEnabled && !panelShown)
