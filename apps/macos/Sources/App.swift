@@ -31,26 +31,40 @@ enum Shared {
 
 /// A small window with a spinner and a line of text, for a quit that takes a while.
 @MainActor
-final class QuitProgress {
-    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 90),
+final class QuitProgress: NSObject {
+    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 130),
                                 styleMask: [.titled], backing: .buffered, defer: false)
-    private let label = NSTextField(labelWithString: "")
+    private let label = NSTextField(wrappingLabelWithString: "")
     private let spinner = NSProgressIndicator()
+    private var button: NSButton!
+    var keepOpen: () -> Void = {}
 
-    init() {
+    override init() {
+        super.init()
         panel.title = "Origami"
         spinner.style = .spinning; spinner.controlSize = .small; spinner.startAnimation(nil)
-        spinner.frame = NSRect(x: 20, y: 36, width: 20, height: 20)
-        label.frame = NSRect(x: 52, y: 36, width: 290, height: 20)
+        spinner.frame = NSRect(x: 20, y: 90, width: 20, height: 20)
+        label.frame = NSRect(x: 52, y: 52, width: 328, height: 58)
+        button = NSButton(title: ui(.keepOrigamiOpen), target: self, action: #selector(pressed))
+        button.sizeToFit()
+        button.setFrameOrigin(NSPoint(x: 400 - 20 - button.frame.width, y: 14))
         panel.contentView?.addSubview(spinner)
         panel.contentView?.addSubview(label)
+        panel.contentView?.addSubview(button)
     }
-    func show(_ text: String) { label.stringValue = text; if !panel.isVisible { panel.center(); panel.orderFront(nil) } }
-    func hide() { panel.orderOut(nil) }
+    @objc private func pressed() { keepOpen() }
+    /// nil hides it.
+    func show(_ text: String?, keepOpen: Bool) {
+        guard let text else { panel.orderOut(nil); return }
+        label.stringValue = text
+        button.isHidden = !keepOpen
+        if !panel.isVisible { panel.center(); panel.makeKeyAndOrderFront(nil) }
+    }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var progress: QuitProgress?
+    private var quitting: QuitFlow?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
@@ -88,26 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     private func planQuit(_ app: AppModel) {
-        // One prompt at most, naming only machines that are up now; none up quits silently. The core
-        // is asked off the main thread, so the answer comes later.
-        app.quitPlan { [weak self] plan in
-            guard case .ask(let running) = plan else { AppDelegate.reply(true); return }
-            self?.askAboutRunning(running, app)
-        }
-    }
-
-    @MainActor
-    private func askAboutRunning(_ running: [String], _ app: AppModel) {
-        let alert = origamiAlert(kind: .quitRunning(names: running), platform: thisPlatform)
-        let i = app.present(alert)
-        guard alert.buttons.indices.contains(i) else { AppDelegate.reply(false); return }
-        switch alert.buttons[i].role {
-        case .safe: AppDelegate.reply(true)
-        case .destructive:
-            progress = QuitProgress()
-            powerOffThenQuit(app, force: false)
-        case .cancel: AppDelegate.reply(false)
-        }
+        let progress = self.progress ?? QuitProgress()
+        self.progress = progress
+        let flow = QuitFlow(app: app, reply: AppDelegate.reply,
+                            show: { progress.show($0, keepOpen: $1) })
+        progress.keepOpen = { [weak flow] in flow?.keepOpen() }
+        quitting = flow
+        flow.start()
     }
 
     /// Deferred so it cannot run before `.terminateLater` has been returned.
@@ -115,18 +116,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async {
             if quit { MainActor.assumeIsolated { Shared.model.beginTerminating() } }
             NSApp.reply(toApplicationShouldTerminate: quit)
-        }
-    }
-
-    /// Never quits while a machine is still up unless the person says so.
-    @MainActor
-    private func powerOffThenQuit(_ app: AppModel, force: Bool) {
-        app.stopAll(force: force, progress: { [weak self] in self?.progress?.show($0) }) { [weak self] failed in
-            self?.progress?.hide()
-            if failed.isEmpty { AppDelegate.reply(true); return }
-            // Force quit is the only way on; Cancel leaves the machines running and the app open.
-            if app.confirmed(.powerOffFailed(names: failed.map(\.name))) { self?.powerOffThenQuit(app, force: true) }
-            else { AppDelegate.reply(false) }
         }
     }
 }

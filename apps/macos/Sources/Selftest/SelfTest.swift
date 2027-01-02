@@ -2153,6 +2153,92 @@ func runSelfTest(library: String, out: String) {
             } else { check("install-opens-an-assistant", false, ["error": "the machine is not listed"]) }
         } else { check("install-opens-an-assistant", false, ["error": "the machine was not made"]) }
     }
+    // Quitting while a disk is being saved.
+    do {
+        var stopped = false
+        app.stopAll { _ in stopped = true }
+        _ = waitFor(60) { stopped }
+        let disk = library + "/saver.img"
+        FileManager.default.createFile(atPath: disk, contents: Data(count: 1 << 20))
+        let disks: [(String, OrigamiSystemDisk?)] = [("quiet", nil), ("saver", .image(path: disk, copy: false, overlay: false))]
+        for (name, systemDisk) in disks {
+            let op = try? host.core.createMachine(request: OrigamiCreateRequest(
+                name: name, offering: "fake.1", memoryPerNodeMib: nil, graphics: nil, bootProm: library + "/prom.bin", ioProm: nil, engine: nil, systemDisk: systemDisk, identity: nil))
+            check("create-\(name)-quit-machine", op?.wait(timeoutMs: 10_000) == .succeeded)
+        }
+        app.rescanNow()
+        _ = waitFor(30) { app.model(named: "quiet") != nil && app.model(named: "saver") != nil }
+        if let quiet = app.model(named: "quiet"), let saver = app.model(named: "saver") {
+            var image = Data()
+            // The guest takes the stop and stays up while its disk's new image grows.
+            func save() {
+                saver.start()
+                _ = waitFor(60) { saver.busy == nil && saver.isUp }
+                do { try host.core.fakeIgnoreCleanStop(key: saver.record.key) } catch { check("fake-ignore-clean-stop", false, ["error": "\(error)"]) }
+            }
+            func grow() -> Bool {
+                image.append(0)
+                FileManager.default.createFile(atPath: disk + ".synctmp.chd", contents: image)
+                return app.savingDisks == ["saver"]
+            }
+            func saved() {
+                try? FileManager.default.removeItem(atPath: disk + ".synctmp.chd")
+                try? host.core.fakePowerOff(key: saver.record.key)
+            }
+            var asked: [String] = []
+            var answer = OrigamiButtonRole.destructive
+            app.present = { a in asked.append(a.title); return a.buttons.firstIndex { $0.role == answer } ?? 0 }
+            var replies: [Bool] = []
+            var notice: String?
+            func quit() -> QuitFlow {
+                (asked, replies, notice) = ([], [], nil)
+                let flow = QuitFlow(app: app, reply: { replies.append($0) }, show: { text, keepOpen in notice = keepOpen ? text : nil })
+                flow.start()
+                return flow
+            }
+            let words = "Saving saver's disk. This can take several minutes."
+
+            // One already saving and one running: asked about the running one only, then told.
+            quiet.start()
+            _ = waitFor(60) { quiet.busy == nil && quiet.isUp }
+            save()
+            saver.stop()
+            check("disk-seen-being-saved", waitFor(30) { grow() }, ["saving": app.savingDisks])
+            let first = quit()
+            _ = waitFor(30) { _ = grow(); return notice != nil && quiet.state == .stopped }
+            check("quit-while-saving-still-asks-about-the-running-machine",
+                  asked.count == 1 && asked[0].contains("quiet") && !asked[0].contains("saver") && quiet.state == .stopped,
+                  ["asked": asked, "quiet": quiet.state.word])
+            check("quit-while-saving-says-so", notice == words && replies.isEmpty, ["notice": notice ?? "none"])
+            first.keepOpen()
+            check("keep-origami-open-leaves-the-save-running", replies == [false] && saver.state == .stopping && app.savingDisks == ["saver"],
+                  ["replies": replies, "state": saver.state.word])
+            saved()
+            check("saved-machine-powers-off-and-origami-stays", waitFor(30) { saver.state == .stopped } && replies == [false],
+                  ["state": saver.state.word])
+
+            // Only the saving one: no question, and quitting goes ahead once it is saved.
+            save()
+            saver.stop()
+            _ = waitFor(30) { grow() }
+            _ = quit()
+            _ = waitFor(30) { _ = grow(); return notice != nil }
+            check("quit-while-saving-only-says-so", asked.isEmpty && notice == words && replies.isEmpty, ["asked": asked])
+            saved()
+            check("quit-goes-ahead-when-the-save-ends", waitFor(30) { replies == [true] }, ["replies": replies, "state": saver.state.word])
+
+            // Power off chosen in the question: the notice comes when the save begins.
+            answer = .destructive
+            save()
+            let third = quit()
+            check("power-off-to-quit-says-it-is-saving", waitFor(30) { _ = grow(); return notice == words } && replies.isEmpty,
+                  ["notice": notice ?? "none"])
+            third.keepOpen()
+            saved()
+            check("powers-off-after-keeping-origami-open", waitFor(30) { saver.state == .stopped } && replies == [false],
+                  ["state": saver.state.word, "replies": replies])
+        } else { check("create-quit-machines", false) }
+    }
     // Stop a start that never answers. Last, as every later launch hangs too.
     host.core.fakeHangLaunches()
     app.rescanNow()
