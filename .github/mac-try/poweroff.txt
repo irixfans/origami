@@ -1,0 +1,6 @@
+sleep	3
+key	cmd+opt+p
+sleep	3
+click	AXButton	Power off
+sleep	2
+shot	asked

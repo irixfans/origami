@@ -1,0 +1,8 @@
+sleep	2
+key	cmd+q
+sleep	3
+shot	notice
+dump
+click	AXButton	Keep Origami open
+sleep	3
+shot	after-keep

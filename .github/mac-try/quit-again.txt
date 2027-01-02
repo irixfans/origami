@@ -1,0 +1,5 @@
+sleep	2
+key	cmd+q
+sleep	3
+shot	notice-again
+dump

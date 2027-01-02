@@ -1,0 +1,9 @@
+shot	page-NAME
+dump
+openmenu	Machine	machine-menu-NAME
+press	AXMenuButton
+sleep	2
+shot	toolbar-menu-NAME
+windows
+key	escape
+sleep	1

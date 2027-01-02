@@ -1,244 +1,36 @@
 name: screenshots
-# App pictures for the docs, one job per platform; `tools/screenshots pull` collects the artifacts.
-# Each job also holds the main window with a running machine against tests/screenshots.
+# Throwaway: power off during a long disk save. Never merged.
 on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to show in About, such as 0.6.2; empty uses git describe'
-        required: false
+  push:
+    branches: [mac-quit-try]
 
 permissions:
   contents: read
 
 jobs:
-  linux:
+  try:
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-24.04
-    container:
-      image: docker.io/library/node:22-trixie
-    timeout-minutes: 150
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      XVFB_SCREEN: 1440x960
-      SHOTS_ONLY: '1'
-      LIBRARY: /home/user/Machines
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Version from the tags, as the release build gets it
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          echo "ORIGAMI_VERSION=${VERSION:-$(git describe --tags --match 'v[0-9]*' --always | sed 's/^v//')}" >> "$GITHUB_ENV"
-      - name: Build the app and take the app's pictures
-        run: bash crates/origami-gtk/ci/native.sh "$RUNNER_TEMP/shots" docs
-      - name: Take the command line's pictures
-        run: |
-          S="$RUNNER_TEMP/shots"
-          mkdir -p "$S/work/cli" "$S/out/cli" set
-          ORIGAMI_BIN="$S/target/release/origami" WORK="$S/work/cli" ORIGAMI_RUNTIME_DIR="$S/rt/libexec/origami" \
-            ORIGAMI_CACHE_DIR="$S/cache" sh tools/screenshots-cli.sh "$S/out/cli"
-          cp "$S"/out/docs/linux-*.png "$S"/out/docs/linux-parity.json "$S"/out/cli/cli-*.png set/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-linux
-          path: set
-          if-no-files-found: error
-          retention-days: 14
-      - name: The main window matches its stored picture
-        run: |
-          apt-get install -y --no-install-recommends python3-pil
-          python3 tools/screenshots compare --platform linux --from set
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: screenshots-linux-diff
-          path: set/*.diff.png
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        continue-on-error: true
-        with:
-          name: screenshots-linux-logs
-          path: ${{ runner.temp }}/shots/out
-          retention-days: 3
-
-  windows-native:
-    if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Cross compiler and Rust
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
-          # Rust 1.101 needs Binutils 2.44 for windows-gnu; with Ubuntu 24.04's 2.41 its programs crash.
-          rustup toolchain install 1.100.1 --profile minimal --target x86_64-pc-windows-gnu
-          rustup default 1.100.1
-      - uses: ./.github/actions/windows-qemu-native
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-native-qemu
-          path: out
-          if-no-files-found: error
-          retention-days: 1
-
-  windows:
-    if: github.server_url == 'https://github.com'
-    needs: windows-native
-    runs-on: windows-latest
-    timeout-minutes: 150
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Version from the tags, as the release build gets it
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          echo "ORIGAMI_VERSION=${VERSION:-$(git describe --tags --match 'v[0-9]*' --always | sed 's/^v//')}" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-native-qemu
-          path: apps/windows/Origami.App
-      - run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          cargo xtask runtime --platform windows-x86_64
-      - uses: ./.github/actions/windows-qemu-selftest
-        with:
-          runtime-dir: target/runtime/windows-x86_64/tree/libexec/origami
-          fail-on-selftest: 'false'
-          cache-dir: ${{ runner.temp }}\origami-cache
-          ready-timeout: '3000'
-          save: 'false'
-      - run: |
-          mkdir set
-          cp apps/windows/selftest-out/window.png set/windows-running.png
-          cp apps/windows/selftest-out/windows-cpu-panel.png apps/windows/selftest-out/windows-diagnostics.png set/
-          cp apps/windows/selftest-out/windows-acknowledgements.png apps/windows/selftest-out/windows-licences.png set/
-          cp apps/windows/selftest-out/windows-install-assistant.png apps/windows/selftest-out/windows-ready-disk.png apps/windows/selftest-out/windows-network.png set/
-          cp apps/windows/selftest-out/windows-parity.json set/
-          # The cube's own readback, which a window capture of the Direct3D child window may miss.
-          cp apps/windows/selftest-out/about-cube.png set/windows-about-cube.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots-windows
-          path: set
-          if-no-files-found: error
-          retention-days: 14
-      - name: The main window matches its stored picture
-        run: |
-          python -m pip install --quiet pillow
-          python tools/screenshots compare --platform windows --from set
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: screenshots-windows-diff
-          path: set/*.diff.png
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always()
-        continue-on-error: true
-        with:
-          name: screenshots-windows-logs
-          path: apps/windows/selftest-out
-          retention-days: 3
-
-  macos:
-    # macos-26 and stable Rust are what app-macos.yml builds this app with. The docs pictures come from macos-26;
-    # macos-15 is held against its own stored picture, to show what differs between the two systems.
-    if: github.server_url == 'https://github.com'
+    runs-on: macos-26
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: macos-26, platform: macos}
-          - {os: macos-15, platform: macos-15}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      # Zig 0.15 cannot link against the SDK of Xcode 26.4 or newer.
-      - name: Xcode whose SDK Zig 0.15 can link
-        if: matrix.os == 'macos-26'
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "$GITHUB_ENV"
-      # The console's terminal library is built from source with Zig.
-      - uses: ./.github/actions/ghostty-build
-      - name: Version from the tags, as the release build gets it
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          echo "ORIGAMI_VERSION=${VERSION:-$(git describe --tags --match 'v[0-9]*' --always | sed 's/^v//')}" >> "$GITHUB_ENV"
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: Build the app on the QEMU engine and render its pictures
-        run: apps/macos/screenshots.sh "$RUNNER_TEMP/macos-shots"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: screenshots-${{ matrix.os }}
-          path: |
-            ${{ runner.temp }}/macos-shots/macos-*.png
-            ${{ runner.temp }}/macos-shots/macos-parity.json
-          if-no-files-found: error
-          retention-days: 14
-      - name: The main window matches its stored picture
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pil"
-          "$RUNNER_TEMP/pil/bin/pip" install --quiet pillow
-          "$RUNNER_TEMP/pil/bin/python" tools/screenshots compare --platform ${{ matrix.platform }} --from "$RUNNER_TEMP/macos-shots"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
-        with:
-          name: screenshots-${{ matrix.os }}-diff
-          path: ${{ runner.temp }}/macos-shots/*.diff.png
-          if-no-files-found: ignore
-
-  parity:
-    # The three apps must name the sidebar, the Settings tabs, the New Machine fields and the install steps alike.
-    if: github.server_url == 'https://github.com'
-    needs: [linux, windows, macos]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+        app: [fixed]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+          fetch-depth: 0
+      - uses: ./.github/actions/ghostty-build
+        if: matrix.app == 'fixed'
+      - if: matrix.app == 'fixed'
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: bash .github/mac-try/run.sh ${{ matrix.app }}
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: screenshots-linux
-          path: names/linux
-      - uses: actions/download-artifact@v4
-        with:
-          name: screenshots-windows
-          path: names/windows
-      - uses: actions/download-artifact@v4
-        with:
-          name: screenshots-macos-26
-          path: names/macos
-      - run: |
-          python3 -m venv "$RUNNER_TEMP/pil"
-          "$RUNNER_TEMP/pil/bin/pip" install --quiet pillow
-          "$RUNNER_TEMP/pil/bin/python" tools/screenshots parity --from names
+          name: quit-${{ matrix.app }}
+          path: out
+          retention-days: 3
