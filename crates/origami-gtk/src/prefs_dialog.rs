@@ -156,8 +156,10 @@ impl Prefs {
         }
     }
 
+    /// Closing, or its window was destroyed: that leaves the dialog in it, unrealized and
+    /// never closed.
     pub fn closed(&self) -> bool {
-        self.closed.get()
+        self.closed.get() || self.dialog.root().is_none_or(|root| !root.is_realized())
     }
 
     pub fn add_toast(&self, toast: adw::Toast) {
