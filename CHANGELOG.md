@@ -7,20 +7,27 @@
 **Before you update on Windows or Android, shut down your machines and power
 them off.**
 
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
 This release fixes faults in starting, stopping and setting up machines.
 
 Fixes:
-- A newly started machine no longer stays on its console after its screen has
-  come up. This was seen on new Octane2 machines.
-- Settings open again for a machine whose CD image was deleted or moved. The
-  drive says "file not found", and you can choose another CD there. Start still
-  refuses while the file is missing.
+- A newly started machine no longer stays on its text console after its screen
+  has come up. This was seen on Windows with new Octane2 machines.
+- Settings open again for a machine whose CD image was deleted or moved, and you
+  can change them. The drive says "file not found", and you can choose another CD
+  there. Start still refuses while the file is missing.
 - Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
   so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
-  and the next start could be refused. With a CHD disk, use Ctrl+C and wait:
-  closing the window can interrupt saving the disk, which the next clean stop
-  then completes. This is for machines on the QEMU engine; one on the built-in
-  Iris engine still ends at once on Ctrl+C.
+  and the next start could be refused. Neither shuts IRIX down, so do that first.
+  With a CHD disk, use Ctrl+C and wait for the prompt to come back, which can
+  take minutes. Closing the window can interrupt saving the disk, which the next
+  clean stop then completes. This is for machines on the QEMU engine; one on the
+  built-in Iris engine still ends at once on Ctrl+C.
 - Windows: a machine started with `origami run -d` keeps running after Ctrl+C in
   the terminal that started it, or when you close that.
 - macOS: keys go to a machine you start as soon as its picture appears.
