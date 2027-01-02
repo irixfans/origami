@@ -332,7 +332,7 @@ const POWER_BUTTON_PATIENCE: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct StopFacts {
-    /// A stop is under way, or has just ended the machine.
+    /// A stop is under way.
     pub(super) going: bool,
     pub(super) forced: bool,
     pub(super) gave_up: bool,
@@ -374,6 +374,9 @@ pub(crate) struct Run {
     /// counts for a while only.
     power_button: Option<Instant>,
     shut_down_slow: bool,
+    /// Force stops under way, and whether a stop has cancelled the start in flight.
+    forcing: u32,
+    start_cancelled: bool,
     /// How many stops have been asked for, and whether the last one failed.
     stops: u64,
     gave_up: bool,
@@ -562,6 +565,8 @@ impl Machine {
                     stop_requested: None,
                     power_button: None,
                     shut_down_slow: false,
+                    forcing: 0,
+                    start_cancelled: false,
                     stops: 0,
                     gave_up: false,
                     exit_note: None,
@@ -1022,8 +1027,8 @@ impl Machine {
     pub(super) fn stop_facts(&self) -> StopFacts {
         let run = self.inner.run.lock().unwrap();
         StopFacts {
-            going: run.phase == Phase::Stopping || run.stop_requested.is_some(),
-            forced: run.stop_requested == Some(StopKind::Force),
+            going: run.phase == Phase::Stopping || run.forcing > 0 || run.start_cancelled,
+            forced: run.forcing > 0,
             gave_up: run.gave_up,
             saving: self.inner.saving.load(Ordering::Acquire),
             stop: run.stops,
@@ -1076,6 +1081,7 @@ impl Machine {
                 let mut run = machine.run.lock().unwrap();
                 run.phase = Phase::Idle;
                 run.start_op = None;
+                run.start_cancelled = false;
                 run.start_error = result
                     .as_ref()
                     .err()
@@ -1111,7 +1117,7 @@ impl Machine {
                         .filter(|_| run.phase == Phase::Starting);
                     if let Some(start) = starting {
                         start.cancel();
-                        run.stop_requested = Some(how);
+                        run.start_cancelled = true;
                         run.stops += 1;
                         run.gave_up = false;
                         return Ok(start);
@@ -1139,6 +1145,7 @@ impl Machine {
             run.shut_down_slow = false;
             run.stops += 1;
             run.gave_up = false;
+            run.forcing += u32::from(how == StopKind::Force);
             session
         };
         inner.shared.slot.raise(&[EventKind::State]);
@@ -1170,6 +1177,7 @@ impl Machine {
                         run.phase = Phase::Idle;
                     }
                     run.gave_up |= result.is_err();
+                    run.forcing -= u32::from(how == StopKind::Force);
                     // After the phase, so the machine is never seen up and not saving in between.
                     if how == StopKind::Clean {
                         machine.saving.store(false, Ordering::Release);

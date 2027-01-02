@@ -933,6 +933,34 @@ fn a_stuck_machine_that_ends_by_itself_is_not_asked_about() {
 }
 
 #[test]
+fn a_finished_power_off_does_not_count_for_the_next_run_of_the_machine() {
+    let f = fixture();
+    let (machine, _) = f.started("m");
+    machine.stop(StopKind::Clean).unwrap().wait(Some(WAIT));
+    let dir = Path::new(machine.key());
+    let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
+    origami_machine::control::write(dir, &Default::default()).unwrap();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["m"]);
+}
+
+#[test]
+fn a_cancelled_attach_leaves_a_machine_that_is_asked_about() {
+    let f = fixture();
+    let machine = f.core.open_machine(&f.create("m", "fake.1")).unwrap();
+    let dir = Path::new(machine.key());
+    let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
+    origami_machine::control::write(dir, &Default::default()).unwrap();
+    let waiting = f.engine.wait_for_cancel_in_launch();
+    let start = machine.start().unwrap();
+    waiting.recv_timeout(WAIT).unwrap();
+    machine.stop(StopKind::Force).unwrap();
+    start.wait(Some(WAIT));
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["m"]);
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
