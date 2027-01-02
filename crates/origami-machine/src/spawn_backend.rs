@@ -144,6 +144,18 @@ pub fn hide_console(command: &mut Command) {
     let _ = command;
 }
 
+/// Gives a background runner a console of its own, without a window. Ctrl+C on the
+/// terminal that started it, or closing that, would otherwise end the machine.
+pub fn own_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
 pub(crate) use arm::start;
 pub use arm::{
     children_inherit_descriptors, may_fork, output, set_service, RemoteChild,
@@ -157,16 +169,37 @@ mod console_tests {
     use std::io::Read;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
-    use windows_sys::Win32::System::Console::{GetConsoleCP, GetConsoleWindow};
+    use windows_sys::Win32::System::Console::{
+        GetConsoleCP, GetConsoleProcessList, GetConsoleWindow,
+    };
     use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
 
     const ROLE: &str = "ORIGAMI_TEST_CONSOLE";
+    const NO_WINDOW: &str = "a_child_of_a_process_with_no_console_gets_no_window";
 
-    fn this_test_as(role: &str) -> Command {
+    fn test_as(test: &str, role: &str) -> Command {
         let mut command = Command::new(std::env::current_exe().unwrap());
-        command.args(["spawn_backend::console_tests", "--nocapture"]);
+        let test = format!("spawn_backend::console_tests::{test}");
+        command.args([test.as_str(), "--exact", "--nocapture"]);
         command.env(ROLE, role);
         command
+    }
+
+    #[test]
+    fn a_background_runner_shares_no_console() {
+        if std::env::var(ROLE).as_deref() == Ok("runner") {
+            let mut processes = [0; 8];
+            // SAFETY: the buffer holds as many ids as the call is told.
+            println!("sharing={}", unsafe {
+                GetConsoleProcessList(processes.as_mut_ptr(), 8)
+            });
+            return;
+        }
+        let mut command = test_as("a_background_runner_shares_no_console", "runner");
+        super::own_console(&mut command);
+        let said = command.output().unwrap();
+        let said = String::from_utf8_lossy(&said.stdout);
+        assert!(said.contains("sharing=1"), "{said}");
     }
 
     #[test]
@@ -183,7 +216,8 @@ mod console_tests {
             // Stands in for the app, which has no console.
             Ok("app") => {
                 let io = ChildIo::new(Io::Null, Io::Pipe, Io::Inherit);
-                let mut child = ManagedChild::spawn(this_test_as("child"), io, false).unwrap();
+                let mut child =
+                    ManagedChild::spawn(test_as(NO_WINDOW, "child"), io, false).unwrap();
                 let mut said = String::new();
                 let mut stdout = child.take_pipes().1.unwrap();
                 stdout.read_to_string(&mut said).unwrap();
@@ -191,7 +225,7 @@ mod console_tests {
                 println!("{said}");
             }
             _ => {
-                let app = this_test_as("app")
+                let app = test_as(NO_WINDOW, "app")
                     .creation_flags(DETACHED_PROCESS)
                     .output()
                     .unwrap();

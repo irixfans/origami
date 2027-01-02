@@ -185,6 +185,18 @@ impl Producer {
     /// As `start`, lending GPU slots of `class` (2, or 5 for an IOSurface) in
     /// pixels of `fourcc`.
     fn start_as(connections: usize, force_gpu: bool, class: u32, fourcc: u32) -> Producer {
+        Producer::serving(connections, force_gpu, class, fourcc, false)
+    }
+
+    /// As `start_as`; with `blank_first` the first connection lends a blank
+    /// shared-memory frame whatever the viewer offers.
+    fn serving(
+        connections: usize,
+        force_gpu: bool,
+        class: u32,
+        fourcc: u32,
+        blank_first: bool,
+    ) -> Producer {
         static N: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
             "gpu-{}-{}",
@@ -196,9 +208,10 @@ impl Producer {
         let listener = UnixListener::bind(&path).unwrap();
         let (tx, notes) = channel();
         let thread = std::thread::spawn(move || {
-            for _ in 0..connections {
+            for n in 0..connections {
                 let (sock, _) = listener.accept().unwrap();
-                serve(sock, &tx, force_gpu, class, fourcc);
+                let blank = blank_first && n == 0;
+                serve(sock, &tx, force_gpu, blank, class, fourcc);
             }
         });
         Producer {
@@ -255,16 +268,23 @@ impl Drop for Producer {
     }
 }
 
-fn shm_slot() -> OwnedFd {
+fn shm_slot(pixel: u32) -> OwnedFd {
     let fd = memfd(65536);
     let m = Mapping::map(fd.try_clone().unwrap(), 65536, true, Expect::Nothing).unwrap();
-    m.copy_in(0, &PIXEL.to_le_bytes().repeat((W * H) as usize));
+    m.copy_in(0, &pixel.to_le_bytes().repeat((W * H) as usize));
     drop(m);
     seal(&fd, true);
     fd
 }
 
-fn serve(sock: UnixStream, tx: &Sender<Note>, force_gpu: bool, class: u32, fourcc: u32) {
+fn serve(
+    sock: UnixStream,
+    tx: &Sender<Note>,
+    force_gpu: bool,
+    blank: bool,
+    class: u32,
+    fourcc: u32,
+) {
     let mut reader = Reader::for_producer();
     let next = |sock: &UnixStream, reader: &mut Reader| loop {
         if let Some(m) = reader
@@ -286,8 +306,8 @@ fn serve(sock: UnixStream, tx: &Sender<Note>, force_gpu: bool, class: u32, fourc
     } else {
         wire::EXT_DMABUF
     };
-    let gpu =
-        force_gpu || hello.storage.contains(&class) && hello.offers.iter().any(|o| o.name == ext);
+    let offered = hello.storage.contains(&class) && hello.offers.iter().any(|o| o.name == ext);
+    let gpu = !blank && (force_gpu || offered);
     let accepts = if gpu {
         let mut payload = [2u32.to_le_bytes(), [0; 4]].concat();
         if class == wire::STORAGE_IOSURFACE {
@@ -367,7 +387,7 @@ fn serve(sock: UnixStream, tx: &Sender<Note>, force_gpu: bool, class: u32, fourc
     } else {
         send(
             region(3, wire::KIND_SLOT, 1, wire::ACCESS_READ, vec![]),
-            Some(&shm_slot()),
+            Some(&shm_slot(if blank { 0 } else { PIXEL })),
         );
     }
     send(head(3), None);
@@ -390,7 +410,7 @@ fn serve(sock: UnixStream, tx: &Sender<Note>, force_gpu: bool, class: u32, fourc
                 due = true;
                 send(
                     region(4, wire::KIND_SLOT, 1, wire::ACCESS_READ, vec![]),
-                    Some(&shm_slot()),
+                    Some(&shm_slot(PIXEL)),
                 );
                 send(wire::region_gone(r), None);
                 send(head(4), None);
@@ -521,6 +541,29 @@ fn a_gpu_slot_that_cannot_be_imported_is_reported_and_the_session_goes_on() {
     assert_eq!(&px[..4], &PIXEL.to_le_bytes());
     v.close();
     t.join().unwrap().expect("the session ends cleanly");
+}
+
+#[test]
+fn a_blank_frame_from_before_a_reconnect_does_not_answer_for_a_gpu_one() {
+    let p = Producer::serving(2, false, wire::STORAGE_DMABUF, wire::FOURCC_XR24, true);
+    let v = viewer_with(Some(wire::STORAGE_DMABUF), None);
+    let t = run(&v, p.connect());
+    let t0 = std::time::Instant::now();
+    // No view takes: `lit` copies the blank frame itself.
+    while v.lit(0) != Some(false) || v.stats().frames == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "never seen blank");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    v.close();
+    t.join().unwrap();
+    let t = run(&v, p.connect());
+    let t0 = std::time::Instant::now();
+    while v.lit(0).is_some() {
+        assert!(t0.elapsed() < Duration::from_secs(5), "still says blank");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    v.close();
+    t.join().unwrap();
 }
 
 #[test]

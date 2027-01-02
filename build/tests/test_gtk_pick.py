@@ -24,7 +24,7 @@ class GtkPick(unittest.TestCase):
         self.assertEqual(self.picked(pick.SRC + "shortcuts.rs"), ["captures-misc", "first-light", "shortcuts"])
 
     def test_any_other_file_of_the_app_runs_everything(self):
-        for path in (pick.SRC + "window.rs", pick.APP + "Cargo.toml", pick.APP + "ci/native.sh", pick.WORKFLOW):
+        for path in (pick.SRC + "window.rs", pick.APP + "Cargo.toml", pick.APP + "ci/native.sh", *pick.SETUP):
             self.assertIsNone(self.picked(pick.SRC + "shortcuts.rs", path), path)
 
     def test_files_outside_the_app_do_not_count(self):

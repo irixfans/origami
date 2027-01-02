@@ -30,3 +30,35 @@ timeout = 3600
 check = "ci/windows-cross.sh"
 paths = ["crates/origami-iris/**", ".github/scripts/check-ghostty-pin.sh", "!**/*.md"]
 timeout = 3600
+
+[targets.gtk]
+check = "ci/gtk.sh"
+fetch = "ci/gtk-fetch.sh"
+paths = ["crates/origami-gtk/**", "ci/fetch-proms.py", "!**/*.md"]
+timeout = 3600
+
+[targets.gtk-lint]
+check = "ci/gtk-lint.sh"
+fetch = "ci/gtk-fetch.sh"
+paths = ["crates/origami-gtk/**", "ci/fetch-proms.py", "!**/*.md"]
+timeout = 3600
+
+# Builds the app away from the one machine that can run an emulator.
+[targets.android-apk]
+check = "ci/android-apk.sh"
+fetch = "ci/android-apk-fetch.sh"
+image = "ci/android.Containerfile"
+inputs = ["apps/android/ci/rust-version", ".github/scripts/fetch-ghostty.sh"]
+paths = ["apps/android/**", "ci/android-env.sh", "ci/android-resolve.gradle", "!**/*.md"]
+timeout = 3600
+
+[targets.android]
+check = "ci/android.sh"
+fetch = "ci/android-fetch.sh"
+image = "ci/android.Containerfile"
+inputs = ["apps/android/ci/rust-version", ".github/scripts/fetch-ghostty.sh"]
+needs = ["android-apk"]
+runner = "podman-kvm"
+capabilities = ["kvm"]
+paths = ["apps/android/**", "ci/android-env.sh", "!**/*.md"]
+timeout = 4200

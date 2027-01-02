@@ -111,6 +111,7 @@ pub(crate) fn launch(
         command.arg("--hold");
     }
     command.args(plan.options.arguments());
+    origami_machine::spawn_backend::own_console(&mut command);
     let io = ChildIo::new(Io::Null, Io::File(log.try_clone()?), Io::File(log));
     let child = ManagedChild::spawn(command, io, plan.options.lifetime == Lifetime::TiedToHost)?;
     let pid = child.id();

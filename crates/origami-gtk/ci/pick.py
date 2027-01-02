@@ -2,7 +2,7 @@
 """usage: pick.py BASE: the scenario sessions a change since BASE can affect, or nothing for all of them.
 
 A file of the app that is not listed here runs everything. Files outside the app do not count, as they do not
-start this check either: the nightly run and each release run every session."""
+start this check either: the nightly run runs every session."""
 import ast
 import re
 import subprocess
@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent
 APP = "crates/origami-gtk/"
 SRC = APP + "src/"
 DRIVER = APP + "ci/driver.py"
-WORKFLOW = ".github/workflows/gtk.yml"
+# How the check itself runs.
+SETUP = ("ci.toml", "ci/", ".github/workflows/check.yml", ".github/scripts/fetch-ghostty.sh")
 # Starts a machine and looks at its picture, whatever changed.
 ALWAYS = {"first-light"}
 COVERS = {
@@ -89,7 +90,7 @@ def pick(changed, old_driver, new_driver):
             picked |= some
         elif path.startswith(SRC) and name in COVERS:
             picked |= set(COVERS[name].split())
-        elif path.startswith(APP) and not path.endswith(".md") or path == WORKFLOW:
+        elif path.startswith(APP) and not path.endswith(".md") or path.startswith(SETUP):
             return None
     return sorted(picked)
 

@@ -4,5 +4,5 @@ set -eu
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
 .github/scripts/cargo-fetch.sh
 cargo xtask runtime --platform linux-x86_64
-# libchdman-rs downloads its library as it is built. A compile error is for ci/cli.sh to report.
-cargo check --locked -p origami-iris --features runner || true
+# The CHD library's build script downloads it, so build that crate alone. The glob is the one locked version.
+cargo check --locked --features prebuilt --manifest-path "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/libchdman-rs-*/Cargo.toml

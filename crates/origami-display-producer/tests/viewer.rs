@@ -380,6 +380,14 @@ impl Importer for BlueFirst {
     ) -> Option<Arc<dyn GpuMemory>> {
         None
     }
+    /// What Windows calls in place of `wrap_shm`.
+    fn open_section(
+        &self,
+        _: &origami_display::proto::Region,
+        _: &origami_display::Handle,
+    ) -> Result<Arc<dyn GpuMemory>, String> {
+        Ok(Arc::new(Mem))
+    }
     fn wrap_shm(&self, _: u64, _: &Arc<dyn Memory>) -> Result<Arc<dyn GpuMemory>, String> {
         Ok(Arc::new(Mem))
     }
@@ -601,4 +609,93 @@ fn a_later_viewer_that_types_takes_the_input() {
     }
     later.close();
     let _ = thread.join();
+}
+
+/// Ask until `lit` has copied the waiting frame, `frames` taken before it.
+fn copied(rig: &Rig, frames: u64) {
+    let t = Instant::now();
+    while rig.viewer.stats().frames == frames {
+        assert!(t.elapsed() < Duration::from_secs(5), "never copied");
+        rig.viewer.lit(0);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// What the stage does: ask whether the picture is lit until it is. Nothing takes a frame.
+fn lit_unattended(rig: &Rig) {
+    let t = Instant::now();
+    while rig.viewer.lit(0) != Some(true) {
+        assert!(t.elapsed() < Duration::from_secs(5), "never seen lit");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_view_that_imports_gets_the_whole_of_a_picture_nobody_took() {
+    let importer = Some(Arc::new(BlueFirst) as Arc<dyn Importer>);
+    let rig = Rig::start_with(false, wire::FOURCC_XR24, importer);
+    assert!(rig.wait_wake(0), "no first frame");
+    // The first frame is black. Its copy must not pass for the picture's.
+    assert_eq!(rig.viewer.lit(0), Some(false));
+    copied(&rig, 0);
+    let frames = rig.viewer.stats().frames;
+    rig.stimulus(pattern::BAR, 0);
+    copied(&rig, frames);
+    assert_eq!(rig.viewer.lit(0), Some(true));
+    let mut picture = vec![0x0012_3456u32; (W * H) as usize];
+    assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+    assert_eq!(picture, expect(pattern::BAR, 0));
+
+    // The app's image of imported frames missed the copy, so the next is whole.
+    let since = rig.still();
+    rig.stimulus(pattern::BAR, 1);
+    assert!(rig.wait_wake(since), "no next frame");
+    let Taken::Imported(next) = rig.viewer.take(0, &mut Vec::new()) else {
+        panic!("not imported");
+    };
+    assert_eq!(next.update.runs, [(0, H)]);
+}
+
+#[test]
+fn a_head_nobody_takes_from_is_still_seen_to_light_up() {
+    each_style(|rig| {
+        let mut picture = vec![0u32; (W * H) as usize];
+        rig.first(&mut picture);
+        // A mode set leaves a black frame waiting, as a machine's first one is.
+        let black = Stimulus {
+            head: 0,
+            kind: kind::MODE,
+            seed: u64::from(W | H << 16),
+            step: 0,
+            arg: 0,
+        };
+        let since = rig.still();
+        let frames = rig.viewer.stats().frames;
+        rig.viewer.send_raw(&black.encode(rig.ix)).unwrap();
+        assert!(rig.wait_wake(since), "no black frame");
+        assert_eq!(rig.viewer.lit(0), Some(false));
+        copied(rig, frames);
+        let frames = rig.viewer.stats().frames;
+        rig.stimulus(pattern::BAR, 0);
+        lit_unattended(rig);
+
+        // Given back by now, with the guest still: a view that comes gets the whole picture.
+        copied(rig, frames);
+        assert_eq!(rig.viewer.lit(0), Some(true));
+        picture.fill(0x0012_3456);
+        assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+        assert_eq!(picture, expect(pattern::BAR, 0));
+
+        // Nor does a change after an unseen picture lose the lines around it.
+        let frames = rig.viewer.stats().frames;
+        rig.stimulus(pattern::BAR, 1);
+        copied(rig, frames);
+        assert_eq!(rig.viewer.lit(0), Some(true));
+        let since = rig.still();
+        rig.stimulus(pattern::BAR, 2);
+        assert!(rig.wait_wake(since), "no next frame");
+        picture.fill(0x0012_3456);
+        assert_eq!(rig.take_into(&mut picture), [(0, H)]);
+        assert_eq!(picture, expect(pattern::BAR, 2));
+    });
 }
