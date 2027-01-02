@@ -435,6 +435,8 @@ pub(crate) struct CoreInner {
     /// Install operations, which own child processes and the console lease.
     installs: Mutex<Vec<Operation>>,
     pub(super) quit: Mutex<super::quit::QuitSession>,
+    #[cfg(test)]
+    pub(super) quit_test_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Machines an automated install halted: an Instigator before 0.6.0 then
     /// exits 1 when the guest's network goes away, which is not an error.
     halted: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -496,6 +498,8 @@ impl Core {
                 next_operation: Arc::new(AtomicU64::new(1)),
                 installs: Mutex::default(),
                 quit: Mutex::default(),
+                #[cfg(test)]
+                quit_test_hook: Mutex::default(),
                 halted: Arc::default(),
             }),
         })

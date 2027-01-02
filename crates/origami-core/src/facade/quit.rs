@@ -32,6 +32,8 @@ pub(super) struct QuitSession {
     open: bool,
     /// A question is out, so nothing else is asked until it is answered.
     asking: bool,
+    /// Counts the answers, to notice one given while the machines were read.
+    answers: u64,
     kept: HashSet<String>,
     /// The power offs this quit waits for, by machine key.
     watched: HashMap<String, Watched>,
@@ -49,40 +51,25 @@ struct Up {
     facts: StopFacts,
 }
 
-impl Core {
-    /// Start quitting. False while a quit is already asking or waiting.
-    pub fn quit_begin(&self) -> bool {
-        let mut quit = self.inner.quit.lock().unwrap();
-        if quit.open || quit.asking {
-            return false;
-        }
-        quit.open = true;
-        quit.kept.clear();
-        quit.watched.retain(|_, watched| !watched.told);
-        true
-    }
-
-    /// What to show now. Call it after `quit_begin`, each answer, and each State
-    /// or Operation event. Not for a UI thread.
-    pub fn quit_step(&self) -> QuitStep {
-        let mut quit = self.inner.quit.lock().unwrap();
-        if quit.asking || (!quit.open && quit.watched.is_empty()) {
+impl QuitSession {
+    fn step(&mut self, up: Vec<Up>) -> QuitStep {
+        // Another step may have asked meanwhile.
+        if self.asking {
             return QuitStep::Stay;
         }
-        let up = self.machines_up();
-        quit.watched.retain(|key, watched| {
+        self.watched.retain(|key, watched| {
             up.iter()
                 .any(|m| m.machine.key == *key && m.facts.stop == watched.stop)
         });
-        if quit.open {
+        if self.open {
             for m in up.iter().filter(|m| m.facts.going) {
                 let stop = m.facts.stop;
                 let watched = Watched { stop, told: false };
-                quit.watched.entry(m.machine.key.clone()).or_insert(watched);
+                self.watched.entry(m.machine.key.clone()).or_insert(watched);
             }
         }
         // A slow Shut down it saw is still waited for while the app asks about it.
-        let watched = &quit.watched;
+        let watched = &self.watched;
         let waiting =
             |m: &Up| m.facts.going || (m.facts.slow && watched.contains_key(&m.machine.key));
         let waiting: HashSet<String> = up
@@ -92,7 +79,7 @@ impl Core {
             .collect();
         let mut stuck = Vec::new();
         for m in up.iter().filter(|m| !m.facts.going && m.facts.gave_up) {
-            if let Some(watched) = quit.watched.get_mut(&m.machine.key) {
+            if let Some(watched) = self.watched.get_mut(&m.machine.key) {
                 if !watched.told {
                     watched.told = true;
                     stuck.push(m.machine.clone());
@@ -100,19 +87,19 @@ impl Core {
             }
         }
         if !stuck.is_empty() {
-            quit.asking = true;
+            self.asking = true;
             return QuitStep::Stuck { machines: stuck };
         }
-        if !quit.open {
+        if !self.open {
             return QuitStep::Stay;
         }
         let ask: Vec<_> = up
             .iter()
-            .filter(|m| !waiting.contains(&m.machine.key) && !quit.kept.contains(&m.machine.key))
+            .filter(|m| !waiting.contains(&m.machine.key) && !self.kept.contains(&m.machine.key))
             .map(|m| m.machine.clone())
             .collect();
         if !ask.is_empty() {
-            quit.asking = true;
+            self.asking = true;
             return QuitStep::Ask { machines: ask };
         }
         let going: Vec<_> = up
@@ -120,8 +107,8 @@ impl Core {
             .filter(|m| waiting.contains(&m.machine.key))
             .collect();
         if going.is_empty() {
-            quit.open = false;
-            quit.watched.clear();
+            self.open = false;
+            self.watched.clear();
             return QuitStep::Quit;
         }
         let names = |saving: bool| -> Vec<String> {
@@ -142,11 +129,50 @@ impl Core {
             }
         }
     }
+}
 
+impl Core {
+    /// Start quitting. False while a quit is already asking or waiting.
+    pub fn quit_begin(&self) -> bool {
+        let mut quit = self.inner.quit.lock().unwrap();
+        if quit.open || quit.asking {
+            return false;
+        }
+        quit.open = true;
+        quit.answers += 1;
+        quit.kept.clear();
+        quit.watched.retain(|_, watched| !watched.told);
+        true
+    }
+
+    /// What to show now. Call it after `quit_begin`, each answer, and each State
+    /// or Operation event. Not for a UI thread.
+    pub fn quit_step(&self) -> QuitStep {
+        loop {
+            let answers = {
+                let quit = self.inner.quit.lock().unwrap();
+                if quit.asking || (!quit.open && quit.watched.is_empty()) {
+                    return QuitStep::Stay;
+                }
+                quit.answers
+            };
+            // Reads every machine's files, so not under the lock an answer takes.
+            let up = self.machines_up();
+            #[cfg(test)]
+            if let Some(hook) = self.inner.quit_test_hook.lock().unwrap().take() {
+                hook();
+            }
+            let mut quit = self.inner.quit.lock().unwrap();
+            if quit.answers == answers {
+                return quit.step(up);
+            }
+        }
+    }
     /// Answer to `Ask`: leave these running.
     pub fn quit_keep_running(&self, keys: &[String]) {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.asking = false;
+        quit.answers += 1;
         quit.kept.extend(keys.iter().cloned());
     }
 
@@ -154,6 +180,7 @@ impl Core {
     pub fn quit_power_off(&self, keys: &[String]) {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.asking = false;
+        quit.answers += 1;
         for key in keys {
             self.stop_for_quit(&mut quit, key, StopKind::Clean);
         }
@@ -163,6 +190,7 @@ impl Core {
     pub fn quit_force(&self, keys: &[String]) {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.asking = false;
+        quit.answers += 1;
         for key in keys {
             if quit.watched.get(key).is_some_and(|watched| watched.told) {
                 self.stop_for_quit(&mut quit, key, StopKind::Force);
@@ -175,6 +203,7 @@ impl Core {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.open = false;
         quit.asking = false;
+        quit.answers += 1;
         quit.kept.clear();
     }
 

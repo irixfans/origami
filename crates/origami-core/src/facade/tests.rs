@@ -979,6 +979,18 @@ fn a_slow_shut_down_during_a_quit_is_left_to_the_apps_own_question() {
 }
 
 #[test]
+fn an_answer_given_while_the_machines_are_read_is_not_lost() {
+    let (f, saving, _, zulu) = quit_fixture();
+    assert!(f.core.quit_begin());
+    let (core, all) = (f.core.clone(), keys(&[&saving, &zulu]));
+    let answer = move || core.quit_power_off(&all);
+    *f.core.inner.quit_test_hook.lock().unwrap() = Some(Box::new(answer));
+    let step = f.core.quit_step();
+    assert!(matches!(step, QuitStep::Wait { .. }), "{step:?}");
+    f.session(saving.key()).shut_down();
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
