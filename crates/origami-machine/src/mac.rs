@@ -103,8 +103,9 @@ fn claim_of(machines: &Description, dir: &Path) -> Option<Claim> {
 }
 
 /// The machine directories beside `dir`: the entries of its parent and of
-/// the working directory, except `dir` itself. Unreadable entries are
-/// skipped. Machine MACs and emu-ids are both checked against these.
+/// the working directory unless it is the filesystem root, except `dir`
+/// itself. Unreadable entries are skipped. Machine MACs and emu-ids are both
+/// checked against these.
 pub(crate) fn siblings(dir: &Path) -> Vec<PathBuf> {
     let own = dunce::canonicalize(dir)
         .ok()
