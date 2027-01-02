@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Features:
+- Android: every SGI MIPS, Altix and Prism machine on QEMU can use Shared (NAT)
+  networking, not only the Octane and Octane2. New machines still start with
+  networking off.
+
 Fixes:
 - On QEMU, Eject takes the disc out and keeps the CD drive, and a machine with
   an empty CD drive starts. Settings doesn't offer Eject when the drive is
