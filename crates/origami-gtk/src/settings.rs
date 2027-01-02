@@ -251,7 +251,7 @@ fn apply(
         m,
         dialog,
         move |machine| machine.apply_change(&change),
-        || {},
+        || true,
     );
 }
 
@@ -262,7 +262,7 @@ fn apply_network(
     m: &Rc<MachineUi>,
     dialog: &Prefs,
     (mode, device, share, subnet): (NetworkMode, String, Option<String>, Option<String>),
-    refused: impl FnOnce() + 'static,
+    refused: impl FnOnce() -> bool + 'static,
 ) {
     apply_with(
         app,
@@ -284,7 +284,7 @@ fn apply_with(
         ) -> origami_core::facade::CoreResult<origami_core::Report>
         + Send
         + 'static,
-    refused: impl FnOnce() + 'static,
+    refused: impl FnOnce() -> bool + 'static,
 ) {
     let machine = m.machine.clone();
     let (app, parent, m, dialog) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
@@ -303,9 +303,10 @@ fn apply_with(
                 reopen(&app, &parent, &m, &dialog, Ok(()))
             }
             Err(e) => {
-                refused();
                 // Controls keep the refused value until the window is read again.
-                m.edits.borrow_mut().unshown.changed = true;
+                if refused() {
+                    m.edits.borrow_mut().unshown.changed = true;
+                }
                 reopen(&app, &parent, &m, &dialog, Err(Some(e)))
             }
         }
@@ -410,7 +411,8 @@ fn host_gpu_group(
             let edit = move |machine: &origami_core::facade::Machine| machine.apply_change(&change);
             apply_with(&app, &parent, &m, &d, edit, move || {
                 sent.set(on);
-                row.set_active(on)
+                row.set_active(on);
+                true
             });
         }
     });
@@ -476,6 +478,7 @@ fn engine_group(
                     Some(before) => before.set_active(true),
                     None => r.set_active(false),
                 }
+                true
             });
         });
     }
@@ -1226,7 +1229,12 @@ fn on_commit(row: &adw::EntryRow, f: impl Fn(&adw::EntryRow) + 'static) {
     let focus = gtk::EventControllerFocus::new();
     let weak = row.downgrade();
     focus.connect_leave(move |_| {
-        if let Some(r) = weak.upgrade() {
+        // Closing a replaced window takes the focus from a field still being typed in.
+        let replaced = |w: &gtk::Widget| w.widget_name() == "settings.replaced";
+        if let Some(r) = weak
+            .upgrade()
+            .filter(|r| !std::iter::successors(r.parent(), |w| w.parent()).any(|w| replaced(&w)))
+        {
             commit(&r);
         }
     });
@@ -1490,7 +1498,13 @@ fn network_groups(
                     &m,
                     &d,
                     (host_mode, device, Some(share), None),
-                    move || sent.set(was),
+                    // Not read again, which would drop the fields as typed.
+                    move || {
+                        if sent.get() == bridged {
+                            sent.set(was);
+                        }
+                        false
+                    },
                 );
             }
         };
@@ -1520,7 +1534,7 @@ fn network_groups(
                     &m,
                     &d,
                     (choice.mode, String::new(), None, None),
-                    || {},
+                    || true,
                 );
             }
         });
@@ -1555,7 +1569,7 @@ fn network_groups(
         on_commit(&subnet, move |row| {
             let subnet = Some(row.text().to_string());
             let change = (mode, String::new(), None, subnet);
-            apply_network(&app, &parent, &m, &d, change, || {});
+            apply_network(&app, &parent, &m, &d, change, || true);
         });
         adv.add_row(&subnet);
         let ag = adw::PreferencesGroup::new();

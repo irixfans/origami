@@ -1271,6 +1271,35 @@ def settings_twice():
         changes(radio("network", "tap"), lambda: "network.device tap0", radio("network", "user"))
         check("Shared chosen right after Bridged is what stays saved", 'mode = "user"' in read(), read())
         close()
+        # Typing the Bridged fields by hand: the address alone is refused, and nothing typed is lost.
+        def bridged():
+            a.req("invoke machine.settings octane2")
+            time.sleep(3)
+            a.req("activate prefs.page.network")
+            time.sleep(1)
+            a.req("activate settings.network.tap")
+            time.sleep(1)
+        def typed(field, words):
+            ok = a.req("focus " + field).get("ok")
+            time.sleep(0.5)
+            return ok and key("End") and type_text(words)
+        shown = lambda n: a.req("widget " + n).get("text")
+        bridged()
+        ok = typed("network.share-address", "192.168.9.1") and typed("network.device", "ta")
+        time.sleep(3)
+        ok = ok and key("End") and type_text("p0")
+        time.sleep(1)
+        got = [ok, shown("network.share-address"), shown("network.device"), a.req("widget network.device")]
+        check("a refused address alone leaves the Bridged fields as typed", got[:3] == [True, "192.168.9.1", "tap0"], got)
+        close()
+        # Another change redraws the window: a half-typed device is not committed by the old one.
+        a.req("change network user")
+        bridged()
+        ok = typed("network.device", "ta")
+        a.req("activate " + flip())
+        time.sleep(4)
+        check("a redraw does not save a half-typed device", ok and 'mode = "tap"' not in read(), [ok, read()])
+        close()
         # Iris takes only its own console line.
         if "ioc3_b" in read():
             changes(lambda: console("A"))
