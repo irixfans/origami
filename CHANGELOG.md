@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 0.13.3 - 2027-01-02
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+If you are updating from 0.13.0 on Windows: it shows a machine that you left
+running as stopped. Press Start to get back to it, then shut it down. For a
+machine on the Iris engine, such as an Indy, run `origami stop --halt -m` with
+its name in a terminal instead. If that can't halt it, leave out `--halt`: this
+is like pulling the power cord, and files that IRIX hasn't saved yet can be lost.
+
+This release fixes two faults in how a machine's picture is shown.
+
 Fixes:
 - When a machine restarts or changes its screen, Origami no longer covers the
   blank screen with "No picture yet" and a Power off button. It waits for the
