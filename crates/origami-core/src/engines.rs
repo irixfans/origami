@@ -311,7 +311,7 @@ impl<'a> View<'a> {
             let name = &drive.name;
             let mut code = "drive";
             let empty_cd =
-                drive.kind == "cdrom" && drive.image.is_empty() && option.engine == "qemu";
+                drive.kind == "cdrom" && drive.image.is_empty() && option.engine != "iris";
             let message = match (formats, held_by) {
                 (None, _) => format!("{id} has no {} drive for {name}", drive.kind),
                 (Some(_), _) if empty_cd => continue,

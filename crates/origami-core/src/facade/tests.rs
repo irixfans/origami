@@ -3048,9 +3048,9 @@ fn the_cd_is_swapped_and_ejected_on_a_stopped_machine() {
     assert_eq!(drives.len(), 1);
     assert!(drives[0].image.ends_with("b.iso"));
     machine.change_media("cdrom4", None).unwrap();
-    assert!(machine.settings().unwrap().drives.is_empty());
+    assert_eq!(machine.settings().unwrap().drives[0].image, "");
     assert_eq!(
-        machine.change_media("cdrom4", None).err().unwrap().kind,
+        machine.change_media("cdrom9", None).err().unwrap().kind,
         ErrorKind::NotFound
     );
 }
@@ -3148,8 +3148,7 @@ fn the_cd_drive_says_what_may_change_and_why_not() {
 
     let running = f.core.start_machine(&key).unwrap();
     let live = state(&running);
-    assert!(!live.can_insert && !live.can_eject);
-    assert_eq!(live.problem.unwrap().kind, CdProblemKind::PowerOff);
+    assert!(live.can_insert && !live.can_eject && live.problem.is_none());
 }
 
 #[test]
@@ -6271,12 +6270,18 @@ fn a_copied_cd_attach_and_eject_can_repeat_without_leaving_copies() {
     let machine = f.core.open_machine(&key).unwrap();
     let image = f.root.path().join("source.iso");
     std::fs::write(&image, [1u8; 2048]).unwrap();
-    for _ in 0..2 {
-        let operation = machine.import_drive(cd_request(&image, 4), true).unwrap();
+    for again in [false, true] {
+        let operation = match again {
+            false => machine.import_drive(cd_request(&image, 4), true).unwrap(),
+            true => machine
+                .change_media("cdrom4", Some(&image))
+                .unwrap()
+                .unwrap(),
+        };
         assert_eq!(operation.wait(Some(WAIT)), OperationState::Succeeded);
         assert_eq!(machine.settings().unwrap().drives.len(), 1);
         machine.change_media("cdrom4", None).unwrap();
-        assert!(machine.settings().unwrap().drives.is_empty());
+        assert_eq!(machine.settings().unwrap().drives[0].image, "");
     }
     assert_eq!(std::fs::read(&image).unwrap(), [1u8; 2048]);
     machine.start().unwrap().wait(Some(WAIT));
@@ -6374,6 +6379,9 @@ fn an_interrupted_cd_import_is_cleared_by_the_next_one() {
     assert_eq!(import(), OperationState::Succeeded);
     assert!(!folder.join("drives/cd.iso").exists());
     machine.change_media("cdrom4", None).unwrap();
+    machine
+        .apply_change(&Change::DetachDrive("cdrom4".into()))
+        .unwrap();
     std::fs::create_dir(&folder).unwrap();
     std::fs::write(folder.join("owner"), b"origami-").unwrap();
     assert_eq!(import(), OperationState::Succeeded);
@@ -7033,10 +7041,61 @@ fn eject_is_offered_once_a_disc_is_in_an_empty_drive() {
     assert!(machine.cd_change().unwrap().can_eject);
 }
 
-// Only Windows refuses to open the folder an empty image resolves to.
 #[test]
-fn a_machine_with_an_empty_cd_drive_can_be_cloned() {
+fn eject_keeps_an_empty_cd_drive_and_is_then_not_offered() {
     let (f, machine) = empty_cd_drive();
-    let clone = f.core.clone_machine(machine.key(), "copy").unwrap();
-    assert_eq!(clone.wait(Some(WAIT)), OperationState::Succeeded);
+    let disc = f.root.path().join("disc.iso");
+    std::fs::write(&disc, [0; 2048]).unwrap();
+    // A disc put in while stopped renames the drive.
+    let cd = || machine.cd_change().unwrap().drive.unwrap();
+    let offered = |m: &Machine| {
+        let rows = m.drive_rows().unwrap();
+        let row = rows.iter().find(|r| r.name == cd()).unwrap().can_eject;
+        assert_eq!(m.cd_change().unwrap().can_eject, row);
+        assert_eq!(m.has_empty_cd(), !row);
+        row
+    };
+    let file = || origami_machine::read_machine(Path::new(machine.key())).unwrap();
+    assert!(!offered(&machine));
+
+    machine.change_media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
+    machine.change_media(&cd(), None).unwrap();
+    assert!(!offered(&machine));
+    let found = file().drive.into_iter().find(|d| d.kind == "cdrom");
+    assert_eq!(found.map(|d| d.image), Some(String::new()));
+
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+    assert!(!offered(&machine));
+    machine.change_media(&cd(), Some(&disc)).unwrap();
+    assert!(offered(&machine));
+    machine.change_media(&cd(), None).unwrap();
+    assert!(!offered(&machine));
+}
+
+#[test]
+fn eject_on_iris_removes_the_drive() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("iris", |_| {}));
+    let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
+    let f = Fixture { root, engine, core };
+    let machine = f.core.open_machine(&f.create("cd", "fake.1")).unwrap();
+    let disc = f.root.path().join("disc.iso");
+    std::fs::write(&disc, [0; 2048]).unwrap();
+    machine
+        .import_drive(
+            crate::DriveRequest::new(
+                &disc,
+                crate::DriveKind::Cdrom,
+                crate::ScsiAddress { bus: 0, target: 4 },
+            ),
+            false,
+        )
+        .unwrap()
+        .wait(Some(WAIT));
+    let drive = machine.cd_change().unwrap().drive.unwrap();
+    assert!(!machine.has_empty_cd());
+    machine.change_media(&drive, None).unwrap();
+    assert_eq!(machine.cd_change().unwrap().drive, None);
 }

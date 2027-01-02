@@ -609,6 +609,8 @@ public static class Selftest
         await Until(() => FindOpen<Button>(w, "settings.cd.eject." + cdDrive) != null, 3000);
         Press(FindOpen<Button>(w, "settings.cd.eject." + cdDrive));
         Check("disks: the CD is ejected from Settings while the machine runs", await Until(() => core.FakeMedia(cdKey).LastOrDefault() == $"{cdDrive} eject", 3000), string.Join("|", core.FakeMedia(cdKey)));
+        var emptied = await Until(() => FindOpen<Button>(w, "settings.cd.change." + cdDrive) != null && FindOpen<Button>(w, "settings.cd.eject." + cdDrive) == null, 3000);
+        Check("disks: an empty CD drive has no Eject", emptied && core.HasEmptyCd(cdKey), $"row {emptied}, command {core.HasEmptyCd(cdKey)}");
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => DialogClosed(w), 2000);
         Check("disks: swapping the CD leaves the machine's file alone", (await core.SettingsAsync(cdKey)).Drives.First(d => d.Kind == "cdrom").Image.EndsWith("one.iso"));

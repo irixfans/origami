@@ -429,7 +429,9 @@ pub(super) fn legacy_live(
     machine
         .session()?
         .media(drive, image)
-        .map_err(CoreError::engine)
+        .map_err(CoreError::engine)?;
+    machine.note_media(drive, image.is_some());
+    Ok(())
 }
 
 impl Machine {
@@ -468,7 +470,10 @@ impl Machine {
                 format!("there is no CD-ROM drive {drive}"),
             )
         })?;
-        let mut changes = vec![Change::DetachDrive(drive.into())];
+        let mut changes = vec![match image {
+            Some(_) => Change::DetachDrive(drive.into()),
+            None => self.inner.eject_change(drive),
+        }];
         if let Some(image) = image {
             changes.push(Change::AttachDrive(crate::DriveRequest {
                 vendor: found.vendor.clone(),
@@ -558,13 +563,10 @@ impl Machine {
         if blocked {
             change.problem = power_off();
         } else {
-            let full = settings
-                .drives
-                .iter()
-                .any(|d| d.name == drive && !d.image.is_empty());
             change.can_insert = true;
-            // A disc put in during a run is not in the file.
-            change.can_eject = full || live;
+            let drives = self.inner.model.lock().unwrap().drives.clone();
+            let found = drives.iter().find(|d| d.name == drive);
+            change.can_eject = found.is_some_and(|d| self.inner.can_eject(d));
         }
         Ok(change)
     }
@@ -655,6 +657,7 @@ impl Machine {
                     session
                         .media(&drive, Some(&copied))
                         .map_err(CoreError::engine)?;
+                    machine.note_media(&drive, true);
                     confirm_pending(&folder, next)?;
                     if let Some(old) = current.filter(|n| n == "a" || n == "b") {
                         remove_candidate(&folder.join(old), dir)?;
@@ -839,6 +842,7 @@ impl Machine {
         let session = self.inner.session()?;
         write_pending(&folder, "eject")?;
         session.media(drive, None).map_err(CoreError::engine)?;
+        self.inner.note_media(drive, false);
         confirm_pending(&folder, "eject")?;
         if let Some(old) = current.filter(|n| n == "a" || n == "b") {
             remove_candidate(&folder.join(old), dir)?;

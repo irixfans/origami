@@ -21,8 +21,8 @@ Fixes:
   Return.
 - A newly started machine no longer stays on its console after its screen has
   come up.
-- A machine with a CD drive that has no image on this computer now starts on
-  QEMU with the drive empty, instead of refusing to start.
+- On QEMU, Eject now takes the disc out and leaves the CD drive in the machine,
+  and a machine with an empty drive starts. An empty drive has no Eject.
 
 ## 0.13.1 - 2027-01-01
 

@@ -1932,6 +1932,9 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
     {
         return false;
     }
+    if id == "machine.eject-cd" && m.as_ref().is_some_and(|m| m.machine.has_empty_cd()) {
+        return false;
+    }
     // The core's commands say when they apply, with the library's selection
     // standing in for a machine that is not open yet, and a start in progress
     // still allowed to be forced down.

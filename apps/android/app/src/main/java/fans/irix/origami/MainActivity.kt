@@ -2627,7 +2627,7 @@ class MainActivity : ComponentActivity() {
                     onPanelToggle = if (commandEnabled("view.console-panel", machineView.state)) ({ toggleConsolePanel(active.key) }) else null,
                     onConsoleWindow = if (supportsConsoleWindow() && commandEnabled("window.console", machineView.state)) ({ openConsoleWindow(active.key) }) else null,
                     onChangeCd = cd?.name?.let { drive -> { chooseCdFor(active.key, drive) } },
-                    onEjectCd = cd?.name?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
+                    onEjectCd = cd?.takeIf { it.change.canEject }?.name?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
                     onCaptureMouse = if (mousePresent && input != null && !pointerCaptured && !ownPointer &&
                         commandEnabled("machine.capture-mouse", machineView.state)) ({
                         screenView?.requestFocus()

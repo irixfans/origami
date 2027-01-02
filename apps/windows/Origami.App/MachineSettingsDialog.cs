@@ -396,7 +396,7 @@ public static class MachineSettingsDialog
                 {
                     // A CD changes while the machine runs, unlike the rest of the page.
                     tools.Children.Add(Button(Ui.T(OrigamiUiString.ChangeCd), "settings.cd.change." + r.Name, true, async () => { if (await PathPicker.PickFileAsync() is { } p) Media(r.Name, p); }));
-                    tools.Children.Add(Button(Ui.T(OrigamiUiString.Eject), "settings.cd.eject." + r.Name, true, () => { Media(r.Name, null); return Task.CompletedTask; }));
+                    if (r.CanEject) tools.Children.Add(Button(Ui.T(OrigamiUiString.Eject), "settings.cd.eject." + r.Name, true, () => { Media(r.Name, null); return Task.CompletedTask; }));
                 }
                 tools.Children.Add(Button(Ui.T(OrigamiUiString.Detach), "settings.detach." + r.Name, ok, async () =>
                 {

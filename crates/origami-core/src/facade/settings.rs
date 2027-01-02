@@ -92,6 +92,8 @@ pub struct DriveRow {
     pub title: String,
     /// The file, its size, the OS on it when known, and `changes kept apart`.
     pub caption: String,
+    /// A CD drive that Eject is offered for.
+    pub can_eject: bool,
 }
 
 /// What one engine makes of a machine, as its settings show it.
@@ -183,6 +185,7 @@ pub(crate) fn drive_rows(
                 name: d.name.clone(),
                 title: drive_title(file, d),
                 caption: parts.join(", "),
+                can_eject: false,
             }
         })
         .collect()

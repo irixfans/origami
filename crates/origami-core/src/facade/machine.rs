@@ -348,6 +348,8 @@ impl Drop for Editing<'_> {
 
 pub(crate) struct Run {
     pub(crate) phase: Phase,
+    /// Whether each CD drive of this run holds a disc; one not listed may.
+    media: std::collections::HashMap<String, bool>,
     pub(crate) start_requested_at: Option<Instant>,
     pub(crate) session: Option<Arc<dyn Session>>,
     pub(crate) reservation: Option<super::android_reservations::Reservation>,
@@ -536,6 +538,7 @@ impl Machine {
                 shared,
                 run: Mutex::new(Run {
                     phase: Phase::Idle,
+                    media: Default::default(),
                     start_requested_at: None,
                     session: None,
                     reservation: None,
@@ -1321,7 +1324,7 @@ impl Machine {
         }))
     }
 
-    /// Detach a stopped machine's CD and remove only an owned private copy.
+    /// Eject or detach a stopped machine's CD and remove only an owned private copy.
     fn detach_copied_cd(&self, drive: &str) -> CoreResult<()> {
         self.inner.claim_edit()?;
         let _editing = Editing(&self.inner.run);
@@ -1369,7 +1372,7 @@ impl Machine {
         crate::change::apply_changes_with(
             self.inner.engine().as_ref(),
             dir,
-            &[Change::DetachDrive(drive.into())],
+            &[self.inner.eject_change(drive)],
             |file| {
                 if file
                     .drive
@@ -1378,7 +1381,7 @@ impl Machine {
                 {
                     Ok(())
                 } else {
-                    Err("There is no CD drive to remove.".into())
+                    Err("There is no CD drive to eject.".into())
                 }
             },
             || Ok(()),
@@ -1471,7 +1474,19 @@ impl Machine {
         let dir = self.inner.dir.path();
         let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
         let live = self.inner.live(&self.inner.run.lock().unwrap());
-        Ok(super::settings::drive_rows(dir, &file, !live))
+        let mut rows = super::settings::drive_rows(dir, &file, !live);
+        for (row, drive) in rows.iter_mut().zip(&file.drive) {
+            row.can_eject = drive.kind == "cdrom" && self.inner.can_eject(drive);
+        }
+        Ok(rows)
+    }
+
+    /// The CD drive is empty and stays one, so there is nothing to Eject. Cheap
+    /// enough for a menu.
+    pub fn has_empty_cd(&self) -> bool {
+        let drives = self.inner.model.lock().unwrap().drives.clone();
+        let cd = drives.iter().find(|d| d.kind == "cdrom");
+        cd.is_some_and(|cd| !self.inner.can_eject(cd))
     }
 
     #[cfg(test)]
@@ -2608,6 +2623,35 @@ impl MachineInner {
         self.engine.lock().unwrap().clone()
     }
 
+    /// Iris cannot start with an empty CD drive; QEMU can, so there Eject keeps the drive.
+    pub(super) fn keeps_empty_cd(&self) -> bool {
+        self.engine().info().id != "iris"
+    }
+
+    /// Whether Eject is offered for this CD drive.
+    pub(super) fn can_eject(&self, drive: &origami_machine::Drive) -> bool {
+        if !self.keeps_empty_cd() {
+            return true;
+        }
+        let run = self.run.lock().unwrap();
+        match self.live(&run) {
+            true => run.media.get(&drive.name).copied().unwrap_or(true),
+            false => !drive.image.is_empty(),
+        }
+    }
+
+    /// What Eject does to a stopped machine.
+    pub(super) fn eject_change(&self, drive: &str) -> Change {
+        match self.keeps_empty_cd() {
+            true => Change::EjectCd(drive.into()),
+            false => Change::DetachDrive(drive.into()),
+        }
+    }
+
+    pub(super) fn note_media(&self, drive: &str, holds: bool) {
+        self.run.lock().unwrap().media.insert(drive.into(), holds);
+    }
+
     fn start_chosen(
         self: &Arc<Self>,
         control: &OpControl,
@@ -2754,6 +2798,8 @@ impl MachineInner {
     fn launch(self: &Arc<Self>, control: &OpControl) -> CoreResult<()> {
         super::core::read_app_machine(self.dir.path())?;
         let engine_id = self.engine().info().id;
+        // A reconnect finds the drives as the last run of it left them.
+        let attaching = super::core::left_running(self.dir.path());
         let android_policy = self.shared.android_memory.enforces(&engine_id);
         // A convenience setting must not keep the machine from starting.
         if let Err(error) = crate::apply_first_boot(self.engine().as_ref(), self.dir.path()) {
@@ -2886,6 +2932,12 @@ impl MachineInner {
                 ));
             }
             run.session = Some(session);
+            let drives = self.model.lock().unwrap().drives.clone();
+            run.media = drives
+                .into_iter()
+                .filter(|_| !attaching)
+                .map(|d| (d.name, !d.image.is_empty()))
+                .collect();
             run.reservation = reservation;
             run.frames = frames;
             run.serial = RUNS.fetch_add(1, Ordering::Relaxed);

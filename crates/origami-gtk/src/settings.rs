@@ -707,7 +707,8 @@ fn build_machine_dialog(
                 let r = value_row(&d.title, &caption);
                 r.set_widget_name(&format!("drive.row.{}", d.name));
                 if cd {
-                    cd_buttons(app, parent, m, &dialog, &r, &d.name, live != Some(None));
+                    let has_disc = d.can_eject && live != Some(None);
+                    cd_buttons(app, parent, m, &dialog, &r, &d.name, has_disc);
                 }
                 let b = gtk::Button::builder()
                     .icon_name("list-remove-symbolic")
@@ -1523,6 +1524,8 @@ fn media(
                 if shown.is_none() {
                     window::toast_for(&app, &origami_core::facade::ToastKind::DiscEjected, || {});
                 }
+                // Eject in the menu follows what the drive now holds.
+                window::refresh(&app);
                 reopen(&app, &parent, &m, &dialog, vec![])
             }
             Ok(Err(e)) => {

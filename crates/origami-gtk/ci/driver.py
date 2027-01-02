@@ -1199,6 +1199,8 @@ def disks(a):
     check("the CD is ejected while the machine runs", ejected, qmp_inserted(os.path.join(lib, "octane2")))
     empty = a.wait("the Drives list", lambda: only_row(lambda s: ".iso" not in s), 30, 0.5)
     check("the Drives list shows the CD drive empty", empty, drive())
+    gone = not a.req("activate drive.cd.eject").get("ok") and not a.state()["enabled"]["machine.eject-cd"]
+    check("an empty CD drive has no Eject", gone, a.state()["enabled"]["machine.eject-cd"])
     closed.clear()
     a.wait("the dialog to close", none_left, 30, 0.5)
     a.req("invoke machine.force-quit octane2")

@@ -1099,6 +1099,7 @@ public sealed partial class MainWindow : Window
         && (id != "machine.shut-down" || (key != null && _core.Status(key).CanShutDown))
         && (id != "machine.send-ctrl-alt-del" || (key != null && _core.Status(key).CanSendCtrlAltDel))
         && (id != "machine.capture-mouse" || key is null || !OwnPointer(key))
+        && (id != "machine.eject-cd" || key is null || !_core.HasEmptyCd(key))
         && (id != "machine.install-irix" || _core.Machines().FirstOrDefault(m => m.Key == key)?.RunsIrix == true);
 
     /// <summary>Mutes the machine, or unmutes it if the core says it is muted.</summary>
