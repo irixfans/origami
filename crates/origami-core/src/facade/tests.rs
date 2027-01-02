@@ -822,7 +822,7 @@ fn asks(step: &QuitStep) -> Vec<&str> {
 }
 
 fn saving_text(step: &QuitStep) -> bool {
-    matches!(step, QuitStep::Wait { text, can_keep_open: true }
+    matches!(step, QuitStep::Wait { text }
         if text == "Saving saving's disk. This can take several minutes.")
 }
 
@@ -850,8 +850,7 @@ fn a_stall_while_quitting_is_asked_once_and_only_it_is_forced() {
     assert_eq!(
         f.core.quit_step(),
         QuitStep::Wait {
-            text: "Powering off saving…".into(),
-            can_keep_open: false
+            text: "Powering off saving…".into()
         }
     );
     start_saving(&f.core, &rebuilt);
@@ -1059,6 +1058,20 @@ fn quitting_with_nothing_running_quits() {
     f.create("m", "fake.1");
     assert!(f.core.quit_begin());
     assert_eq!(f.core.quit_step(), QuitStep::Quit);
+}
+
+#[test]
+fn origami_can_be_kept_open_while_a_force_quit_hangs() {
+    let (f, saving, _) = saving_fixture(SAVE_PATIENCE);
+    let session = f.session(saving.key());
+    session.ignore_force_stop();
+    saving.stop(StopKind::Force).unwrap();
+    assert!(f.core.quit_begin());
+    let step = f.core.quit_step();
+    assert!(matches!(step, QuitStep::Wait { .. }), "{step:?}");
+    f.core.quit_cancel();
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    session.shut_down();
 }
 
 #[test]

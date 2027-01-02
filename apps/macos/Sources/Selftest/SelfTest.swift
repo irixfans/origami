@@ -2147,31 +2147,31 @@ func runSelfTest(library: String, out: String) {
             var asked: [String] = []
             app.present = { a in asked.append(a.title); return a.buttons.firstIndex { $0.role == .destructive } ?? 0 }
             var replies: [Bool] = []
-            var shown: (text: String?, button: Bool) = (nil, false)
-            let flow = QuitFlow(app: app, reply: { replies.append($0) }, show: { shown = ($0, $1) })
+            var shown: String?
+            let flow = QuitFlow(app: app, reply: { replies.append($0) }, show: { shown = $0 })
             app.quit = flow
             let words = "Saving saver's disk. This can take several minutes."
             func quit() {
-                (asked, replies, shown) = ([], [], (nil, false))
+                (asked, replies, shown) = ([], [], nil)
                 guard flow.open() else { check("quit-opens", false); return }
                 flow.begin()
             }
-            func told() -> Bool { waitFor(30) { _ = grow(); return shown.text == words && shown.button } }
+            func told() -> Bool { waitFor(30) { _ = grow(); return shown == words } }
 
             save()
             quit()
-            check("quit-asks-and-says-powering-off", waitFor(30) { shown.text != nil } && asked.count == 1 && asked[0].contains("saver"),
-                  ["asked": asked, "shown": shown.text ?? "none"])
-            check("quit-says-it-is-saving-with-the-button", told() && replies.isEmpty, ["shown": shown.text ?? "none"])
+            check("quit-asks-and-says-powering-off", waitFor(30) { shown != nil } && asked.count == 1 && asked[0].contains("saver"),
+                  ["asked": asked, "shown": shown ?? "none"])
+            check("quit-says-it-is-saving", told() && replies.isEmpty, ["shown": shown ?? "none"])
             check("a-second-quit-starts-nothing", !flow.open(), [:])
             app.stopFailed(saver, CocoaError(.featureUnsupported))
             check("the-quit-alone-asks-about-its-power-off", asked.count == 1, ["asked": asked])
             flow.keepOpen()
-            check("keep-origami-open-replies-no-and-hides-the-notice", replies == [false] && shown.text == nil && saver.state == .stopping,
+            check("keep-origami-open-replies-no-and-hides-the-notice", replies == [false] && shown == nil && saver.state == .stopping,
                   ["replies": replies, "state": saver.state.word])
 
             quit()
-            check("a-later-quit-only-says-so", told() && asked.isEmpty && replies.isEmpty, ["asked": asked, "shown": shown.text ?? "none"])
+            check("a-later-quit-only-says-so", told() && asked.isEmpty && replies.isEmpty, ["asked": asked, "shown": shown ?? "none"])
             saved()
             check("quit-replies-yes-when-the-save-ends", waitFor(30) { replies == [true] } && saver.state == .stopped,
                   ["replies": replies, "state": saver.state.word])

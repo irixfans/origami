@@ -79,7 +79,7 @@ pub struct OrigamiQuitMachine {
 pub enum OrigamiQuitStep {
     Ask { machines: Vec<OrigamiQuitMachine> },
     Stuck { machines: Vec<OrigamiQuitMachine> },
-    Wait { text: String, can_keep_open: bool },
+    Wait { text: String },
     Quit,
     Stay,
 }
@@ -100,13 +100,7 @@ impl From<f::QuitStep> for OrigamiQuitStep {
             f::QuitStep::Stuck { machines: all } => Self::Stuck {
                 machines: machines(all),
             },
-            f::QuitStep::Wait {
-                text,
-                can_keep_open,
-            } => Self::Wait {
-                text,
-                can_keep_open,
-            },
+            f::QuitStep::Wait { text } => Self::Wait { text },
             f::QuitStep::Quit => Self::Quit,
             f::QuitStep::Stay => Self::Stay,
         }

@@ -511,6 +511,7 @@ impl Engine for FakeEngine {
             ignores_power_button: AtomicBool::new(false),
             stop_ask_error: Mutex::new(None),
             fails_force_stop: AtomicBool::new(false),
+            ignores_force_stop: AtomicBool::new(false),
             id: MachineId(self.next_id.fetch_add(1, Ordering::Relaxed)),
             dir: plan.dir().to_path_buf(),
             wake,
@@ -556,6 +557,7 @@ pub struct FakeSession {
     ignores_power_button: AtomicBool,
     stop_ask_error: Mutex<Option<String>>,
     fails_force_stop: AtomicBool,
+    ignores_force_stop: AtomicBool,
     id: MachineId,
     dir: PathBuf,
     wake: Wake,
@@ -647,6 +649,17 @@ impl FakeSession {
     /// Make telling the machine to quit fail with `message`.
     pub fn fail_stop_ask(&self, message: &str) {
         *self.stop_ask_error.lock().unwrap() = Some(message.into());
+    }
+
+    fn wait_exit(&self) {
+        while !matches!(self.record.lock().unwrap().state, RunState::Exited { .. }) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Make a Force stop not return until the guest ends some other way.
+    pub fn ignore_force_stop(&self) {
+        self.ignores_force_stop.store(true, Ordering::Release);
     }
 
     /// Make a Force stop fail and leave the guest running.
@@ -832,11 +845,8 @@ impl Session for FakeSession {
     fn stop(&self, how: Stop) -> Result<()> {
         self.record.lock().unwrap().stops.push(how);
         match how {
-            Stop::Clean { .. } if self.ignores_stop.load(Ordering::Acquire) => {
-                while !matches!(self.record.lock().unwrap().state, RunState::Exited { .. }) {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-            }
+            Stop::Clean { .. } if self.ignores_stop.load(Ordering::Acquire) => self.wait_exit(),
+            Stop::Force if self.ignores_force_stop.load(Ordering::Acquire) => self.wait_exit(),
             Stop::Clean { .. } => self.exit(Some(0), None, None),
             Stop::Force if self.fails_force_stop.load(Ordering::Acquire) => {
                 return Err("the process would not end".into())

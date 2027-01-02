@@ -20,8 +20,8 @@ pub enum QuitStep {
     Ask { machines: Vec<QuitMachine> },
     /// A power off of these stopped making progress: force quit them, or cancel.
     Stuck { machines: Vec<QuitMachine> },
-    /// Show `text`, with Keep Origami open once a disk is being saved.
-    Wait { text: String, can_keep_open: bool },
+    /// Show `text`, with Keep Origami open.
+    Wait { text: String },
     /// Quit now.
     Quit,
     /// Nothing to show.
@@ -118,18 +118,13 @@ impl QuitSession {
             of.map(|m| m.machine.name.clone()).collect()
         };
         let saving = names(true);
-        if saving.is_empty() {
+        let text = if saving.is_empty() {
             let forced = going.iter().all(|m| m.facts.forced);
-            QuitStep::Wait {
-                text: power_off_progress(&names(false).join(", "), forced),
-                can_keep_open: false,
-            }
+            power_off_progress(&names(false).join(", "), forced)
         } else {
-            QuitStep::Wait {
-                text: saving_notice(&saving),
-                can_keep_open: true,
-            }
-        }
+            saving_notice(&saving)
+        };
+        QuitStep::Wait { text }
     }
 }
 

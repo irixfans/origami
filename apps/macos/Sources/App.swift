@@ -54,10 +54,9 @@ final class QuitProgress: NSObject {
     }
     @objc private func pressed() { keepOpen() }
     /// nil hides it.
-    func show(_ text: String?, keepOpen: Bool) {
+    func show(_ text: String?) {
         guard let text else { panel.orderOut(nil); return }
         label.stringValue = text
-        button.isHidden = !keepOpen
         if !panel.isVisible { panel.center(); panel.makeKeyAndOrderFront(nil) }
     }
 }
@@ -94,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func flow(_ app: AppModel) -> QuitFlow {
         if let quit = app.quit { return quit }
         let panel = QuitProgress()
-        let quit = QuitFlow(app: app, reply: AppDelegate.reply, show: { panel.show($0, keepOpen: $1) })
+        let quit = QuitFlow(app: app, reply: AppDelegate.reply, show: { panel.show($0) })
         panel.keepOpen = { [weak quit] in quit?.keepOpen() }
         app.quit = quit
         return quit

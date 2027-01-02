@@ -5,14 +5,14 @@ import Foundation
 final class QuitFlow {
     private let app: AppModel
     private let reply: (Bool) -> Void
-    /// The line to show while quitting waits, nil to show none; `keepOpen` adds its button.
-    private let show: (_ text: String?, _ keepOpen: Bool) -> Void
+    /// The line to show while quitting waits, with Keep Origami open; nil shows none.
+    private let show: (_ text: String?) -> Void
     /// AppKit is waiting for the reply.
     private var pending = false
     private var reading = false
     private var stale = false
 
-    init(app: AppModel, reply: @escaping (Bool) -> Void, show: @escaping (String?, Bool) -> Void) {
+    init(app: AppModel, reply: @escaping (Bool) -> Void, show: @escaping (String?) -> Void) {
         (self.app, self.reply, self.show) = (app, reply, show)
     }
 
@@ -36,7 +36,7 @@ final class QuitFlow {
     func finish(_ quit: Bool) {
         guard pending else { return }
         pending = false
-        show(nil, false)
+        show(nil)
         reply(quit)
     }
 
@@ -73,7 +73,7 @@ final class QuitFlow {
         switch step {
         case .ask(let machines):
             guard pending else { return }
-            show(nil, false)
+            show(nil)
             let keys = machines.map(\.key)
             let alert = origamiAlert(kind: .quitRunning(names: machines.map(\.name)), platform: thisPlatform)
             let i = app.present(alert)
@@ -84,13 +84,13 @@ final class QuitFlow {
             }
             refresh()
         case .stuck(let machines):
-            show(nil, false)
+            show(nil)
             // Force quit is the only way on; Cancel leaves the machines running and the app open.
             if app.confirmed(.powerOffFailed(names: machines.map(\.name))) { answer { try core.quitForce(keys: machines.map(\.key)) } }
             else { core.quitCancel(); finish(false) }
             refresh()
-        case .wait(let text, let canKeepOpen):
-            if pending { show(text, canKeepOpen) }
+        case .wait(let text):
+            if pending { show(text) }
         case .quit: finish(true)
         case .stay: break
         }
