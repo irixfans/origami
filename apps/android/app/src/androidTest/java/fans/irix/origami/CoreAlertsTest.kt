@@ -173,7 +173,7 @@ class DetachDriveAlertTest {
                 name = "Indy", model = "Indy", settings = settings, locked = false, busy = false, expanded = false,
                 networkModes = emptyList(), bootConsole = OrigamiBootConsole.SCREEN,
                 onChange = { change = it }, onNetwork = {}, onPowerOff = {}, onBack = {},
-                driveRows = listOf(OrigamiDriveRow("scsi0:2", "Disk 2", "second.img")),
+                driveRows = listOf(OrigamiDriveRow("scsi0:2", "Disk 2", "second.img", false)),
                 initialPane = 3,
             )
         }
@@ -187,5 +187,30 @@ class DetachDriveAlertTest {
         compose.onNodeWithText(origamiUiString(OrigamiUiString.DETACH)).performClick()
         compose.onNode(hasText(origamiUiString(OrigamiUiString.DETACH)) and Dialog).performClick()
         compose.runOnIdle { assertEquals(OrigamiChange.DetachDrive("scsi0:2"), change) }
+    }
+}
+
+class EmptyCdDriveTest {
+    @get:Rule val compose = composeRule()
+
+    @Test fun anEmptyCdDriveHasNoEject() {
+        val settings = OrigamiMachineSettings(
+            1u, "r4400", "R4400", 1u, listOf(1u), 128u,
+            listOf(64u, 128u), emptyList(), listOf(OrigamiDriveSetting("cdrom", "cdrom", 0u, 4u, "", true)),
+            OrigamiScsiAddress(0u, 1u), OrigamiScsiAddress(0u, 4u),
+            OrigamiNetworkSetting(OrigamiNetworkMode.NONE, null, null, null, "", null, "", "", emptyList()),
+            emptyList(), emptyList(), "a", emptyList(), hostGpu = false,
+        )
+        compose.setContent {
+            AndroidMachineSettings(
+                name = "Indy", model = "Indy", settings = settings, locked = false, busy = false, expanded = false,
+                networkModes = emptyList(), bootConsole = OrigamiBootConsole.SCREEN,
+                onChange = {}, onNetwork = {}, onPowerOff = {}, onBack = {}, onEjectCd = {},
+                driveRows = listOf(OrigamiDriveRow("cdrom", "CD-ROM", "Empty", false)),
+                initialPane = 3,
+            )
+        }
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.DETACH)).assertExists()
+        compose.onNodeWithText(origamiUiString(OrigamiUiString.EJECT)).assertDoesNotExist()
     }
 }

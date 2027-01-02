@@ -81,7 +81,7 @@ internal fun RemovableMedia(
                     TextButton(onClick = onChoose, enabled = actions.canChoose) { Text(origamiUiString(OrigamiUiString.INSERT_A_CD_IMAGE)) }
                 } else {
                     TextButton(onClick = onChoose, enabled = actions.canChoose) { Text(origamiUiString(OrigamiUiString.CHANGE_CD)) }
-                    TextButton(onClick = { onDetach(cdName) }, enabled = actions.canEject) {
+                    if (change.canEject) TextButton(onClick = { onDetach(cdName) }, enabled = actions.canEject) {
                         Icon(painterResource(R.drawable.ic_eject), null, Modifier.size(ButtonDefaults.IconSize))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                         Text(origamiUiString(OrigamiUiString.EJECT))

@@ -406,7 +406,9 @@ struct MachineSettings: View {
                     // A CD changes while the machine runs, unlike the rest of the pane.
                     Button(ui(.changeCd)) { if let u = PathPicker.choose(ui(.choose)) { edit.changeMedia(row.name, to: u) } }
                         .disabled(edit.working).accessibilityLabel("\(ui(.changeCd)) \(row.title)")
-                    Button(ui(.eject)) { edit.changeMedia(row.name, to: nil) }.disabled(edit.working).accessibilityLabel("\(ui(.eject)) \(row.title)")
+                    if row.canEject {
+                        Button(ui(.eject)) { edit.changeMedia(row.name, to: nil) }.disabled(edit.working).accessibilityLabel("\(ui(.eject)) \(row.title)")
+                    }
                 }
                 Button { if app.confirmed(.detachDrive(name: row.title)) { edit.apply(.detachDrive(name: row.name)) } } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless).help(ui(.detach)).accessibilityLabel("\(ui(.detach)) \(row.title)")

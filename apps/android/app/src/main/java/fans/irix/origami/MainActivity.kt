@@ -174,7 +174,7 @@ import uniffi.origami_ffi.OrigamiModulePane
 import uniffi.origami_ffi.OrigamiSharesPolicy
 
 /** The machine's CD drive as the core says it can be changed. */
-private data class CdDetails(val key: String, val change: OrigamiCdChange) {
+private data class CdDetails(val key: String, val change: OrigamiCdChange, val eject: String?) {
     val name get() = change.drive
 }
 
@@ -1528,7 +1528,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }) { core ->
-            val details = core.openMachine(key).use { CdDetails(key, it.cdChange()) }
+            val details = core.openMachine(key).use { m ->
+                CdDetails(key, m.cdChange(), m.driveRows().firstOrNull { it.canEject }?.name)
+            }
             runOnUiThread {
                 if (!isDestroyed && cdGeneration == generation && navigation.selectedKey == key) cdDetails = details
             }
@@ -2627,7 +2629,7 @@ class MainActivity : ComponentActivity() {
                     onPanelToggle = if (commandEnabled("view.console-panel", machineView.state)) ({ toggleConsolePanel(active.key) }) else null,
                     onConsoleWindow = if (supportsConsoleWindow() && commandEnabled("window.console", machineView.state)) ({ openConsoleWindow(active.key) }) else null,
                     onChangeCd = cd?.name?.let { drive -> { chooseCdFor(active.key, drive) } },
-                    onEjectCd = cd?.name?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
+                    onEjectCd = cd?.eject?.let { drive -> { editCd(active.key) { it.changeMedia(drive, null) } } },
                     onCaptureMouse = if (mousePresent && input != null && !pointerCaptured && !ownPointer &&
                         commandEnabled("machine.capture-mouse", machineView.state)) ({
                         screenView?.requestFocus()
@@ -2795,9 +2797,8 @@ class MainActivity : ComponentActivity() {
                             onInsertCd = { chooseCdFor(page.key) },
                             onChangeCd = if (cdDetails?.key == page.key && cdDetails?.change?.canInsert == true)
                                 ({ drive -> chooseCdFor(page.key, drive) }) else null,
-                            onEjectCd = if (cdDetails?.key == page.key && cdDetails?.change?.canEject == true)
-                                ({ drive -> editCd(page.key) { it.changeMedia(drive, null) } }) else null,
-                            onDetachCd = { name -> editCd(page.key) { it.changeMedia(name, null) } },
+                            onEjectCd = { drive -> editCd(page.key) { it.changeMedia(drive, null) } },
+                            onDetachCd = { name -> editCd(page.key) { it.applyChange(OrigamiChange.DetachDrive(name)) } },
                             touchMode = touchOverride(page.key), onTouchMode = { setTouchOverride(page.key, it) },
                             mouseMode = mouseOverride(page.key), onMouseMode = { setMouseOverride(page.key, it) },
                             ownPointer = machines.firstOrNull { it.key == page.key }?.ownPointer == true,
@@ -3722,9 +3723,9 @@ class MainActivity : ComponentActivity() {
                 if (id == "machine.clone") actions.onClone(key) else actions.onRename(key)
             }
             "machine.eject-cd" -> {
-                val cd = cdDetails?.takeIf { it.key == key && it.name != null && it.change.canEject } ?: return false
+                val cd = cdDetails?.takeIf { it.key == key && it.eject != null && it.change.problem == null } ?: return false
                 if (cdBusyKey != null || cdTransferKey != null || diskRepairKey != null || diskAddKey != null || importing) return false
-                editCd(cd.key) { it.changeMedia(requireNotNull(cd.name), null) }
+                editCd(cd.key) { it.changeMedia(requireNotNull(cd.eject), null) }
             }
             "machine.release-keys" -> {
                 if (key == null) return false

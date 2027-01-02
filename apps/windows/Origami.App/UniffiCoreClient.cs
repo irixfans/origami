@@ -284,7 +284,7 @@ public sealed class UniffiCoreClient : ICoreClient
     public Task<string?> DiskOsAsync(string path) => Task.Run(() => _core.DiskOs(path));
     public Task<string?> DriveOsAsync(string key, string drive) => Task.Run(() => M(key).DriveOs(drive));
     public Task<string> StartupValueAsync(string key) => Task.Run(() => OrigamiFfiMethods.OrigamiStartupValue(M(key).BootConsole()));
-    public Task<IReadOnlyList<DriveRow>> DriveRowsAsync(string key) => Task.Run<IReadOnlyList<DriveRow>>(() => M(key).DriveRows().Select(r => new DriveRow(r.Name, r.Title, r.Caption)).ToList());
+    public Task<IReadOnlyList<DriveRow>> DriveRowsAsync(string key) => Task.Run<IReadOnlyList<DriveRow>>(() => M(key).DriveRows().Select(r => new DriveRow(r.Name, r.Title, r.Caption, r.CanEject)).ToList());
     public ImageVerdict Verdict(DiskImageCheck c, bool copy)
     {
         var v = OrigamiFfiMethods.OrigamiImageVerdict(new OrigamiDiskImageCheck(c.Bytes, c.IsChd, c.FreeBytes, c.UsedBy, c.Problem, ToFfi(c.Windows)), copy);
@@ -804,6 +804,11 @@ public sealed class UniffiCoreClient : ICoreClient
             _ => OrigamiMachineState.Exited,
         };
         return OrigamiFfiMethods.OrigamiCommandEnabled(when, s);
+    }
+
+    public bool HasEmptyCd(string key)
+    {
+        try { return M(key).HasEmptyCd(); } catch (CoreException) { return false; } // a menu that cannot tell offers Eject
     }
 
     public int ShownHead(string key) => (int)(TryView(key)?.Heads.FirstOrDefault(h => h.Shown)?.Index ?? 0);

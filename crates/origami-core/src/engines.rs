@@ -310,8 +310,11 @@ impl<'a> View<'a> {
             let held_by = self.held_by_another(&option.engine, drive, false);
             let name = &drive.name;
             let mut code = "drive";
+            let empty_cd =
+                drive.kind == "cdrom" && drive.image.is_empty() && option.engine != "iris";
             let message = match (formats, held_by) {
                 (None, _) => format!("{id} has no {} drive for {name}", drive.kind),
+                (Some(_), _) if empty_cd => continue,
                 (Some(_), _) if drive.image.is_empty() => missing_image(drive),
                 (Some(_), _) if !image.is_file() => {
                     format!("missing drive image {} of {name}", drive.image)

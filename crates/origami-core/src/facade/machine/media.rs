@@ -468,7 +468,10 @@ impl Machine {
                 format!("there is no CD-ROM drive {drive}"),
             )
         })?;
-        let mut changes = vec![Change::DetachDrive(drive.into())];
+        let mut changes = vec![match image {
+            Some(_) => Change::DetachDrive(drive.into()),
+            None => self.inner.eject_change(drive),
+        }];
         if let Some(image) = image {
             changes.push(Change::AttachDrive(crate::DriveRequest {
                 vendor: found.vendor.clone(),
@@ -559,7 +562,9 @@ impl Machine {
             change.problem = power_off();
         } else {
             change.can_insert = true;
-            change.can_eject = true;
+            let drives = self.inner.model.lock().unwrap().drives.clone();
+            let found = drives.iter().find(|d| d.name == drive);
+            change.can_eject = found.is_some_and(|d| self.inner.can_eject(d));
         }
         Ok(change)
     }
@@ -816,7 +821,7 @@ impl Machine {
             live
         };
         if !live {
-            return self.detach_copied_cd(drive);
+            return self.detach_copied_cd(drive, self.inner.eject_change(drive));
         }
         let _editing = Editing(&self.inner.run);
         let dir = self.inner.dir.path();

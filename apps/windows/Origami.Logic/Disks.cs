@@ -21,7 +21,7 @@ public sealed record DiskLabels(IReadOnlyList<string> Choices, IReadOnlyList<str
 public sealed record ReadyDisk(string Name, string Version, ulong Bytes, bool Cached, string Label, string? LoginHint = null, string SpaceRequired = "");
 
 /// <summary>One line of the Drives page: the core's title for the drive and the caption under it.</summary>
-public sealed record DriveRow(string Name, string Title, string Caption);
+public sealed record DriveRow(string Name, string Title, string Caption, bool CanEject);
 
 /// <summary>A downloaded disk, listed in Preferences.</summary>
 public sealed record CachedDisk(string Key, string Label, ulong Bytes);

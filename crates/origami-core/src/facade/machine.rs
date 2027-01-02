@@ -1321,12 +1321,13 @@ impl Machine {
         }))
     }
 
-    /// Detach a stopped machine's CD and remove only an owned private copy.
-    fn detach_copied_cd(&self, drive: &str) -> CoreResult<()> {
+    /// Eject or detach a stopped machine's CD and remove only an owned private copy.
+    fn detach_copied_cd(&self, drive: &str, change: Change) -> CoreResult<()> {
         self.inner.claim_edit()?;
         let _editing = Editing(&self.inner.run);
         let dir = self.inner.dir.path();
-        if !std::fs::symlink_metadata(dir.join("drives"))?.is_dir() {
+        // A drive that came here empty may have no such directory yet.
+        if std::fs::symlink_metadata(dir.join("drives")).is_ok_and(|m| !m.is_dir()) {
             return Err(CoreError::new(
                 ErrorKind::Invalid,
                 "The machine's drives directory is invalid.",
@@ -1369,7 +1370,7 @@ impl Machine {
         crate::change::apply_changes_with(
             self.inner.engine().as_ref(),
             dir,
-            &[Change::DetachDrive(drive.into())],
+            &[change],
             |file| {
                 if file
                     .drive
@@ -1378,7 +1379,7 @@ impl Machine {
                 {
                     Ok(())
                 } else {
-                    Err("There is no CD drive to remove.".into())
+                    Err("There is no CD drive.".into())
                 }
             },
             || Ok(()),
@@ -1471,7 +1472,22 @@ impl Machine {
         let dir = self.inner.dir.path();
         let file = origami_machine::read_machine(dir).map_err(CoreError::machine)?;
         let live = self.inner.live(&self.inner.run.lock().unwrap());
-        Ok(super::settings::drive_rows(dir, &file, !live))
+        let mut rows = super::settings::drive_rows(dir, &file, !live);
+        for (row, drive) in rows.iter_mut().zip(&file.drive) {
+            row.can_eject = drive.kind == "cdrom" && self.inner.can_eject(drive);
+        }
+        Ok(rows)
+    }
+
+    /// Every CD drive of this stopped machine is empty, so a menu's Eject is off.
+    /// For the UI thread: a running machine's engine is not asked.
+    pub fn has_empty_cd(&self) -> bool {
+        if !self.inner.keeps_empty_cd() || self.inner.live(&self.inner.run.lock().unwrap()) {
+            return false;
+        }
+        let drives = self.inner.model.lock().unwrap().drives.clone();
+        let mut cds = drives.iter().filter(|d| d.kind == "cdrom").peekable();
+        cds.peek().is_some() && cds.all(|cd| cd.image.is_empty())
     }
 
     #[cfg(test)]
@@ -1547,6 +1563,15 @@ impl Machine {
     /// runs, and a start waits out an edit. Off the UI thread. The report
     /// carries advice the person may need, such as a lease to clear.
     pub fn apply_change(&self, change: &Change) -> CoreResult<crate::Report> {
+        if let Change::DetachDrive(name) = change {
+            let drives = self.inner.model.lock().unwrap().drives.clone();
+            let cd = drives.iter().any(|d| d.name == *name && d.kind == "cdrom");
+            // A host that copied the CD in has its copy to delete.
+            if cd && self.inner.shared.profile.media_copied_in {
+                let removed = self.detach_copied_cd(name, change.clone());
+                return removed.map(|()| Default::default());
+            }
+        }
         self.edit(std::slice::from_ref(change))
     }
 
@@ -2580,9 +2605,18 @@ impl MachineInner {
                     file.drive
                         .into_iter()
                         .find(|drive| {
-                            !origami_machine::resolve(self.dir.path(), &drive.image).is_file()
+                            // An empty CD drive is the fault only where the engine refuses it.
+                            let empty = drive.kind == "cdrom" && drive.image.is_empty();
+                            (!empty || problem.message == origami_machine::missing_image(drive))
+                                && !origami_machine::resolve(self.dir.path(), &drive.image)
+                                    .is_file()
                         })
-                        .map(|drive| drive.kind)
+                        .map(
+                            |drive| match drive.image.is_empty() && drive.kind == "cdrom" {
+                                true => "empty cdrom".into(),
+                                false => drive.kind,
+                            },
+                        )
                 });
             return Err(super::error::plain_start(
                 &self.name,
@@ -2605,6 +2639,37 @@ impl MachineInner {
 
     fn engine(&self) -> Arc<dyn Engine> {
         self.engine.lock().unwrap().clone()
+    }
+
+    /// Iris cannot start with an empty CD drive; QEMU can, so there Eject keeps the drive.
+    pub(super) fn keeps_empty_cd(&self) -> bool {
+        self.engine().info().id != "iris"
+    }
+
+    /// Whether Eject is offered for this CD drive. A running engine is asked, so
+    /// not on the UI thread; with no quick answer Eject is offered.
+    pub(super) fn can_eject(&self, drive: &origami_machine::Drive) -> bool {
+        if !self.keeps_empty_cd() {
+            return true;
+        }
+        let (live, session) = {
+            let run = self.run.lock().unwrap();
+            (self.live(&run), run.session.clone())
+        };
+        if !live {
+            return !drive.image.is_empty();
+        }
+        session
+            .and_then(|session| session.holds_disc(&drive.name))
+            .unwrap_or(true)
+    }
+
+    /// What Eject does to a stopped machine.
+    pub(super) fn eject_change(&self, drive: &str) -> Change {
+        match self.keeps_empty_cd() {
+            true => Change::EjectCd(drive.into()),
+            false => Change::DetachDrive(drive.into()),
+        }
     }
 
     fn start_chosen(

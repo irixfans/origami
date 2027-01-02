@@ -68,7 +68,9 @@ class ControlBindingTest {
                     assertEquals(origamiAndroidError(OrigamiAndroidError.CHOOSE_A_RAW_CD_IMAGE), error.summary)
                 }
                 assertEquals(null, machine.changeMedia(drive, null))
-                assertEquals(null, machine.cdChange().drive)
+                val ejected = machine.cdChange()
+                assertEquals(drive, ejected.drive)
+                assertTrue(ejected.canInsert && !ejected.canEject)
             }
         } finally {
             core.shutdown()
