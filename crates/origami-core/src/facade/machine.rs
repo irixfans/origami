@@ -1038,11 +1038,6 @@ impl Machine {
         }
     }
 
-    /// Count the last stop as failed, for one that never got under way.
-    pub(super) fn give_up(&self) {
-        self.inner.run.lock().unwrap().gave_up = true;
-    }
-
     /// The copy of its drives, while it runs.
     pub(super) fn copying(&self) -> Option<Operation> {
         let copy = self.inner.run.lock().unwrap().copy.clone();

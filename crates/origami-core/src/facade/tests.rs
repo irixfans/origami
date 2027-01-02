@@ -858,7 +858,7 @@ fn a_stall_while_quitting_is_asked_once_and_only_it_is_forced() {
     assert!(f.core.quit_owns(saving.key()));
     quit_moves(&f.core, stuck);
     assert_eq!(f.core.quit_step(), QuitStep::Stay);
-    f.core.quit_force(&keys(&[&saving, &zulu]));
+    f.core.quit_force(&keys(&[&saving, &zulu])).unwrap();
     quit_moves(&f.core, |step| *step == QuitStep::Quit);
     assert_eq!(saving.view().state, MachineState::Exited);
     assert_eq!(zulu.view().state, MachineState::Running);
@@ -875,7 +875,7 @@ fn keeping_origami_open_stops_nothing_more_and_a_later_quit_asks_afresh() {
     assert!(f.core.quit_begin());
     assert_eq!(asks(&f.core.quit_step()), ["saving", "zulu"]);
     // All at once: the second does not wait for the first.
-    f.core.quit_power_off(&keys(&[&saving, &zulu]));
+    f.core.quit_power_off(&keys(&[&saving, &zulu])).unwrap();
     start_saving(&f.core, &rebuilt);
     assert_ne!(zulu.view().state, MachineState::Running);
     f.core.quit_cancel();
@@ -900,7 +900,7 @@ fn after_origami_is_kept_open_only_a_stall_is_asked_about() {
     assert!(f.core.quit_begin());
     f.core.quit_step();
     f.core.quit_keep_running(&keys(&[&zulu]));
-    f.core.quit_power_off(&keys(&[&saving]));
+    f.core.quit_power_off(&keys(&[&saving])).unwrap();
     start_saving(&f.core, &rebuilt);
     f.core.quit_cancel();
     // The kept machine ends by itself and another starts: nothing to say.
@@ -983,11 +983,26 @@ fn an_answer_given_while_the_machines_are_read_is_not_lost() {
     let (f, saving, _, zulu) = quit_fixture();
     assert!(f.core.quit_begin());
     let (core, all) = (f.core.clone(), keys(&[&saving, &zulu]));
-    let answer = move || core.quit_power_off(&all);
+    let answer = move || core.quit_power_off(&all).unwrap();
     *f.core.inner.quit_test_hook.lock().unwrap() = Some(Box::new(answer));
     let step = f.core.quit_step();
     assert!(matches!(step, QuitStep::Wait { .. }), "{step:?}");
     f.session(saving.key()).shut_down();
+}
+
+#[test]
+fn a_machine_that_cannot_be_asked_says_why_and_ends_the_quit() {
+    let f = fixture();
+    let key = f.create("l", "fake.1");
+    let dir = Path::new(&key);
+    let _lock = origami_machine::control::lock_for_edit(dir, "t").unwrap();
+    origami_machine::control::write(dir, &Default::default()).unwrap();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["l"]);
+    std::fs::write(dir.join("machine.toml"), "not a machine").unwrap();
+    assert!(f.core.quit_power_off(std::slice::from_ref(&key)).is_err());
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    assert!(f.core.quit_begin());
 }
 
 #[test]

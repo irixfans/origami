@@ -711,12 +711,12 @@ impl OrigamiCore {
         self.core.quit_keep_running(&keys);
     }
 
-    pub fn quit_power_off(&self, keys: Vec<String>) {
-        self.core.quit_power_off(&keys);
+    pub fn quit_power_off(&self, keys: Vec<String>) -> Res<()> {
+        Ok(self.core.quit_power_off(&keys)?)
     }
 
-    pub fn quit_force(&self, keys: Vec<String>) {
-        self.core.quit_force(&keys);
+    pub fn quit_force(&self, keys: Vec<String>) -> Res<()> {
+        Ok(self.core.quit_force(&keys)?)
     }
 
     /// Cancel, or Keep Origami open.

@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::machine::StopFacts;
-use super::{power_off_progress, saving_notice, Core, Machine, MachineState, StopKind};
+use super::{
+    power_off_progress, saving_notice, Core, CoreResult, ErrorKind, Machine, MachineState, StopKind,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuitMachine {
@@ -147,6 +149,8 @@ impl Core {
 
     /// What to show now. Call it after `quit_begin`, each answer, and each State
     /// or Operation event. Not for a UI thread.
+    ///
+    /// An app that gets `Ask` or `Stuck` must answer: no quit goes on until it does.
     pub fn quit_step(&self) -> QuitStep {
         loop {
             let answers = {
@@ -176,26 +180,33 @@ impl Core {
         quit.kept.extend(keys.iter().cloned());
     }
 
-    /// Answer to `Ask`: power these off, all at once.
-    pub fn quit_power_off(&self, keys: &[String]) {
+    /// Answer to `Ask`: power these off, all at once. An error says why one
+    /// could not be asked, and ends the quit.
+    pub fn quit_power_off(&self, keys: &[String]) -> CoreResult<()> {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.asking = false;
         quit.answers += 1;
+        let mut result = Ok(());
         for key in keys {
-            self.stop_for_quit(&mut quit, key, StopKind::Clean);
+            result = result.and(self.stop_for_quit(&mut quit, key, StopKind::Clean));
         }
+        quit.open &= result.is_ok();
+        result
     }
 
     /// Answer to `Stuck`: force quit these; any other key is ignored.
-    pub fn quit_force(&self, keys: &[String]) {
+    pub fn quit_force(&self, keys: &[String]) -> CoreResult<()> {
         let mut quit = self.inner.quit.lock().unwrap();
         quit.asking = false;
         quit.answers += 1;
+        let mut result = Ok(());
         for key in keys {
             if quit.watched.get(key).is_some_and(|watched| watched.told) {
-                self.stop_for_quit(&mut quit, key, StopKind::Force);
+                result = result.and(self.stop_for_quit(&mut quit, key, StopKind::Force));
             }
         }
+        quit.open &= result.is_ok();
+        result
     }
 
     /// Cancel, or Keep Origami open. Power offs under way carry on.
@@ -221,16 +232,18 @@ impl Core {
         })
     }
 
-    fn stop_for_quit(&self, quit: &mut QuitSession, key: &str, how: StopKind) {
-        let Ok(machine) = self.open_machine(key) else {
-            return;
-        };
-        if machine.stop(how).is_err() && !machine.stop_facts().going {
-            machine.give_up();
+    fn stop_for_quit(&self, quit: &mut QuitSession, key: &str, how: StopKind) -> CoreResult<()> {
+        let machine = self.open_machine(key)?;
+        if let Err(error) = machine.stop(how) {
+            // One that ended or is already stopping needs no reason.
+            if error.kind != ErrorKind::NotRunning && !machine.stop_facts().going {
+                return Err(error);
+            }
         }
         let stop = machine.stop_facts().stop;
         let watched = Watched { stop, told: false };
         quit.watched.insert(key.to_owned(), watched);
+        Ok(())
     }
 
     /// Every machine that is up, by name: those opened here, and those left running.

@@ -64,6 +64,11 @@ final class QuitFlow {
         }
     }
 
+    /// A machine that could not be stopped ends the quit, with the reason.
+    private func answer(_ stop: () throws -> Void) {
+        do { try stop() } catch { app.announce(AppModel.sentence(of: error)); finish(false) }
+    }
+
     private func apply(_ step: OrigamiQuitStep, _ core: OrigamiCore) {
         switch step {
         case .ask(let machines):
@@ -74,14 +79,14 @@ final class QuitFlow {
             let i = app.present(alert)
             switch alert.buttons.indices.contains(i) ? alert.buttons[i].role : .cancel {
             case .safe: core.quitKeepRunning(keys: keys)
-            case .destructive: core.quitPowerOff(keys: keys)
+            case .destructive: answer { try core.quitPowerOff(keys: keys) }
             case .cancel: core.quitCancel(); finish(false)
             }
             refresh()
         case .stuck(let machines):
             show(nil, false)
             // Force quit is the only way on; Cancel leaves the machines running and the app open.
-            if app.confirmed(.powerOffFailed(names: machines.map(\.name))) { core.quitForce(keys: machines.map(\.key)) }
+            if app.confirmed(.powerOffFailed(names: machines.map(\.name))) { answer { try core.quitForce(keys: machines.map(\.key)) } }
             else { core.quitCancel(); finish(false) }
             refresh()
         case .wait(let text, let canKeepOpen):
