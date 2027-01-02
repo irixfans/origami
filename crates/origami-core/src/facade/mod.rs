@@ -30,6 +30,7 @@ pub(crate) mod network;
 mod new_machine;
 mod operation;
 mod osview;
+mod quit;
 mod ready;
 mod rename;
 mod saved_sign_in;
@@ -103,6 +104,7 @@ pub use new_machine::{
 };
 pub use operation::{InstallFailure, Operation, OperationState};
 pub use osview::{Osview, OsviewBar, OsviewKey, OsviewSegment, CAPTION as OSVIEW_CAPTION};
+pub use quit::{QuitMachine, QuitStep};
 pub use ready::{CachedDisk, NewMachineMedia, ReadyDisk, ReadyOffering, ReadyRefresh};
 pub use rename::NameDialog;
 pub(crate) use settings::drive_title;

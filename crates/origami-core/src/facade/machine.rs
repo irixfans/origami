@@ -330,6 +330,16 @@ pub(crate) enum Phase {
 /// the answer to it.
 const POWER_BUTTON_PATIENCE: Duration = Duration::from_secs(300);
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct StopFacts {
+    /// A stop is under way, or has just ended the machine.
+    pub(super) going: bool,
+    pub(super) forced: bool,
+    pub(super) gave_up: bool,
+    pub(super) saving: bool,
+    pub(super) stop: u64,
+}
+
 /// Which output the PROM's console uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BootConsole {
@@ -364,6 +374,9 @@ pub(crate) struct Run {
     /// counts for a while only.
     power_button: Option<Instant>,
     shut_down_slow: bool,
+    /// How many stops have been asked for, and whether the last one failed.
+    stops: u64,
+    gave_up: bool,
     /// How the runner says the machine ended, read once when it exits.
     exit_note: Option<origami_machine::control::Exit>,
     /// Samples the session's CPU threads; made by the first `cpu_load`.
@@ -549,6 +562,8 @@ impl Machine {
                     stop_requested: None,
                     power_button: None,
                     shut_down_slow: false,
+                    stops: 0,
+                    gave_up: false,
                     exit_note: None,
                     cpu: None,
                     osview: None,
@@ -1003,9 +1018,21 @@ impl Machine {
         Ok(copy)
     }
 
-    /// Whether a clean stop or Shut down is saving its disk.
-    pub(super) fn saving(&self) -> bool {
-        self.inner.saving.load(Ordering::Acquire)
+    /// What a quit needs to know of the stops asked for.
+    pub(super) fn stop_facts(&self) -> StopFacts {
+        let run = self.inner.run.lock().unwrap();
+        StopFacts {
+            going: run.phase == Phase::Stopping || run.stop_requested.is_some(),
+            forced: run.stop_requested == Some(StopKind::Force),
+            gave_up: run.gave_up,
+            saving: self.inner.saving.load(Ordering::Acquire),
+            stop: run.stops,
+        }
+    }
+
+    /// Count the last stop as failed, for one that never got under way.
+    pub(super) fn give_up(&self) {
+        self.inner.run.lock().unwrap().gave_up = true;
     }
 
     /// The copy of its drives, while it runs.
@@ -1084,6 +1111,9 @@ impl Machine {
                         .filter(|_| run.phase == Phase::Starting);
                     if let Some(start) = starting {
                         start.cancel();
+                        run.stop_requested = Some(how);
+                        run.stops += 1;
+                        run.gave_up = false;
                         return Ok(start);
                     }
                     if !super::core::left_running(inner.dir.path()) {
@@ -1107,6 +1137,8 @@ impl Machine {
             }
             run.stop_requested = Some(how);
             run.shut_down_slow = false;
+            run.stops += 1;
+            run.gave_up = false;
             session
         };
         inner.shared.slot.raise(&[EventKind::State]);
@@ -1137,6 +1169,7 @@ impl Machine {
                     if how == StopKind::Clean || result.is_ok() {
                         run.phase = Phase::Idle;
                     }
+                    run.gave_up |= result.is_err();
                     // After the phase, so the machine is never seen up and not saving in between.
                     if how == StopKind::Clean {
                         machine.saving.store(false, Ordering::Release);
@@ -1192,6 +1225,8 @@ impl Machine {
             run.stop_requested = Some(StopKind::Clean);
             run.power_button = Some(Instant::now());
             run.shut_down_slow = false;
+            run.stops += 1;
+            run.gave_up = false;
             session
         };
         inner.shared.slot.raise(&[EventKind::State]);
@@ -1210,6 +1245,7 @@ impl Machine {
                     run.phase = Phase::Idle;
                     run.stop_requested = None;
                     run.power_button = None;
+                    run.gave_up = true;
                     drop(run);
                     machine.finish_operation();
                     return Err(err);
@@ -1227,6 +1263,7 @@ impl Machine {
                 // Keep power_button set so a late guest exit within patience stays clean.
                 run.stop_requested = None;
                 run.shut_down_slow = true;
+                run.gave_up = true;
                 drop(run);
                 machine.finish_operation();
                 Err(CoreError::new(
@@ -2017,6 +2054,7 @@ struct Stall {
     since: Instant,
     saving: bool,
     flag: Arc<AtomicBool>,
+    slot: Arc<Slot>,
 }
 
 impl Stall {
@@ -2035,6 +2073,7 @@ impl Stall {
             since: Instant::now(),
             saving: false,
             flag: machine.saving.clone(),
+            slot: machine.shared.slot.clone(),
         }
     }
 
@@ -2048,7 +2087,9 @@ impl Stall {
         if now != self.seen {
             self.seen = now;
             self.saving |= now.0 != self.start.0;
-            self.flag.store(self.saving, Ordering::Release);
+            if self.saving && !self.flag.swap(true, Ordering::AcqRel) {
+                self.slot.raise(&[EventKind::State]);
+            }
             // The log moves over stretches that add nothing to the image.
             if self.saving {
                 self.since = Instant::now();

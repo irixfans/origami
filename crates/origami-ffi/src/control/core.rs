@@ -68,6 +68,51 @@ mirror!(
     ChooseDisk
 );
 
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OrigamiQuitMachine {
+    pub key: String,
+    pub name: String,
+}
+
+/// What quitting shows now; see the core's `QuitStep`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum OrigamiQuitStep {
+    Ask { machines: Vec<OrigamiQuitMachine> },
+    Stuck { machines: Vec<OrigamiQuitMachine> },
+    Wait { text: String, can_keep_open: bool },
+    Quit,
+    Stay,
+}
+
+impl From<f::QuitStep> for OrigamiQuitStep {
+    fn from(step: f::QuitStep) -> Self {
+        let machines = |all: Vec<f::QuitMachine>| {
+            let one = |m: f::QuitMachine| OrigamiQuitMachine {
+                key: m.key,
+                name: m.name,
+            };
+            all.into_iter().map(one).collect()
+        };
+        match step {
+            f::QuitStep::Ask { machines: all } => Self::Ask {
+                machines: machines(all),
+            },
+            f::QuitStep::Stuck { machines: all } => Self::Stuck {
+                machines: machines(all),
+            },
+            f::QuitStep::Wait {
+                text,
+                can_keep_open,
+            } => Self::Wait {
+                text,
+                can_keep_open,
+            },
+            f::QuitStep::Quit => Self::Quit,
+            f::QuitStep::Stay => Self::Stay,
+        }
+    }
+}
+
 /// An error as one value: what a failed operation or a card needs.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct OrigamiErrorInfo {
@@ -651,9 +696,37 @@ impl OrigamiCore {
         self.core.copying()
     }
 
-    /// The machines whose disks are being saved, for `origami_saving_notice`.
-    pub fn saving(&self) -> Vec<String> {
-        self.core.saving()
+    /// Start quitting. False while a quit is already asking or waiting.
+    pub fn quit_begin(&self) -> bool {
+        self.core.quit_begin()
+    }
+
+    /// What to show now: after `quit_begin`, each answer, and each State or
+    /// Operation event. Off the UI thread.
+    pub fn quit_step(&self) -> OrigamiQuitStep {
+        self.core.quit_step().into()
+    }
+
+    pub fn quit_keep_running(&self, keys: Vec<String>) {
+        self.core.quit_keep_running(&keys);
+    }
+
+    pub fn quit_power_off(&self, keys: Vec<String>) {
+        self.core.quit_power_off(&keys);
+    }
+
+    pub fn quit_force(&self, keys: Vec<String>) {
+        self.core.quit_force(&keys);
+    }
+
+    /// Cancel, or Keep Origami open.
+    pub fn quit_cancel(&self) {
+        self.core.quit_cancel();
+    }
+
+    /// Whether the app's own question for this machine's failed stop must stay quiet.
+    pub fn quit_owns(&self, key: String) -> bool {
+        self.core.quit_owns(&key)
     }
 
     /// Cancel those copies and wait until each has cleaned up. Off the UI thread.

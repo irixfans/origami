@@ -434,6 +434,7 @@ pub(crate) struct CoreInner {
     pub(super) android_memory: super::android_reservations::Reservations,
     /// Install operations, which own child processes and the console lease.
     installs: Mutex<Vec<Operation>>,
+    pub(super) quit: Mutex<super::quit::QuitSession>,
     /// Machines an automated install halted: an Instigator before 0.6.0 then
     /// exits 1 when the guest's network goes away, which is not an error.
     halted: Arc<Mutex<std::collections::HashSet<String>>>,
@@ -494,6 +495,7 @@ impl Core {
                 machine_epoch: AtomicU64::new(0),
                 next_operation: Arc::new(AtomicU64::new(1)),
                 installs: Mutex::default(),
+                quit: Mutex::default(),
                 halted: Arc::default(),
             }),
         })
@@ -510,16 +512,6 @@ impl Core {
     pub fn copying(&self) -> Vec<String> {
         let copies = self.copies().into_iter();
         copies.map(|(machine, _)| machine.name().into()).collect()
-    }
-
-    /// The names of the machines whose disks a power off or Shut down is saving. One
-    /// stopped from inside the guest, or by another program, is not seen.
-    pub fn saving(&self) -> Vec<String> {
-        let machines = self.inner.machines.lock().unwrap();
-        let saving = machines.values().filter(|machine| machine.saving());
-        let mut names: Vec<String> = saving.map(|machine| machine.name().into()).collect();
-        names.sort();
-        names
     }
 
     /// Cancel those copies and wait until each has cleaned up. Not for a UI thread.

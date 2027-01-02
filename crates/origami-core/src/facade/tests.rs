@@ -789,17 +789,147 @@ fn a_power_off_waits_while_the_image_grows() {
     fails_for_no_progress(&op);
 }
 
+/// A machine that takes a clean stop and stays up, saving once its image grows,
+/// and a second one, "zulu", that stops at once. Both are running.
+fn quit_fixture() -> (Fixture, Machine, [PathBuf; 2], Machine) {
+    let (f, saving, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let (zulu, _) = f.started("zulu");
+    (f, saving, rebuilt, zulu)
+}
+
+/// The next step that is not "nothing yet".
+fn quit_moves(core: &Core, mut done: impl FnMut(&QuitStep) -> bool) -> QuitStep {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let step = core.quit_step();
+        if done(&step) {
+            return step;
+        }
+        assert!(std::time::Instant::now() < deadline, "stayed at {step:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn keys(machines: &[&Machine]) -> Vec<String> {
+    machines.iter().map(|m| m.key().to_owned()).collect()
+}
+
+fn asks(step: &QuitStep) -> Vec<&str> {
+    match step {
+        QuitStep::Ask { machines } => machines.iter().map(|m| m.name.as_str()).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn saving_text(step: &QuitStep) -> bool {
+    matches!(step, QuitStep::Wait { text, can_keep_open: true }
+        if text == "Saving saving's disk. This can take several minutes.")
+}
+
+fn start_saving(core: &Core, rebuilt: &[PathBuf; 2]) {
+    // Made after the stop has looked for images an earlier save left.
+    std::thread::sleep(PATIENCE / 3);
+    std::fs::write(&rebuilt[0], b"x").unwrap();
+    quit_moves(core, saving_text);
+}
+
+fn stuck(step: &QuitStep) -> bool {
+    matches!(step, QuitStep::Stuck { machines } if machines.len() == 1 && machines[0].name == "saving")
+}
+
 #[test]
-fn a_disk_counts_as_being_saved_only_while_its_image_grows() {
-    let (f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
-    let op = machine.stop(StopKind::Clean).unwrap();
-    assert!(f.core.saving().is_empty());
-    still_saving(&machine, |i| {
-        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
-    });
-    assert_eq!(f.core.saving(), ["saving"]);
+fn a_stall_while_quitting_is_asked_once_and_only_it_is_forced() {
+    let (f, saving, rebuilt, zulu) = quit_fixture();
+    // Powered off from the menu, and quit pressed before any save is seen.
+    saving.stop(StopKind::Clean).unwrap();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["zulu"]);
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    assert!(!f.core.quit_begin(), "a second quit started a second one");
+    f.core.quit_keep_running(&keys(&[&zulu]));
+    assert_eq!(
+        f.core.quit_step(),
+        QuitStep::Wait {
+            text: "Powering off saving…".into(),
+            can_keep_open: false
+        }
+    );
+    start_saving(&f.core, &rebuilt);
+    assert!(f.core.quit_owns(saving.key()));
+    quit_moves(&f.core, stuck);
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    f.core.quit_force(&keys(&[&saving, &zulu]));
+    quit_moves(&f.core, |step| *step == QuitStep::Quit);
+    assert_eq!(saving.view().state, MachineState::Exited);
+    assert_eq!(zulu.view().state, MachineState::Running);
+}
+
+#[test]
+fn keeping_origami_open_stops_nothing_more_and_a_later_quit_asks_afresh() {
+    let (f, saving, rebuilt, zulu) = quit_fixture();
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["saving", "zulu"]);
+    f.core.quit_keep_running(&keys(&[&zulu]));
+    f.core.quit_cancel();
+    // Quit, Cancel, quit: nothing is remembered as kept.
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["saving", "zulu"]);
+    // All at once: the second does not wait for the first.
+    f.core.quit_power_off(&keys(&[&saving, &zulu]));
+    start_saving(&f.core, &rebuilt);
+    assert_ne!(zulu.view().state, MachineState::Running);
+    f.core.quit_cancel();
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    // A machine started again is not the quit's business.
+    assert_eq!(
+        zulu.start().unwrap().wait(Some(WAIT)),
+        OperationState::Succeeded
+    );
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["zulu"]);
+    f.core.quit_keep_running(&keys(&[&zulu]));
+    assert!(saving_text(&f.core.quit_step()));
+    f.session(saving.key()).shut_down();
+    quit_moves(&f.core, |step| *step == QuitStep::Quit);
+    assert_eq!(zulu.view().state, MachineState::Running);
+}
+
+#[test]
+fn after_origami_is_kept_open_only_a_stall_is_asked_about() {
+    let (f, saving, rebuilt, zulu) = quit_fixture();
+    assert!(f.core.quit_begin());
+    f.core.quit_step();
+    f.core.quit_keep_running(&keys(&[&zulu]));
+    f.core.quit_power_off(&keys(&[&saving]));
+    start_saving(&f.core, &rebuilt);
+    f.core.quit_cancel();
+    // The kept machine ends by itself and another starts: nothing to say.
+    f.session(zulu.key()).shut_down();
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    let (_other, _) = f.started("alpha");
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    quit_moves(&f.core, stuck);
+    f.core.quit_cancel();
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+    // The menu's next Power off asks for itself again.
+    let op = saving.stop(StopKind::Clean).unwrap();
+    assert!(!f.core.quit_owns(saving.key()));
     fails_for_no_progress(&op);
-    assert!(f.core.saving().is_empty());
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
+}
+
+#[test]
+fn a_stuck_machine_that_ends_by_itself_is_not_asked_about() {
+    let (f, saving, _, zulu) = quit_fixture();
+    assert!(f.core.quit_begin());
+    f.core.quit_step();
+    f.core.quit_keep_running(&keys(&[&zulu]));
+    let op = saving.stop(StopKind::Clean).unwrap();
+    f.core.quit_step();
+    f.core.quit_cancel();
+    fails_for_no_progress(&op);
+    f.session(saving.key()).shut_down();
+    assert_eq!(f.core.quit_step(), QuitStep::Stay);
 }
 
 #[test]
