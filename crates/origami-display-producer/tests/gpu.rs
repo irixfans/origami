@@ -550,7 +550,7 @@ fn a_blank_frame_from_before_a_reconnect_does_not_answer_for_a_gpu_one() {
     let t = run(&v, p.connect());
     let t0 = std::time::Instant::now();
     // No view takes: `lit` copies the blank frame itself.
-    while v.stats().frames == 0 || v.lit(0) != Some(false) {
+    while v.lit(0) != Some(false) || v.stats().frames == 0 {
         assert!(t0.elapsed() < Duration::from_secs(5), "never seen blank");
         std::thread::sleep(Duration::from_millis(50));
     }
