@@ -1249,6 +1249,28 @@ def settings_twice():
             kept = ("host-gpu = true" in read(), "ioc3_b" in read())
             check("gap %s: it shows both" % gap, shown[0] == on and port in str(shown[1]) and kept == (on, port == "B"), [shown, kept])
             close()
+        def back(name, first, later, kept):
+            """A change and a change back, made together, end with the later one."""
+            before = kept()
+            changes(first, later)
+            check("%s ends as the later change left it" % name, kept() == before, read())
+            close()
+        for _ in range(3):
+            back("the switch", flip, flip, lambda: "host-gpu = true" in read())
+        port = "B" if "ioc3_b" in read() else "A"
+        back("the console line", lambda: console(other()), lambda: console(port), lambda: "ioc3_b" in read())
+        radio = lambda kind, value: lambda: "settings.%s.%s" % (kind, value)
+        back("the network mode", radio("network", "private"), radio("network", "user"), lambda: 'mode = "user"' in read())
+        # Iris takes only its own console line.
+        if "ioc3_b" in read():
+            changes(lambda: console("A"))
+            close()
+        changes(radio("engine", "iris"))
+        check("the machine takes Iris", 'engine = "iris"' in read(), read())
+        close()
+        changes(radio("engine", "qemu"))
+        close()
+        back("the engine", radio("engine", "iris"), radio("engine", "qemu"), lambda: 'engine = "qemu"' in read())
         a.req("change forward twice 2222 22")
         remove = lambda: "forward.remove.twice"
         changes(remove, remove, words="unknown forward")

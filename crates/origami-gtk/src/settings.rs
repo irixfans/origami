@@ -104,7 +104,8 @@ pub fn present_machine(app: &Rc<App>, parent: &adw::ApplicationWindow, m: &Rc<Ma
 /// A machine's settings edits, and what no dialog has shown of them yet.
 #[derive(Default)]
 pub struct Edits {
-    lock: std::sync::Arc<std::sync::Mutex<()>>,
+    /// Closed when the newest edit ends, which the next one waits for.
+    last: Option<async_channel::Receiver<()>>,
     running: u32,
     reads: u32,
     unshown: Unshown,
@@ -115,7 +116,25 @@ struct Unshown {
     changed: bool,
     notes: Vec<Line>,
     errors: Vec<String>,
-    modules: Option<ModulePane>,
+    module_notes: Vec<String>,
+    module_problem: Option<String>,
+}
+
+impl Unshown {
+    /// What the Modules page said of a change, for the page that replaces it.
+    fn modules(&mut self, pane: &ModulePane) {
+        for note in &pane.notes {
+            if !self.module_notes.contains(note) {
+                self.module_notes.push(note.clone());
+            }
+        }
+        let rows = pane.modules.iter().map(|row| (row.refused, &row.detail));
+        let cables = pane.cables.iter().map(|row| (row.refused, &row.detail));
+        let row = rows.chain(cables).find(|(refused, _)| *refused);
+        if let Some(problem) = pane.problem.as_ref().or(row.map(|(_, detail)| detail)) {
+            self.module_problem = Some(problem.clone());
+        }
+    }
 }
 
 /// The dialog to replace, which read is to replace it, and whether it was closed since.
@@ -155,9 +174,19 @@ fn present_with(
                 return;
             }
         }
-        let unshown = std::mem::take(&mut m.edits.borrow_mut().unshown);
-        if let (Ok(loaded), Some(modules)) = (&mut loaded, unshown.modules) {
-            loaded.modules = Ok(Some(modules));
+        let mut unshown = std::mem::take(&mut m.edits.borrow_mut().unshown);
+        if replaces.is_none() {
+            // Opened afresh: keep the advice, not a refusal from last time.
+            unshown.errors.clear();
+            unshown.module_problem = None;
+        }
+        if let Ok(Loaded {
+            modules: Ok(Some(pane)),
+            ..
+        }) = &mut loaded
+        {
+            pane.notes = unshown.module_notes;
+            pane.problem = unshown.module_problem;
         }
         let mut page = None;
         if let Some((old, ..)) = replaces {
@@ -180,23 +209,24 @@ fn present_with(
     });
 }
 
-/// Run an edit on a worker after those still running: the core refuses two at once.
+/// Run an edit on a worker once those made before it have ended: the core refuses two at
+/// once, and two of the same setting must end with the later one.
 async fn in_turn<T: Send + 'static>(
     m: &MachineUi,
     edit: impl FnOnce() -> T + Send + 'static,
 ) -> std::thread::Result<T> {
-    let lock = {
+    let (ended, next) = async_channel::bounded::<()>(1);
+    let before = {
         let mut edits = m.edits.borrow_mut();
         edits.running += 1;
-        edits.lock.clone()
+        edits.last.replace(next)
     };
-    let r = gtk::gio::spawn_blocking(move || {
-        let _turn = lock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        edit()
-    })
-    .await;
+    if let Some(before) = before {
+        // Nothing is sent: this returns when the sender is dropped.
+        let _ = before.recv().await;
+    }
+    let r = gtk::gio::spawn_blocking(edit).await;
+    drop(ended);
     m.edits.borrow_mut().running -= 1;
     r
 }
@@ -256,8 +286,12 @@ fn apply_with(
         let r = in_turn(&m, move || edit(&machine).map_err(|e| e.to_string())).await;
         match r.unwrap_or_else(|_| Err("the change could not be applied".into())) {
             Ok(report) => {
-                let notes = report.lines.into_iter().filter(|l| l.shown().is_some());
-                m.edits.borrow_mut().unshown.notes.extend(notes);
+                for line in report.lines {
+                    let notes = &mut m.edits.borrow_mut().unshown.notes;
+                    if line.shown().is_some() && !notes.contains(&line) {
+                        notes.push(line);
+                    }
+                }
                 reopen(&app, &parent, &m, &dialog, Ok(()))
             }
             Err(e) => {
@@ -357,12 +391,17 @@ fn host_gpu_group(
         .build();
     row.set_widget_name("settings.gpu");
     let (app, parent, m, d) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
+    // Compared with what was last sent, not with the file: a change back is a change.
+    let sent = Rc::new(Cell::new(on));
     row.connect_active_notify(move |r| {
-        if r.is_active() != on {
+        if r.is_active() != sent.replace(r.is_active()) {
             // A refused edit puts the switch back to what the file says.
-            let (change, row) = (Change::SetHostGpu(r.is_active()), r.clone());
+            let (change, row, sent) = (Change::SetHostGpu(r.is_active()), r.clone(), sent.clone());
             let edit = move |machine: &origami_core::facade::Machine| machine.apply_change(&change);
-            apply_with(&app, &parent, &m, &d, edit, move || row.set_active(on));
+            apply_with(&app, &parent, &m, &d, edit, move || {
+                sent.set(on);
+                row.set_active(on)
+            });
         }
     });
     let g = adw::PreferencesGroup::new();
@@ -407,24 +446,26 @@ fn engine_group(
         g.add(&row);
     }
     let current = options.iter().position(|option| option.current);
-    for (option, radio) in options.iter().zip(&radios) {
-        if option.current {
-            continue;
-        }
-        let before = current.map(|i| radios[i].clone());
+    let sent = Rc::new(Cell::new(current));
+    for (i, (option, radio)) in options.iter().zip(&radios).enumerate() {
+        let (before, sent) = (current.map(|i| radios[i].clone()), sent.clone());
         let (app, parent, m, d) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
         let engine = option.id.clone();
         radio.connect_toggled(move |r| {
-            if !r.is_active() {
+            if !r.is_active() || sent.replace(Some(i)) == Some(i) {
                 return;
             }
             let (engine, r, before) = (engine.clone(), r.clone(), before.clone());
+            let sent = sent.clone();
             let edit = move |machine: &origami_core::facade::Machine| {
                 machine.set_engine(&engine).map(|()| Default::default())
             };
-            apply_with(&app, &parent, &m, &d, edit, move || match &before {
-                Some(before) => before.set_active(true),
-                None => r.set_active(false),
+            apply_with(&app, &parent, &m, &d, edit, move || {
+                sent.set(current);
+                match &before {
+                    Some(before) => before.set_active(true),
+                    None => r.set_active(false),
+                }
             });
         });
     }
@@ -606,7 +647,6 @@ fn build_machine_dialog(
                     .position(|&c| c == f.machine.cpus_per_node())
                     .unwrap_or(0) as u32,
             );
-            let start = cpus.selected();
             {
                 let (app, parent, m, d, values) = (
                     app.clone(),
@@ -616,19 +656,12 @@ fn build_machine_dialog(
                     l.cpus.clone(),
                 );
                 cpus.connect_selected_notify(move |c| {
-                    if c.selected() != start {
-                        if let Some(&n) = values.get(c.selected() as usize) {
-                            apply(
-                                &app,
-                                &parent,
-                                &m,
-                                &d,
-                                Change::SetProcessor {
-                                    module: None,
-                                    cpus_per_node: Some(n),
-                                },
-                            );
-                        }
+                    if let Some(&n) = values.get(c.selected() as usize) {
+                        let change = Change::SetProcessor {
+                            module: None,
+                            cpus_per_node: Some(n),
+                        };
+                        apply(&app, &parent, &m, &d, change);
                     }
                 });
             }
@@ -652,7 +685,6 @@ fn build_machine_dialog(
                 .parse()
                 .unwrap_or(0);
             mem.set_selected(l.memory.iter().position(|&v| v == current).unwrap_or(0) as u32);
-            let start = mem.selected();
             {
                 let (app, parent, m, d, values) = (
                     app.clone(),
@@ -662,10 +694,8 @@ fn build_machine_dialog(
                     l.memory.clone(),
                 );
                 mem.connect_selected_notify(move |c| {
-                    if c.selected() != start {
-                        if let Some(&v) = values.get(c.selected() as usize) {
-                            apply(&app, &parent, &m, &d, Change::SetMemory(v));
-                        }
+                    if let Some(&v) = values.get(c.selected() as usize) {
+                        apply(&app, &parent, &m, &d, Change::SetMemory(v));
                     }
                 });
             }
@@ -706,12 +736,14 @@ fn build_machine_dialog(
                         let changed = in_turn(&m, move || machine.change_modules(action)).await;
                         match changed {
                             Ok(Ok(Some(pane))) if pane.refused() => {
-                                m.edits.borrow_mut().unshown.modules = Some(pane.clone());
+                                m.edits.borrow_mut().unshown.modules(&pane);
                                 refused(Some(pane));
                                 reopen(&app, &parent, &m, &d, Err(None))
                             }
                             Ok(Ok(pane)) => {
-                                m.edits.borrow_mut().unshown.modules = pane;
+                                if let Some(pane) = pane {
+                                    m.edits.borrow_mut().unshown.modules(&pane);
+                                }
                                 reopen(&app, &parent, &m, &d, Ok(()))
                             }
                             Ok(Err(e)) => {
@@ -965,7 +997,6 @@ fn build_machine_dialog(
                     .position(|p| p.name == l.console_port)
                     .unwrap_or(0) as u32,
             );
-            let start = line.selected();
             {
                 let (app, parent, m, d, ports) = (
                     app.clone(),
@@ -975,11 +1006,9 @@ fn build_machine_dialog(
                     l.console_ports.clone(),
                 );
                 line.connect_selected_notify(move |c| {
-                    if c.selected() != start {
-                        if let Some(p) = ports.get(c.selected() as usize) {
-                            let port = (!p.is_default).then(|| p.name.clone());
-                            apply(&app, &parent, &m, &d, Change::SetConsole(port));
-                        }
+                    if let Some(p) = ports.get(c.selected() as usize) {
+                        let port = (!p.is_default).then(|| p.name.clone());
+                        apply(&app, &parent, &m, &d, Change::SetConsole(port));
                     }
                 });
             }
@@ -1443,7 +1472,9 @@ fn network_groups(
         on_commit(&device, send.clone());
         on_commit(&share, send);
     }
+    let sent = Rc::new(Cell::new(current));
     for (i, radio) in &radios {
+        let (i, sent) = (*i, sent.clone());
         let (app, parent, m, d, host) = (
             app.clone(),
             parent.clone(),
@@ -1451,14 +1482,14 @@ fn network_groups(
             dialog.clone(),
             host.clone(),
         );
-        let (choice, same) = (choices[*i].clone(), current == Some(*i));
+        let choice = choices[i].clone();
         radio.connect_toggled(move |r| {
             if !r.is_active() {
                 return;
             }
             // Choosing the mode the machine has leaves the fields as the file shows them.
             host.set_visible(is_bridged(choice.mode));
-            if !same && !is_bridged(choice.mode) {
+            if !is_bridged(choice.mode) && sent.replace(Some(i)) != Some(i) {
                 apply_network(
                     &app,
                     &parent,
