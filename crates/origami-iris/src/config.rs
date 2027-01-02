@@ -44,6 +44,10 @@ pub(crate) fn check_private_console(model: &Model<'_>) -> Result<()> {
 }
 
 fn check_mode(build: &Build, file: &MachineFile, private: bool) -> Result<()> {
+    // Iris has not been run with no disc in a CD drive.
+    if let Some(drive) = file.drive.iter().find(|d| d.image.is_empty()) {
+        return Err(origami_machine::missing_image(drive).into());
+    }
     let iris = Iris::built_in();
     let model = iris.model(build)?;
     if private {
@@ -723,5 +727,16 @@ mod tests {
                 .unwrap()
                 .contains("\"stream:unix:/m/install.sock\""));
         }
+    }
+
+    #[test]
+    fn an_empty_cd_drive_is_still_refused() {
+        let (build, mut file) = indy();
+        file.drive = vec![drive("cdrom", "cdrom", 4)];
+        file.drive[0].read_only = true;
+        check(&build, &file).unwrap();
+        file.drive[0].image.clear();
+        let refused = check(&build, &file).unwrap_err().to_string();
+        assert!(refused.starts_with("no image on this host"), "{refused}");
     }
 }

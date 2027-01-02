@@ -1097,6 +1097,7 @@
 "CD drive"
 "Console"
 "Disk {}"
+"Empty"
 "IRIX"
 "L1 system controller"
 "Linux"

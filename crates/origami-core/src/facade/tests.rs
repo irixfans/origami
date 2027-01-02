@@ -6968,3 +6968,75 @@ fn machines_sharing_one_disk_image_both_start_or_refuse_plainly() {
         OperationState::Succeeded
     );
 }
+
+/// A QEMU machine with a CD drive whose image didn't come with it.
+fn empty_cd_drive() -> (Fixture, Machine) {
+    let root = tempfile::tempdir().unwrap();
+    let engine = Arc::new(FakeEngine::second("qemu", |_| {}));
+    let core = Core::new(Config::new(root.path()), vec![engine.clone()], None).unwrap();
+    let f = Fixture { root, engine, core };
+    let key = f.create("cd", "fake.1");
+    let dir = Path::new(&key);
+    let mut file = origami_machine::read_machine(dir).unwrap();
+    file.drive.retain(|drive| drive.kind != "cdrom");
+    file.drive.push(origami_machine::Drive {
+        name: "cdrom".into(),
+        kind: "cdrom".into(),
+        bus: 0,
+        target: 4,
+        image: String::new(),
+        read_only: true,
+        overlay: false,
+        vendor: None,
+        product: None,
+        serial: None,
+        vendor_specific: None,
+    });
+    origami_machine::write_machine(dir, &file).unwrap();
+    let machine = f.core.open_machine(&key).unwrap();
+    (f, machine)
+}
+
+#[test]
+fn a_machine_with_an_empty_cd_drive_starts_on_qemu() {
+    let (_f, machine) = empty_cd_drive();
+    let notes = machine.engine_rows().unwrap()[0].notes.join(" ");
+    assert!(!notes.contains("drive cdrom"), "{notes}");
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+}
+
+#[test]
+fn a_cd_drive_without_an_image_reads_empty() {
+    let (_f, machine) = empty_cd_drive();
+    let dir = Path::new(machine.key());
+    let mut file = origami_machine::read_machine(dir).unwrap();
+    let mut disk = file.drive[0].clone();
+    (disk.name, disk.kind, disk.target) = ("disk".into(), "disk".into(), 1);
+    file.drive.push(disk);
+    let rows = crate::facade::settings::drive_rows(dir, &file, false);
+    for (drive, row) in file.drive.iter().zip(rows) {
+        let empty = row.caption.starts_with("Empty");
+        assert_eq!(empty, drive.kind == "cdrom", "{}", row.caption);
+    }
+}
+
+#[test]
+fn eject_is_offered_once_a_disc_is_in_an_empty_drive() {
+    let (f, machine) = empty_cd_drive();
+    assert!(!machine.cd_change().unwrap().can_eject);
+    let iso = f.root.path().join("disc.iso");
+    std::fs::write(&iso, [0u8; 4096]).unwrap();
+    let start = machine.start().unwrap();
+    assert_eq!(start.wait(Some(WAIT)), OperationState::Succeeded);
+    machine.change_media("cdrom", Some(&iso)).unwrap();
+    assert!(machine.cd_change().unwrap().can_eject);
+}
+
+// Only Windows refuses to open the folder an empty image resolves to.
+#[test]
+fn a_machine_with_an_empty_cd_drive_can_be_cloned() {
+    let (f, machine) = empty_cd_drive();
+    let clone = f.core.clone_machine(machine.key(), "copy").unwrap();
+    assert_eq!(clone.wait(Some(WAIT)), OperationState::Succeeded);
+}

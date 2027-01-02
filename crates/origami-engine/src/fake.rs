@@ -389,7 +389,8 @@ impl Engine for FakeEngine {
                 );
             }
             taken.push(spot);
-            if !dir.resolve(&drive.image).is_file() {
+            let empty_cd = drive.kind == "cdrom" && drive.image.is_empty();
+            if !empty_cd && !dir.resolve(&drive.image).is_file() {
                 report.push(
                     crate::Severity::Error,
                     format!("missing drive image {}", drive.image),

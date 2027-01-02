@@ -21,6 +21,8 @@ Fixes:
   Return.
 - A newly started machine no longer stays on its console after its screen has
   come up.
+- A machine with a CD drive that has no image on this computer now starts on
+  QEMU with the drive empty, instead of refusing to start.
 
 ## 0.13.1 - 2027-01-01
 

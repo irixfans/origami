@@ -558,8 +558,13 @@ impl Machine {
         if blocked {
             change.problem = power_off();
         } else {
+            let full = settings
+                .drives
+                .iter()
+                .any(|d| d.name == drive && !d.image.is_empty());
             change.can_insert = true;
-            change.can_eject = true;
+            // A disc put in during a run is not in the file.
+            change.can_eject = full || live;
         }
         Ok(change)
     }

@@ -2577,7 +2577,11 @@ impl MachineInner {
                     file.drive
                         .into_iter()
                         .find(|drive| {
-                            !origami_machine::resolve(self.dir.path(), &drive.image).is_file()
+                            // An empty CD drive is the fault only where the engine refuses it.
+                            let empty = drive.kind == "cdrom" && drive.image.is_empty();
+                            (!empty || problem.message == origami_machine::missing_image(drive))
+                                && !origami_machine::resolve(self.dir.path(), &drive.image)
+                                    .is_file()
                         })
                         .map(|drive| drive.kind)
                 });

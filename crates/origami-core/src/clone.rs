@@ -351,6 +351,8 @@ pub(crate) fn clone_machine_with(
     let originals: Vec<PathBuf> = file
         .drive
         .iter()
+        // An empty drive would resolve to the machine folder, not to a disk.
+        .filter(|d| !d.image.is_empty())
         .filter_map(|d| dunce::canonicalize(origami_machine::resolve(&src, &d.image)).ok())
         .collect();
     for disk in &originals {
