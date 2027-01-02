@@ -46,6 +46,13 @@ needs = ["windows-libs"]
 paths = ["apps/windows/**", "!**/*.md"]
 timeout = 2700
 
+[targets.mac-app]
+check = "ci/mac-app.sh"
+fetch = "ci/mac-app-fetch.sh"
+runner = "macos-15"
+paths = ["apps/macos/**", ".github/scripts/fetch-ghostty.sh", "!**/*.md"]
+timeout = 2400
+
 [targets.gtk]
 check = "ci/gtk.sh"
 fetch = "ci/gtk-fetch.sh"
