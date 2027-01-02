@@ -49,10 +49,9 @@ class GuestPictureShapeTest {
         // The fake starts square, which is taller.
         SystemClock.sleep(1000)
         val tall = watchHeight()
-        // The fake build says "No picture" for a gap 20 s after the start.
-        SystemClock.sleep(21_000)
+        // The fake build says "No picture" 20 s after the picture goes.
         mode(0, 0)
-        compose.waitUntil(10_000) { shown() == OrigamiShownState.NO_PICTURE }
+        compose.waitUntil(30_000) { shown() == OrigamiShownState.NO_PICTURE }
         SystemClock.sleep(1000)
         compose.waitForIdle()
         mode(1280, 1024)
