@@ -142,8 +142,8 @@ struct Unshown {
     module_notes: Vec<String>,
 }
 
-/// The dialog to replace, which read is to replace it, and whether it was closed since.
-type Replaces = (Prefs, u32, Rc<Cell<bool>>);
+/// The dialog to replace, and which read is to replace it.
+type Replaces = (Prefs, u32);
 
 /// Open the settings with whatever the last edits have left to show.
 fn present_with(
@@ -170,14 +170,10 @@ fn present_with(
         .await;
         let failed = || "the settings could not be read".to_string();
         let (mut loaded, engines) = read.unwrap_or_else(|_| (Err(failed()), Err(failed())));
-        if let Some((old, read, closed)) = &replaces {
+        if let Some((old, read)) = &replaces {
             // An edit still running, or a newer read, replaces it instead.
             let edits = m.edits.borrow();
-            if edits.reads != *read
-                || edits.running > 0
-                || closed.get()
-                || old.dialog.root().is_none()
-            {
+            if edits.reads != *read || edits.running > 0 || old.closed() {
                 return;
             }
         }
@@ -194,7 +190,7 @@ fn present_with(
             pane.notes = unshown.module_notes;
         }
         let mut page = None;
-        if let Some((old, ..)) = replaces {
+        if let Some((old, _)) = replaces {
             // Notes are about the Network page, which the dialog then opens on.
             page = unshown
                 .notes
@@ -338,7 +334,16 @@ fn reopen(
         Ok(()) => edits.unshown.changed = true,
         Err(error) => edits.unshown.errors.extend(error),
     }
-    if edits.running > 0 || dialog.dialog.root().is_none() {
+    if edits.running > 0 {
+        return;
+    }
+    // Closing commits a field being typed in, whose answer must not open the settings again.
+    if dialog.closed() {
+        let errors = std::mem::take(&mut edits.unshown.errors);
+        drop(edits);
+        for error in errors {
+            window::toast(app, &error);
+        }
         return;
     }
     if !edits.unshown.changed {
@@ -348,10 +353,7 @@ fn reopen(
         return;
     }
     edits.reads += 1;
-    let closed = Rc::new(Cell::new(false));
-    let flag = closed.clone();
-    dialog.dialog.connect_closed(move |_| flag.set(true));
-    let replaces = Some((dialog.clone(), edits.reads, closed));
+    let replaces = Some((dialog.clone(), edits.reads));
     drop(edits);
     present_with(app, parent, m, replaces);
 }
