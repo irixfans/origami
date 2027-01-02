@@ -1315,7 +1315,6 @@ def settings():
         # The console line goes through the Settings dialog's own combo.
         a.req("invoke machine.settings octane2")
         def act(cmd):
-            # Two edits at once can leave two dialogs open, so each waits for the last.
             a.quiet()
             got = {}
             def once():
