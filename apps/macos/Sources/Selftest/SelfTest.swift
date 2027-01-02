@@ -1865,8 +1865,10 @@ func runSelfTest(library: String, out: String) {
         model.beginShutDownForTest()
         var done = false
         model.stop { _ in done = true }
-        model.endShutDownForTest(alreadyEnded: ended)
+        var told: [Error?] = []
+        model.endShutDownForTest(alreadyEnded: ended) { told.append($0) }
         check("stop-queued-behind-\(name)-calls-done", waitFor(60) { done && model.state == .stopped }, ["done": done, "state": model.state.word])
+        check("\(name)-with-a-stop-queued-reports-no-error", told.count == 1 && told[0] == nil, ["told": "\(told)"])
     }
     app.invoke(.start)
     check("start-again", waitFor(60) { model.state == .running || model.state == .starting }, ["state": model.state.word])
