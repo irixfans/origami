@@ -335,7 +335,7 @@ private func runDocsShots(out: String) {
     capture(window("Licences", LicencesView(), 520, 600), "macos-licences")
 
     var stopped = false
-    app.stopAll(force: true) { _ in stopped = true }
+    stopAll(app, force: true) { _ in stopped = true }
     _ = waitFor(120) { stopped }
     uxShots()
 

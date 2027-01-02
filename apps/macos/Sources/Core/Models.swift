@@ -800,14 +800,10 @@ final class AppModel: ObservableObject {
 
     /// Listings are numbered when asked for; one that was asked for before the newest applied one is dropped.
     private var scanIssued = 0, scanApplied = 0
-    private func applyListing(_ summaries: [OrigamiMachineSummary], issued: Int, force: Bool = false) {
-        guard issued > scanApplied else {
-            // A forced listing overtaken by a newer one still has to correct the models: from the newer one.
-            if force, let lastSummaries { apply(lastSummaries, force: true) }
-            return
-        }
+    private func applyListing(_ summaries: [OrigamiMachineSummary], issued: Int) {
+        guard issued > scanApplied else { return }
         scanApplied = issued
-        apply(summaries, force: force)
+        apply(summaries)
     }
 
     /// The same on the calling thread, for callers that need the answer now.
@@ -817,8 +813,8 @@ final class AppModel: ObservableObject {
 
     private var lastSummaries: [OrigamiMachineSummary]?
 
-    private func apply(_ summaries: [OrigamiMachineSummary], force: Bool = false) {
-        guard let host, force || summaries != lastSummaries else { return }
+    private func apply(_ summaries: [OrigamiMachineSummary]) {
+        guard let host, summaries != lastSummaries else { return }
         lastSummaries = summaries
         var next: [MachineModel] = []
         for s in summaries {
@@ -1373,56 +1369,6 @@ final class AppModel: ObservableObject {
     func installRunning(_ id: String) -> Bool { installs[id]?.busyInstalling ?? false }
 
     // MARK: quit
-
-    /// The machines running now, from the live core and off the main thread: the library is
-    /// re-read and every opened machine asked, so a stale entry for a stopped machine is not counted.
-    func liveRunning(_ done: @escaping @MainActor ([MachineModel]) -> Void) {
-        guard let host else { done([]); return }
-        let opened = models.compactMap { m in m.session.map { (m.id, $0.machine) } }
-        scanIssued += 1
-        let issued = scanIssued
-        DispatchQueue.global(qos: .userInitiated).async {
-            let summaries = try? host.core.listMachines()
-            var live = Set<String>()
-            for (id, machine) in opened where [.starting, .running, .paused, .stopping].contains(machine.view().state) { live.insert(id) }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    if let summaries { self.applyListing(summaries, issued: issued, force: true) }
-                    for m in self.models where m.session == nil && m.state == .leftRunning { live.insert(m.id) }
-                    done(self.models.filter { live.contains($0.id) })
-                }
-            }
-        }
-    }
-
-    /// Stop every running machine in turn. A machine that errors, or a forced stop that takes longer
-    /// than `bound` seconds, is reported in `done` as failed, and the next one goes on.
-    func stopAll(force: Bool = false, bound: TimeInterval = 60,
-                 progress: ((String) -> Void)? = nil,
-                 done: @escaping @MainActor (_ failed: [MachineModel]) -> Void) {
-        liveRunning { list in self.stopEach(list, force: force, bound: bound, progress: progress, done: done) }
-    }
-
-    private func stopEach(_ list: [MachineModel], force: Bool, bound: TimeInterval, progress: ((String) -> Void)?,
-                          done: @escaping @MainActor (_ failed: [MachineModel]) -> Void) {
-        var failed: [MachineModel] = []
-        func next(_ i: Int) {
-            guard i < list.count else { done(failed); return }
-            let m = list[i]
-            progress?(origamiPowerOffProgress(name: m.name, force: force))
-            var finished = false
-            let advance: @MainActor (Bool) -> Void = { ok in
-                guard !finished else { return }
-                finished = true
-                if !ok { failed.append(m) }
-                next(i + 1)
-            }
-            // The core ends a clean stop that makes no progress, so only a forced one is bounded here.
-            if force { DispatchQueue.main.asyncAfter(deadline: .now() + bound) { MainActor.assumeIsolated { advance(false) } } }
-            m.stop(force: force) { e in advance(e == nil) }
-        }
-        next(0)
-    }
 
     /// Power Off did not finish: offer a force quit.
     func stopFailed(_ m: MachineModel, _ error: Error) {

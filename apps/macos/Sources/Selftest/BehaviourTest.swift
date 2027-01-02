@@ -279,7 +279,7 @@ func runDisplaySelfTest(library: String, out: String) {
     shot.waitUntilExit()
     emit(["step": "window-capture", "ok": true, "file": "display-window.png", "exists": FileManager.default.fileExists(atPath: "\(out)/display-window.png")])
     var stopped = false
-    app.stopAll(force: true) { _ in stopped = true }
+    stopAll(app, force: true) { _ in stopped = true }
     _ = waitFor(60) { stopped }
     // Quit reaches the app while a machine's settings are open. AppKit drops it for a sheet as it comes.
     do {

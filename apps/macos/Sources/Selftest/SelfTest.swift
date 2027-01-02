@@ -1876,8 +1876,7 @@ func runSelfTest(library: String, out: String) {
 
     var stopped = false
     var failedNames: [String] = []
-    // The bound is for forced stops: a clean one is waited for however short it is.
-    app.stopAll(bound: 0.001) { failed in failedNames = failed.map(\.name); stopped = true }
+    stopAll(app) { failed in failedNames = failed.map(\.name); stopped = true }
     check("stop-all", waitFor(120) { stopped } && failedNames.isEmpty && model.state == .stopped,
           ["state": model.state.word, "failed": failedNames])
 
@@ -2115,7 +2114,7 @@ func runSelfTest(library: String, out: String) {
     // Quitting while a disk is being saved.
     do {
         var stopped = false
-        app.stopAll { _ in stopped = true }
+        stopAll(app) { _ in stopped = true }
         _ = waitFor(60) { stopped }
         let disk = library + "/saver.img"
         FileManager.default.createFile(atPath: disk, contents: Data(count: 1 << 20))

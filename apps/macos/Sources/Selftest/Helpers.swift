@@ -18,6 +18,22 @@ func waitFor(_ timeout: Double, _ cond: () -> Bool) -> Bool {
     return cond()
 }
 
+/// Stop every running machine in turn; `done` gets those that failed.
+@MainActor
+func stopAll(_ app: AppModel, force: Bool = false, done: @escaping @MainActor (_ failed: [MachineModel]) -> Void) {
+    app.rescanNow()
+    let list = app.models.filter(\.isRunning)
+    var failed: [MachineModel] = []
+    func next(_ i: Int) {
+        guard i < list.count else { done(failed); return }
+        list[i].stop(force: force) { e in
+            if e != nil { failed.append(list[i]) }
+            next(i + 1)
+        }
+    }
+    next(0)
+}
+
 func processCPU() -> (user: Double, sys: Double) {
     var r = rusage(); getrusage(RUSAGE_SELF, &r)
     func s(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1e6 }
