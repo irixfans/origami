@@ -394,6 +394,14 @@ final class MachineModel: ObservableObject, Identifiable {
         finished(token: backgroundToken, InfoError(info: info), failureState: .stoppedUnexpectedly, done: nil)
     }
 
+    /// For tests: a Shut down in flight on a running machine, then its answer.
+    func beginShutDownForTest() { backgroundToken += 1; busy = "Shutting down…"; set(.stopping) }
+
+    func endShutDownForTest(alreadyEnded: Bool) {
+        let error: Error = alreadyEnded ? CoreError.NotRunning(message: "", detail: nil, fix: OrigamiErrorFix.none) : SlowShutDownError()
+        finished(token: backgroundToken, error, failureState: nil, done: nil)
+    }
+
     /// For tests: pretend the UI is stale.
     func injectStaleState(_ s: MachineState) { set(s) }
 

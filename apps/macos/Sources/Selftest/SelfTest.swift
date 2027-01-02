@@ -1858,6 +1858,16 @@ func runSelfTest(library: String, out: String) {
     var doneQueued = false
     model.stop { _ in doneQueued = true }
     check("stop-queued-behind-start-calls-done", waitFor(120) { doneQueued && model.state == .stopped }, ["state": model.state.word])
+    // A Shut down that answers early must still run the stop queued behind it.
+    for (name, ended) in [("slow-shut-down", false), ("shut-down-of-an-ended-machine", true)] {
+        app.invoke(.start)
+        _ = waitFor(60) { model.busy == nil && model.isUp }
+        model.beginShutDownForTest()
+        var done = false
+        model.stop { _ in done = true }
+        model.endShutDownForTest(alreadyEnded: ended)
+        check("stop-queued-behind-\(name)-calls-done", waitFor(60) { done && model.state == .stopped }, ["done": done, "state": model.state.word])
+    }
     app.invoke(.start)
     check("start-again", waitFor(60) { model.state == .running || model.state == .starting }, ["state": model.state.word])
     _ = waitFor(30) { model.emulatorUp }
