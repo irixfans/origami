@@ -91,6 +91,7 @@ final class MachineModel: ObservableObject, Identifiable {
     /// The emulator is up (the first starting stage).
     @Published private(set) var emulatorUp = false
     @Published private(set) var canShutDown = false
+    @Published private(set) var savingDisk = false
     @Published private(set) var canSendCtrlAltDel = false
     /// The core's help bar above the picture; nil for no bar.
     @Published private(set) var startHelp: String?
@@ -255,6 +256,7 @@ final class MachineModel: ObservableObject, Identifiable {
         let full = view.problem == .diskWriteNoSpace ? view.lastError : nil
         if diskFull != full { diskFull = full }
         if canShutDown != view.canShutDown { canShutDown = view.canShutDown }
+        if savingDisk != view.savingDisk { savingDisk = view.savingDisk }
         if canSendCtrlAltDel != view.canSendCtrlAltDel { canSendCtrlAltDel = view.canSendCtrlAltDel }
         if startHelp != view.startHelp { startHelp = view.startHelp }
         let up = view.state == .running || view.state == .paused

@@ -155,6 +155,7 @@ fn view(state: MachineState) -> MachineView {
         can_send_ctrl_alt_del: false,
         start_help: None,
         shut_down_slow: false,
+        saving_disk: false,
         operation: None,
     }
 }

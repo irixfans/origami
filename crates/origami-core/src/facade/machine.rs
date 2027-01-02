@@ -246,6 +246,8 @@ pub struct MachineView {
     pub start_help: Option<String>,
     /// Whether an ACPI shut down stalled without exiting.
     pub shut_down_slow: bool,
+    /// A power off is saving the disk and the save is moving: offer no Force quit.
+    pub saving_disk: bool,
     /// The long call in flight on this machine.
     pub operation: Option<u64>,
 }
@@ -2692,6 +2694,7 @@ impl MachineInner {
             can_send_ctrl_alt_del,
             start_help,
             shut_down_slow,
+            saving_disk: self.saving.load(Ordering::Acquire),
             operation: operation
                 .filter(|_| matches!(state, MachineState::Starting | MachineState::Stopping)),
         }

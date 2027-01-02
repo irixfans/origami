@@ -565,6 +565,8 @@ pub struct OrigamiMachineView {
     #[uniffi(default = false)]
     pub shut_down_slow: bool,
     #[uniffi(default = false)]
+    pub saving_disk: bool,
+    #[uniffi(default = false)]
     pub can_send_ctrl_alt_del: bool,
     #[uniffi(default = None)]
     pub start_help: Option<String>,
@@ -639,6 +641,7 @@ impl From<f::MachineView> for OrigamiMachineView {
             operation: v.operation,
             can_shut_down: v.can_shut_down,
             shut_down_slow: v.shut_down_slow,
+            saving_disk: v.saving_disk,
             can_send_ctrl_alt_del: v.can_send_ctrl_alt_del,
             start_help: v.start_help,
         }
@@ -1561,6 +1564,7 @@ mod machine_view_tests {
             can_send_ctrl_alt_del: false,
             start_help: None,
             shut_down_slow: false,
+            saving_disk: false,
             operation: None,
         }
     }

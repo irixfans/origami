@@ -8,6 +8,8 @@ Fixes:
   waits in the same way.
 - Quitting Origami on macOS while a machine's disk is being saved now says so
   and offers Keep Origami open. The machine still powers off.
+- On macOS, a machine's "Saving the disk" page no longer shows Force quit while
+  the save is moving.
 
 ## 0.13.4 - 2027-01-02
 

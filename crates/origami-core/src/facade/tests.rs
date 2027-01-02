@@ -853,7 +853,9 @@ fn a_stall_while_quitting_is_asked_once_and_only_it_is_forced() {
             text: "Powering off saving…".into()
         }
     );
+    assert!(!saving.view().saving_disk);
     start_saving(&f.core, &rebuilt);
+    assert!(saving.view().saving_disk);
     assert!(f.core.quit_owns(saving.key()));
     quit_moves(&f.core, stuck);
     assert_eq!(f.core.quit_step(), QuitStep::Stay);
