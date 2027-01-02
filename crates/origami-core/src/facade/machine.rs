@@ -336,6 +336,8 @@ pub(super) struct StopFacts {
     pub(super) going: bool,
     pub(super) forced: bool,
     pub(super) gave_up: bool,
+    /// A Shut down gave up; the app's own question offers to keep waiting.
+    pub(super) slow: bool,
     pub(super) saving: bool,
     pub(super) stop: u64,
 }
@@ -1030,6 +1032,7 @@ impl Machine {
             going: run.phase == Phase::Stopping || run.forcing > 0 || run.start_cancelled,
             forced: run.forcing > 0,
             gave_up: run.gave_up,
+            slow: run.shut_down_slow,
             saving: self.inner.saving.load(Ordering::Acquire),
             stop: run.stops,
         }
@@ -1271,7 +1274,6 @@ impl Machine {
                 // Keep power_button set so a late guest exit within patience stays clean.
                 run.stop_requested = None;
                 run.shut_down_slow = true;
-                run.gave_up = true;
                 drop(run);
                 machine.finish_operation();
                 Err(CoreError::new(

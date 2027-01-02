@@ -1436,7 +1436,6 @@ final class AppModel: ObservableObject {
             guard let self, let m else { return }
             if let e { self.stopFailed(m, e); return }
             if slow {
-                if self.host?.core.quitOwns(key: m.record.key) == true { return }
                 if self.confirmed(.shutDownSlow(name: m.name)) {
                     m.stop { [weak self, weak m] e in if let e, let m { self?.stopFailed(m, e) } }
                 } else {

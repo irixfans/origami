@@ -1,6 +1,7 @@
 //! What quitting asks, waits for and stops. The apps only show the answer.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use super::machine::StopFacts;
 use super::{power_off_progress, saving_notice, Core, Machine, MachineState, StopKind};
@@ -80,6 +81,15 @@ impl Core {
                 quit.watched.entry(m.machine.key.clone()).or_insert(watched);
             }
         }
+        // A slow Shut down it saw is still waited for while the app asks about it.
+        let watched = &quit.watched;
+        let waiting =
+            |m: &Up| m.facts.going || (m.facts.slow && watched.contains_key(&m.machine.key));
+        let waiting: HashSet<String> = up
+            .iter()
+            .filter(|m| waiting(m))
+            .map(|m| m.machine.key.clone())
+            .collect();
         let mut stuck = Vec::new();
         for m in up.iter().filter(|m| !m.facts.going && m.facts.gave_up) {
             if let Some(watched) = quit.watched.get_mut(&m.machine.key) {
@@ -98,14 +108,17 @@ impl Core {
         }
         let ask: Vec<_> = up
             .iter()
-            .filter(|m| !m.facts.going && !quit.kept.contains(&m.machine.key))
+            .filter(|m| !waiting.contains(&m.machine.key) && !quit.kept.contains(&m.machine.key))
             .map(|m| m.machine.clone())
             .collect();
         if !ask.is_empty() {
             quit.asking = true;
             return QuitStep::Ask { machines: ask };
         }
-        let going: Vec<_> = up.iter().filter(|m| m.facts.going).collect();
+        let going: Vec<_> = up
+            .iter()
+            .filter(|m| waiting.contains(&m.machine.key))
+            .collect();
         if going.is_empty() {
             quit.open = false;
             quit.watched.clear();
@@ -166,15 +179,17 @@ impl Core {
     }
 
     /// Whether the quit is the one to ask about this machine's failed stop, so
-    /// the app's own question for a Power off or Shut down stays quiet.
+    /// the app's own question stays quiet. Never for a slow Shut down.
     pub fn quit_owns(&self, key: &str) -> bool {
-        let quit = self.inner.quit.lock().unwrap();
-        let watched = quit.watched.get(key);
-        quit.open
-            || watched.is_some_and(|watched| {
-                self.open_machine(key)
-                    .is_ok_and(|machine| machine.stop_facts().stop == watched.stop)
-            })
+        let (open, watched) = {
+            let quit = self.inner.quit.lock().unwrap();
+            (quit.open, quit.watched.get(key).map(|watched| watched.stop))
+        };
+        let opened = self.inner.machines.lock().unwrap();
+        let facts = opened.get(Path::new(key)).map(Machine::stop_facts);
+        facts.map_or(open, |facts| {
+            !facts.slow && (open || watched == Some(facts.stop))
+        })
     }
 
     fn stop_for_quit(&self, quit: &mut QuitSession, key: &str, how: StopKind) {

@@ -961,6 +961,24 @@ fn a_cancelled_attach_leaves_a_machine_that_is_asked_about() {
 }
 
 #[test]
+fn a_slow_shut_down_during_a_quit_is_left_to_the_apps_own_question() {
+    let (_root, core, machine, session, _) = deaf_altix(WAIT);
+    let waits = |step: &QuitStep| matches!(step, QuitStep::Wait { .. });
+    assert!(core.quit_begin());
+    let down = machine.shut_down().unwrap();
+    assert!(waits(&core.quit_step()));
+    assert!(matches!(down.wait(Some(WAIT)), OperationState::Failed(_)));
+    assert!(!core.quit_owns(machine.key()));
+    assert!(waits(&core.quit_step()));
+    core.quit_cancel();
+    let again = machine.keep_waiting_shut_down().unwrap();
+    assert!(matches!(again.wait(Some(WAIT)), OperationState::Failed(_)));
+    assert!(!core.quit_owns(machine.key()));
+    assert_eq!(core.quit_step(), QuitStep::Stay);
+    session.shut_down();
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
@@ -2189,8 +2207,10 @@ fn shut_down_timeout_never_pulls_cord_and_keep_waiting_extends_patience() {
     assert_eq!(machine.view().shown(false), ShownState::Stopped);
 }
 
-#[test]
-fn a_shut_down_waits_while_the_disk_is_saved() {
+/// A Linux Altix, running, that can Shut down and whose guest ignores it.
+fn deaf_altix(
+    save_patience: Duration,
+) -> (tempfile::TempDir, Core, Machine, Arc<FakeSession>, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let engine = Arc::new(FakeEngine::second("altix", |machines| {
         for m in machines.machines.iter_mut().filter(|m| m.name == "fake") {
@@ -2203,7 +2223,7 @@ fn a_shut_down_waits_while_the_disk_is_saved() {
     }));
     let mut cfg = Config::new(root.path());
     cfg.stop_patience = Duration::from_millis(300);
-    cfg.save_patience = WAIT;
+    cfg.save_patience = save_patience;
     let core = Core::new(cfg, vec![engine.clone()], None).unwrap();
     let op = core
         .create_machine(CreateRequest {
@@ -2225,6 +2245,12 @@ fn a_shut_down_waits_while_the_disk_is_saved() {
     let session = engine.sessions().pop().unwrap();
     session.ignore_power_button();
 
+    (root, core, machine, session, disk_path)
+}
+
+#[test]
+fn a_shut_down_waits_while_the_disk_is_saved() {
+    let (_root, _core, machine, session, disk_path) = deaf_altix(WAIT);
     let down = machine.shut_down().unwrap();
     let mut rebuilt = disk_path.into_os_string();
     rebuilt.push(".synctmp.chd");
