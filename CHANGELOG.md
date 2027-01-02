@@ -8,6 +8,9 @@ Features:
   networking off.
 
 Fixes:
+- Windows: the installer asks you to power off running machines before it
+  updates Origami. It used to stop them without asking. A silent install stops
+  with an error if a machine is running.
 - On QEMU, Eject takes the disc out and keeps the CD drive, and a machine with
   an empty CD drive starts. Settings doesn't offer Eject when the drive is
   empty. To remove the drive, use Detach.
