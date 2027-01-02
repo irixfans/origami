@@ -24,8 +24,20 @@ runs:
     - if: steps.sdk.outputs.cache-hit != 'true' && steps.sdk-restore.outputs.cache-hit != 'true'
       shell: powershell
       run: |
-        Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile dotnet-install.ps1
-        ./dotnet-install.ps1 -Channel 8.0 -InstallDir "${{ runner.temp }}\dotnet"
+        $dir = "${{ runner.temp }}\dotnet"
+        for ($n = 1; ; $n++) {
+          try {
+            # The installer takes a half-extracted SDK for an installed one.
+            if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+            Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile dotnet-install.ps1
+            ./dotnet-install.ps1 -Channel 8.0 -InstallDir $dir
+            break
+          } catch {
+            if ($n -eq 5) { throw }
+            Write-Warning "Installing .NET failed, trying again: $_"
+            Start-Sleep (10 * $n)
+          }
+        }
     - shell: powershell
       run: |
         "DOTNET_ROOT=${{ runner.temp }}\dotnet" >> $env:GITHUB_ENV
