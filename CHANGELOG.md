@@ -21,6 +21,8 @@ Fixes:
   Return.
 - A newly started machine no longer stays on its console after its screen has
   come up.
+- Android: on an upright phone, the picture no longer stays stretched after a
+  machine changes its screen mode.
 
 ## 0.13.1 - 2027-01-01
 
