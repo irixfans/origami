@@ -1368,6 +1368,8 @@ def settings():
         open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
         act("settings.gpu on")
         row = a.req("widget settings.gpu")
+        said = a.req("audit settings.dialog").get("labels", [])
+        check("the open window says why the edit was refused", a.req("widget settings.dialog").get("found") and any("needs the QEMU engine" in l for l in said), said)
         check("a refused GPU-accelerated graphics edit does not show it on", row.get("active") is not True and "host-gpu" not in read(), [row, read()[:400]])
         open(host_path, "w").write(saved)
         act("settings.network.tap")
