@@ -49,7 +49,7 @@ jobs:
             ln -sf "$(x86_64-w64-mingw32-g++-posix -print-file-name=lib$l.a)" "$RUNNER_TEMP/static/lib$l.a"
           done
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=-L native=$RUNNER_TEMP/static -C link-arg=-static-libgcc" >> "$GITHUB_ENV"
-      # The settings app-windows.yml documents: libchdman-rs builds from source for MinGW.
+      # The settings build.yml documents: libchdman-rs builds from source for MinGW.
       - name: Build the Rust parts
         env:
           LIBCHDMAN_FORCE_SOURCE: '1'

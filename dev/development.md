@@ -760,9 +760,8 @@ scenario and Android device test, on builds of the same commit, and nothing is p
 pass. Run it alone with `gh workflow run app-tests.yml --ref BRANCH`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
-default tests. `app-windows.yml` and `mac.yml`
-run for a pull request only when it changes their own app or crate. `check.yml` runs the targets
-in `ci.toml` whose `paths` it changes: the Linux and Android apps, the build scripts, the
+default tests. `mac.yml` runs for a pull request only when it changes the Mac app. `check.yml` runs the targets
+in `ci.toml` whose `paths` it changes: the Linux, Windows and Android apps, the build scripts, the
 shared desktop UI, the bindings, and the tests that need Linux, iris or QEMU.
 All of these also run every night on `main`. A change to a
 shared crate can therefore break an app's build and show only the next morning: to check first, start
