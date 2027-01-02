@@ -4,8 +4,9 @@
 
 Fixes:
 - Linux: two changes made quickly in a machine's Settings are both applied,
-  and one Settings window stays. The second change could be refused, or a
-  second window opened showing an old value.
+  one Settings window stays, and a refusal or advice from either is shown. The
+  second change could be refused, or a second window opened showing an old
+  value.
 - Linux: error messages, names and paths that contain `<` or `&` are shown as
   written instead of disappearing.
 - Linux: an Iris machine no longer stays on "Starting" when you select another

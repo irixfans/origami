@@ -98,20 +98,34 @@ fn load(machine: &origami_core::facade::Machine, dir: &std::path::Path) -> Resul
 }
 
 pub fn present_machine(app: &Rc<App>, parent: &adw::ApplicationWindow, m: &Rc<MachineUi>) {
-    present_with(app, parent, m, vec![], None, None, None);
+    present_with(app, parent, m, None);
 }
 
-/// The dialog to replace, the edits begun when it was asked for, and whether it was closed since.
+/// A machine's settings edits, and what no dialog has shown of them yet.
+#[derive(Default)]
+pub struct Edits {
+    lock: std::sync::Arc<std::sync::Mutex<()>>,
+    running: u32,
+    reads: u32,
+    unshown: Unshown,
+}
+
+#[derive(Default)]
+struct Unshown {
+    changed: bool,
+    notes: Vec<Line>,
+    errors: Vec<String>,
+    modules: Option<ModulePane>,
+}
+
+/// The dialog to replace, which read is to replace it, and whether it was closed since.
 type Replaces = (Prefs, u32, Rc<Cell<bool>>);
 
-/// Open the settings with `notes`, advice an edit just returned, shown at the top.
+/// Open the settings with whatever the last edits have left to show.
 fn present_with(
     app: &Rc<App>,
     parent: &adw::ApplicationWindow,
     m: &Rc<MachineUi>,
-    notes: Vec<Line>,
-    page: Option<String>,
-    modules: Option<ModulePane>,
     replaces: Option<Replaces>,
 ) {
     let (app, parent, m) = (app.clone(), parent.clone(), m.clone());
@@ -130,20 +144,38 @@ fn present_with(
         .await;
         let failed = || "the settings could not be read".to_string();
         let (mut loaded, engines) = read.unwrap_or_else(|_| (Err(failed()), Err(failed())));
-        if let (Ok(loaded), Some(modules)) = (&mut loaded, modules) {
-            loaded.modules = Ok(Some(modules));
-        }
-        if let Some((old, begun, closed)) = replaces {
-            // A later edit's own reload replaces it, with both edits in the file.
-            if m.edits.get().0 != begun || closed.get() || old.dialog.root().is_none() {
+        if let Some((old, read, closed)) = &replaces {
+            // An edit still running, or a newer read, replaces it instead.
+            let edits = m.edits.borrow();
+            if edits.reads != *read
+                || edits.running > 0
+                || closed.get()
+                || old.dialog.root().is_none()
+            {
                 return;
             }
+        }
+        let unshown = std::mem::take(&mut m.edits.borrow_mut().unshown);
+        if let (Ok(loaded), Some(modules)) = (&mut loaded, unshown.modules) {
+            loaded.modules = Ok(Some(modules));
+        }
+        let mut page = None;
+        if let Some((old, ..)) = replaces {
+            // Notes are about the Network page, which the dialog then opens on.
+            page = unshown
+                .notes
+                .is_empty()
+                .then(|| old.visible_page())
+                .flatten();
             old.set_widget_name("settings.replaced");
             old.close();
         }
-        let dialog = build_machine_dialog(&app, &parent, &m, loaded, engines, notes);
+        let dialog = build_machine_dialog(&app, &parent, &m, loaded, engines, unshown.notes);
         if let Some(page) = page {
             dialog.show_titled(&page);
+        }
+        for error in unshown.errors {
+            dialog.add_toast(crate::window::new_toast(&error));
         }
     });
 }
@@ -153,9 +185,11 @@ async fn in_turn<T: Send + 'static>(
     m: &MachineUi,
     edit: impl FnOnce() -> T + Send + 'static,
 ) -> std::thread::Result<T> {
-    let (begun, running) = m.edits.get();
-    m.edits.set((begun + 1, running + 1));
-    let lock = m.edit_lock.clone();
+    let lock = {
+        let mut edits = m.edits.borrow_mut();
+        edits.running += 1;
+        edits.lock.clone()
+    };
     let r = gtk::gio::spawn_blocking(move || {
         let _turn = lock
             .lock()
@@ -163,8 +197,7 @@ async fn in_turn<T: Send + 'static>(
         edit()
     })
     .await;
-    let (begun, running) = m.edits.get();
-    m.edits.set((begun, running - 1));
+    m.edits.borrow_mut().running -= 1;
     r
 }
 
@@ -221,68 +254,61 @@ fn apply_with(
     let (app, parent, m, dialog) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
     glib::spawn_future_local(async move {
         let r = in_turn(&m, move || edit(&machine).map_err(|e| e.to_string())).await;
-        match r {
-            Ok(Ok(report)) => {
-                let notes = report
-                    .lines
-                    .into_iter()
-                    .filter(|l| l.shown().is_some())
-                    .collect();
-                reopen(&app, &parent, &m, &dialog, notes)
+        match r.unwrap_or_else(|_| Err("the change could not be applied".into())) {
+            Ok(report) => {
+                let notes = report.lines.into_iter().filter(|l| l.shown().is_some());
+                m.edits.borrow_mut().unshown.notes.extend(notes);
+                reopen(&app, &parent, &m, &dialog, Ok(()))
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 refused();
-                dialog.add_toast(crate::window::new_toast(&e))
-            }
-            Err(_) => {
-                refused();
-                dialog.add_toast(crate::window::new_toast("the change could not be applied"))
+                reopen(&app, &parent, &m, &dialog, Err(Some(e)))
             }
         }
     });
 }
 
-/// Show the machine's settings again from its file after an edit, on the page it was made on.
+/// An edit ended: `Ok` changed the machine, `Err` may say why not. Once none is left running,
+/// show the settings again from the file, on the page it was made on, if any of them changed it.
 fn reopen(
     app: &Rc<App>,
     parent: &adw::ApplicationWindow,
     m: &Rc<MachineUi>,
     dialog: &Prefs,
-    notes: Vec<Line>,
+    outcome: Result<(), Option<String>>,
 ) {
-    reopen_with(app, parent, m, dialog, notes, None);
-}
-
-/// [`reopen`], with the Modules page a change of modules came back with.
-fn reopen_with(
-    app: &Rc<App>,
-    parent: &adw::ApplicationWindow,
-    m: &Rc<MachineUi>,
-    dialog: &Prefs,
-    notes: Vec<Line>,
-    modules: Option<ModulePane>,
-) {
-    window::set_entry(app, m, library::fresh(&app.core, &m.dir));
-    // The core drops this one when the machine changes.
-    if m.machine.view().start_error.is_none() {
-        m.error
-            .borrow_mut()
-            .take_if(|error| error.kind == ErrorKind::NotMoved);
+    if outcome.is_ok() {
+        window::set_entry(app, m, library::fresh(&app.core, &m.dir));
+        // The core drops this one when the machine changes.
+        if m.machine.view().start_error.is_none() {
+            m.error
+                .borrow_mut()
+                .take_if(|error| error.kind == ErrorKind::NotMoved);
+        }
+        crate::window::rebuild_hero(m);
+        crate::window::refresh(app);
     }
-    crate::window::rebuild_hero(m);
-    crate::window::refresh(app);
-    // The last edit still running reloads the dialog.
-    let (begun, running) = m.edits.get();
-    if running > 0 || dialog.dialog.root().is_none() {
+    let mut edits = m.edits.borrow_mut();
+    match outcome {
+        Ok(()) => edits.unshown.changed = true,
+        Err(error) => edits.unshown.errors.extend(error),
+    }
+    if edits.running > 0 || dialog.dialog.root().is_none() {
         return;
     }
-    // Notes are about the Network page, which the dialog then opens on.
-    let page = notes.is_empty().then(|| dialog.visible_page()).flatten();
+    if !edits.unshown.changed {
+        for error in std::mem::take(&mut edits.unshown).errors {
+            dialog.add_toast(crate::window::new_toast(&error));
+        }
+        return;
+    }
+    edits.reads += 1;
     let closed = Rc::new(Cell::new(false));
     let flag = closed.clone();
     dialog.dialog.connect_closed(move |_| flag.set(true));
-    let replaces = Some((dialog.clone(), begun, closed));
-    present_with(app, parent, m, notes, page, modules, replaces);
+    let replaces = Some((dialog.clone(), edits.reads, closed));
+    drop(edits);
+    present_with(app, parent, m, replaces);
 }
 
 /// While the machine runs, the line at the top of a page that says why its hardware is locked,
@@ -499,7 +525,7 @@ fn fold_and_move(
         *m.error.borrow_mut() = m.machine.view().start_error;
         let (app, parent, m, settings) = (app.clone(), parent.clone(), m.clone(), settings.clone());
         over.set_can_close(true);
-        over.connect_closed(move |_| reopen(&app, &parent, &m, &settings, vec![]));
+        over.connect_closed(move |_| reopen(&app, &parent, &m, &settings, Ok(())));
         match state {
             OperationState::Failed(e) => {
                 err.set_label(&e.to_string());
@@ -679,13 +705,23 @@ fn build_machine_dialog(
                     glib::spawn_future_local(async move {
                         let changed = in_turn(&m, move || machine.change_modules(action)).await;
                         match changed {
-                            Ok(Ok(Some(pane))) if pane.refused() => refused(Some(pane)),
-                            Ok(Ok(pane)) => reopen_with(&app, &parent, &m, &d, vec![], pane),
+                            Ok(Ok(Some(pane))) if pane.refused() => {
+                                m.edits.borrow_mut().unshown.modules = Some(pane.clone());
+                                refused(Some(pane));
+                                reopen(&app, &parent, &m, &d, Err(None))
+                            }
+                            Ok(Ok(pane)) => {
+                                m.edits.borrow_mut().unshown.modules = pane;
+                                reopen(&app, &parent, &m, &d, Ok(()))
+                            }
                             Ok(Err(e)) => {
                                 refused(None);
-                                d.add_toast(crate::window::new_toast(&e.to_string()))
+                                reopen(&app, &parent, &m, &d, Err(Some(e.to_string())))
                             }
-                            Err(_) => refused(None),
+                            Err(_) => {
+                                refused(None);
+                                reopen(&app, &parent, &m, &d, Err(None))
+                            }
                         }
                     });
                 };
@@ -860,6 +896,7 @@ fn build_machine_dialog(
                     dialog.clone(),
                     p.name.clone(),
                 );
+                b.set_widget_name(&format!("forward.remove.{}", p.name));
                 b.connect_clicked(move |_| {
                     apply(&app, &parent, &m, &dlg, Change::RemoveForward(name.clone()))
                 });
@@ -1550,8 +1587,8 @@ fn media(
                 .map_err(|e| e.to_string())
         })
         .await;
-        match r {
-            Ok(Ok(())) => {
+        match r.unwrap_or_else(|_| Err("the CD could not be changed".into())) {
+            Ok(()) => {
                 // A running machine's swap is not in its file: remember it for the Drives list.
                 if m.state.get().is_up() {
                     m.media.borrow_mut().insert(drive, shown.clone());
@@ -1559,13 +1596,12 @@ fn media(
                 if shown.is_none() {
                     window::toast_for(&app, &origami_core::facade::ToastKind::DiscEjected, || {});
                 }
-                reopen(&app, &parent, &m, &dialog, vec![])
+                reopen(&app, &parent, &m, &dialog, Ok(()))
             }
-            Ok(Err(e)) => {
+            Err(e) => {
                 eprintln!("origami-gtk: CD change refused: {e}");
-                dialog.add_toast(crate::window::new_toast(&e))
+                reopen(&app, &parent, &m, &dialog, Err(Some(e)))
             }
-            Err(_) => dialog.add_toast(crate::window::new_toast("the CD could not be changed")),
         }
     });
 }
@@ -1685,7 +1721,7 @@ fn add_image(
                         }
                         _ => {
                             dialog.close();
-                            reopen(&app, &parent, &m, &settings, vec![]);
+                            reopen(&app, &parent, &m, &settings, Ok(()));
                         }
                     });
                 }

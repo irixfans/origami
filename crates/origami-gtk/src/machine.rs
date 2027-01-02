@@ -202,9 +202,7 @@ pub struct MachineUi {
     /// The disc in each CD drive while a swap made on the running machine holds; none is an empty drive.
     pub media: RefCell<std::collections::HashMap<String, Option<String>>>,
 
-    /// Settings edits begun and still running, and the lock that runs them one at a time.
-    pub edits: Cell<(u32, u32)>,
-    pub edit_lock: Arc<std::sync::Mutex<()>>,
+    pub edits: RefCell<crate::settings::Edits>,
 
     // widgets
     pub root: gtk::Stack,
@@ -812,8 +810,7 @@ impl MachineUi {
             save_pending: Cell::new(false),
             error: RefCell::new(None),
             media: RefCell::new(std::collections::HashMap::new()),
-            edits: Cell::default(),
-            edit_lock: Arc::default(),
+            edits: Default::default(),
             root,
             hero,
             starting_line,

@@ -1206,7 +1206,7 @@ def disks(a):
 
 
 def settings_twice():
-    """Two changes made close together leave one settings window, and it shows both."""
+    """Two changes made close together leave one settings window that shows both, and says what was refused."""
     create_machine("octane2")
     a = App()
     try:
@@ -1214,27 +1214,53 @@ def settings_twice():
         a.req("open octane2")
         read = lambda: machine_files(os.path.join(lib, "octane2"))
         found = lambda n: a.req("widget " + n).get("found")
-        for gap in (0, 0, 0.02, 0.05, 0.1, 0.1, 0.3):
+        said = lambda words: any(words in l for l in a.req("audit settings.dialog").get("labels", []))
+        flip = lambda: "settings.gpu " + ("off" if a.req("widget settings.gpu").get("active") else "on")
+        def changes(*picks, gap=0, words=None):
+            """Open the settings, make changes `gap` seconds apart and let them land."""
             a.req("invoke machine.settings octane2")
-            a.wait("the dialog", lambda: a.req("widget settings.gpu").get("found"), 30, 0.2)
+            a.wait("the dialog", lambda: found("settings.gpu"), 30, 0.2)
             time.sleep(1)
-            on = not a.req("widget settings.gpu").get("active")
-            port = "B" if "ioc3_b" not in read() else "A"
-            r1 = a.req("activate settings.gpu " + ("on" if on else "off"))
-            time.sleep(gap)
-            r2 = a.req("activate settings.console Serial port %s (IOC3)%s" % (port, "" if port == "B" else " (default)"))
+            made = []
+            for i, pick in enumerate(picks):
+                if i:
+                    time.sleep(gap)
+                made.append(pick())
+                made.append(a.req("activate " + made[-1]).get("ok"))
+            if words:   # a toast is only up for a few seconds, and an old dialog's goes with it
+                time.sleep(2)
+                check("the refusal is shown after %s" % made[0], a.wait(words, lambda: said(words) or None, 10, 0.2), a.req("audit settings.dialog").get("labels"))
             time.sleep(4)
-            shown = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
-            kept = ("host-gpu = true" in read(), "ioc3_b" in read())
-            a.req("activate settings.dialog")
+            check("%s, then another change" % made[0], all(made[1::2]), made)
+        def close():
+            a.req("activate settings.dialog")   # closes the top one
             time.sleep(2)
-            second = found("settings.dialog")
-            print("gap", gap, r1, r2, "file", kept, "shown", shown, "second window", second, flush=True)
-            check("gap %s: one window" % gap, not second, second)
-            check("gap %s: it shows both" % gap, shown[0] == on and port in str(shown[1]) and kept == (on, port == "B"), [shown, kept])
+            check("one window", not found("settings.dialog"))
             while found("settings.dialog"):
                 a.req("activate settings.dialog")
                 time.sleep(2)
+        console = lambda port: "settings.console Serial port %s (IOC3)%s" % (port, "" if port == "B" else " (default)")
+        other = lambda: "B" if "ioc3_b" not in read() else "A"
+        for gap in (0, 0, 0.02, 0.05, 0.1, 0.1, 0.3):
+            on = "host-gpu = true" not in read()
+            port = other()
+            changes(flip, lambda: console(port), gap=gap)
+            shown = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
+            kept = ("host-gpu = true" in read(), "ioc3_b" in read())
+            check("gap %s: it shows both" % gap, shown[0] == on and port in str(shown[1]) and kept == (on, port == "B"), [shown, kept])
+            close()
+        a.req("change forward twice 2222 22")
+        remove = lambda: "forward.remove.twice"
+        changes(remove, remove, words="unknown forward")
+        check("a removed forward is gone though the second Remove was refused", not found("forward.remove.twice"), read())
+        close()
+        # The first change holds the queue, so the refused one cannot finish before the last is made.
+        changes(lambda: console(other()), lambda: "network.subnet 8.8.8.0/24", flip, words="8.8.8")
+        close()
+        changes(lambda: "network.subnet 10.43.0.0/24", flip)
+        check("advice about the network is shown though another change followed", found("settings.notes") and "10.43.0.0/24" in read(), read())
+        close()
+        check("no replaced dialog is left", not found("settings.replaced"))
     finally:
         a.stop()
 
