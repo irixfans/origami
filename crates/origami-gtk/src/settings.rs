@@ -33,6 +33,29 @@ pub fn builds() -> u32 {
     BUILDS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Edits and reloads of a settings dialog that have not finished, for the scenarios to wait out.
+static UNFINISHED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn unfinished() -> bool {
+    UNFINISHED.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+/// One edit or reload, counted until it is dropped.
+struct Unfinished;
+
+impl Unfinished {
+    fn new() -> Self {
+        UNFINISHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Unfinished
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        UNFINISHED.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn value_row(title: &str, value: &str) -> adw::ActionRow {
     adw::ActionRow::builder()
         .title(title)
@@ -148,7 +171,9 @@ fn present_with(
     replaces: Option<Replaces>,
 ) {
     let (app, parent, m) = (app.clone(), parent.clone(), m.clone());
+    let unfinished = Unfinished::new();
     glib::spawn_future_local(async move {
+        let _unfinished = unfinished;
         let (machine, dir) = (m.machine.clone(), m.dir.clone());
         let running = m.state.get().is_up();
         let read = gtk::gio::spawn_blocking(move || {
@@ -282,7 +307,9 @@ fn apply_with(
 ) {
     let machine = m.machine.clone();
     let (app, parent, m, dialog) = (app.clone(), parent.clone(), m.clone(), dialog.clone());
+    let unfinished = Unfinished::new();
     glib::spawn_future_local(async move {
+        let _unfinished = unfinished;
         let r = in_turn(&m, move || edit(&machine).map_err(|e| e.to_string())).await;
         match r.unwrap_or_else(|_| Err("the change could not be applied".into())) {
             Ok(report) => {
@@ -732,7 +759,9 @@ fn build_machine_dialog(
                 let change = move |action, refused: Box<dyn FnOnce(Option<ModulePane>)>| {
                     let (machine, app, parent) = (m.machine.clone(), app.clone(), parent.clone());
                     let (m, d) = (m.clone(), d.clone());
+                    let unfinished = Unfinished::new();
                     glib::spawn_future_local(async move {
+                        let _unfinished = unfinished;
                         let changed = in_turn(&m, move || machine.change_modules(action)).await;
                         match changed {
                             Ok(Ok(Some(pane))) if pane.refused() => {
@@ -1610,7 +1639,9 @@ fn media(
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned()),
     );
+    let unfinished = Unfinished::new();
     glib::spawn_future_local(async move {
+        let _unfinished = unfinished;
         let r = in_turn(&m, move || {
             machine
                 .change_media(&name, image.as_deref())
