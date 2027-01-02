@@ -675,6 +675,7 @@ final class AppModel: ObservableObject {
     @Published var droppedDisk: URL?
     /// Shows one of the core's alerts and returns the index of the button pressed. Tests answer it themselves.
     var present: (_ alert: OrigamiAlert) -> Int = { Alerts.run($0) }
+    var quit: QuitFlow?
     /// Says something the person should read, under a heading. Tests take it themselves.
     var tell: (_ heading: String, _ text: String) -> Void = { heading, text in
         let alert = NSAlert()
@@ -1111,6 +1112,7 @@ final class AppModel: ObservableObject {
             for model in affected { model.refreshReadyLoginHint() }
         }
         for k in keys { models.first { $0.id == k }?.refresh() }
+        quit?.refresh()
     }
 
     func chooseLibrary(_ url: URL) {
@@ -1393,12 +1395,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// What quitting does: nothing to ask when none runs; otherwise one prompt naming them.
-    enum QuitPlan: Equatable { case quitNow, ask([String]) }
-    func quitPlan(_ done: @escaping @MainActor (QuitPlan) -> Void) {
-        liveRunning { up in done(up.isEmpty ? .quitNow : .ask(up.map(\.name))) }
-    }
-
     /// Stop every running machine in turn. A machine that errors, or a forced stop that takes longer
     /// than `bound` seconds, is reported in `done` as failed, and the next one goes on.
     func stopAll(force: Bool = false, bound: TimeInterval = 60,
@@ -1430,6 +1426,8 @@ final class AppModel: ObservableObject {
 
     /// Power Off did not finish: offer a force quit.
     func stopFailed(_ m: MachineModel, _ error: Error) {
+        // A quit that waits for this machine asks instead.
+        if host?.core.quitOwns(key: m.record.key) == true { return }
         if confirmed(.powerOffFailed(names: [m.name])) { m.stop(force: true) }
     }
 
@@ -1438,6 +1436,7 @@ final class AppModel: ObservableObject {
             guard let self, let m else { return }
             if let e { self.stopFailed(m, e); return }
             if slow {
+                if self.host?.core.quitOwns(key: m.record.key) == true { return }
                 if self.confirmed(.shutDownSlow(name: m.name)) {
                     m.stop { [weak self, weak m] e in if let e, let m { self?.stopFailed(m, e) } }
                 } else {

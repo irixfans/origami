@@ -1874,53 +1874,12 @@ func runSelfTest(library: String, out: String) {
     check("start-again", waitFor(60) { model.state == .running || model.state == .starting }, ["state": model.state.word])
     _ = waitFor(30) { model.emulatorUp }
 
-    // Quit: no prompt when none runs, one naming the live ones otherwise; a stale entry for a
-    // stopped machine is not counted.
-    do {
-        // A machine nothing has opened, so a stale state on it can only be corrected by the listing.
-        do {
-            let op = try host.core.createMachine(request: OrigamiCreateRequest(
-                name: "delta", offering: "fake.1", memoryPerNodeMib: nil, graphics: nil, bootProm: library + "/prom.bin", ioProm: nil, engine: nil, systemDisk: nil, identity: nil))
-            check("create-quit-test-machine", op.wait(timeoutMs: 10_000) == .succeeded, [:])
-            app.rescanNow()
-        } catch { check("create-quit-test-machine", false, ["error": "\(error)"]) }
-        let beta = app.model(named: "delta")
-        func plan(meanwhile: () -> Void = {}) -> AppModel.QuitPlan {
-            var r: AppModel.QuitPlan?
-            app.quitPlan { r = $0 }
-            meanwhile()
-            _ = waitFor(30) { r != nil }
-            return r ?? .ask(["no answer"])
-        }
-        beta?.injectStaleState(.running)            // stale: the core says it is stopped
-        let one = plan()                            // one running (alpha) plus a stale beta
-        check("quit-one-running-ignores-a-stale-entry", one == .ask([model.name]) && beta?.state == .stopped,
-              ["plan": "\(one)", "stale_state_after": beta?.state.word ?? "none"])
-        app.rescanNow()                             // so the next rescanNow finds nothing new
-        beta?.injectStaleState(.running)
-        // Asked for after the quit check's listing and applied before it: its answer waits for the main queue.
-        let late = plan { app.rescanNow() }
-        check("quit-overtaken-by-a-later-listing-ignores-a-stale-entry", late == .ask([model.name]) && beta?.state == .stopped,
-              ["plan": "\(late)", "stale_state_after": beta?.state.word ?? "none"])
-        if let beta {
-            beta.start()
-            _ = waitFor(60) { beta.state == .running }
-            let order = [model.name, beta.name].sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            let two = plan()
-            check("quit-two-running-one-prompt-in-library-order", two == .ask(order), ["plan": "\(two)", "expected": order])
-        }
-    }
-
     var stopped = false
     var failedNames: [String] = []
     // The bound is for forced stops: a clean one is waited for however short it is.
     app.stopAll(bound: 0.001) { failed in failedNames = failed.map(\.name); stopped = true }
     check("stop-all", waitFor(120) { stopped } && failedNames.isEmpty && model.state == .stopped,
           ["state": model.state.word, "failed": failedNames])
-    var final: AppModel.QuitPlan?
-    app.quitPlan { final = $0 }
-    _ = waitFor(30) { final != nil }
-    check("quit-none-running-quits-silently", final == .quitNow, ["plan": "\(String(describing: final))"])
 
     // An older machine (the format 4 fixture) is listed with its own pill, cannot start, and is upgraded through the
     // model the card's Upgrade button calls; its notes show on the machine, which then starts.
@@ -2160,15 +2119,15 @@ func runSelfTest(library: String, out: String) {
         _ = waitFor(60) { stopped }
         let disk = library + "/saver.img"
         FileManager.default.createFile(atPath: disk, contents: Data(count: 1 << 20))
-        let disks: [(String, OrigamiSystemDisk?)] = [("quiet", nil), ("saver", .image(path: disk, copy: false, overlay: false))]
+        let disks: [(String, OrigamiSystemDisk?)] = [("saver", .image(path: disk, copy: false, overlay: false))]
         for (name, systemDisk) in disks {
             let op = try? host.core.createMachine(request: OrigamiCreateRequest(
                 name: name, offering: "fake.1", memoryPerNodeMib: nil, graphics: nil, bootProm: library + "/prom.bin", ioProm: nil, engine: nil, systemDisk: systemDisk, identity: nil))
             check("create-\(name)-quit-machine", op?.wait(timeoutMs: 10_000) == .succeeded)
         }
         app.rescanNow()
-        _ = waitFor(30) { app.model(named: "quiet") != nil && app.model(named: "saver") != nil }
-        if let quiet = app.model(named: "quiet"), let saver = app.model(named: "saver") {
+        _ = waitFor(30) { app.model(named: "saver") != nil }
+        if let saver = app.model(named: "saver") {
             var image = Data()
             // The guest takes the stop and stays up while its disk's new image grows.
             func save() {
@@ -2179,64 +2138,44 @@ func runSelfTest(library: String, out: String) {
             func grow() -> Bool {
                 image.append(0)
                 FileManager.default.createFile(atPath: disk + ".synctmp.chd", contents: image)
-                return app.savingDisks == ["saver"]
+                return saver.state == .stopping
             }
             func saved() {
                 try? FileManager.default.removeItem(atPath: disk + ".synctmp.chd")
                 try? host.core.fakePowerOff(key: saver.record.key)
             }
             var asked: [String] = []
-            var answer = OrigamiButtonRole.destructive
-            app.present = { a in asked.append(a.title); return a.buttons.firstIndex { $0.role == answer } ?? 0 }
+            app.present = { a in asked.append(a.title); return a.buttons.firstIndex { $0.role == .destructive } ?? 0 }
             var replies: [Bool] = []
-            var notice: String?
-            func quit() -> QuitFlow {
-                (asked, replies, notice) = ([], [], nil)
-                let flow = QuitFlow(app: app, reply: { replies.append($0) }, show: { text, keepOpen in notice = keepOpen ? text : nil })
-                flow.start()
-                return flow
-            }
+            var shown: (text: String?, button: Bool) = (nil, false)
+            let flow = QuitFlow(app: app, reply: { replies.append($0) }, show: { shown = ($0, $1) })
+            app.quit = flow
             let words = "Saving saver's disk. This can take several minutes."
+            func quit() {
+                (asked, replies, shown) = ([], [], (nil, false))
+                guard flow.open() else { check("quit-opens", false); return }
+                flow.begin()
+            }
+            func told() -> Bool { waitFor(30) { _ = grow(); return shown.text == words && shown.button } }
 
-            // One already saving and one running: asked about the running one only, then told.
-            quiet.start()
-            _ = waitFor(60) { quiet.busy == nil && quiet.isUp }
             save()
-            saver.stop()
-            check("disk-seen-being-saved", waitFor(30) { grow() }, ["saving": app.savingDisks])
-            let first = quit()
-            _ = waitFor(30) { _ = grow(); return notice != nil && quiet.state == .stopped }
-            check("quit-while-saving-still-asks-about-the-running-machine",
-                  asked.count == 1 && asked[0].contains("quiet") && !asked[0].contains("saver") && quiet.state == .stopped,
-                  ["asked": asked, "quiet": quiet.state.word])
-            check("quit-while-saving-says-so", notice == words && replies.isEmpty, ["notice": notice ?? "none"])
-            first.keepOpen()
-            check("keep-origami-open-leaves-the-save-running", replies == [false] && saver.state == .stopping && app.savingDisks == ["saver"],
+            quit()
+            check("quit-asks-and-says-powering-off", waitFor(30) { shown.text != nil } && asked.count == 1 && asked[0].contains("saver"),
+                  ["asked": asked, "shown": shown.text ?? "none"])
+            check("quit-says-it-is-saving-with-the-button", told() && replies.isEmpty, ["shown": shown.text ?? "none"])
+            check("a-second-quit-starts-nothing", !flow.open(), [:])
+            app.stopFailed(saver, CocoaError(.featureUnsupported))
+            check("the-quit-alone-asks-about-its-power-off", asked.count == 1, ["asked": asked])
+            flow.keepOpen()
+            check("keep-origami-open-replies-no-and-hides-the-notice", replies == [false] && shown.text == nil && saver.state == .stopping,
                   ["replies": replies, "state": saver.state.word])
-            saved()
-            check("saved-machine-powers-off-and-origami-stays", waitFor(30) { saver.state == .stopped } && replies == [false],
-                  ["state": saver.state.word])
 
-            // Only the saving one: no question, and quitting goes ahead once it is saved.
-            save()
-            saver.stop()
-            _ = waitFor(30) { grow() }
-            _ = quit()
-            _ = waitFor(30) { _ = grow(); return notice != nil }
-            check("quit-while-saving-only-says-so", asked.isEmpty && notice == words && replies.isEmpty, ["asked": asked])
+            quit()
+            check("a-later-quit-only-says-so", told() && asked.isEmpty && replies.isEmpty, ["asked": asked, "shown": shown.text ?? "none"])
             saved()
-            check("quit-goes-ahead-when-the-save-ends", waitFor(30) { replies == [true] }, ["replies": replies, "state": saver.state.word])
-
-            // Power off chosen in the question: the notice comes when the save begins.
-            answer = .destructive
-            save()
-            let third = quit()
-            check("power-off-to-quit-says-it-is-saving", waitFor(30) { _ = grow(); return notice == words } && replies.isEmpty,
-                  ["notice": notice ?? "none"])
-            third.keepOpen()
-            saved()
-            check("powers-off-after-keeping-origami-open", waitFor(30) { saver.state == .stopped } && replies == [false],
-                  ["state": saver.state.word, "replies": replies])
+            check("quit-replies-yes-when-the-save-ends", waitFor(30) { replies == [true] } && saver.state == .stopped,
+                  ["replies": replies, "state": saver.state.word])
+            app.quit = nil
         } else { check("create-quit-machines", false) }
     }
     // Stop a start that never answers. Last, as every later launch hangs too.

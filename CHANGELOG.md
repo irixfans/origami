@@ -6,6 +6,8 @@ Fixes:
 - Powering off a machine no longer fails after 30 seconds while its CHD disk is
   still being saved. Origami waits as long as the save makes progress. Shut down
   waits in the same way.
+- Quitting Origami on macOS while a machine's disk is being saved now says so
+  and offers Keep Origami open. The machine still powers off.
 
 ## 0.13.4 - 2027-01-02
 

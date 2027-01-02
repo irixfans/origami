@@ -1,99 +1,93 @@
 import Foundation
 
-/// One attempt to quit: what is asked, the powering off, and the notice while a disk is being saved.
+/// Shows what the core's quit says and carries the answers back.
 @MainActor
 final class QuitFlow {
     private let app: AppModel
     private let reply: (Bool) -> Void
     /// The line to show while quitting waits, nil to show none; `keepOpen` adds its button.
     private let show: (_ text: String?, _ keepOpen: Bool) -> Void
-    private var over = false
-    private var kept: Set<String> = []
-    private var progress = ""
-    private var stopping = false
+    /// AppKit is waiting for the reply.
+    private var pending = false
+    private var reading = false
+    private var stale = false
 
     init(app: AppModel, reply: @escaping (Bool) -> Void, show: @escaping (String?, Bool) -> Void) {
         (self.app, self.reply, self.show) = (app, reply, show)
     }
 
-    /// Ask about the machines that are up, except those already saving and those to be kept running.
-    func start() {
-        app.quitPlan { plan in
-            guard !self.over else { return }
-            guard case .ask(let running) = plan else { self.answer(true); return }
-            let saving = self.app.savingDisks
-            let ask = running.filter { !saving.contains($0) && !self.kept.contains($0) }
-            if !ask.isEmpty { self.ask(ask) }
-            else if !saving.isEmpty { self.waitForSaves() }
-            else { self.answer(true) }
-        }
+    private var core: OrigamiCore? { app.host?.core }
+
+    /// False while a quit is already under way, which must not start another.
+    func open() -> Bool {
+        if pending { return false }
+        pending = true
+        return true
     }
 
-    /// The notice's button: stay open. The machines still power off.
-    func keepOpen() { answer(false) }
+    /// The person cancelled before the machines were reached.
+    func close() { pending = false }
 
-    private func answer(_ quit: Bool) {
-        guard !over else { return }
-        over = true
+    func begin() {
+        guard let core, core.quitBegin() else { finish(core == nil); return }
+        refresh()
+    }
+
+    func finish(_ quit: Bool) {
+        guard pending else { return }
+        pending = false
         show(nil, false)
         reply(quit)
     }
 
-    private func ask(_ names: [String]) {
-        let alert = origamiAlert(kind: .quitRunning(names: names), platform: thisPlatform)
-        let i = app.present(alert)
-        guard alert.buttons.indices.contains(i) else { answer(false); return }
-        switch alert.buttons[i].role {
-        case .safe: kept.formUnion(names); start()
-        case .destructive: powerOff(force: false)
-        case .cancel: answer(false)
+    /// The notice's button: stay open. The machines still power off.
+    func keepOpen() {
+        core?.quitCancel()
+        finish(false)
+    }
+
+    /// Ask the core what to show, off the main thread. Also after Keep Origami open, for a power off that stalls.
+    func refresh() {
+        guard let core else { return }
+        if reading { stale = true; return }
+        reading = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let step = core.quitStep()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let stale = self.stale
+                    (self.reading, self.stale) = (false, false)
+                    self.apply(step, core)
+                    if stale { self.refresh() }
+                }
+            }
         }
     }
 
-    private func later(_ work: @escaping @MainActor () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated(work) }
-    }
-
-    private func waitForSaves() {
-        guard !over else { return }
-        let saving = app.savingDisks
-        // Saved, or the stop gave up: look again at what is up.
-        if saving.isEmpty { show(nil, false); start(); return }
-        show(origamiSavingNotice(names: saving), true)
-        later { self.waitForSaves() }
-    }
-
-    /// Never quits while a machine is still up unless the person says so.
-    private func powerOff(force: Bool) {
-        stopping = true
-        app.stopAll(force: force, progress: { self.progress = $0; self.showProgress() }) { failed in
-            self.stopping = false
-            if !self.over { self.show(nil, false) }
-            if failed.isEmpty { self.answer(true); return }
+    private func apply(_ step: OrigamiQuitStep, _ core: OrigamiCore) {
+        switch step {
+        case .ask(let machines):
+            guard pending else { return }
+            show(nil, false)
+            let keys = machines.map(\.key)
+            let alert = origamiAlert(kind: .quitRunning(names: machines.map(\.name)), platform: thisPlatform)
+            let i = app.present(alert)
+            switch alert.buttons.indices.contains(i) ? alert.buttons[i].role : .cancel {
+            case .safe: core.quitKeepRunning(keys: keys)
+            case .destructive: core.quitPowerOff(keys: keys)
+            case .cancel: core.quitCancel(); finish(false)
+            }
+            refresh()
+        case .stuck(let machines):
+            show(nil, false)
             // Force quit is the only way on; Cancel leaves the machines running and the app open.
-            if !self.app.confirmed(.powerOffFailed(names: failed.map(\.name))) { self.answer(false) }
-            else if self.over { failed.forEach { $0.stop(force: true) } }
-            else { self.powerOff(force: true) }
+            if app.confirmed(.powerOffFailed(names: machines.map(\.name))) { core.quitForce(keys: machines.map(\.key)) }
+            else { core.quitCancel(); finish(false) }
+            refresh()
+        case .wait(let text, let canKeepOpen):
+            if pending { show(text, canKeepOpen) }
+        case .quit: finish(true)
+        case .stay: break
         }
-        watch()
     }
-
-    /// The stop says nothing when its save begins, so keep looking.
-    private func watch() {
-        guard stopping, !over else { return }
-        showProgress()
-        later { self.watch() }
-    }
-
-    private func showProgress() {
-        guard !over else { return }
-        let saving = app.savingDisks
-        if saving.isEmpty { show(progress, false) }
-        else { show(origamiSavingNotice(names: saving), true) }
-    }
-}
-
-extension AppModel {
-    /// The machines whose disks are being saved, by name.
-    var savingDisks: [String] { host?.core.saving() ?? [] }
 }

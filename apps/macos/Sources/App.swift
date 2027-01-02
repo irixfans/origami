@@ -63,9 +63,6 @@ final class QuitProgress: NSObject {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var progress: QuitProgress?
-    private var quitting: QuitFlow?
-
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// The sidebar is the one switcher, so the system's window tabs and their menu items are off.
@@ -78,37 +75,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let app = Shared.model!
+        let quit = flow(app)
+        // A second quit changes nothing while the first waits.
+        guard quit.open() else { return .terminateCancel }
         let copying = app.host?.core.copying() ?? []
         if !copying.isEmpty {
-            guard app.confirmed(.quitCopying(names: copying)) else { return .terminateCancel }
-            app.stopCopying { [weak self] in
-                if self?.quitInstalls(app) == .terminateCancel { AppDelegate.reply(false) }
-            }
+            guard app.confirmed(.quitCopying(names: copying)) else { quit.close(); return .terminateCancel }
+            app.stopCopying { [weak self] in self?.quitInstalls(app, quit) }
             return .terminateLater
         }
-        return quitInstalls(app)
-    }
-
-    @MainActor
-    private func quitInstalls(_ app: AppModel) -> NSApplication.TerminateReply {
-        if app.installServing {
-            guard app.confirmStopInstall(true) else { return .terminateCancel }
-            app.stopInstalls { [weak self] in self?.planQuit(app) }
-            return .terminateLater
-        }
-        planQuit(app)
+        guard !app.installServing || app.confirmStopInstall(true) else { quit.close(); return .terminateCancel }
+        quitInstalls(app, quit, confirmed: true)
         return .terminateLater
     }
 
+    /// The one flow, kept after a quit for the power offs it may still report.
     @MainActor
-    private func planQuit(_ app: AppModel) {
-        let progress = self.progress ?? QuitProgress()
-        self.progress = progress
-        let flow = QuitFlow(app: app, reply: AppDelegate.reply,
-                            show: { progress.show($0, keepOpen: $1) })
-        progress.keepOpen = { [weak flow] in flow?.keepOpen() }
-        quitting = flow
-        flow.start()
+    private func flow(_ app: AppModel) -> QuitFlow {
+        if let quit = app.quit { return quit }
+        let panel = QuitProgress()
+        let quit = QuitFlow(app: app, reply: AppDelegate.reply, show: { panel.show($0, keepOpen: $1) })
+        panel.keepOpen = { [weak quit] in quit?.keepOpen() }
+        app.quit = quit
+        return quit
+    }
+
+    @MainActor
+    private func quitInstalls(_ app: AppModel, _ quit: QuitFlow, confirmed: Bool = false) {
+        if app.installServing {
+            guard confirmed || app.confirmStopInstall(true) else { quit.finish(false); return }
+            app.stopInstalls { quit.begin() }
+            return
+        }
+        quit.begin()
     }
 
     /// Deferred so it cannot run before `.terminateLater` has been returned.
