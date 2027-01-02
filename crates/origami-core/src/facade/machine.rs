@@ -1070,6 +1070,9 @@ impl Machine {
         run.stop_requested = None;
         run.power_button = None;
         run.shut_down_slow = false;
+        // An earlier run's failed stop says nothing about this one.
+        run.gave_up = false;
+        run.stops += 1;
         run.exit_note = None;
         inner.start_help_hidden.store(attaching, Ordering::Release);
         let machine = self.inner.clone();

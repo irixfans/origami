@@ -1080,6 +1080,21 @@ fn origami_can_be_kept_open_while_a_force_quit_hangs() {
 }
 
 #[test]
+fn force_quit_leaves_a_run_started_since_the_question() {
+    let (f, saving, _) = saving_fixture(SAVE_PATIENCE);
+    assert!(f.core.quit_begin());
+    assert_eq!(asks(&f.core.quit_step()), ["saving"]);
+    f.core.quit_power_off(&keys(&[&saving])).unwrap();
+    quit_moves(&f.core, stuck);
+    f.session(saving.key()).shut_down();
+    let started = saving.start().unwrap().wait(Some(WAIT));
+    assert_eq!(started, OperationState::Succeeded);
+    f.core.quit_force(&keys(&[&saving])).unwrap();
+    assert_eq!(saving.view().state, MachineState::Running);
+    assert_eq!(asks(&f.core.quit_step()), ["saving"]);
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();

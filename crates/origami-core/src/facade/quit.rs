@@ -197,9 +197,15 @@ impl Core {
         quit.answers += 1;
         let mut result = Ok(());
         for key in keys {
-            if quit.watched.get(key).is_some_and(|watched| watched.told) {
-                result = result.and(self.stop_for_quit(&mut quit, key, StopKind::Force));
+            let Some(watched) = quit.watched.get(key).filter(|watched| watched.told) else {
+                continue;
+            };
+            // Not a run started since the question.
+            let now = self.open_machine(key).map(|m| m.stop_facts().stop);
+            if now.is_ok_and(|stop| stop != watched.stop) {
+                continue;
             }
+            result = result.and(self.stop_for_quit(&mut quit, key, StopKind::Force));
         }
         quit.open &= result.is_ok();
         result
