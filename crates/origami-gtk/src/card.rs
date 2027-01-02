@@ -43,6 +43,7 @@ pub fn show(app: &Rc<App>, w: &Rc<Win>, entry: &Entry, error: Option<CoreError>)
         },
         &entry.name,
         Platform::Linux,
+        false,
     );
     let Some(card) = base else { return };
     let page = adw::StatusPage::builder()
@@ -67,7 +68,7 @@ pub fn show(app: &Rc<App>, w: &Rc<Win>, entry: &Entry, error: Option<CoreError>)
     if let (ShownState::NeedsUpgrade, Some(e)) = (state, &error) {
         page.set_description(Some(&glib::markup_escape_text(&e.message)));
         details = e.detail.clone();
-        let failed = machine_card(ShownState::Stopped, Some(e), &entry.name, Platform::Linux);
+        let failed = machine_card(ShownState::Stopped, Some(e), &entry.name, Platform::Linux, false);
         let again: Vec<CardAction> = failed.map(|c| c.actions).unwrap_or_default();
         actions = again
             .into_iter()

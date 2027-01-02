@@ -184,19 +184,22 @@ pub struct OrigamiCard {
 }
 
 /// The card for a state, or for the error that kept the machine from starting.
-#[uniffi::export]
+/// `saving_disk` is the machine view's.
+#[uniffi::export(default(saving_disk = false))]
 pub fn origami_machine_card(
     state: OrigamiShownState,
     error: Option<OrigamiErrorInfo>,
     name: String,
     platform: OrigamiPlatform,
+    saving_disk: bool,
 ) -> Option<OrigamiCard> {
     let error = error.map(|e| {
         let mut error = f::CoreError::new(e.kind.into(), e.message).with_fix(e.fix.into());
         error.detail = e.detail;
         error
     });
-    f::machine_card(state.into(), error.as_ref(), &name, platform.into()).map(|c| OrigamiCard {
+    let platform = platform.into();
+    f::machine_card(state.into(), error.as_ref(), &name, platform, saving_disk).map(|c| OrigamiCard {
         title: c.title,
         body: c.body,
         actions: c
@@ -218,7 +221,7 @@ pub fn origami_summary_card(
     platform: OrigamiPlatform,
 ) -> Option<OrigamiCard> {
     let state = summary_in(summary.clone()).shown(false);
-    let mut card = origami_machine_card(state.into(), None, summary.name, platform)?;
+    let mut card = origami_machine_card(state.into(), None, summary.name, platform, false)?;
     if state == f::ShownState::CantOpen {
         card.details = summary.problem;
     }

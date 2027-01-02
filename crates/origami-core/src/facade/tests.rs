@@ -1163,7 +1163,7 @@ fn force_quit_while_saving_stops_immediately() {
     let _clean = machine.stop(StopKind::Clean).unwrap();
     assert_eq!(machine.view().state, MachineState::Stopping);
     let card =
-        super::machine_card(machine.view().shown(false), None, "saving", Platform::Linux).unwrap();
+        super::machine_card(machine.view().shown(false), None, "saving", Platform::Linux, false).unwrap();
     assert_eq!(card.actions[0].kind, super::ActionKind::ForceQuit);
 
     let started = std::time::Instant::now();

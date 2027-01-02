@@ -275,6 +275,7 @@ pub fn machine_card(
     error: Option<&CoreError>,
     name: &str,
     platform: Platform,
+    saving_disk: bool,
 ) -> Option<Card> {
     use ActionKind::*;
     let act = |kind, label: &str| CardAction {
@@ -322,7 +323,8 @@ pub fn machine_card(
         ShownState::Saving => card(
             "Saving the disk".into(),
             "Writing this machine's changes to its disk.",
-            vec![act(ForceQuit, UiString::ForceQuit.text())],
+            // `MachineView::saving_disk`: ending it now would lose what is being written.
+            (!saving_disk).then(|| act(ForceQuit, UiString::ForceQuit.text())).into_iter().collect(),
         ),
         ShownState::LeftRunning => card(
             "Running without Origami".into(),
@@ -551,7 +553,7 @@ mod tests {
     #[test]
     fn android_cards_only_offer_actions_the_app_can_perform() {
         let actions = |state| {
-            machine_card(state, None, "Fuel", Platform::Android)
+            machine_card(state, None, "Fuel", Platform::Android, false)
                 .unwrap()
                 .actions
                 .into_iter()
@@ -667,7 +669,7 @@ mod tests {
             .with_detail("drive 1 missing")
             .with_fix(ErrorFix::ChooseDisk);
         let card =
-            machine_card(ShownState::Stopped, Some(&error), "fuel", Platform::Linux).unwrap();
+            machine_card(ShownState::Stopped, Some(&error), "fuel", Platform::Linux, false).unwrap();
         assert_eq!(card.title, "fuel couldn't start");
         assert_eq!(card.body, "Fuel has no disk.");
         assert_eq!(card.details.as_deref(), Some("drive 1 missing"));
@@ -677,9 +679,12 @@ mod tests {
 
     #[test]
     fn the_other_cards_follow_the_words_list() {
-        let card = |s| machine_card(s, None, "fuel", Platform::Windows);
+        let card = |s| machine_card(s, None, "fuel", Platform::Windows, false);
         assert_eq!(card(ShownState::NoPicture).unwrap().actions.len(), 2);
         assert_eq!(card(ShownState::Saving).unwrap().title, "Saving the disk");
+        assert_eq!(card(ShownState::Saving).unwrap().actions.len(), 1);
+        let moving = machine_card(ShownState::Saving, None, "fuel", Platform::Windows, true);
+        assert_eq!(moving.unwrap().actions, []);
         assert_eq!(
             card(ShownState::LeftRunning).unwrap().body,
             "fuel is running outside this app."
@@ -772,13 +777,14 @@ mod tests {
             Some(&problem),
             "fuel",
             Platform::Macos,
+            false,
         )
         .unwrap();
         assert_eq!(card.title, "fuel can't be opened");
         assert_eq!(card.details.as_deref(), Some("format 1 is too old"));
         assert_eq!(card.actions[0].label, "Show in Finder");
         let problem = CoreError::new(ErrorKind::Unsupported, "It does not run here");
-        let card = machine_card(ShownState::CantOpen, Some(&problem), "m", Platform::Linux);
+        let card = machine_card(ShownState::CantOpen, Some(&problem), "m", Platform::Linux, false);
         let card = card.unwrap();
         assert_eq!((&*card.body, card.details), ("It does not run here.", None));
     }

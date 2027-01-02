@@ -691,7 +691,7 @@ mod tests {
         for platform in platforms {
             for state in ShownState::ALL {
                 for error in [None, Some(&error)] {
-                    if let Some(c) = machine_card(state, error, "Fuel", platform) {
+                    if let Some(c) = machine_card(state, error, "Fuel", platform, false) {
                         all.extend([c.title, c.body]);
                         all.extend(c.actions.into_iter().map(|a| a.label));
                     }

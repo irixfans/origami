@@ -2162,7 +2162,7 @@ func runSelfTest(library: String, out: String) {
             check("quit-asks-and-says-powering-off", waitFor(30) { shown != nil } && asked.count == 1 && asked[0].contains("saver"),
                   ["asked": asked, "shown": shown ?? "none"])
             check("quit-says-it-is-saving", told() && replies.isEmpty, ["shown": shown ?? "none"])
-            check("the-saving-page-is-told-to-hide-force-quit", waitFor(30) { saver.savingDisk }, [:])
+            check("no-force-quit-in-the-menus-while-saving", waitFor(30) { saver.savingDisk && !app.isEnabled(.forceQuit, on: saver) }, [:])
             check("a-second-quit-starts-nothing", !flow.open(), [:])
             app.stopFailed(saver, CocoaError(.featureUnsupported))
             check("the-quit-alone-asks-about-its-power-off", asked.count == 1, ["asked": asked])

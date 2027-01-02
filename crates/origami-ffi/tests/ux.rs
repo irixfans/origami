@@ -40,6 +40,7 @@ fn state_words_cards_and_alerts_come_from_the_core() {
         Some(error),
         "Fuel".into(),
         OrigamiPlatform::Linux,
+        false,
     )
     .unwrap();
     assert_eq!(card.title, "Fuel couldn't start");

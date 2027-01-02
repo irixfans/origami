@@ -365,10 +365,9 @@ struct StateCard: View {
     }
 
     private var card: OrigamiCard? {
-        guard var c = origamiMachineCard(state: model.shown, error: error, name: model.name, platform: thisPlatform) else { return nil }
+        guard var c = origamiMachineCard(state: model.shown, error: error, name: model.name, platform: thisPlatform, savingDisk: model.savingDisk) else { return nil }
         // An emulator that ran and then ended is not one that "couldn't start": the title is the state's word.
         if model.shown == .exited, model.startError == nil { c.title = model.word }
-        if model.savingDisk { c.actions.removeAll { $0.kind == .forceQuit } }
         return c
     }
 

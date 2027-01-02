@@ -2560,7 +2560,7 @@ pub fn rebuild_hero(m: &Rc<MachineUi>) {
     m.hero.set_margin_end(24);
     let e = m.entry.borrow().clone();
     let error = m.error.borrow().clone();
-    let card = machine_card(shown, error.as_ref(), &e.name, Platform::Linux);
+    let card = machine_card(shown, error.as_ref(), &e.name, Platform::Linux, false);
     let login_hint =
         matches!(shown, ShownState::Stopped | ShownState::Exited).then(ready_login_hint_label);
     rebuild_veil(m, shown, card.as_ref());

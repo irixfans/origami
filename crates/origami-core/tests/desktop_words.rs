@@ -661,12 +661,12 @@ fn platform(p: Platform) -> String {
     };
     covers(&FIXES, |f| fix_slot(*f), 4);
     for s in SHOWN {
-        w.item(&format!("{s:?} card"), machine_card(s, None, "fuel", p));
+        w.item(&format!("{s:?} card"), machine_card(s, None, "fuel", p, false));
         if matches!(s, ShownState::Stopped | ShownState::Exited) {
             for fix in FIXES {
                 w.item(
                     &format!("{s:?} card error fix={fix:?}"),
-                    machine_card(s, Some(&engine_says(fix)), "fuel", p),
+                    machine_card(s, Some(&engine_says(fix)), "fuel", p, false),
                 );
             }
         }
@@ -678,6 +678,7 @@ fn platform(p: Platform) -> String {
             Some(&CoreError::new(ErrorKind::Invalid, "bad toml")),
             "fuel",
             p,
+            false,
         ),
     );
 
@@ -1039,6 +1040,7 @@ fn core_words() -> String {
                 machine.view().start_error.as_ref(),
                 "fuel",
                 Platform::Linux,
+                false,
             ),
         );
     }

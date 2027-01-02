@@ -1140,7 +1140,7 @@ final class AppModel: ObservableObject {
         case .powerOff: return (m?.canStop ?? false) && m?.state != .starting
         case .cancelStart: return m?.state == .starting
         case .cpuLoad: return m?.state == .running
-        case .forceQuit: return m?.isRunning ?? false
+        case .forceQuit: return (m?.isRunning ?? false) && m?.savingDisk == false
         case .reset: return (m?.state == .running)
         case .pause: return m?.state == .running
         case .resume: return m?.state == .paused
