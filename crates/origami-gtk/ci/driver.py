@@ -60,7 +60,10 @@ class App:
 
     def report_crash(self):
         """The app stops itself on a fatal signal: keep and print its stacks and log, then let it die."""
-        r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
+        try:
+            r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
+        except ChildProcessError:  # a scenario killed the app and reaped it first
+            return
         if r.si_code != os.CLD_STOPPED:
             return
         try:
