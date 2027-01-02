@@ -790,6 +790,19 @@ fn a_power_off_waits_while_the_image_grows() {
 }
 
 #[test]
+fn a_disk_counts_as_being_saved_only_while_its_image_grows() {
+    let (f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
+    let op = machine.stop(StopKind::Clean).unwrap();
+    assert!(f.core.saving().is_empty());
+    still_saving(&machine, |i| {
+        std::fs::write(&rebuilt[0], vec![0; i]).unwrap()
+    });
+    assert_eq!(f.core.saving(), ["saving"]);
+    fails_for_no_progress(&op);
+    assert!(f.core.saving().is_empty());
+}
+
+#[test]
 fn a_power_off_waits_while_only_the_log_grows() {
     let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();

@@ -105,6 +105,7 @@ mirror!(
     InternetThroughThisComputer,
     InternetThroughThisDevice,
     ItRunsLinuxNotIrix,
+    KeepOrigamiOpen,
     KeepRunning,
     KeepWaiting,
     KeyboardShortcuts,

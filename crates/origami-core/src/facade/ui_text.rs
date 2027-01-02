@@ -148,6 +148,7 @@ ui_strings! {
     InternetThroughThisComputer => "Internet through this computer.",
     InternetThroughThisDevice => "Internet through this device.",
     ItRunsLinuxNotIrix => "It runs Linux, not IRIX.",
+    KeepOrigamiOpen => "Keep Origami open",
     KeepRunning => "Keep running",
     KeepWaiting => "Keep waiting",
     KeyboardShortcuts => "Keyboard shortcuts",
@@ -667,6 +668,17 @@ pub fn power_off_progress(name: &str, force: bool) -> String {
         format!("Force quitting {name}…")
     } else {
         format!("Powering off {name}…")
+    }
+}
+
+/// The line shown to someone quitting while the disks of `names` are being saved.
+pub fn saving_notice(names: &[String]) -> String {
+    match names {
+        [one] => format!("Saving {one}'s disk. This can take several minutes."),
+        many => format!(
+            "Saving the disks of {}. This can take several minutes.",
+            many.join(", ")
+        ),
     }
 }
 

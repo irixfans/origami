@@ -125,9 +125,9 @@ pub use ui_text::{
     exported, free_left, function_key, key_locked, key_on, machine_id_caption, machine_ready,
     machines_running, mib, model_with_memory, new_machine_network_notice, no_machine_matches,
     not_enough_memory, own_pointer_note, paused_to_cool, port_forward_summary, power_off_progress,
-    screen_name, screen_stopped, screenshot_file_name, stopped_by_android, title_and_value,
-    title_with_colon, version_line, AlertText, AndroidError, DiagnosticsLabel, GuestLabel, KeyName,
-    LibraryLabel, SettingsLabel, TransferLabel, UiString,
+    saving_notice, screen_name, screen_stopped, screenshot_file_name, stopped_by_android,
+    title_and_value, title_with_colon, version_line, AlertText, AndroidError, DiagnosticsLabel,
+    GuestLabel, KeyName, LibraryLabel, SettingsLabel, TransferLabel, UiString,
 };
 pub use versions::{
     app_version, component_lines, components, details_with_versions, instigator_version,

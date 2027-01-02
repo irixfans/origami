@@ -651,6 +651,11 @@ impl OrigamiCore {
         self.core.copying()
     }
 
+    /// The machines whose disks are being saved, for `origami_saving_notice`.
+    pub fn saving(&self) -> Vec<String> {
+        self.core.saving()
+    }
+
     /// Cancel those copies and wait until each has cleaned up. Off the UI thread.
     pub fn stop_copying(&self) {
         self.core.stop_copying();
@@ -695,6 +700,18 @@ impl OrigamiCore {
     /// Make every later launch wait for a cancel, as for a machine that never answers.
     pub fn fake_hang_launches(&self) {
         drop(self.fake.wait_for_cancel_in_launch());
+    }
+
+    /// Make the started machine `key` take a clean stop and stay up until `fake_power_off`.
+    pub fn fake_ignore_clean_stop(&self, key: String) -> Res<()> {
+        self.fake_session(&key)?.ignore_clean_stop();
+        Ok(())
+    }
+
+    /// Turn the machine off from inside the guest.
+    pub fn fake_power_off(&self, key: String) -> Res<()> {
+        self.fake_session(&key)?.shut_down();
+        Ok(())
     }
 
     /// Give the started machine `key` a new picture.

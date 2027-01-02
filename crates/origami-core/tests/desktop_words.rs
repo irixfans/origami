@@ -297,6 +297,8 @@ fn shared() -> String {
     w.item("unmatched machine search", no_machine_matches("IP22"));
     w.item("power off", power_off_progress("fuel", false));
     w.item("force quit", power_off_progress("fuel", true));
+    w.item("saving one", saving_notice(&["fuel".into()]));
+    w.item("saving two", saving_notice(&["fuel".into(), "indy".into()]));
     w.item("version line", version_line("v0.8.0"));
     w.item("install footer", install_footer("IRIX 6.5.30, 5 discs"));
     w.item("waiting for", waiting_for("Option?"));

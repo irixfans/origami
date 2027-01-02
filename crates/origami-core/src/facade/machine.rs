@@ -436,6 +436,8 @@ pub(crate) struct MachineInner {
     pub(crate) run: Mutex<Run>,
     exit_wake: Condvar,
     can_shut_down: AtomicBool,
+    /// Whether the clean stop in progress has been seen saving a disk.
+    saving: Arc<AtomicBool>,
     #[cfg(test)]
     acpi_power_button_override: AtomicBool,
     #[cfg(test)]
@@ -556,6 +558,7 @@ impl Machine {
                 }),
                 exit_wake: Condvar::new(),
                 can_shut_down: AtomicBool::new(false),
+                saving: Arc::default(),
                 #[cfg(test)]
                 acpi_power_button_override: AtomicBool::new(false),
                 #[cfg(test)]
@@ -1000,6 +1003,11 @@ impl Machine {
         Ok(copy)
     }
 
+    /// Whether a clean stop or Shut down is saving its disk.
+    pub(super) fn saving(&self) -> bool {
+        self.inner.saving.load(Ordering::Acquire)
+    }
+
     /// The copy of its drives, while it runs.
     pub(super) fn copying(&self) -> Option<Operation> {
         let copy = self.inner.run.lock().unwrap().copy.clone();
@@ -1129,6 +1137,10 @@ impl Machine {
                     if how == StopKind::Clean || result.is_ok() {
                         run.phase = Phase::Idle;
                     }
+                    // After the phase, so the machine is never seen up and not saving in between.
+                    if how == StopKind::Clean {
+                        machine.saving.store(false, Ordering::Release);
+                    }
                     if result.is_err() && run.stop_requested == Some(how) {
                         // A failing Force stop during a Clean wait must not clear the clean stop flag.
                         run.stop_requested =
@@ -1206,6 +1218,7 @@ impl Machine {
             let exited = machine.wait_for_exit(&session, stall);
             let mut run = machine.run.lock().unwrap();
             run.phase = Phase::Idle;
+            machine.saving.store(false, Ordering::Release);
             if exited {
                 drop(run);
                 machine.finish_operation();
@@ -2003,6 +2016,7 @@ struct Stall {
     seen: (Option<u64>, u64),
     since: Instant,
     saving: bool,
+    flag: Arc<AtomicBool>,
 }
 
 impl Stall {
@@ -2020,6 +2034,7 @@ impl Stall {
             seen: start,
             since: Instant::now(),
             saving: false,
+            flag: machine.saving.clone(),
         }
     }
 
@@ -2033,6 +2048,7 @@ impl Stall {
         if now != self.seen {
             self.seen = now;
             self.saving |= now.0 != self.start.0;
+            self.flag.store(self.saving, Ordering::Release);
             // The log moves over stretches that add nothing to the image.
             if self.saving {
                 self.since = Instant::now();

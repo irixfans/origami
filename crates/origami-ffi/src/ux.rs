@@ -513,6 +513,12 @@ pub fn origami_power_off_progress(name: String, force: bool) -> String {
     f::power_off_progress(&name, force)
 }
 
+/// What to tell someone quitting while the disks of `names` are being saved.
+#[uniffi::export]
+pub fn origami_saving_notice(names: Vec<String>) -> String {
+    f::saving_notice(&names)
+}
+
 /// `Trash` or `Recycle Bin`.
 #[uniffi::export]
 pub fn origami_trash_name(platform: OrigamiPlatform) -> String {
