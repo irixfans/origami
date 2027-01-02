@@ -96,9 +96,10 @@ fn machine_options(build: &Build) -> String {
 }
 
 /// Whether a runner whose sockets are private gives the machine user
-/// networking, IPv6 off. Only the Octanes have been run so.
+/// networking, IPv6 off. SGI's MIPS and Itanium machines, not yet Visual
+/// Workstations.
 pub fn private_user_network(build: &Build) -> bool {
-    matches!(build.product.as_str(), "octane" | "octane2")
+    matches!(build.target.as_str(), "mips64" | "ia64")
 }
 
 type Qmp = qapi::Qmp<qapi::Stream<BufReader<ChildStdout>, ChildStdin>>;
@@ -731,6 +732,23 @@ fn keep_prom(configuration: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_sgi_mips_and_itanium_machine_has_a_private_user_network() {
+        let released = super::read(&crate::test_list_v3()).unwrap().builds;
+        let listed = crate::test_machines().builds;
+        for target in ["mips64", "ia64", "i386"] {
+            let of_target = listed.iter().chain(&released);
+            let mut of_target = of_target.filter(|b| b.target == target).peekable();
+            assert!(of_target.peek().is_some(), "{target}");
+            for build in of_target {
+                // Visual Workstations are the i386 machines.
+                let expected = target != "i386";
+                let has = super::private_user_network(build);
+                assert_eq!(has, expected, "{}", build.product);
+            }
+        }
+    }
 
     /// QEMU takes a list of cables for all there are, even an empty one.
     #[test]

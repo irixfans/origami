@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Features:
+- Android: every SGI MIPS, Altix and Prism machine on QEMU can use Shared (NAT)
+  networking, not only the Octane and Octane2. New machines still start with
+  networking off.
+
 Fixes:
 - Linux: error messages, names and paths that contain `<` or `&` are shown as
   written instead of disappearing.
