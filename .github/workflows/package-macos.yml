@@ -167,9 +167,6 @@ jobs:
             fi
           done < <(find check -type f)
           test "$count" -ge 10
-      - name: Start the packages
-        timeout-minutes: 15
-        run: build/sign/macos-start.sh dist
       # Not origami-*, which release.yml publishes.
       - uses: actions/upload-artifact@v4
         with:

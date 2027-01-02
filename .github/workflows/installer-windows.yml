@@ -155,6 +155,31 @@ jobs:
           if ($env:SIGNED -eq 'true') { $a.ExpectSigned = $true }
           if ('${{ matrix.arch }}' -eq 'arm64') { $a.NoFocus = $true }
           build/installer/test.ps1 @a
+
+  # Beside the test above, as each takes minutes.
+  running:
+    if: github.server_url == 'https://github.com'
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x86_64 }
+          - { runner: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: origami-installer-windows-${{ matrix.arch }}
+          path: setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-old-windows
+          path: old
       - name: Update with machines running
         shell: pwsh
         run: |
@@ -162,7 +187,6 @@ jobs:
           $old = (Get-ChildItem "old\origami-*-windows-${{ matrix.arch }}-setup.exe").FullName
           build/installer/running-test.ps1 -Setup $setup -Old $old -Work "$env:RUNNER_TEMP\running-test"
 
-  # Beside the test above, which takes as long.
   accounts:
     if: github.server_url == 'https://github.com'
     needs: build

@@ -388,16 +388,14 @@ fn windows_prebuild(out: &Path, target: Option<&str>, platform: &str) -> Result<
         Some(t) => target_dir().join(t).join("release"),
         None => target_dir().join("release"),
     };
-    // The runner hosts iris machines and the FFI library offers the engine.
-    for selection in [
-        ["--bin", "origami", "--features", "iris"],
-        ["-p", "origami-ffi", "--features", "iris"],
-    ] {
-        let mut build = vec!["build", "--release", "--locked"];
-        build.extend(&triple);
-        build.extend(selection);
-        run(cargo(&build))?;
-    }
+    // The runner hosts iris machines and the FFI library offers the engine. As on macOS, one
+    // command builds both, so the crates they share build once.
+    let mut build = vec!["build", "--release", "--locked"];
+    build.extend(&triple);
+    build.extend(["-p", "origami-ffi", "-p", "origami"]);
+    build.extend(["--lib", "--bin", "origami"]);
+    build.extend(["--features", "origami-ffi/iris,origami/iris"]);
+    run(cargo(&build))?;
     // The Windows runner has no compiler, so it runs this xtask cross-built.
     let mut build = vec!["build", "--release", "--locked"];
     build.extend(&triple);

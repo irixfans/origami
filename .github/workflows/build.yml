@@ -251,6 +251,12 @@ jobs:
             ln -sf "$(x86_64-w64-mingw32-g++-posix -print-file-name=lib$l.a)" "$RUNNER_TEMP/static/lib$l.a"
           done
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS=-L native=$RUNNER_TEMP/static -C link-arg=-static-libgcc" >> "$GITHUB_ENV"
+      # Built from source otherwise, which takes two minutes. Only main saves, as for the Rust caches.
+      - uses: actions/cache/restore@v4
+        id: bindgen
+        with:
+          path: target/tools
+          key: uniffi-bindgen-cs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xtask/src/bindings.rs') }}
       # libchdman-rs has no prebuilt for MinGW, so it builds from source. Its FLAC needs HAVE_FSEEKO and a 64-bit
       # off_t to match MinGW's fseeko64, and the posix thread model for libgcc to link.
       - name: Build the Rust parts
@@ -262,6 +268,11 @@ jobs:
           CXX_x86_64_pc_windows_gnu: x86_64-w64-mingw32-g++-posix
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-g++-posix
         run: cargo xtask dist --app --platform windows-x86_64 --target x86_64-pc-windows-gnu --prebuild "$PWD/prebuilt"
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.bindgen.outputs.cache-hit != 'true'
+        with:
+          path: target/tools
+          key: ${{ steps.bindgen.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows-prebuilt
@@ -397,6 +408,12 @@ jobs:
       - uses: ./.github/actions/windows-dotnet
         with:
           save: 'false'
+      # Built from source otherwise, which takes two minutes. Only main saves, as for the Rust caches.
+      - uses: actions/cache/restore@v4
+        id: bindgen
+        with:
+          path: target/tools
+          key: uniffi-bindgen-cs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xtask/src/bindings.rs') }}
       - name: Package
         # As in the Arm64 command-line package above.
         env:
@@ -406,6 +423,11 @@ jobs:
           export DOTNET_CLI_TELEMETRY_OPTOUT=1
           cargo xtask dist --app --out dist
           ls -la dist
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.bindgen.outputs.cache-hit != 'true'
+        with:
+          path: target/tools
+          key: ${{ steps.bindgen.outputs.cache-primary-key }}
       - name: The packaged runner has iris linked and needs no Visual C++ runtime
         run: |
           mkdir check && /c/Windows/System32/tar.exe -xf dist/origami-*-windows-arm64.zip -C check
