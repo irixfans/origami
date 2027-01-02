@@ -11,6 +11,6 @@ S=$CI_WORK/gtk
 bash crates/origami-gtk/ci/native.sh "$S" && exit
 # betterci keeps what is in CI_REPORTS, up to 100 MB. Every session's pictures would be more.
 if [ -e "$S/failed" ]; then
-  while read -r name; do cp -r "$S/out/$name" "$S/out/$name.log" "$CI_REPORTS"; done < "$S/failed"
+  while read -r name; do cp -r "$S/out/$name" "$S/out/$name.log" "$CI_REPORTS" || true; done < "$S/failed"
 fi
 exit 1

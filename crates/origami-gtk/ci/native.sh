@@ -77,8 +77,8 @@ session() { # NAME MODE SCENARIO
   rm -rf "$S/work/$name" "$S/out/$name"
   mkdir -p "$S/work/$name" "$S/out/$name"
   set -- sh "$HERE/session.sh" "$S/out/$name" "$2" "$3"
-  # Its own /dev/shm: a container's 64 MB can't hold the pictures of eight. GitHub's containers, which
-  # run one session for the docs, don't allow it.
+  # Its own /dev/shm: a container's 64 MB can't hold the pictures of eight. The docs run one
+  # session, in a container that may not mount.
   [ -n "${SHOTS_ONLY:-}" ] || set -- unshare -rm sh -c 'mount -t tmpfs tmpfs /dev/shm && exec "$@"' sh "$@"
   VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json GTK_A11Y=none RUST_BACKTRACE=1 \
   APP="$S/target/release/origami-gtk" VPTR="$S/target/release/vptr" WORK="$S/work/$name" \

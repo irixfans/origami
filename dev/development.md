@@ -755,7 +755,9 @@ machine starts, and try the rehearsal's own apps, the APK included, before taggi
 rehearsal finds before running the next. A release candidate needs a rehearsal too.
 The run itself starts a machine in the packaged Mac and Windows apps, which hand QEMU their
 display socket as the `origami` command does not: `build/sign/macos-start.sh` on Intel Macs, and
-the Windows app's `--selftest` in `build.yml`.
+the Windows app's `--selftest` in `build.yml`. Beside the build, `app-tests.yml` runs every Linux app
+scenario and Android device test, on builds of the same commit, and nothing is published unless they
+pass. Run it alone with `gh workflow run app-tests.yml --ref BRANCH`.
 Forgejo requires only the `android-cfg.yml` check before a merge to `main`, so wait for the others
 yourself. Every pull request runs `fast.yml` on our Mac: formatting, the Android cfg guard, Clippy and the
 default tests. `app-windows.yml` and `mac.yml`
