@@ -4,8 +4,8 @@
 
 Fixes:
 - On QEMU, Eject takes the disc out and keeps the CD drive, and a machine with
-  an empty CD drive starts. Eject isn't offered when the drive is empty. To
-  remove the drive, use Detach.
+  an empty CD drive starts. Settings doesn't offer Eject when the drive is
+  empty. To remove the drive, use Detach.
 
 ## 0.13.3 - 2027-01-02
 

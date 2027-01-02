@@ -71,7 +71,7 @@ public interface ICoreClient : IDisposable
     Task ImportDriveAsync(string key, string path, ScsiAddress target, bool overlay, bool copy, WindowsRelease? windows, IProgress<CopyProgress>? progress = null, CancellationToken ct = default);
     /// <summary>Puts <paramref name="image"/> in a CD-ROM drive, or ejects with null. A running machine changes at once; a stopped one's file changes.</summary>
     Task ChangeMediaAsync(string key, string drive, string? image);
-    /// <summary>The CD drive is empty, so its Eject command is off.</summary>
+    /// <summary>The stopped machine's CD drive is empty, so its Eject command is off.</summary>
     bool HasEmptyCd(string key);
 
     /// <summary>Reads the machine file.</summary>

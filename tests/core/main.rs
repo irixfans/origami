@@ -417,7 +417,7 @@ fn iris_machines_nobody_has_started_on_android_are_refused_there() {
 }
 
 #[test]
-fn iris_says_an_empty_cd_drives_file_cannot_be_found() {
+fn iris_says_an_empty_cd_drive_needs_a_disc_or_removing() {
     use origami_core::facade::{Config, Core, ErrorFix, OperationState};
 
     let dir = iris_machine(&iris(), "indy.1");

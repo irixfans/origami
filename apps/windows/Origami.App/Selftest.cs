@@ -613,6 +613,9 @@ public static class Selftest
         Check("disks: an empty CD drive has no Eject", cdNoEject, "the Eject button is still there");
         FindOpen<ContentDialog>(w, null)?.Hide();
         await Until(() => DialogClosed(w), 2000);
+        w.Invoke("machine.eject-cd");
+        var saidEmpty = await Until(() => w.StatusForTest == Ui.T(OrigamiUiString.TheCdDriveIsEmpty), 3000);
+        Check("disks: Eject on an empty drive says so", saidEmpty, w.StatusForTest);
         Check("disks: swapping the CD leaves the machine's file alone", (await core.SettingsAsync(cdKey)).Drives.First(d => d.Kind == "cdrom").Image.EndsWith("one.iso"));
         w.Invoke("machine.stop", true);
         await Until(() => core.Status(cdKey).State == MachineState.Stopped, 8000);

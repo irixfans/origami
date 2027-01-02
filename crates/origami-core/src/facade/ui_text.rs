@@ -263,6 +263,7 @@ ui_strings! {
     TheMachineStopped => "The machine stopped.",
     ThisComputer => "This computer",
     ThisMachineHasNoCdDrive => "This machine has no CD drive.",
+    TheCdDriveIsEmpty => "The CD drive is empty.",
     ThisMachineHasNoScreen => "This machine has no screen.",
     ThisMachineHasNoScreenInOrigamiYet => "This machine has no screen in Origami yet.",
     ThisMachineIsRunningHardware => "This machine is running. Hardware settings are locked until it is powered off.",

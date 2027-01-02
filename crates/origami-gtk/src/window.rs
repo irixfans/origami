@@ -1671,7 +1671,7 @@ fn eject_cd(app: &Rc<App>, w: &Rc<Win>, m: &Rc<MachineUi>) {
                     ),
                 ));
             }
-            // The first drive with a disc; empty ones have nothing to say.
+            // The first drive with a disc.
             let Some(drive) = machine.drive_rows()?.into_iter().find(|r| r.can_eject) else {
                 return Ok(None);
             };
@@ -1681,7 +1681,7 @@ fn eject_cd(app: &Rc<App>, w: &Rc<Win>, m: &Rc<MachineUi>) {
         .await;
         m.busy.set(false);
         match result {
-            Ok(Ok(None)) => {}
+            Ok(Ok(None)) => toast(&app, UiString::TheCdDriveIsEmpty.text()),
             Ok(Ok(Some(drive))) => {
                 if m.state.get().is_up() {
                     m.media.borrow_mut().insert(drive, None);
@@ -1741,6 +1741,7 @@ pub(crate) fn new_toast(title: &str) -> adw::Toast {
 /// A short message over the window the user is working in.
 pub fn toast(app: &App, text: &str) {
     if let Some(w) = active(app) {
+        LAST_TOAST.with_borrow_mut(|l| *l = text.into());
         w.toasts.add_toast(new_toast(text));
     }
 }

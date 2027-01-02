@@ -939,7 +939,8 @@ impl OrigamiMachine {
             .collect())
     }
 
-    /// The CD drive is empty, so its Eject command is off. Cheap enough for a menu.
+    /// The stopped machine's CD drive is empty, so its Eject command is off. Cheap
+    /// enough for a menu.
     pub fn has_empty_cd(&self) -> bool {
         self.0.has_empty_cd()
     }
