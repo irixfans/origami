@@ -791,16 +791,19 @@ fn a_power_off_waits_while_the_image_grows() {
 
 #[test]
 fn a_power_off_waits_while_only_the_log_grows() {
-    let (_f, machine, rebuilt) = saving_fixture(PATIENCE);
+    let (_f, machine, rebuilt) = saving_fixture(SAVE_PATIENCE);
     let op = machine.stop(StopKind::Clean).unwrap();
     // Made after the stop has looked for images an earlier save left.
     std::thread::sleep(PATIENCE / 3);
     std::fs::write(&rebuilt[0], b"x").unwrap();
     let logs = Path::new(machine.key()).join("logs");
     std::fs::create_dir_all(&logs).unwrap();
-    still_saving(&machine, |i| {
-        std::fs::write(logs.join("runner.log"), vec![b'.'; i]).unwrap()
-    });
+    // Longer than `SAVE_PATIENCE`, so only the log can be what keeps it waiting.
+    for _ in 0..3 {
+        still_saving(&machine, |i| {
+            std::fs::write(logs.join("runner.log"), vec![b'.'; i]).unwrap()
+        });
+    }
     fails_for_no_progress(&op);
 }
 
