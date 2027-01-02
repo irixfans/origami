@@ -2,25 +2,34 @@
 
 ## Unreleased
 
+## 0.13.2 - 2027-01-02
+
+**Before you update on Windows or Android, shut down your machines and power
+them off.**
+
+This release fixes faults in starting, stopping and setting up machines.
+
 Fixes:
-- Linux: error messages, names and paths that contain `<` or `&` are shown as
-  written instead of disappearing.
-- Linux: an Iris machine no longer stays on "Starting" when you select another
-  machine while it starts.
+- A newly started machine no longer stays on its console after its screen has
+  come up. This was seen on new Octane2 machines.
 - Settings open again for a machine whose CD image was deleted or moved. The
   drive says "file not found", and you can choose another CD there. Start still
   refuses while the file is missing.
 - Windows: Ctrl+C in a terminal stops a machine started with `origami run`, and
   so does closing the window. Ctrl+C used to end Origami and leave QEMU running,
-  and the next start could be refused. This is for machines on the QEMU engine;
-  one on the built-in Iris engine still ends at once on Ctrl+C.
+  and the next start could be refused. With a CHD disk, use Ctrl+C and wait:
+  closing the window can interrupt saving the disk, which the next clean stop
+  then completes. This is for machines on the QEMU engine; one on the built-in
+  Iris engine still ends at once on Ctrl+C.
 - Windows: a machine started with `origami run -d` keeps running after Ctrl+C in
   the terminal that started it, or when you close that.
-- macOS: keys go to the machine as soon as you start it. Sometimes what you
-  typed stayed in the library list until you clicked the picture or pressed
-  Return.
-- A newly started machine no longer stays on its console after its screen has
-  come up.
+- macOS: keys go to a machine you start as soon as its picture appears.
+  Sometimes what you typed stayed in the library list until you clicked the
+  picture or pressed Return.
+- Linux: an Iris machine no longer stays on "Starting" when you select another
+  machine while it starts.
+- Linux: error messages, names and paths that contain `<` or `&` are shown as
+  written instead of disappearing.
 
 ## 0.13.1 - 2027-01-01
 
