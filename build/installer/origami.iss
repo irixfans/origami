@@ -120,18 +120,36 @@ begin
     Delete(Result, Length(Result), 1);
 end;
 
-{ Whether an emulator is running from Dir; an update would take the machine with it. }
+{ What `origami ps` says is running; empty if the installed one cannot say. }
+function RunningList(Dir: String): String;
+var
+  Output: TExecOutput;
+  Code, I: Integer;
+begin
+  Result := '';
+  try
+    if ExecAndCaptureOutput(Dir + '\bin\origami.exe', 'ps --json', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) then
+      for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+        Result := Result + Output.StdOut[I];
+  except
+    Log('Could not list running machines: ' + GetExceptionMessage);
+  end;
+end;
+
+{ Whether a machine runs from Dir, which an update would take with it: a QEMU process,
+  or an origami.exe that `ps` lists, since Iris runs inside one. }
 function MachineRunning(Dir: String): Boolean;
 var
   Locator, Service, Found, Process, Path: Variant;
-  I: Integer;
-  Exe: String;
+  I, Id: Integer;
+  Exe, Listed: String;
 begin
   Result := False;
   try
     Locator := CreateOleObject('WbemScripting.SWbemLocator');
     Service := Locator.ConnectServer('.', 'root\cimv2');
-    Found := Service.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name LIKE ''qemu-system-%''');
+    Found := Service.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name LIKE ''qemu-system-%'' OR Name = ''origami.exe''');
+    Listed := RunningList(Dir);
     for I := 0 to Found.Count - 1 do
     begin
       Process := Found.ItemIndex(I);
@@ -139,30 +157,26 @@ begin
       if not VarIsNull(Path) then
       begin
         Exe := Path;
-        if Pos(Norm(Dir) + '\', Lowercase(Exe)) = 1 then
+        Exe := Lowercase(Exe);
+        Id := Process.ProcessId;
+        if (Pos(Norm(Dir) + '\', Exe) = 1) and
+          ((Pos('\qemu-system-', Exe) > 0) or (Pos('"pid":' + IntToStr(Id) + ',', Listed) > 0)) then
           Result := True;
       end;
     end;
   except
     Log('Could not look for running machines: ' + GetExceptionMessage);
+    Result := Pos('"pid":', RunningList(Dir)) > 0;
   end;
 end;
 
 function PowerOffMessage(Dir: String): String;
 var
-  Output: TExecOutput;
-  Code, I, P: Integer;
+  P: Integer;
   Json, Name, Names: String;
 begin
-  Json := '';
+  Json := RunningList(Dir);
   Names := '';
-  try
-    if ExecAndCaptureOutput(Dir + '\bin\origami.exe', 'ps --json', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) then
-      for I := 0 to GetArrayLength(Output.StdOut) - 1 do
-        Json := Json + Output.StdOut[I];
-  except
-    Log('Could not list running machines: ' + GetExceptionMessage);
-  end;
   repeat
     P := Pos('"name":"', Json);
     if P > 0 then

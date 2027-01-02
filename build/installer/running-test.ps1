@@ -17,8 +17,9 @@ $cli = "$dir\bin\origami.exe"
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{1EC46053-31E6-486A-8AE3-C2DE12CE825F}_is1'
 $oldVer = [IO.Path]::GetFileName($Old) -replace '^origami-(.+)-windows-.*$', '$1'
 $newVer = [IO.Path]::GetFileName($Setup) -replace '^origami-(.+)-windows-.*$', '$1'
-$names = 'Octane two', 'o2'
-$presets = 'octane2-vpro', 'o2'
+# Indy runs on Iris, inside an origami.exe rather than a QEMU.
+$names = 'Octane two', 'o2', 'Indy'
+$presets = 'octane2-vpro', 'o2', 'indy'
 New-Item -ItemType Directory -Force $Work | Out-Null
 
 function Check([bool]$ok, [string]$what) {
@@ -27,7 +28,7 @@ function Check([bool]$ok, [string]$what) {
 }
 function Emulators { @(Get-Process qemu-system-* -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" }).Count }
 function Check-Untouched([string]$when) {
-    Check ((Emulators) -eq $names.Count) "both machines are still running $when"
+    Check (@(Get-Process -Id $script:alive -ErrorAction SilentlyContinue).Count -eq $script:alive.Count) "every machine is still running $when"
     Check ((Test-Path "$dir\app\stale-from-older.txt") -and (Get-ItemProperty $uninstKey).DisplayVersion -eq $oldVer) "nothing was replaced $when"
 }
 function Start-Setup([string]$tag, [string[]]$more = @()) {
@@ -98,16 +99,24 @@ try {
         Check ($LASTEXITCODE -eq 0) "$($names[$i]) started"
     }
     Start-Sleep 10
+    $iris = @(& $cli ps --json | ConvertFrom-Json | Where-Object engine -eq 'iris')
+    Check ($iris.Count -eq 1 -and (Emulators) -eq 2) 'two QEMU machines and an Iris one are up'
+    $script:alive = @(Get-Process qemu-system-* | Where-Object { $_.Path -like "$dir\*" } | ForEach-Object Id) + $iris[0].pid
     Check-Untouched 'before setup'
 
+    function Try-Silent {
+        # No /SUPPRESSMSGBOXES: a box would leave setup waiting.
+        $p = Start-Setup silent '/VERYSILENT'
+        $done = $p.WaitForExit(90000)
+        if (-not $done) { "on screen: $((Texts) -join ' | ')"; $p.Kill($true) }
+        Check $done 'the silent install ended with nobody to press anything'
+        "exit $($p.ExitCode); machines alive: $(@(Get-Process -Id $script:alive -ErrorAction SilentlyContinue).Count) of $($script:alive.Count)"
+        Check ($p.ExitCode -ne 0) "the silent install failed (exit $($p.ExitCode))"
+        Check-Untouched 'after the silent install'
+    }
+
     '== silent'
-    # No /SUPPRESSMSGBOXES: a box would leave setup waiting.
-    $p = Start-Setup silent '/VERYSILENT'
-    $done = $p.WaitForExit(90000)
-    if (-not $done) { "on screen: $((Texts) -join ' | ')"; $p.Kill($true) }
-    Check $done 'the silent install ended with nobody to press anything'
-    Check ($p.ExitCode -ne 0) "the silent install failed (exit $($p.ExitCode))"
-    Check-Untouched 'after the silent install'
+    Try-Silent
 
     '== Retry with the machines still running, then Cancel'
     $app = Start-Process "$dir\app\Origami.exe" -WorkingDirectory "$dir\app" -PassThru
@@ -139,12 +148,23 @@ try {
     } finally { Rename-Item "$dir\bin\origami.away" origami.exe }
     Check-Untouched 'after the unnamed box'
 
+    '== Iris alone'
+    foreach ($n in $names[0, 1]) { & $cli stop -m (Join-Path $Work "machines\$n") | Out-Host }
+    for ($i = 0; $i -lt 60 -and (Emulators) -gt 0; $i++) { Start-Sleep 1 }
+    Check ((Emulators) -eq 0) 'both QEMU machines are off'
+    $script:alive = @($iris[0].pid)
+    Try-Silent
+
     '== Retry after powering off'
     $p = Start-Setup retry
-    $null = Reach-Box
-    foreach ($n in $names) { & $cli stop -m (Join-Path $Work "machines\$n") | Out-Host }
-    for ($i = 0; $i -lt 60 -and (Emulators) -gt 0; $i++) { Start-Sleep 1 }
-    Check ((Emulators) -eq 0) 'both machines are off'
+    $said = Reach-Box
+    "box: $said"
+    Check ($said -eq 'Power off these machines before you update: Indy.') 'the box names only the Iris machine'
+    Check-Untouched 'while the box is up'
+    & $cli stop -m (Join-Path $Work 'machines\Indy') | Out-Host
+    for ($i = 0; $i -lt 60 -and (Get-Process -Id $iris[0].pid -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+    Check (-not (Get-Process -Id $iris[0].pid -ErrorAction SilentlyContinue)) 'the Iris machine is off'
+    Check (-not $app.HasExited) 'the app is still open, with no machine running'
     Press '^Retry$'
     for ($i = 0; $i -lt 150 -and -not $p.HasExited; $i++) {
         $b = Button '^&?(Next( >)?|Install|Finish)$'
