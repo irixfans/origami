@@ -3,6 +3,8 @@
 ## Unreleased
 
 Fixes:
+- Windows: the installer asks you to power off running machines before it
+  updates Origami. A silent install fails instead.
 - Linux: error messages, names and paths that contain `<` or `&` are shown as
   written instead of disappearing.
 - Linux: an Iris machine no longer stays on "Starting" when you select another

@@ -120,6 +120,101 @@ begin
     Delete(Result, Length(Result), 1);
 end;
 
+{ Whether an emulator is running from Dir; an update would take the machine with it. }
+function MachineRunning(Dir: String): Boolean;
+var
+  Locator, Service, Found, Process, Path: Variant;
+  I: Integer;
+  Exe: String;
+begin
+  Result := False;
+  try
+    Locator := CreateOleObject('WbemScripting.SWbemLocator');
+    Service := Locator.ConnectServer('.', 'root\cimv2');
+    Found := Service.ExecQuery('SELECT ExecutablePath FROM Win32_Process WHERE Name LIKE ''qemu-system-%''');
+    for I := 0 to Found.Count - 1 do
+    begin
+      Process := Found.ItemIndex(I);
+      Path := Process.ExecutablePath;
+      if not VarIsNull(Path) then
+      begin
+        Exe := Path;
+        if Pos(Norm(Dir) + '\', Lowercase(Exe)) = 1 then
+          Result := True;
+      end;
+    end;
+  except
+    Log('Could not look for running machines: ' + GetExceptionMessage);
+  end;
+end;
+
+function PowerOffMessage(Dir: String): String;
+var
+  Output: TExecOutput;
+  Code, I, P: Integer;
+  Json, Name, Names: String;
+begin
+  Json := '';
+  Names := '';
+  try
+    if ExecAndCaptureOutput(Dir + '\bin\origami.exe', 'ps --json', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) and (Code = 0) then
+      for I := 0 to GetArrayLength(Output.StdOut) - 1 do
+        Json := Json + Output.StdOut[I];
+  except
+    Log('Could not list running machines: ' + GetExceptionMessage);
+  end;
+  repeat
+    P := Pos('"name":"', Json);
+    if P > 0 then
+    begin
+      Delete(Json, 1, P + 7);
+      Name := '';
+      while (Json <> '') and (Json[1] <> '"') do
+      begin
+        if Json[1] = '\' then
+          Delete(Json, 1, 1);
+        Name := Name + Json[1];
+        Delete(Json, 1, 1);
+      end;
+      if (Name <> '') and (Names <> '') then
+        Names := Names + ', ';
+      Names := Names + Name;
+    end;
+  until P = 0;
+  if Names = '' then
+    Result := 'Power off your machines before you update.'
+  else
+    Result := 'Power off these machines before you update: ' + Names + '.';
+end;
+
+{ Where an install that shows no wizard is going. }
+function SilentDir: String;
+begin
+  Result := ExpandConstant('{param:DIR|}');
+  if Result = '' then
+    RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{1EC46053-31E6-486A-8AE3-C2DE12CE825F}_is1',
+      'Inno Setup: App Path', Result);
+end;
+
+{ Refused here because Inno shows a box for PrepareToInstall's answer even when silent. }
+function InitializeSetup: Boolean;
+begin
+  Result := not (WizardSilent and MachineRunning(SilentDir));
+  if not Result then
+    Log('Power off your machines before you update.');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Dir: String;
+begin
+  Result := '';
+  Dir := ExpandConstant('{app}');
+  while (Result = '') and MachineRunning(Dir) do
+    if MsgBox(PowerOffMessage(Dir), mbError, MB_RETRYCANCEL) <> IDRETRY then
+      Result := PowerOffMessage(Dir);
+end;
+
 { Path without any entry equal to Dir; empty segments stay. }
 function WithoutDir(Path, Dir: String): String;
 var
