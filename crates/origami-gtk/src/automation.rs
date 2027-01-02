@@ -172,6 +172,11 @@ fn find(name: &str) -> Vec<gtk::Widget> {
         }
         descendants(top.upcast_ref(), &|c| c.widget_name() == name, &mut found);
     }
+    // A replaced dialog is still there while it animates away; nobody can click it.
+    found.retain(|w| {
+        !std::iter::successors(w.parent(), |w| w.parent())
+            .any(|w| w.widget_name() == "settings.replaced")
+    });
     found
 }
 

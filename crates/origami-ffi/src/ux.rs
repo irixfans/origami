@@ -638,6 +638,8 @@ pub struct OrigamiDriveRow {
     pub name: String,
     pub title: String,
     pub caption: String,
+    /// A CD drive that Eject is offered for.
+    pub can_eject: bool,
 }
 
 /// `Screen` or `Console`, after "Startup messages on".
@@ -935,8 +937,15 @@ impl OrigamiMachine {
                 name: r.name,
                 title: r.title,
                 caption: r.caption,
+                can_eject: r.can_eject,
             })
             .collect())
+    }
+
+    /// The stopped machine's CD drive is empty, so its Eject command is off. Cheap
+    /// enough for a menu.
+    pub fn has_empty_cd(&self) -> bool {
+        self.0.has_empty_cd()
     }
 }
 

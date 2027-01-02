@@ -206,6 +206,12 @@ pub trait Session: Send + Sync {
     /// Refuses a drive that is not removable.
     fn media(&self, drive: &str, image: Option<&Path>) -> Result<()>;
 
+    /// Whether the removable drive `drive` holds a disc, as the engine's program
+    /// says now. Waits only a moment; None when there is no quick answer.
+    fn holds_disc(&self, _drive: &str) -> Option<bool> {
+        None
+    }
+
     /// Save the picture of `head` to `path`.
     fn screendump(&self, head: usize, path: &Path) -> Result<()>;
 

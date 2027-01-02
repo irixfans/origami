@@ -60,7 +60,10 @@ class App:
 
     def report_crash(self):
         """The app stops itself on a fatal signal: keep and print its stacks and log, then let it die."""
-        r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
+        try:
+            r = os.waitid(os.P_PID, self.proc.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT)
+        except ChildProcessError:  # a scenario killed the app and reaped it first
+            return
         if r.si_code != os.CLD_STOPPED:
             return
         try:
@@ -1203,10 +1206,197 @@ def disks(a):
     check("the CD is ejected while the machine runs", ejected, qmp_inserted(os.path.join(lib, "octane2")))
     empty = a.wait("the Drives list", lambda: only_row(lambda s: ".iso" not in s), 30, 0.5)
     check("the Drives list shows the CD drive empty", empty, drive())
+    check("an empty CD drive has no Eject", not a.req("activate drive.cd.eject").get("ok"), drive())
+    def reopen():
+        closed.clear()
+        a.wait("the dialog to close", none_left, 30, 0.5)
+        a.req("invoke machine.settings octane2")
+        a.wait("the Drives list", lambda: a.req("rows drive.row.cdrom").get("rows"), 30, 0.5)
+    def down():
+        a.req("invoke machine.force-quit octane2")
+        a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+    def offered():
+        return a.req("widget drive.cd.eject").get("found") is True
+    # Start with the drive empty: eject while stopped, the file still names the first disc.
+    down()
+    reopen()
+    a.wait("Eject", lambda: a.req("activate drive.cd.eject").get("ok"), 30, 0.5)
+    emptied = a.wait("the file", lambda: ".iso" not in toml("octane2"), 30, 0.5)
+    check("a stopped machine keeps its CD drive when ejected", emptied and 'type = "cdrom"' in toml("octane2"), toml("octane2")[-300:])
     closed.clear()
     a.wait("the dialog to close", none_left, 30, 0.5)
-    a.req("invoke machine.force-quit octane2")
-    a.wait("down", lambda: (a.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+    a.req("invoke machine.start octane2")
+    a.wait("up", lambda: (a.machine("octane2") or {}).get("state") == "Running", 120, 0.5)
+    time.sleep(5)
+    reopen()
+    check("a machine starts with an empty CD drive and offers no Eject", not offered(), drive())
+    a.req("pick " + cds[1])
+    a.wait("Change CD", lambda: a.req("activate drive.cd.change").get("ok"), 30, 0.5)
+    check("Eject is offered for an inserted disc", a.wait("Eject", offered, 30, 0.5), drive())
+    a.wait("Eject", lambda: a.req("activate drive.cd.eject").get("ok"), 30, 0.5)
+    check("Eject is gone once the disc is out", a.wait("no Eject", lambda: only_row(lambda s: ".iso" not in s) and not offered(), 30, 0.5), drive())
+    a.req("invoke machine.eject-cd octane2")
+    said = a.wait("the toast", lambda: a.state()["chrome"]["toast"] == "The CD drive is empty.", 30, 0.5)
+    check("Eject from the menu on an empty drive says so", said, a.state()["chrome"]["toast"])
+    r = sh(origami, "drive", "load", "-m", os.path.join(lib, "octane2"), cds[0])
+    reopen()
+    check("Eject is offered for a disc loaded from the command line", r.returncode == 0 and offered(), (r.stdout, r.stderr, drive()))
+    closed.clear()
+    a.wait("the dialog to close", none_left, 30, 0.5)
+    down()
+
+
+def settings_twice():
+    """Two changes made close together leave one settings window that shows both, and says what was refused."""
+    create_machine("octane2")
+    a = App()
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open octane2")
+        read = lambda: machine_files(os.path.join(lib, "octane2"))
+        found = lambda n: a.req("widget " + n).get("found")
+        said = lambda words: any(words in l for l in a.req("audit settings.dialog").get("labels", []))
+        flip = lambda: "settings.gpu " + ("off" if a.req("widget settings.gpu").get("active") else "on")
+        def changes(*picks, gap=0, words=None):
+            """Open the settings, make changes `gap` seconds apart and let them land."""
+            a.req("invoke machine.settings octane2")
+            a.wait("the dialog", lambda: found("settings.gpu"), 30, 0.2)
+            time.sleep(1)
+            made = []
+            for i, pick in enumerate(picks):
+                if i:
+                    time.sleep(gap)
+                made.append(pick())
+                made.append(a.req("activate " + made[-1]).get("ok"))
+            if words:   # a toast is only up for a few seconds, and an old dialog's goes with it
+                time.sleep(2)
+                check("the refusal is shown after %s" % made[0], a.wait(words, lambda: said(words) or None, 10, 0.2), a.req("audit settings.dialog").get("labels"))
+            time.sleep(4)
+            check("%s, then another change" % made[0], all(made[1::2]), made)
+        def close():
+            a.req("activate settings.dialog")   # closes the top one
+            time.sleep(2)
+            check("one window", not found("settings.dialog"))
+            while found("settings.dialog"):
+                a.req("activate settings.dialog")
+                time.sleep(2)
+        console = lambda port: "settings.console Serial port %s (IOC3)%s" % (port, "" if port == "B" else " (default)")
+        other = lambda: "B" if "ioc3_b" not in read() else "A"
+        for gap in (0, 0, 0.02, 0.05, 0.1, 0.1, 0.3):
+            on = "host-gpu = true" not in read()
+            port = other()
+            changes(flip, lambda: console(port), gap=gap)
+            seen = (a.req("widget settings.gpu").get("active"), a.req("widget settings.console").get("selected"))
+            kept = ("host-gpu = true" in read(), "ioc3_b" in read())
+            check("gap %s: it shows both" % gap, seen[0] == on and port in str(seen[1]) and kept == (on, port == "B"), [seen, kept])
+            close()
+        def back(name, first, later, kept):
+            """A change and a change back, made together, end with the later one."""
+            before = kept()
+            changes(first, later)
+            check("%s ends as the later change left it" % name, kept() == before, read())
+            close()
+        for _ in range(3):
+            back("the switch", flip, flip, lambda: "host-gpu = true" in read())
+        port = "B" if "ioc3_b" in read() else "A"
+        back("the console line", lambda: console(other()), lambda: console(port), lambda: "ioc3_b" in read())
+        radio = lambda kind, value: lambda: "settings.%s.%s" % (kind, value)
+        back("the network mode", radio("network", "private"), radio("network", "user"), lambda: 'mode = "user"' in read())
+        changes(radio("network", "tap"), lambda: "network.device tap0", radio("network", "user"))
+        check("Shared chosen right after Bridged is what stays saved", 'mode = "user"' in read(), read())
+        close()
+        # Typing the Bridged fields by hand: the address alone is refused, and nothing typed is lost.
+        def bridged():
+            a.req("invoke machine.settings octane2")
+            time.sleep(3)
+            a.req("activate prefs.page.network")
+            time.sleep(1)
+            a.req("activate settings.network.tap")
+            time.sleep(1)
+        def typed(field, words):
+            ok = a.req("focus " + field).get("ok")
+            time.sleep(0.5)
+            return ok and key("End") and type_text(words)
+        shown = lambda n: a.req("widget " + n).get("text")
+        bridged()
+        ok = typed("network.share-address", "192.168.9.1") and typed("network.device", "ta")
+        time.sleep(3)
+        ok = ok and key("End") and type_text("p0")
+        time.sleep(1)
+        got = [ok, shown("network.share-address"), shown("network.device"), a.req("widget network.device")]
+        check("a refused address alone leaves the Bridged fields as typed", got[:3] == [True, "192.168.9.1", "tap0"], got)
+        close()
+        # Closing sends what was typed; its refusal is said in the window that is left.
+        a.req("change network user")
+        bridged()
+        ok = typed("network.share-address", "192.168.9.1")
+        a.req("activate settings.dialog")
+        told = a.wait("the refusal", lambda: "network adapter" in str(a.state()["chrome"]["toast"]) or None, 10, 0.2)
+        time.sleep(2)
+        check("a refusal from closing is toasted and opens no window", ok and told and not found("settings.dialog"), [ok, a.state()["chrome"]["toast"]])
+        # Another change redraws the window: a half-typed device is not committed by the old one.
+        a.req("change network user")
+        bridged()
+        ok = typed("network.device", "ta")
+        a.req("activate " + flip())
+        time.sleep(4)
+        check("a redraw does not save a half-typed device", ok and 'mode = "tap"' not in read(), [ok, read()])
+        close()
+        # Iris takes only its own console line.
+        if "ioc3_b" in read():
+            changes(lambda: console("A"))
+            close()
+        changes(radio("engine", "iris"))
+        check("the machine takes Iris", 'engine = "iris"' in read(), read())
+        close()
+        changes(radio("engine", "qemu"))
+        close()
+        back("the engine", radio("engine", "iris"), radio("engine", "qemu"), lambda: 'engine = "qemu"' in read())
+        a.req("change forward twice 2222 22")
+        remove = lambda: "forward.remove.twice"
+        changes(remove, remove, words="unknown forward")
+        check("a removed forward is gone though the second Remove was refused", not found("forward.remove.twice"), read())
+        close()
+        # The first change holds the queue, so the refused one cannot finish before the last is made.
+        changes(lambda: console(other()), lambda: "network.subnet 8.8.8.0/24", flip, words="8.8.8")
+        close()
+        changes(lambda: "network.subnet 10.43.0.0/24", flip)
+        check("advice about the network is shown though another change followed", found("settings.notes") and "10.43.0.0/24" in read(), read())
+        close()
+        check("no replaced dialog is left", not found("settings.replaced"))
+    finally:
+        a.stop()
+    a = App()
+    try:
+        a.wait("library", lambda: a.state()["library"], 30)
+        a.req("open octane2")
+        # Tried three times, as the answer must arrive during the close.
+        for _ in range(3):
+            a.req("change network user")
+            bridged()
+            # Keys are still arriving after xdotool returns; close once the field has them all.
+            ok = typed("network.device", "tap0") and a.wait("the typing", lambda: shown("network.device") == "tap0" or None, 20)
+            builds = a.state()["settings_builds"]
+            a.req("activate settings.dialog")
+            gone = a.wait("the window to go", lambda: not found("settings.dialog") or None, 40)
+            a.quiet()
+            got = [ok, gone, builds, a.state()["settings_builds"], 'interface = "tap0"' in read()]
+            if not check("closing on a typed device saves it and opens no window", got == [True, True, builds, builds, True], [got, read()[-120:]]):
+                break
+        # A machine brought back from its own window takes that window, and its settings, with it.
+        a.req("change network user")
+        a.req("invoke window.open-in-new-window octane2")
+        time.sleep(3)
+        bridged()
+        a.req("open octane2")
+        builds = a.state()["settings_builds"]
+        sent = a.req("activate network.device tap0").get("ok")
+        returned = a.req("activate own-window.back").get("ok")
+        a.quiet()
+        got = [sent, returned, builds, a.state()["settings_builds"], a.state()["windows"], 'interface = "tap0"' in read()]
+        check("an answer for a destroyed window builds no settings for it", got == [True, True, builds, builds, 1, True], got)
+    finally:
+        a.stop()
 
 
 def settings():
@@ -1227,7 +1417,6 @@ def settings():
         # The console line goes through the Settings dialog's own combo.
         a.req("invoke machine.settings octane2")
         def act(cmd):
-            # Two edits at once can leave two dialogs open, so each waits for the last.
             a.quiet()
             got = {}
             def once():
@@ -1246,13 +1435,17 @@ def settings():
         check("GPU-accelerated graphics is switched on in Settings", "host-gpu = true" in read(), read()[:400])
         act("settings.gpu off")
         check("switching it off clears the file's choice", "host-gpu" not in read(), read()[:400])
-        # A refused edit puts the switch back: the core turns it down while the file names another engine.
+        # A refused edit is not shown as made: the core turns it down while the file names another engine.
         host_path = os.path.join(lib, "octane2", "host.toml")
         saved = open(host_path).read()
         open(host_path, "w").write(saved.replace('engine = "qemu"', 'engine = "iris"'))
         act("settings.gpu on")
         row = a.req("widget settings.gpu")
-        check("a refused GPU-accelerated graphics edit leaves the switch off", row.get("active") is False and "host-gpu" not in read(), [row, read()[:400]])
+        # The new window is not laid out at once under load; no window never says it.
+        labels = lambda: a.req("audit settings.dialog").get("labels", [])
+        why = a.wait("the refusal", lambda: any("needs the QEMU engine" in l for l in labels()) or None, 10, 0.2)
+        check("the open window says why the edit was refused", why, labels())
+        check("a refused GPU-accelerated graphics edit does not show it on", row.get("active") is not True and "host-gpu" not in read(), [row, read()[:400]])
         open(host_path, "w").write(saved)
         act("settings.network.tap")
         check("choosing Bridged only opens its fields", 'mode = "tap"' not in read(), read()[-300:])
@@ -1265,11 +1458,10 @@ def settings():
         act("network.subnet 10.42.0.0/24")
         moved = a.wait("the file", lambda: "10.42.0.0/24" in read(), 30, 0.5)
         check("the private subnet is moved in Settings", moved, read()[-300:])
-        a.quiet()
-        builds = a.state()["settings_builds"]
         r = act("network.subnet 8.8.8.0/24")
         check("a public subnet is refused and the file keeps the old one",
-              r.get("ok") and "8.8.8.0" not in read() and "10.42.0.0/24" in read() and a.state()["settings_builds"] == builds, [r, read()[-300:]])
+              r.get("ok") and "8.8.8.0" not in read() and "10.42.0.0/24" in read(), [r, read()[-300:]])
+        check("the field shows the file's subnet again", a.req("widget network.subnet").get("text") == "10.42.0.0/24", a.req("widget network.subnet"))
         # A folder is shared through the Shared folders page and its name sheet; a bad name is refused.
         a.req("pick " + lib)
         act("share.add-folder")
@@ -2612,6 +2804,46 @@ def captures_leftrunning():
         b.wait("attached", lambda: (b.machine("octane2") or {}).get("state") == "Running" or None, 60, 0.5)
         b.req("invoke machine.force-quit octane2")
         b.wait("down", lambda: (b.machine("octane2") or {}).get("state") == "Stopped", 60, 0.5)
+    finally:
+        b.stop()
+
+
+def iris_left_running():
+    """An Iris machine has no QEMU to ask, and its page still reads Left running as it opens."""
+    d = os.path.join(lib, "indy")
+    r = sh(origami, "create", d, "--preset", "indy", "--engine", "iris")
+    if r.returncode != 0:
+        raise SystemExit("create failed: " + r.stderr)
+    create_machine("octane2")
+    a = App()
+    a.wait("library", lambda: len(a.state()["library"]) == 2, 30)
+    a.req("open indy")
+    a.req("invoke machine.start indy")
+    a.wait("up", lambda: (a.machine("indy") or {}).get("state") == "Running", 120, 0.5)
+    # The next app opens on the other machine, so Indy's page opens with no focus change.
+    a.req("open octane2")
+    time.sleep(2)
+    a.proc.kill()
+    a.proc.wait()
+    b = App()
+    try:
+        b.wait("library", lambda: len(b.state()["library"]) == 2, 30)
+        time.sleep(2)
+        check("Octane2 is selected before Indy is opened", b.state()["selection"] == "octane2", b.state()["selection"])
+        b.req("open indy")
+        saw = b.wait("Left running", lambda: (b.machine("indy") or {}).get("state") == "Left running" or None, 10, 0.5)
+        check("an Iris machine left running reads so when its page opens", bool(saw), b.machine("indy") and b.machine("indy")["state"])
+        # With its control socket out of the way, Reconnect fails and the runner stays up.
+        socket = json.load(open(os.path.join(d, "state", "run.json")))["control_socket"]
+        os.rename(socket, socket + ".away")
+        b.req("invoke machine.start indy")
+        time.sleep(5)
+        state = (b.machine("indy") or {}).get("state")
+        shot("iris-left-running-reconnect-failed")
+        check("it still reads so after a Reconnect that fails", state == "Left running", state)
+        os.rename(socket + ".away", socket)
+        b.req("invoke machine.force-quit indy")
+        b.wait("down", lambda: (b.machine("indy") or {}).get("state") == "Stopped", 60, 0.5)
     finally:
         b.stop()
 
@@ -4089,7 +4321,7 @@ def onyx2_head():
         a.stop()
 
 
-SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
+SCENARIOS = {"start-error": start_error, "onyx2-head": onyx2_head, "crash-report": crash_report, "library-close": library_close, "stopped": stopped, "keys": keys, "restore": restore, "layout": layout, "docs": docs, "headless": headless, "cube": cube, "hinv": hinv, "versions": versions, "about": about, "credits": credits, "console": console, "diagnostics": diagnostics, "sidebar": sidebar, "frames": frames, "popout": popout, "settings": settings, "settings-twice": settings_twice, "engines": engines, "modules": modules, "install": install, "library-folder": library_folder, "upgrade": upgrade, "hidpi": hidpi, "sharp": sharp, "behaviour": behaviour, "late-resize": late_resize, "actual-size-loop": actual_size_loop, "first-light": first_light, "captures-misc": captures_misc, "captures-alerts": captures_alerts, "captures-saving": captures_saving, "captures-leftrunning": captures_leftrunning, "iris-left-running": iris_left_running, "stop-captured": stop_captured, "capture-refused": capture_refused, "downloaded-prom": downloaded_prom, "cards": cards, "row-state": row_state, "drops": drops, "model-line": model_line, "forms": forms, "new-machine-return": new_machine_return, "remove": remove, "shortcuts": shortcuts, "empty": empty, "no-drawing": no_drawing, "pointer": lambda: first_light(True), "gpu-handoff": lambda: first_light(True, gpu=True)}
 try:
     SCENARIOS[scenario]()
 finally:

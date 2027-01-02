@@ -322,6 +322,11 @@ pub trait ScreenSource: Send + Sync + 'static {
     fn takes_positions(&self, _head: u32) -> bool {
         false
     }
+    /// True when `send_input` steers `InputEvent::PointerAt` directly (e.g.
+    /// via v4 follow mode or absolute pointer) instead of needing raw deltas.
+    fn supports_pointer_at(&self, _head: u32) -> bool {
+        false
+    }
     fn send_input(&self, _events: &[InputEvent]) -> Result<(), String> {
         Err("display input is not connected".into())
     }
@@ -634,8 +639,8 @@ impl InputExecutor {
         Ok(true)
     }
 
-    /// Point at `(x, y)`, allowing for the cursor's hot spot. `measure` may first
-    /// visit the screen's corner, which a drag must not.
+    /// Point at `(x, y)`, delegating to follow/absolute positioning when the
+    /// display supports `PointerAt` and falling back to relative steering otherwise.
     fn point(
         &self,
         source: &dyn ScreenSource,
@@ -650,6 +655,24 @@ impl InputExecutor {
             *known = None;
             std::thread::sleep(self.steer.settle);
             return Ok((1, None));
+        }
+        if source.supports_pointer_at(head) {
+            source.send_input(&[InputEvent::PointerAt { head, x, y }])?;
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while let Some((cx, cy)) = source.cursor_pos(head) {
+                if (x - cx).abs() <= self.steer.tolerance && (y - cy).abs() <= self.steer.tolerance
+                {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(self.steer.settle);
+            let at = source.cursor_pos(head);
+            *known = at.map(|at| Pointer { at, hot: (0, 0) });
+            return Ok((1, at));
         }
         let at = source.cursor_pos(head);
         let mut sent = 0;
@@ -1520,5 +1543,86 @@ mod tests {
         assert_eq!(keysym_to_key(0xff52), Some(Key::Up));
         assert_eq!(keysym_to_key(0xffbe), Some(Key::F1));
         assert_eq!(keysym_to_key(0xffe1), Some(Key::ShiftLeft));
+    }
+
+    #[test]
+    fn point_uses_pointer_at_without_corner_slams_when_supported() {
+        struct FollowScreen {
+            cursor: Mutex<(i32, i32)>,
+            sent: Mutex<Vec<InputEvent>>,
+        }
+        impl ScreenSource for FollowScreen {
+            fn capture_frame(&self, _head: u32) -> Result<RgbFrame, String> {
+                Ok(solid_frame(1280, 1024, (0, 0, 0)))
+            }
+            fn cursor_pos(&self, _head: u32) -> Option<(i32, i32)> {
+                Some(*self.cursor.lock().unwrap())
+            }
+            fn supports_pointer_at(&self, _head: u32) -> bool {
+                true
+            }
+            fn send_input(&self, events: &[InputEvent]) -> Result<(), String> {
+                let mut sent = self.sent.lock().unwrap();
+                for e in events {
+                    sent.push(*e);
+                    if let InputEvent::PointerAt { x, y, .. } = *e {
+                        *self.cursor.lock().unwrap() = (x, y);
+                    }
+                }
+                Ok(())
+            }
+        }
+
+        let screen = FollowScreen {
+            cursor: Mutex::new((640, 512)),
+            sent: Mutex::new(Vec::new()),
+        };
+        let exec = InputExecutor {
+            pacing: PacingPolicy {
+                press_hold: Duration::ZERO,
+                ..PacingPolicy::default()
+            },
+            steer: SteerOpts {
+                settle: Duration::ZERO,
+                ..SteerOpts::default()
+            },
+            ..InputExecutor::default()
+        };
+
+        let first = exec
+            .execute(
+                &screen,
+                0,
+                &[json!({ "action": "click", "x": 741, "y": 262 })],
+            )
+            .unwrap();
+        assert_eq!(first["cursor"], json!({ "x": 741, "y": 262 }));
+
+        let second = exec
+            .execute(
+                &screen,
+                0,
+                &[json!({ "action": "click", "x": 390, "y": 262 })],
+            )
+            .unwrap();
+        assert_eq!(second["cursor"], json!({ "x": 390, "y": 262 }));
+
+        let sent = screen.sent.lock().unwrap();
+        assert!(sent.contains(&InputEvent::PointerAt {
+            head: 0,
+            x: 741,
+            y: 262
+        }));
+        assert!(sent.contains(&InputEvent::PointerAt {
+            head: 0,
+            x: 390,
+            y: 262
+        }));
+        assert!(
+            !sent
+                .iter()
+                .any(|e| matches!(e, InputEvent::PointerMove { dx: -127, dy: -127 })),
+            "follow-capable display must not corner-slam with find_hot_spot"
+        );
     }
 }

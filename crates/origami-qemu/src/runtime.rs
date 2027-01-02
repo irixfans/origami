@@ -1682,6 +1682,7 @@ fn add_drive(
     index: usize,
     vendor_specific_prop: VendorSpecificProp,
 ) -> Result<()> {
+    let empty = drive.image.is_empty();
     let path = resolve(dir, &drive.image);
     let format = origami_machine::disk_format(&path);
     // A CHD disk takes guest writes into <image>.diff.chd and folds them
@@ -1698,14 +1699,15 @@ fn add_drive(
         String::new()
     };
     let id = format!("drive{index}");
-    args.extend([
-        "-drive".into(),
-        format!(
+    let source = match empty {
+        true => format!("if=none,id={id},media=cdrom,readonly=on"),
+        false => format!(
             "if=none,id={id},file={},format={format},readonly={}{overlay}{cache}",
             qemu_path_option(&path),
             if drive.read_only { "on" } else { "off" }
         ),
-    ]);
+    };
+    args.extend(["-drive".into(), source]);
     let ide = build.scsi_bus(drive.bus).is_some_and(|bus| bus.is_ide());
     let mut device = match drive.kind.as_str() {
         "cdrom" if ide => "ide-cd",
@@ -4470,6 +4472,30 @@ mod tests {
             drive_option(true),
             "if=none,id=drive0,file=/images/irix.chd,format=chd,readonly=off,overlay=on"
         );
+    }
+
+    #[test]
+    fn an_empty_cd_drive_has_no_file() {
+        let machines = test_machines();
+        let build = &preset(&machines, "fuel-1").unwrap();
+        let mut file = machine(build);
+        file.drive.push(origami_machine::Drive {
+            name: "cdrom".into(),
+            kind: "cdrom".into(),
+            bus: 0,
+            target: 4,
+            image: String::new(),
+            read_only: true,
+            overlay: false,
+            vendor: None,
+            product: None,
+            serial: None,
+            vendor_specific: None,
+        });
+        let dir = Path::new("/machine");
+        let args = arguments(&machines, dir, &file, build, Display::None).unwrap();
+        let drive = &args[args.iter().position(|a| a == "-drive").unwrap() + 1];
+        assert_eq!(drive, "if=none,id=drive0,media=cdrom,readonly=on");
     }
 
     #[test]

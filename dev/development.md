@@ -281,8 +281,8 @@ writes the unsigned `origami-<version>-android-arm64.apk` to `DIR` (default
   library that needs one. Each library must be an AArch64 ELF with 16 KiB
   segment alignment whose dependencies are bundled or in the NDK's API 30
   sysroot.
-- `cargo xtask bindings check --library LIB` generates Kotlin (from LIB), Swift and C#
-  and fails on an item they do not all declare unless
+- `cargo xtask bindings check --library LIB` generates Kotlin (from LIB, the Android
+  library on the fake engine), Swift and C# and fails on an item they do not all declare unless
   `crates/origami-ffi/bindings/surface-allowlist.txt` names it.
 - `cargo xtask bindings kotlin --library LIB --out DIR` generates the Kotlin bindings
   from the JNI library, and the machine pictures come from `cargo xtask stills`

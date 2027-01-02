@@ -4,13 +4,15 @@
 //! each name its own row, and collapses to a list that opens a page when narrow.
 
 use adw::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::Deref;
 use std::rc::Rc;
 
 #[derive(Clone)]
 pub struct Prefs {
     pub dialog: adw::Dialog,
+    /// Set as a close begins; the dialog stays in the window while it animates away.
+    closed: Rc<Cell<bool>>,
     split: adw::NavigationSplitView,
     stack: adw::ViewStack,
     list: gtk::ListBox,
@@ -107,8 +109,12 @@ impl Prefs {
             let split = split.clone();
             list.connect_row_activated(move |_, _| split.set_show_content(true));
         }
+        let closed = Rc::new(Cell::new(false));
+        let flag = closed.clone();
+        dialog.connect_closed(move |_| flag.set(true));
         Prefs {
             dialog,
+            closed,
             split,
             stack,
             list,
@@ -148,6 +154,12 @@ impl Prefs {
         if first {
             self.list.select_row(Some(&row));
         }
+    }
+
+    /// Closing, or its window was destroyed: that leaves the dialog in it, unrealized and
+    /// never closed.
+    pub fn closed(&self) -> bool {
+        self.closed.get() || self.dialog.root().is_none_or(|root| !root.is_realized())
     }
 
     pub fn add_toast(&self, toast: adw::Toast) {

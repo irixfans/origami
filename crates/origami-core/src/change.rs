@@ -47,6 +47,8 @@ pub enum Change {
     },
     RemoveShare(String),
     AttachDrive(DriveRequest),
+    /// Take the disc out of a CD drive and keep the drive.
+    EjectCd(String),
     DetachDrive(String),
     /// Write a disk with what the guest wrote outside its image to a new image
     /// that every engine reads, and use that.
@@ -89,6 +91,7 @@ impl Change {
             Self::AddShare { .. } | Self::RemoveShare(_) => "changing its shares",
             Self::AttachDrive(_) | Self::CreateDisk { .. } => "changing drives",
             Self::DetachDrive(_) => "detaching a drive",
+            Self::EjectCd(_) => "ejecting a CD",
             Self::FoldDrive(_) => "folding a drive",
             Self::SetProcessor { .. } => "changing its processor",
             Self::EditModules(_) => "changing its modules",
@@ -497,6 +500,14 @@ impl Staged<'_> {
                 self.file.drive.remove(index);
                 self.check()?;
                 self.report.result(format!("detached {name}"));
+                self.dirty = true;
+                Ok(())
+            }
+            Change::EjectCd(name) => {
+                let index = self.drive_named(name)?;
+                self.file.drive[index].image.clear();
+                self.check()?;
+                self.report.result(format!("ejected the CD from {name}"));
                 self.dirty = true;
                 Ok(())
             }

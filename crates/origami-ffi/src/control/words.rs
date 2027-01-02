@@ -221,6 +221,7 @@ mirror!(
     TheMachineStopped,
     ThisComputer,
     ThisMachineHasNoCdDrive,
+    TheCdDriveIsEmpty,
     ThisMachineHasNoScreen,
     ThisMachineHasNoScreenInOrigamiYet,
     ThisMachineIsRunningHardware,

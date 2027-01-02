@@ -917,6 +917,15 @@ impl Session for RunnerSession {
         crate::engine::change_medium(&mut self.qmp()?, &format!("drive{at}"), image)
     }
 
+    fn holds_disc(&self, drive: &str) -> Option<bool> {
+        let file = origami_machine::read_machine(&self.shown.dir).ok()?;
+        let at = file.drive.iter().position(|d| d.name == drive)?;
+        let mut qmp = self
+            .qmp_within(crate::engine::DISC_ASK.min(self.qmp_timeout))
+            .ok()?;
+        crate::engine::holds_disc(&mut qmp, &format!("drive{at}"))
+    }
+
     fn screendump(&self, head: usize, path: &Path) -> Result<()> {
         let (device, head) = screendump_target(&self.shown.heads, head)?;
         self.qmp()?.execute(&qmp::screendump {
@@ -2532,6 +2541,71 @@ mod tests {
             "{sent}"
         );
         assert!(session.media("system", None).is_err());
+    }
+
+    #[test]
+    fn a_cd_drive_says_whether_it_holds_a_disc_and_a_silent_qemu_says_nothing() {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let mut silent = vec![];
+            for (ask, stream) in listener.incoming().enumerate() {
+                let mut out = stream.unwrap();
+                // The third connection is a stuck QEMU: no greeting.
+                if ask == 2 {
+                    silent.push(out);
+                    continue;
+                }
+                out.set_nodelay(true).unwrap();
+                let mut lines = BufReader::new(out.try_clone().unwrap()).lines();
+                let version = r#"{"qemu":{"major":9,"minor":0,"micro":0},"package":""}"#;
+                writeln!(
+                    out,
+                    r#"{{"QMP":{{"version":{version},"capabilities":[]}}}}"#
+                )
+                .unwrap();
+                let inserted = match ask {
+                    0 => {
+                        r#","inserted":{"file":"/a.iso","ro":true,"drv":"raw","backing_file_depth":0,"encrypted":false,"detect_zeroes":"off","bps":0,"bps_rd":0,"bps_wr":0,"iops":0,"iops_rd":0,"iops_wr":0,"image":{"filename":"/a.iso","format":"raw","virtual-size":2048},"cache":{"writeback":true,"direct":false,"no-flush":false},"write_threshold":0}"#
+                    }
+                    _ => "",
+                };
+                while let Some(Ok(line)) = lines.next() {
+                    let reply = if line.contains("query-name") {
+                        r#"{"return":{"name":"m"}}"#.to_string()
+                    } else if line.contains("query-block") {
+                        format!(
+                            r#"{{"return":[{{"device":"drive0","type":"unknown","removable":true,"locked":false{inserted}}}]}}"#
+                        )
+                    } else {
+                        r#"{"return":{}}"#.to_string()
+                    };
+                    writeln!(out, "{reply}").unwrap();
+                }
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("state")).unwrap();
+        let file = "format = 5\n[machine]\nmodel = \"octane2\"\nnodes = 1\ncpus_per_node = 1\nmemory_per_node = \"256MiB\"\n[engine]\nid = \"qemu\"\n[[drive]]\nname = \"cdrom4\"\ntype = \"cdrom\"\nbus = 0\ntarget = 4\nimage = \"\"\n";
+        std::fs::write(dir.path().join("machine.toml"), file).unwrap();
+        let record = machine_control::Record {
+            qmp_port: port,
+            name: "m".into(),
+            ..Default::default()
+        };
+        machine_control::write(dir.path(), &record).unwrap();
+        let session = RunnerSession {
+            shown: shown(dir.path()),
+            cpus: Default::default(),
+            threads: Mutex::new(vec![]),
+            qmp_timeout: Duration::from_secs(5),
+        };
+        assert_eq!(session.holds_disc("cdrom4"), Some(true));
+        assert_eq!(session.holds_disc("cdrom4"), Some(false));
+        let asked = Instant::now();
+        assert_eq!(session.holds_disc("cdrom4"), None);
+        assert!(asked.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

@@ -1973,6 +1973,7 @@ func runSelfTest(library: String, out: String) {
                 sm.changeMedia(drive, to: nil)
                 _ = waitFor(30) { !sm.working }
                 check("disk-cd-ejected-while-running", ((try? host.core.fakeMedia(key: vic.record.key)) ?? []).last == "\(drive) eject", ["error": sm.error ?? "none"])
+                check("disk-cd-empty-drive-has-no-eject", waitFor(30) { sm.driveRows.first { $0.name == drive }?.canEject == false }, ["rows": "\(sm.driveRows)"])
                 check("disk-cd-swap-leaves-the-file-alone", cd()?.image.hasSuffix("one.iso") == true, ["image": cd()?.image ?? "none"])
                 _ = try? host.core.openMachine(key: vic.record.key).stop(how: .force).wait(timeoutMs: 30_000)
             } else { check("disk-cd-attached-while-stopped", false, ["error": "the machine is not listed"]) }

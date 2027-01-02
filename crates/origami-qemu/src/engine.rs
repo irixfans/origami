@@ -845,6 +845,21 @@ impl Session for QemuSession {
         change_medium(&mut qmp, device, image)
     }
 
+    fn holds_disc(&self, drive: &str) -> Option<bool> {
+        let (_, device) = self.removable.iter().find(|(name, _)| name == drive)?;
+        // The state poll takes QMP's one connection for a moment; a command may keep it.
+        let deadline = Instant::now() + DISC_ASK;
+        let _gate = loop {
+            match self.inner.gate.try_lock() {
+                Ok(gate) => break gate,
+                Err(_) if Instant::now() < deadline => std::thread::sleep(POLL),
+                Err(_) => return None,
+            }
+        };
+        let mut qmp = control::verified_qmp_within(&self.record, DISC_ASK).ok()?;
+        holds_disc(&mut qmp, device)
+    }
+
     fn screendump(&self, head: usize, path: &Path) -> Result<()> {
         let (device, head) = screendump_target(&self.heads, head)?;
         self.qmp()?.execute(&qmp::screendump {
@@ -922,6 +937,15 @@ impl Session for QemuSession {
             verified_qmp(&self.record)
         })
     }
+}
+
+/// How long to wait for QEMU to say what a drive holds.
+pub(crate) const DISC_ASK: Duration = Duration::from_millis(500);
+
+pub(crate) fn holds_disc(qmp: &mut Qmp, device: &str) -> Option<bool> {
+    let drives = qmp.execute(&qmp::query_block {}).ok()?;
+    let drive = drives.iter().find(|drive| drive.device == device)?;
+    Some(drive.inserted.is_some())
 }
 
 /// Put `image` in the removable drive `device`, or eject. The drives have block

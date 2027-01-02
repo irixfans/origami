@@ -1662,22 +1662,27 @@ fn eject_cd(app: &Rc<App>, w: &Rc<Win>, m: &Rc<MachineUi>) {
     glib::spawn_future_local(async move {
         let result = gio::spawn_blocking(move || {
             let cd = machine.cd_change()?;
-            let drive = cd.drive.filter(|_| cd.can_eject).ok_or_else(|| {
-                CoreError::new(
+            if cd.drive.is_none() || cd.problem.is_some() {
+                return Err(CoreError::new(
                     ErrorKind::Invalid,
                     cd.problem.map_or_else(
                         || UiString::ThisMachineHasNoCdDrive.text().into(),
                         |problem| problem.message,
                     ),
-                )
-            })?;
-            machine.change_media(&drive, None)?;
-            Ok::<_, CoreError>(drive)
+                ));
+            }
+            // The first drive with a disc.
+            let Some(drive) = machine.drive_rows()?.into_iter().find(|r| r.can_eject) else {
+                return Ok(None);
+            };
+            machine.change_media(&drive.name, None)?;
+            Ok::<_, CoreError>(Some(drive.name))
         })
         .await;
         m.busy.set(false);
         match result {
-            Ok(Ok(drive)) => {
+            Ok(Ok(None)) => toast(&app, UiString::TheCdDriveIsEmpty.text()),
+            Ok(Ok(Some(drive))) => {
                 if m.state.get().is_up() {
                     m.media.borrow_mut().insert(drive, None);
                 }
@@ -1736,6 +1741,7 @@ pub(crate) fn new_toast(title: &str) -> adw::Toast {
 /// A short message over the window the user is working in.
 pub fn toast(app: &App, text: &str) {
     if let Some(w) = active(app) {
+        LAST_TOAST.with_borrow_mut(|l| *l = text.into());
         w.toasts.add_toast(new_toast(text));
     }
 }
@@ -1930,6 +1936,9 @@ pub fn enabled(app: &App, w: &Win, id: &str) -> bool {
             "machine.pause" | "machine.resume" | "machine.reset" | "machine.eject-cd"
         )
     {
+        return false;
+    }
+    if id == "machine.eject-cd" && m.as_ref().is_some_and(|m| m.machine.has_empty_cd()) {
         return false;
     }
     // The core's commands say when they apply, with the library's selection

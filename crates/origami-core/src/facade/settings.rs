@@ -92,6 +92,8 @@ pub struct DriveRow {
     pub title: String,
     /// The file, its size, the OS on it when known, and `changes kept apart`.
     pub caption: String,
+    /// A CD drive that Eject is offered for.
+    pub can_eject: bool,
 }
 
 /// What one engine makes of a machine, as its settings show it.
@@ -162,7 +164,10 @@ pub(crate) fn drive_rows(
             let mut parts = vec![image
                 .file_name()
                 .map_or_else(|| d.image.clone(), |n| n.to_string_lossy().into_owned())];
-            if let Ok(bytes) = std::fs::metadata(&image).map(|m| m.len()) {
+            if d.image.is_empty() && d.kind == "cdrom" {
+                // Joined to the machine's folder, no image would name the folder.
+                parts = vec!["Empty".into()];
+            } else if let Ok(bytes) = std::fs::metadata(&image).map(|m| m.len()) {
                 parts.push(super::size_label(super::disks::guest_size(&image, bytes)));
             }
             if d.kind == "disk" {
@@ -180,6 +185,7 @@ pub(crate) fn drive_rows(
                 name: d.name.clone(),
                 title: drive_title(file, d),
                 caption: parts.join(", "),
+                can_eject: false,
             }
         })
         .collect()
