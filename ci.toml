@@ -61,4 +61,4 @@ needs = ["android-apk"]
 runner = "podman-kvm"
 capabilities = ["kvm"]
 paths = ["apps/android/**", "ci/android-env.sh", "!**/*.md"]
-timeout = 4200
+timeout = 4800
