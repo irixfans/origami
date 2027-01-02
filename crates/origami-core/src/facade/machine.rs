@@ -72,7 +72,7 @@ pub enum MachineState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopKind {
-    /// Ask the guest to quit and wait, up to the core's `stop_patience`; then
+    /// Ask the guest to quit and wait while it makes progress; if it stalls,
     /// the operation fails and the machine is left running.
     Clean,
     /// End the machine at once.
@@ -244,7 +244,7 @@ pub struct MachineView {
     pub can_send_ctrl_alt_del: bool,
     /// The help above the picture, lines joined by newlines; None for no bar.
     pub start_help: Option<String>,
-    /// Whether an ACPI shut down outlasted `stop_patience` without exiting.
+    /// Whether an ACPI shut down stalled without exiting.
     pub shut_down_slow: bool,
     /// The long call in flight on this machine.
     pub operation: Option<u64>,
@@ -2433,22 +2433,22 @@ impl MachineInner {
 
     fn wait_for_exit(&self, session: &Arc<dyn Session>, mut stall: Stall) -> bool {
         let mut checked = Instant::now();
-        let mut run = self.run.lock().unwrap();
         loop {
-            if matches!(session.status().state, RunState::Exited { .. }) {
-                return true;
-            }
+            // Looks at the disks, so not under the lock `view` takes.
             if checked.elapsed() >= stall.step() {
                 if stall.stalled() {
-                    return false;
+                    return matches!(session.status().state, RunState::Exited { .. });
                 }
                 checked = Instant::now();
             }
-            let (guard, _) = self
+            let run = self.run.lock().unwrap();
+            if matches!(session.status().state, RunState::Exited { .. }) {
+                return true;
+            }
+            let _unused = self
                 .exit_wake
                 .wait_timeout(run, stall.step().min(Duration::from_millis(25)))
                 .unwrap();
-            run = guard;
         }
     }
 
