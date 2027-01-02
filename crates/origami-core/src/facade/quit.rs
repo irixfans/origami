@@ -138,7 +138,8 @@ impl Core {
         quit.open = true;
         quit.answers += 1;
         quit.kept.clear();
-        quit.watched.retain(|_, watched| !watched.told);
+        // The first step adds back every machine still going down.
+        quit.watched.clear();
         true
     }
 

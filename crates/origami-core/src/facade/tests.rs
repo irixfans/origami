@@ -976,6 +976,9 @@ fn a_slow_shut_down_during_a_quit_is_left_to_the_apps_own_question() {
     assert!(matches!(again.wait(Some(WAIT)), OperationState::Failed(_)));
     assert!(!core.quit_owns(machine.key()));
     assert_eq!(core.quit_step(), QuitStep::Stay);
+    // Nobody is stopping it, so a later quit asks about it.
+    assert!(core.quit_begin());
+    assert_eq!(asks(&core.quit_step()), [machine.name()]);
     session.shut_down();
 }
 
