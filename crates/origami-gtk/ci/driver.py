@@ -1331,9 +1331,9 @@ def settings_twice():
         bridged()
         ok = typed("network.share-address", "192.168.9.1")
         a.req("activate settings.dialog")
-        said = a.wait("the refusal", lambda: "network adapter" in str(a.state()["chrome"]["toast"]) or None, 10, 0.2)
+        told = a.wait("the refusal", lambda: "network adapter" in str(a.state()["chrome"]["toast"]) or None, 10, 0.2)
         time.sleep(2)
-        check("a refusal from closing is toasted and opens no window", ok and said and not found("settings.dialog"), [ok, a.state()["chrome"]["toast"]])
+        check("a refusal from closing is toasted and opens no window", ok and told and not found("settings.dialog"), [ok, a.state()["chrome"]["toast"]])
         # Another change redraws the window: a half-typed device is not committed by the old one.
         a.req("change network user")
         bridged()
